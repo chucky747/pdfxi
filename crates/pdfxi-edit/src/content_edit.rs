@@ -4009,10 +4009,11 @@ fn advance_over(
     let mut advance = 0.0;
     for (code, _) in font.code_units(bytes) {
         let mut width = font.width_of_code(code) / 1000.0 * state.font_size;
-        if width <= 0.0 {
+        if width <= 0.0 && font.widths.is_empty() && font.missing_width == 0 {
             // Standard-14 fonts often carry no /Widths array. Use the same
             // half-em fallback as FontInfo::advance_for_char so the run keeps a
-            // usable rectangle for hit testing and reflow.
+            // usable rectangle for hit testing and reflow. A font that
+            // deliberately reports a zero width keeps it.
             width = state.font_size * 0.5;
         }
         width += state.char_spacing;
@@ -6416,5 +6417,15 @@ mod tests {
             .collect::<String>();
         assert!(text.contains("Hello brave from PDFXI"), "text {text:?}");
         assert_eq!(rebuilt.blocks[0].runs[0].font, "F1");
+        assert!(
+            rebuilt.blocks[0].lines.len() <= 2,
+            "the replacement should reflow to at most two lines, got {}",
+            rebuilt.blocks[0].lines.len()
+        );
+        assert!(
+            rebuilt.blocks[0].rect.width() > 100.0,
+            "width {}",
+            rebuilt.blocks[0].rect.width()
+        );
     }
 }

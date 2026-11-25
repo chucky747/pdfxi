@@ -432,6 +432,15 @@ impl PdfxiApp {
         self.status = "Edit PDF: click the text to edit".to_owned();
     }
 
+    /// Arm the next canvas click to place a new text box.
+    pub(crate) fn arm_add_text(&mut self) {
+        self.edit.placing_text = true;
+        self.edit.placing_image = None;
+        self.edit.edit_text_armed = false;
+        self.edit.error = None;
+        self.status = "Edit PDF: click where the text should go".to_owned();
+    }
+
     /// Replace the selected text block with the inline editor's text.
     ///
     /// The block keeps its width and font rules; [`replace_object`] reflows the
@@ -490,6 +499,7 @@ impl PdfxiApp {
 
     /// Pick a PNG or JPEG file and arm it for the next canvas click.
     pub(crate) fn choose_image_file(&mut self) {
+        self.edit.edit_text_armed = false;
         let Some(path) = rfd::FileDialog::new()
             .set_title("Choose an image")
             .add_filter("Images", &["png", "jpg", "jpeg"])
@@ -743,10 +753,7 @@ impl PdfxiApp {
             self.arm_text_edit();
         }
         if add_text {
-            self.edit.placing_text = true;
-            self.edit.placing_image = None;
-            self.edit.error = None;
-            self.status = "Edit PDF: click where the text should go".to_owned();
+            self.arm_add_text();
         }
         if add_image_file {
             self.choose_image_file();
@@ -1338,9 +1345,21 @@ mod tests {
         let cy = (object.rect.y0() + object.rect.y1()) * 0.5;
         assert!(app.edit_hit_test(0, cx, cy));
 
+        app.edit.placing_text = true;
         app.arm_text_edit();
+        assert!(!app.edit.placing_text, "Edit text clears Add text arming");
         assert!(app.edit.text_editing, "Edit text opens the inline editor");
         assert!(app.edit.edit_text.contains("Hello from PDFXI"));
+    }
+
+    #[test]
+    fn arming_add_text_clears_the_pending_edit_text_action() {
+        let mut app = app_with_text_hello();
+        app.edit.edit_text_armed = true;
+        app.arm_add_text();
+        assert!(app.edit.placing_text);
+        assert!(!app.edit.edit_text_armed);
+        assert!(app.edit.placing_image.is_none());
     }
 
     #[test]

@@ -30,7 +30,6 @@ route reach the same state.
 | Delete | Press Delete | Object removed; selection cleared |
 | Change words | Select text, choose **Edit text** (or double-click), edit the text, then **Apply text** | The block is reflowed at its width; the original font is reused when it can encode the new words |
 | Add text | Type text, then place | New text box at a clamped 220x28 pt box |
-| In-place text | Double-click a text object, then Apply text | Object text replaced |
 | Add image | Add image, pick PNG/JPEG, then click to place | Image at a 120x120 pt box |
 
 ## How changes are written
