@@ -4009,6 +4009,12 @@ fn advance_over(
     let mut advance = 0.0;
     for (code, _) in font.code_units(bytes) {
         let mut width = font.width_of_code(code) / 1000.0 * state.font_size;
+        if width <= 0.0 {
+            // Standard-14 fonts often carry no /Widths array. Use the same
+            // half-em fallback as FontInfo::advance_for_char so the run keeps a
+            // usable rectangle for hit testing and reflow.
+            width = state.font_size * 0.5;
+        }
         width += state.char_spacing;
         if code == 32 {
             width += state.word_spacing;
@@ -6365,5 +6371,50 @@ mod tests {
             restyle_run_text(&mut document, 0, 99_999, &missing),
             Err(TextEditError::RunNotFound { .. })
         ));
+    }
+
+    fn standard_font_document() -> Document {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/text-hello.pdf");
+        let bytes = std::fs::read(&path).expect("read text-hello.pdf");
+        Document::from_bytes(bytes).expect("parse text-hello.pdf")
+    }
+
+    #[test]
+    fn standard_type1_font_without_widths_has_measurable_text() {
+        let document = standard_font_document();
+        let model = text_blocks(&document, 0).expect("text model");
+        let block = model.blocks.first().expect("one text block");
+        assert_eq!(
+            block.runs.first().map(|run| run.text.as_str()),
+            Some("Hello from PDFXI")
+        );
+        assert!(block.rect.width() > 100.0, "width {}", block.rect.width());
+        assert!(block.runs[0].rect.width() > 100.0);
+        let objects = list_objects(&document, 0).expect("list objects");
+        assert_eq!(objects.len(), 1);
+        assert!(objects[0].rect.width() > 100.0);
+    }
+
+    #[test]
+    fn replacing_standard_type1_text_keeps_the_font_resource() {
+        let mut document = standard_font_document();
+        let model = text_blocks(&document, 0).expect("text model");
+        let run = model.blocks[0].runs[0].index;
+        let outcome = replace_run_text(&mut document, 0, run, "Hello brave from PDFXI")
+            .expect("replace the text");
+        assert!(!outcome.font.embedded, "the existing font should be reused");
+        assert_eq!(outcome.font.resource, "F1");
+        assert_eq!(outcome.font.base_font, "Helvetica");
+
+        let saved = document.save().expect("save the replacement");
+        let reparse = Document::from_bytes(saved).expect("reparse the replacement");
+        let rebuilt = text_blocks(&reparse, 0).expect("rebuilt text model");
+        let text = rebuilt
+            .runs()
+            .map(|run| run.text.as_str())
+            .collect::<String>();
+        assert!(text.contains("Hello brave from PDFXI"), "text {text:?}");
+        assert_eq!(rebuilt.blocks[0].runs[0].font, "F1");
     }
 }

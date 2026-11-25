@@ -2253,7 +2253,7 @@ const FUNCTION_ALLOWLIST: &[(&str, &str)] = &[
     ),
     (
         "edit_tool_ui",
-        "Edit PDF window: Done closes the tool, Delete calls delete_selection, Add text arms placement, Add image opens the rfd picker and arms load_image_file, and Apply text calls apply_edit_text; the EditDocument command proof and the edit_tool unit tests cover activation, hit-testing, move, resize, delete, reflow replacement and add image without a window",
+        "Edit PDF window: Done closes the tool, Delete calls delete_selection, Edit text calls arm_text_edit, Add text arms placement, Add image opens the rfd picker and arms load_image_file, and Apply text calls apply_edit_text; the EditDocument command proof and the edit_tool unit tests cover activation, hit-testing, move, resize, delete, reflow replacement and add image without a window",
     ),
     (
         "shell_icon_button",

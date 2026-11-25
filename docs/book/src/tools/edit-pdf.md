@@ -16,6 +16,8 @@ route reach the same state.
 
 - Click an object to select the topmost item whose bounding box contains the
   point. The card shows its kind, page, and rectangle.
+- Click text to select it, then choose **Edit text**; double-clicking the text
+  does the same. The card opens a prefilled editor for the block.
 - Click empty space to clear the selection (`Edit PDF: no object at that point`).
 - A selection rectangle with four corner handles is drawn over the page raster.
 
@@ -26,6 +28,7 @@ route reach the same state.
 | Move | Drag the selection | Object moves by the PDF-space delta |
 | Resize | Drag a corner handle | Object scales about its lower-left origin |
 | Delete | Press Delete | Object removed; selection cleared |
+| Change words | Select text, choose **Edit text** (or double-click), edit the text, then **Apply text** | The block is reflowed at its width; the original font is reused when it can encode the new words |
 | Add text | Type text, then place | New text box at a clamped 220x28 pt box |
 | In-place text | Double-click a text object, then Apply text | Object text replaced |
 | Add image | Add image, pick PNG/JPEG, then click to place | Image at a 120x120 pt box |
@@ -41,7 +44,11 @@ Save to write the edits to disk ([Open, save, and print](../open-save-print.md))
 ## Limits
 
 - No font picker, size, or colour control; text replacement keeps the object's
-  existing styling.
+  existing styling. A simple font that cannot encode the replacement falls back
+  to the bundled Courier Prime face.
+- Standard-14 fonts without a `/Widths` array use a half-em advance for hit
+  testing and reflow; the text stays in its original font, but exact glyph
+  advances may differ until the font is embedded.
 - Resize anchors at the lower-left, so dragging a north/west handle grows the
   object rather than moving the opposite edge.
 - No multi-select, grouping, z-order control, snapping, or alignment guides.
@@ -49,5 +56,5 @@ Save to write the edits to disk ([Open, save, and print](../open-save-print.md))
   selection is cleared after a delete.
 - Image replacement in place is not offered: delete the old image, then add one.
 
-[Evidence: T-0264](../../../evidence/ui/T-0264.md) ·
+[Evidence: T-0264](../../../evidence/ui/T-0264.md), [T-0388](../../../evidence/app/T-0388.md) ·
 [Desktop viewer](../gui.md) · [Security](../security.md)

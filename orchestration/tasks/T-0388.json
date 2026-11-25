@@ -1,0 +1,24 @@
+{
+  "id": "T-0388",
+  "lane": "app",
+  "title": "Fix inverted wheel scroll and make in-place text editing reachable",
+  "priority": "P0",
+  "status": "verified",
+  "depends_on": ["T-0387"],
+  "owns": [
+    "crates/pdfxi-app/src/shell/document_view.rs",
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-edit/src/content_edit.rs",
+    "crates/pdfxi-app/tests/ui_controls.rs",
+    "crates/pdfxi-app/tests/mcp_edit_verify.rs",
+    "docs/book/src/tools/edit-pdf.md",
+    "orchestration/feature-updates/T-0388.toml",
+    "docs/evidence/app/T-0388.md",
+    "docs/evidence/app/T-0388/**",
+    "orchestration/tasks/T-0388.json"
+  ],
+  "acceptance": "Wheel down scrolls toward the next page on the installed viewer, with a unit test that fails if the sign is inverted again. Edit PDF exposes a visible Edit text action and reaches the inline editor for a text block on the installed build; changing words and adding words to an existing block preserves the block's font when it can encode the text. Adding a new text box still works and the card no longer covers the first text line by default. Evidence includes a saved-file text and font check plus GUI screenshots.",
+  "notes": "User reports: wheel down moves up (previous page); no way to change words or add words inline in the same font. Reproduced on installed 0.1.5: the Edit PDF card covers the first line, a double-click on visible text reports no object, and Add text only creates a new 12pt fallback-font box.",
+  "evidence": "docs/evidence/app/T-0388.md"
+}

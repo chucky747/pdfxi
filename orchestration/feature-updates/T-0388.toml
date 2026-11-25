@@ -1,0 +1,39 @@
+# T-0388 - standard-font text geometry and in-place editing coverage
+#
+# No status change. EDIT-001 gains the two regression tests that fail while a
+# standard-14 font without /Widths reports zero-width text: one for the text
+# model and one for a replacement keeping the Helvetica resource.
+
+task = "T-0388"
+lane = "app"
+status = "verified"
+
+[[feature]]
+id = "EDIT-001"
+tests = [
+    "paragraph_edit::tests::reflow_is_deterministic",
+    "paragraph_edit::tests::width_boundaries_exact_and_over",
+    "paragraph_edit::tests::leading_and_trailing_whitespace_preserved",
+    "paragraph_edit::tests::leading_and_trailing_whitespace_dropped",
+    "paragraph_edit::tests::overlapping_edits_rejected",
+    "paragraph_edit::tests::invalid_span_rejected",
+    "paragraph_edit::tests::oversized_input_rejected",
+    "paragraph_edit::tests::empty_source_rejected",
+    "paragraph_edit::tests::non_finite_and_non_positive_widths_rejected",
+    "paragraph_edit::tests::non_finite_metric_rejected",
+    "paragraph_edit::tests::plan_apply_is_ordered_idempotent_and_typed",
+    "paragraph_edit::tests::edit_plan_round_trip_stability",
+    "content_edit::tests::fixture_model_has_heading_and_sentence_blocks",
+    "content_edit::tests::replace_sentence_reflows_and_extracts",
+    "content_edit::tests::replace_heading_keeps_page_geometry",
+    "content_edit::tests::add_text_and_png_on_page_two",
+    "content_edit::tests::full_artifact_has_replacement_text_and_added_image",
+    "content_edit::tests::png_decoding_rejects_bad_input",
+    "content_edit::tests::cid_assignment_and_width_array_use_spec_forms",
+    "content_edit::tests::standard_type1_font_without_widths_has_measurable_text",
+    "content_edit::tests::replacing_standard_type1_text_keeps_the_font_resource",
+    "truetype::tests::bundled_font_parses_and_maps_ascii",
+    "truetype::tests::missing_glyph_is_typed",
+    "truetype::tests::truncated_program_is_rejected",
+    "text_render::tests::edited_sentence_and_added_text_render_as_glyphs_not_bars",
+]

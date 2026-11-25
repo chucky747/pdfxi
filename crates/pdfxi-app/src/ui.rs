@@ -259,6 +259,16 @@ pub fn screen_to_canvas(
     CanvasPoint::new(pos.x - origin.x + scroll_x, pos.y - origin.y + scroll_y)
 }
 
+/// Apply one frame of wheel input to the canvas scroll offset.
+///
+/// egui reports a positive `smooth_scroll_delta` when the wheel is pushed away
+/// from the user. Subtracting it moves the document toward later content, so
+/// wheel-down advances to the next page instead of the previous one.
+#[must_use]
+pub fn canvas_scroll_from_wheel(scroll: CanvasPoint, delta: egui::Vec2) -> CanvasPoint {
+    CanvasPoint::new(scroll.x - delta.x, scroll.y - delta.y)
+}
+
 /// Translate an `egui` key into the toolkit-independent [`ShortcutKey`].
 ///
 /// Returning `None` for keys outside the view-command map lets other widgets
@@ -3391,5 +3401,19 @@ mod tests {
         assert!(!copy_requested(&[], false, false));
         assert!(!copy_requested(&[egui::Event::Copy], false, true));
         assert!(copy_requested(&[], true, false));
+    }
+
+    #[test]
+    fn wheel_down_scrolls_toward_later_content() {
+        let start = CanvasPoint::new(10.0, 100.0);
+        // Windows/egui report wheel-down as a negative delta; the viewport must
+        // move toward later content, not back to the previous page.
+        let down = canvas_scroll_from_wheel(start, egui::vec2(0.0, -40.0));
+        assert!((down.x - 10.0).abs() < 1e-6);
+        assert!((down.y - 140.0).abs() < 1e-6);
+        let up = canvas_scroll_from_wheel(down, egui::vec2(0.0, 40.0));
+        assert!((up.y - start.y).abs() < 1e-6);
+        let right = canvas_scroll_from_wheel(start, egui::vec2(-25.0, 0.0));
+        assert!((right.x - 35.0).abs() < 1e-6);
     }
 }

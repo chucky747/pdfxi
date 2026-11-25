@@ -276,10 +276,11 @@ impl PdfxiApp {
                 });
 
                 // Scroll, clamped to the laid-out content (never blocks on I/O).
-                let scrolled = layout.clamp_scroll(
-                    self.scroll_x + scroll_delta.x,
-                    self.scroll_y + scroll_delta.y,
+                let scrolled = canvas_scroll_from_wheel(
+                    CanvasPoint::new(self.scroll_x, self.scroll_y),
+                    scroll_delta,
                 );
+                let scrolled = layout.clamp_scroll(scrolled.x, scrolled.y);
                 self.scroll_x = scrolled.x;
                 self.scroll_y = scrolled.y;
 

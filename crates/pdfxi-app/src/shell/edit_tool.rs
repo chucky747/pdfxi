@@ -112,6 +112,8 @@ pub(crate) struct EditToolState {
     edit_text: String,
     /// Whether the inline text editor is open for the selected text object.
     text_editing: bool,
+    /// Whether the next canvas click should open the inline text editor.
+    edit_text_armed: bool,
     /// `true` while the next canvas click places a new text box.
     placing_text: bool,
     /// Image bytes and format armed for the next canvas click.
@@ -134,6 +136,7 @@ impl Default for EditToolState {
             draft_text: "New text".to_owned(),
             edit_text: String::new(),
             text_editing: false,
+            edit_text_armed: false,
             placing_text: false,
             placing_image: None,
             drag_start: Point::new(0.0, 0.0),
@@ -161,6 +164,7 @@ impl PdfxiApp {
         self.edit.placing_text = false;
         self.edit.placing_image = None;
         self.edit.text_editing = false;
+        self.edit.edit_text_armed = false;
         self.edit.edit_text.clear();
         self.edit.error = None;
         self.status = "Edit PDF: click an object".to_owned();
@@ -174,6 +178,7 @@ impl PdfxiApp {
         self.edit.placing_text = false;
         self.edit.placing_image = None;
         self.edit.text_editing = false;
+        self.edit.edit_text_armed = false;
         self.edit.edit_text.clear();
         self.status = active_tab_status(&self.state);
     }
@@ -398,9 +403,33 @@ impl PdfxiApp {
             .join(" ");
         self.edit.edit_text = joined.split_whitespace().collect::<Vec<_>>().join(" ");
         self.edit.text_editing = true;
+        self.edit.edit_text_armed = false;
         self.edit.error = None;
         self.status = "Edit PDF: editing text; choose Apply text".to_owned();
         true
+    }
+
+    /// Open the inline editor for the selected text block, or arm the next
+    /// click when nothing (or a non-text object) is selected.
+    pub(crate) fn arm_text_edit(&mut self) {
+        self.edit.placing_text = false;
+        self.edit.placing_image = None;
+        self.edit.error = None;
+        if let Some(selection) = self.edit.selection.clone()
+            && let Some(document) = self.edit_document()
+            && let Ok(objects) = list_objects(&document, selection.page)
+            && objects
+                .get(selection.object)
+                .is_some_and(|object| object.kind == ObjectKind::TextBlock)
+        {
+            let cx = (selection.rect[0] + selection.rect[2]) * 0.5;
+            let cy = (selection.rect[1] + selection.rect[3]) * 0.5;
+            if self.begin_text_edit_at(selection.page, cx, cy) {
+                return;
+            }
+        }
+        self.edit.edit_text_armed = true;
+        self.status = "Edit PDF: click the text to edit".to_owned();
     }
 
     /// Replace the selected text block with the inline editor's text.
@@ -522,6 +551,10 @@ impl PdfxiApp {
                 self.edit.drag = None;
                 return;
             };
+            if self.edit.edit_text_armed {
+                self.begin_text_edit_at(page, point.x, point.y);
+                return;
+            }
             if let Some((bytes, format)) = self.edit.placing_image.take() {
                 if let Err(error) = self.add_image_at(page, point.x, point.y, bytes, format) {
                     self.edit.error = Some(error);
@@ -618,6 +651,7 @@ impl PdfxiApp {
         let mut open = true;
         let mut done = false;
         let mut delete = false;
+        let mut edit_text = false;
         let mut add_text = false;
         let mut add_image_file = false;
         let mut apply_text = false;
@@ -625,12 +659,13 @@ impl PdfxiApp {
         let response = egui::Window::new("Edit PDF")
             .open(&mut open)
             .resizable(true)
-            .default_width(360.0)
+            .default_width(440.0)
+            .default_pos(egui::pos2(24.0, 420.0))
             .show(ctx, |ui| {
                 ui.label(
                     egui::RichText::new(
-                        "Click an object to select it. Drag to move, drag a corner to resize, \
-                         press Delete to remove it.",
+                        "Click an object to select it. Double-click text or choose Edit text to \
+                         change words. Drag to move, drag a corner to resize, Delete removes it.",
                     )
                     .size(10.0)
                     .weak(),
@@ -659,6 +694,9 @@ impl PdfxiApp {
                         .clicked()
                     {
                         delete = true;
+                    }
+                    if ui.button("Edit text").clicked() {
+                        edit_text = true;
                     }
                     if ui.button("Add text").clicked() {
                         add_text = true;
@@ -701,6 +739,9 @@ impl PdfxiApp {
             self.edit.window_rect = Some(response.response.rect);
         }
 
+        if edit_text {
+            self.arm_text_edit();
+        }
         if add_text {
             self.edit.placing_text = true;
             self.edit.placing_image = None;
@@ -1014,6 +1055,18 @@ mod tests {
         app
     }
 
+    fn app_with_text_hello() -> PdfxiApp {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/text-hello.pdf");
+        let mut app = PdfxiApp::new();
+        app.open_document(&path);
+        assert!(
+            app.state.active_tab_id().is_some(),
+            "the standard-font fixture opens"
+        );
+        app.edit.active = true;
+        app
+    }
+
     fn active_document(app: &PdfxiApp) -> Document {
         let id = app.state.active_tab_id().expect("an active tab");
         app.sessions
@@ -1242,6 +1295,52 @@ mod tests {
             !text.contains("orchestra"),
             "the old sentence survived in {text:?}"
         );
+    }
+
+    #[test]
+    fn standard_font_text_edit_preserves_the_helvetica_font() {
+        let mut app = app_with_text_hello();
+        let document = active_document(&app);
+        let objects = list_objects(&document, 0).expect("list objects");
+        let object = objects.first().expect("one text block");
+        assert_eq!(object.kind, ObjectKind::TextBlock);
+        let cx = (object.rect.x0() + object.rect.x1()) * 0.5;
+        let cy = (object.rect.y0() + object.rect.y1()) * 0.5;
+
+        assert!(
+            app.begin_text_edit_at(0, cx, cy),
+            "the visible standard-font text opens the editor"
+        );
+        assert_eq!(app.edit.edit_text, "Hello from PDFXI");
+        app.edit.edit_text = "Hello brave from PDFXI".to_owned();
+        app.apply_edit_text().expect("apply the changed words");
+
+        let document = save_and_reopen(&mut app, "standard-font-edit");
+        let model = text_blocks(&document, 0).expect("reopened text model");
+        let text = model
+            .runs()
+            .map(|run| run.text.as_str())
+            .collect::<String>();
+        assert!(text.contains("Hello brave from PDFXI"), "text {text:?}");
+        assert_eq!(model.blocks[0].runs[0].font, "F1");
+    }
+
+    #[test]
+    fn edit_text_action_opens_the_selected_text_block() {
+        let mut app = app_with_text_hello();
+        let document = active_document(&app);
+        let object = list_objects(&document, 0)
+            .expect("list objects")
+            .into_iter()
+            .next()
+            .expect("one text block");
+        let cx = (object.rect.x0() + object.rect.x1()) * 0.5;
+        let cy = (object.rect.y0() + object.rect.y1()) * 0.5;
+        assert!(app.edit_hit_test(0, cx, cy));
+
+        app.arm_text_edit();
+        assert!(app.edit.text_editing, "Edit text opens the inline editor");
+        assert!(app.edit.edit_text.contains("Hello from PDFXI"));
     }
 
     #[test]
