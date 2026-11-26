@@ -344,6 +344,14 @@ pub enum Error {
     /// A DEFLATE payload is truncated or violates RFC 1951.
     #[error("malformed DEFLATE stream: {0}")]
     MalformedDeflate(String),
+    /// An encoded stream filter payload could not be decoded.
+    #[error("malformed {filter} stream: {detail}")]
+    MalformedFilter {
+        /// The PDF filter whose encoded payload was invalid.
+        filter: &'static str,
+        /// What was wrong with the encoded payload.
+        detail: String,
+    },
     /// A decoded stream would exceed the configured output cap.
     #[error("decoded stream exceeds the {limit} byte output cap")]
     DecodeLimitExceeded {
@@ -566,7 +574,8 @@ impl Document {
     ///
     /// The byte streams referenced by the page's `/Contents` entry are resolved
     /// through the cross-reference table, decoded with [`decode_stream`], and
-    /// concatenated in draw order. `FlateDecode` streams (including PNG
+    /// concatenated in draw order. `FlateDecode`, `ASCII85Decode`,
+    /// `ASCIIHexDecode` and `RunLengthDecode` streams (including PNG
     /// predictors) are decoded transparently. A stream using any other filter
     /// is rejected with [`Error::FilteredContent`], which names the filter.
     ///

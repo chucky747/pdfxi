@@ -1,0 +1,19 @@
+{
+  "id": "T-0390",
+  "lane": "core",
+  "title": "Decode ASCII85, ASCIIHex and RunLength content streams",
+  "priority": "P0",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "crates/pdfxi-core/src/filter.rs",
+    "crates/pdfxi-core/src/lib.rs",
+    "crates/pdfxi-cli/tests/cli.rs",
+    "docs/evidence/core/T-0390.md",
+    "orchestration/feature-updates/T-0390.toml",
+    "orchestration/tasks/T-0390.json"
+  ],
+  "acceptance": "A content stream using /ASCII85Decode extracts text, searches and opens in the editor instead of reporting 'unsupported filter'; ASCIIHexDecode and RunLengthDecode chains decode too; malformed payloads and output caps fail with typed errors; the existing unsupported-filter path still names LZW/DCT; tests cover known vectors, chains, partial groups and negative cases.",
+  "notes": "Reported from the installed viewer: Edit PDF showed 'content stream 10 0 R uses unsupported filter ASCII85Decode; text extraction cannot decode it'. Flate was the only decoded filter.",
+  "evidence": "docs/evidence/core/T-0390.md"
+}

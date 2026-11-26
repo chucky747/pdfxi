@@ -701,20 +701,64 @@ fn search_missing_file_fails() {
     );
 }
 
+/// Encode test content as ASCII85 for a `/ASCII85Decode` content stream.
+fn ascii85_encode_text(data: &[u8]) -> String {
+    let mut out = String::new();
+    for chunk in data.chunks(4) {
+        let mut block = [0u8; 4];
+        block[..chunk.len()].copy_from_slice(chunk);
+        let value = u32::from_be_bytes(block);
+        if chunk.len() == 4 && value == 0 {
+            out.push('z');
+            continue;
+        }
+        let mut digits = [0u8; 5];
+        let mut rest = u64::from(value);
+        for slot in digits.iter_mut().rev() {
+            *slot = (rest % 85) as u8;
+            rest /= 85;
+        }
+        let keep = if chunk.len() == 4 { 5 } else { chunk.len() + 1 };
+        for digit in &digits[..keep] {
+            out.push(char::from(digit + b'!'));
+        }
+    }
+    out.push_str("~>");
+    out
+}
+
 #[test]
 fn search_unsupported_filter_reports_clear_error() {
-    let pdf = TempPdf::new(&one_page_pdf("/Filter /ASCII85Decode", "BT (Hello) Tj ET"));
+    let pdf = TempPdf::new(&one_page_pdf("/Filter /LZWDecode", "BT (Hello) Tj ET"));
     let output = run(&["search", pdf.arg(), "Hello"]);
     assert!(!output.status.success(), "unsupported filter should fail");
     let message = stderr(&output);
     assert!(
-        message.contains("unsupported filter") && message.contains("ASCII85Decode"),
+        message.contains("unsupported filter") && message.contains("LZWDecode"),
         "stderr: {message}"
     );
     assert!(
         message.contains("page 1"),
         "error should name the failing page: {message}"
     );
+}
+
+#[test]
+fn text_extracts_ascii85_content_stream() {
+    let encoded = ascii85_encode_text(b"BT (Hello, PDFXI!) Tj ET");
+    let pdf = TempPdf::new(&one_page_pdf("/Filter /ASCII85Decode", &encoded));
+    let output = run(&["text", pdf.arg()]);
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    assert_eq!(stdout(&output).trim(), "Hello, PDFXI!");
+}
+
+#[test]
+fn search_decodes_ascii85_content_stream() {
+    let encoded = ascii85_encode_text(b"BT (Hello, PDFXI!) Tj ET");
+    let pdf = TempPdf::new(&one_page_pdf("/Filter /ASCII85Decode", &encoded));
+    let output = run(&["search", pdf.arg(), "PDFXI"]);
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    assert_eq!(output_lines(&output), vec!["page 1 offset 7 PDFXI"]);
 }
 
 // ---------------------------------------------------------------------------

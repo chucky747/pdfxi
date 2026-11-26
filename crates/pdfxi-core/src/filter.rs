@@ -200,9 +200,10 @@ impl FlateParams {
 
 /// A PDF stream filter.
 ///
-/// Only [`Filter::FlateDecode`] is decoded; the remaining variants record the
-/// filter name so [`Error::UnsupportedFilter`] can name the exact filter that
-/// blocked decoding.
+/// [`Filter::FlateDecode`], [`Filter::Ascii85Decode`],
+/// [`Filter::AsciiHexDecode`] and [`Filter::RunLengthDecode`] are decoded; the
+/// remaining variants record the filter name so [`Error::UnsupportedFilter`]
+/// can name the exact filter that blocked decoding.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Filter {
     /// zlib/DEFLATE compression with optional predictor parameters.
@@ -217,11 +218,11 @@ pub enum Filter {
     CcittFaxDecode,
     /// JBIG2 compression. Recognized but not decoded.
     Jbig2Decode,
-    /// Run-length compression. Recognized but not decoded.
+    /// Run-length compression.
     RunLengthDecode,
-    /// ASCII85 encoding. Recognized but not decoded.
+    /// ASCII85 encoding.
     Ascii85Decode,
-    /// ASCII hexadecimal encoding. Recognized but not decoded.
+    /// ASCII hexadecimal encoding.
     AsciiHexDecode,
     /// The PDF `Crypt` filter. Recognized but not decoded.
     Crypt,
@@ -255,9 +256,10 @@ impl std::fmt::Display for Filter {
 ///
 /// # Errors
 ///
-/// Returns [`Error::UnsupportedFilter`] (naming the filter) when a step other
-/// than `FlateDecode` is requested, [`Error::InvalidZlibHeader`] or
-/// [`Error::MalformedDeflate`] for corrupt input,
+/// Returns [`Error::UnsupportedFilter`] (naming the filter) when a step is not
+/// one of the decoded filters, [`Error::InvalidZlibHeader`] or
+/// [`Error::MalformedDeflate`] for corrupt Flate input,
+/// [`Error::MalformedFilter`] for corrupt ASCII85, ASCIIHex or RunLength input,
 /// [`Error::DecodeLimitExceeded`] when the cap would be exceeded, and
 /// [`Error::InvalidDecodeParameters`] for unusable predictor parameters.
 pub fn decode_stream(data: &[u8], filters: &[Filter]) -> Result<Vec<u8>> {
@@ -282,6 +284,9 @@ pub fn decode_stream_with_limit(data: &[u8], filters: &[Filter], limit: usize) -
                 let inflated = inflate(&current, limit)?;
                 apply_predictor(&inflated, params)?
             }
+            Filter::Ascii85Decode => decode_ascii85(&current, limit)?,
+            Filter::AsciiHexDecode => decode_ascii_hex(&current, limit)?,
+            Filter::RunLengthDecode => decode_run_length(&current, limit)?,
             unsupported => return Err(Error::UnsupportedFilter(unsupported.to_string())),
         };
         if current.len() > limit {
@@ -289,6 +294,176 @@ pub fn decode_stream_with_limit(data: &[u8], filters: &[Filter], limit: usize) -
         }
     }
     Ok(current)
+}
+
+/// Reserve `extra` output bytes against the decode cap.
+fn check_decode_room(len: usize, extra: usize, limit: usize) -> Result<()> {
+    match len.checked_add(extra) {
+        Some(total) if total <= limit => Ok(()),
+        _ => Err(Error::DecodeLimitExceeded { limit }),
+    }
+}
+
+/// Decode an `ASCII85Decode` payload (ISO 32000-1 section 7.4.3).
+///
+/// Whitespace is ignored, `z` expands to four zero bytes, and the `~>` end
+/// marker is optional at end of input. The final partial group is padded with
+/// `u` and its padding bytes are discarded.
+fn decode_ascii85(data: &[u8], limit: usize) -> Result<Vec<u8>> {
+    let malformed = |detail: &str| Error::MalformedFilter {
+        filter: "ASCII85Decode",
+        detail: detail.to_owned(),
+    };
+    let mut out = Vec::new();
+    let mut group = [0u8; 5];
+    let mut count = 0usize;
+    let mut index = 0usize;
+    let mut ended = false;
+    while index < data.len() {
+        let byte = data[index];
+        index += 1;
+        if byte.is_ascii_whitespace() {
+            continue;
+        }
+        if ended {
+            return Err(malformed("data after the ~> end marker"));
+        }
+        if byte == b'~' {
+            while index < data.len() && data[index].is_ascii_whitespace() {
+                index += 1;
+            }
+            if index >= data.len() || data[index] != b'>' {
+                return Err(malformed("~ is not followed by >"));
+            }
+            index += 1;
+            ended = true;
+            continue;
+        }
+        if byte == b'z' {
+            if count != 0 {
+                return Err(malformed("z appears inside a group"));
+            }
+            check_decode_room(out.len(), 4, limit)?;
+            out.extend_from_slice(&[0, 0, 0, 0]);
+            continue;
+        }
+        if !(b'!'..=b'u').contains(&byte) {
+            return Err(malformed("character outside the !..u range"));
+        }
+        group[count] = byte - b'!';
+        count += 1;
+        if count == 5 {
+            let value = ascii85_value(&group)?;
+            check_decode_room(out.len(), 4, limit)?;
+            out.extend_from_slice(&value.to_be_bytes());
+            count = 0;
+        }
+    }
+    if count == 1 {
+        return Err(malformed("a final group has one character"));
+    }
+    if count > 1 {
+        for slot in group.iter_mut().skip(count) {
+            *slot = 84; // 'u' padding; the extra low-order bytes are discarded.
+        }
+        let value = ascii85_value(&group)?;
+        let keep = count - 1;
+        check_decode_room(out.len(), keep, limit)?;
+        out.extend_from_slice(&value.to_be_bytes()[..keep]);
+    }
+    Ok(out)
+}
+
+/// Fold five base-85 digits into the 32-bit value they encode.
+fn ascii85_value(digits: &[u8; 5]) -> Result<u32> {
+    let value = digits
+        .iter()
+        .fold(0u64, |acc, digit| acc * 85 + u64::from(*digit));
+    u32::try_from(value).map_err(|_| Error::MalformedFilter {
+        filter: "ASCII85Decode",
+        detail: "a group exceeds the 32-bit range".to_owned(),
+    })
+}
+
+/// Decode an `ASCIIHexDecode` payload (ISO 32000-1 section 7.4.2).
+///
+/// Whitespace is ignored, `>` ends the data, and a final odd digit is treated
+/// as if it were followed by `0`.
+fn decode_ascii_hex(data: &[u8], limit: usize) -> Result<Vec<u8>> {
+    let malformed = |detail: &str| Error::MalformedFilter {
+        filter: "ASCIIHexDecode",
+        detail: detail.to_owned(),
+    };
+    let mut out = Vec::new();
+    let mut high: Option<u8> = None;
+    let mut ended = false;
+    for byte in data {
+        let byte = *byte;
+        if byte.is_ascii_whitespace() {
+            continue;
+        }
+        if ended {
+            return Err(malformed("data after the > end marker"));
+        }
+        if byte == b'>' {
+            ended = true;
+            continue;
+        }
+        let digit = match byte {
+            b'0'..=b'9' => byte - b'0',
+            b'a'..=b'f' => byte - b'a' + 10,
+            b'A'..=b'F' => byte - b'A' + 10,
+            _ => return Err(malformed("character outside 0-9a-fA-F")),
+        };
+        match high.take() {
+            None => high = Some(digit),
+            Some(high) => {
+                check_decode_room(out.len(), 1, limit)?;
+                out.push((high << 4) | digit);
+            }
+        }
+    }
+    if let Some(high) = high {
+        check_decode_room(out.len(), 1, limit)?;
+        out.push(high << 4);
+    }
+    Ok(out)
+}
+
+/// Decode a `RunLengthDecode` payload (ISO 32000-1 section 7.4.5).
+fn decode_run_length(data: &[u8], limit: usize) -> Result<Vec<u8>> {
+    let malformed = |detail: &str| Error::MalformedFilter {
+        filter: "RunLengthDecode",
+        detail: detail.to_owned(),
+    };
+    let mut out = Vec::new();
+    let mut index = 0usize;
+    while index < data.len() {
+        let length = data[index];
+        index += 1;
+        match length {
+            128 => return Ok(out),
+            0..=127 => {
+                let run = usize::from(length) + 1;
+                if index + run > data.len() {
+                    return Err(malformed("literal run is truncated"));
+                }
+                check_decode_room(out.len(), run, limit)?;
+                out.extend_from_slice(&data[index..index + run]);
+                index += run;
+            }
+            _ => {
+                let repeat = 257 - usize::from(length);
+                let Some(&byte) = data.get(index) else {
+                    return Err(malformed("repeat run is truncated"));
+                };
+                check_decode_room(out.len(), repeat, limit)?;
+                out.extend(std::iter::repeat_n(byte, repeat));
+                index += 1;
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Build a filter chain from a stream dictionary's `/Filter` and
@@ -1046,6 +1221,144 @@ mod tests {
     fn empty_filter_chain_is_a_copy() {
         let decoded = decode_stream(b"raw bytes", &[]).expect("copy");
         assert_eq!(decoded, b"raw bytes");
+    }
+
+    /// Encode bytes as ASCII85, emitting `z` for a zero four-byte group.
+    fn ascii85_encode(data: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for chunk in data.chunks(4) {
+            let mut block = [0u8; 4];
+            block[..chunk.len()].copy_from_slice(chunk);
+            let value = u32::from_be_bytes(block);
+            if chunk.len() == 4 && value == 0 {
+                out.push(b'z');
+                continue;
+            }
+            let mut digits = [0u8; 5];
+            let mut rest = u64::from(value);
+            for slot in digits.iter_mut().rev() {
+                *slot = (rest % 85) as u8;
+                rest /= 85;
+            }
+            let keep = if chunk.len() == 4 { 5 } else { chunk.len() + 1 };
+            out.extend(digits[..keep].iter().map(|digit| digit + b'!'));
+        }
+        out
+    }
+
+    #[test]
+    fn ascii85_decodes_known_group_and_zero_shorthand() {
+        let decoded = decode_stream(b"87cURz", &[Filter::Ascii85Decode]).expect("ascii85");
+        assert_eq!(decoded, b"Hell\0\0\0\0");
+    }
+
+    #[test]
+    fn ascii85_round_trips_partial_groups_and_end_marker() {
+        let source = b"Hello, world!";
+        let encoded = ascii85_encode(source);
+        assert_eq!(&encoded[..5], b"87cUR", "known prefix");
+        let mut framed = b" \n".to_vec();
+        framed.extend_from_slice(&encoded);
+        framed.extend_from_slice(b"~>\n");
+        let decoded = decode_stream(&framed, &[Filter::Ascii85Decode]).expect("ascii85");
+        assert_eq!(decoded, source);
+    }
+
+    #[test]
+    fn ascii85_then_flate_chain_decodes() {
+        let plain = b"BT (Hi) Tj ET";
+        let encoded = ascii85_encode(&zlib_stored(plain));
+        let chain = [
+            Filter::Ascii85Decode,
+            Filter::FlateDecode(FlateParams::default()),
+        ];
+        let decoded = decode_stream(&encoded, &chain).expect("ascii85 + flate");
+        assert_eq!(decoded, plain);
+    }
+
+    #[test]
+    fn ascii85_rejects_malformed_payloads() {
+        for bad in [
+            b"87cU~".as_slice(),
+            b"87cUR!".as_slice(),
+            b"87cUv".as_slice(),
+            b"87cz".as_slice(),
+            b"87cUR~>x".as_slice(),
+            b"uuuuu".as_slice(),
+        ] {
+            let error = decode_stream(bad, &[Filter::Ascii85Decode]).expect_err("malformed");
+            assert!(
+                matches!(
+                    error,
+                    Error::MalformedFilter {
+                        filter: "ASCII85Decode",
+                        ..
+                    }
+                ),
+                "for {bad:?}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn ascii85_respects_the_decode_cap() {
+        let error = decode_stream_with_limit(b"87cUR", &[Filter::Ascii85Decode], 3)
+            .expect_err("cap exceeded");
+        assert!(matches!(error, Error::DecodeLimitExceeded { limit: 3 }));
+    }
+
+    #[test]
+    fn ascii_hex_decodes_whitespace_eod_and_odd_digit() {
+        let decoded = decode_stream(b"48 65 6c 6C 6F>", &[Filter::AsciiHexDecode]).expect("hex");
+        assert_eq!(decoded, b"Hello");
+        let odd = decode_stream(b"414>", &[Filter::AsciiHexDecode]).expect("odd digit");
+        assert_eq!(odd, b"A\x40");
+        let bad = decode_stream(b"4G>", &[Filter::AsciiHexDecode]).expect_err("bad digit");
+        assert!(
+            matches!(
+                bad,
+                Error::MalformedFilter {
+                    filter: "ASCIIHexDecode",
+                    ..
+                }
+            ),
+            "{bad}"
+        );
+        let trailing = decode_stream(b"41>00", &[Filter::AsciiHexDecode]).expect_err("trailing");
+        assert!(
+            matches!(
+                trailing,
+                Error::MalformedFilter {
+                    filter: "ASCIIHexDecode",
+                    ..
+                }
+            ),
+            "{trailing}"
+        );
+    }
+
+    #[test]
+    fn run_length_decodes_literals_repeats_and_eod() {
+        let encoded = [2u8, b'A', b'B', b'C', 254, b'x', 128];
+        let decoded = decode_stream(&encoded, &[Filter::RunLengthDecode]).expect("run length");
+        assert_eq!(decoded, b"ABCxxx");
+    }
+
+    #[test]
+    fn run_length_rejects_truncated_runs() {
+        for bad in [[2u8, b'A'].as_slice(), [255u8].as_slice()] {
+            let error = decode_stream(bad, &[Filter::RunLengthDecode]).expect_err("truncated");
+            assert!(
+                matches!(
+                    error,
+                    Error::MalformedFilter {
+                        filter: "RunLengthDecode",
+                        ..
+                    }
+                ),
+                "for {bad:?}: {error}"
+            );
+        }
     }
 
     #[test]
