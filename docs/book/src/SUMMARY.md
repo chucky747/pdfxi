@@ -56,6 +56,7 @@
 
 # Releases
 
+- [0.1.8 release notes](releases/0.1.8.md)
 - [0.1.7 release notes](releases/0.1.7.md)
 - [0.1.6 release notes](releases/0.1.6.md)
 - [0.1.5 release notes](releases/0.1.5.md)
