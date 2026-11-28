@@ -345,6 +345,56 @@ pub struct ImagePlacement {
     pub resource: String,
 }
 
+/// How [`apply_ocr_text_layer`] presents recognized words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OcrLayerMode {
+    /// Append invisible text over the existing page image for search and copy.
+    Searchable,
+    /// Replace the page content with visible text on a white background, so the
+    /// words become editable objects and the scanned image is no longer drawn.
+    Editable,
+}
+
+/// One recognized word, positioned in PDF user space with a top-left origin.
+///
+/// `x` and `y` are offsets from the page's media-box left and top edges, in
+/// points. `width` and `height` are the word's pixel box converted to points by
+/// the caller. OCR boxes may extend slightly past the page; they are clamped.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OcrWordPlacement {
+    /// Recognized word text.
+    pub text: String,
+    /// Left offset from the page's left edge, in points.
+    pub x: f32,
+    /// Top offset from the page's top edge, in points.
+    pub y: f32,
+    /// Word box width, in points.
+    pub width: f32,
+    /// Word box height, in points.
+    pub height: f32,
+}
+
+/// Result of [`apply_ocr_text_layer`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct OcrLayerOutcome {
+    /// Zero-based page index.
+    pub page_index: usize,
+    /// Number of words actually emitted (empty or fully off-page words are
+    /// skipped).
+    pub words: usize,
+    /// Layer that was applied.
+    pub mode: OcrLayerMode,
+    /// Font embedded for the recognized words.
+    pub font: FontChoice,
+}
+
+/// Maximum words accepted by [`apply_ocr_text_layer`].
+pub const MAX_OCR_WORDS: usize = 20_000;
+/// Maximum characters accepted across all recognized words.
+pub const MAX_OCR_CHARACTERS: usize = 100_000;
+/// Maximum characters accepted in one recognized word.
+pub const MAX_OCR_WORD_CHARACTERS: usize = 512;
+
 /// Kind of a selectable object on a page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ObjectKind {
@@ -1062,6 +1112,229 @@ pub fn add_image(
         pixel_width: image.width,
         pixel_height: image.height,
         resource,
+    })
+}
+
+/// One validated OCR word while the layer is being built.
+struct OcrCandidate {
+    text: String,
+    x: f64,
+    baseline: f64,
+    size: f64,
+    top: f64,
+    bottom: f64,
+}
+
+/// Apply recognized words to one page as an OCR text layer.
+///
+/// [`OcrLayerMode::Searchable`] appends an invisible text run (`3 Tr`) for each
+/// word and leaves the existing page content, including a scanned image,
+/// untouched. The page becomes searchable and copyable but still looks like the
+/// scan.
+///
+/// [`OcrLayerMode::Editable`] replaces the page's `/Contents` with a white
+/// background and visible text runs at the recognized positions. The old image
+/// is no longer drawn, so the words become real text blocks that Edit PDF can
+/// select and change. Fidelity is approximate: the bundled Courier Prime face
+/// is embedded and each word is placed on its OCR baseline.
+///
+/// Boxes are validated, clamped to the page and bounded: at most
+/// [`MAX_OCR_WORDS`] words, [`MAX_OCR_WORD_CHARACTERS`] characters per word and
+/// [`MAX_OCR_CHARACTERS`] characters per call. Empty words and boxes that clamp
+/// away are skipped.
+///
+/// # Errors
+///
+/// Returns [`TextEditError::EmptyText`] when no usable word remains,
+/// [`TextEditError::InvalidRect`] for a non-finite or degenerate box or an
+/// exceeded bound, [`TextEditError::UnsupportedPage`] when the page or its
+/// resources cannot be edited, and the font or core errors from embedding.
+pub fn apply_ocr_text_layer(
+    document: &mut Document,
+    page_index: usize,
+    words: &[OcrWordPlacement],
+    mode: OcrLayerMode,
+) -> Result<OcrLayerOutcome, TextEditError> {
+    if words.is_empty() {
+        return Err(TextEditError::EmptyText);
+    }
+    if words.len() > MAX_OCR_WORDS {
+        return Err(TextEditError::InvalidRect("too many OCR words"));
+    }
+    let effective = effective_document(document)?;
+    let page = effective.page(page_index)?;
+    let left = page.media_box.left;
+    let bottom = page.media_box.bottom;
+    let top = page.media_box.top;
+    let page_width = page.media_box.width();
+    let page_height = page.media_box.height();
+    if !page_width.is_finite()
+        || !page_height.is_finite()
+        || page_width <= 1.0
+        || page_height <= 1.0
+    {
+        return Err(TextEditError::UnsupportedPage(page_index));
+    }
+
+    // (text, absolute x, baseline y, font size, top, bottom) in page points.
+    let mut candidates: Vec<OcrCandidate> = Vec::new();
+    let mut characters = BTreeSet::new();
+    let mut total_characters = 0usize;
+    for word in words {
+        let text = word.text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let count = text.chars().count();
+        if count > MAX_OCR_WORD_CHARACTERS {
+            return Err(TextEditError::InvalidRect("OCR word is too long"));
+        }
+        total_characters = total_characters.saturating_add(count);
+        if total_characters > MAX_OCR_CHARACTERS {
+            return Err(TextEditError::InvalidRect("too many OCR characters"));
+        }
+        let x = f64::from(word.x);
+        let y = f64::from(word.y);
+        let width = f64::from(word.width);
+        let height = f64::from(word.height);
+        if !x.is_finite() || !y.is_finite() || !width.is_finite() || !height.is_finite() {
+            return Err(TextEditError::InvalidRect("OCR box is not finite"));
+        }
+        if width <= 0.0 || height <= 0.0 {
+            return Err(TextEditError::InvalidRect("OCR box is degenerate"));
+        }
+        let x0 = x.max(0.0);
+        let y0 = y.max(0.0);
+        let x1 = (x + width).min(page_width);
+        let y1 = (y + height).min(page_height);
+        if x1 - x0 < 0.5 || y1 - y0 < 0.5 {
+            continue;
+        }
+        let size = ((y1 - y0) * 0.9).clamp(4.0, 72.0);
+        let baseline = top - y1 + size * 0.18;
+        let absolute_x = left + x0;
+        candidates.push(OcrCandidate {
+            text: text.to_owned(),
+            x: absolute_x,
+            baseline,
+            size,
+            top: y0,
+            bottom: y1,
+        });
+        characters.extend(text.chars());
+    }
+    if candidates.is_empty() {
+        return Err(TextEditError::EmptyText);
+    }
+
+    // Put words on shared lines so the text model's baseline sort cannot
+    // reorder a line (for example putting a taller capital word first). Reading
+    // order is top-to-bottom, then left-to-right.
+    candidates.sort_by(|left, right| {
+        left.top
+            .partial_cmp(&right.top)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| {
+                left.x
+                    .partial_cmp(&right.x)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+    });
+    let mut lines: Vec<Vec<OcrCandidate>> = Vec::new();
+    let mut line_top = f64::INFINITY;
+    let mut line_bottom = f64::NEG_INFINITY;
+    for word in candidates {
+        let overlap = line_bottom.min(word.bottom) - line_top.max(word.top);
+        let shorter = (line_bottom - line_top).min(word.bottom - word.top);
+        if !lines.is_empty() && overlap >= shorter * 0.5 {
+            line_top = line_top.min(word.top);
+            line_bottom = line_bottom.max(word.bottom);
+            if let Some(line) = lines.last_mut() {
+                line.push(word);
+            }
+        } else {
+            line_top = word.top;
+            line_bottom = word.bottom;
+            lines.push(vec![word]);
+        }
+    }
+    let mut laid_out: Vec<(String, f64, f64, f64)> = Vec::new();
+    for mut line in lines {
+        line.sort_by(|left, right| {
+            left.x
+                .partial_cmp(&right.x)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let mut baselines: Vec<f64> = line.iter().map(|word| word.baseline).collect();
+        baselines
+            .sort_by(|left, right| left.partial_cmp(right).unwrap_or(std::cmp::Ordering::Equal));
+        let mut sizes: Vec<f64> = line.iter().map(|word| word.size).collect();
+        sizes.sort_by(|left, right| left.partial_cmp(right).unwrap_or(std::cmp::Ordering::Equal));
+        let baseline = baselines[baselines.len() / 2];
+        let size = sizes[sizes.len() / 2];
+        for word in line {
+            laid_out.push((word.text, word.x, baseline, size));
+        }
+    }
+
+    let ttf = fallback_font()?;
+    let fallback = FallbackFont::new(ttf, &characters)?;
+    let metrics = LayoutMetrics::Fallback(fallback, 12.0);
+    let mut editor = PageEditor::new(&effective, page_index)?;
+    let font_id = embed_fallback_font(document, &mut editor, &metrics)?;
+    let resource = editor
+        .resource_name_for_font(font_id)
+        .ok_or(TextEditError::UnsupportedPage(page_index))?
+        .to_owned();
+
+    let mut content = String::new();
+    if mode == OcrLayerMode::Editable {
+        content.push_str("q\n1 1 1 rg\n");
+        content.push_str(&format!(
+            "{left:.4} {bottom:.4} {page_width:.4} {page_height:.4} re\nf\nQ\n"
+        ));
+    }
+    content.push_str("q\nBT\n0 g\n");
+    if mode == OcrLayerMode::Searchable {
+        content.push_str("3 Tr\n");
+    }
+    for (text, x, baseline, size) in &laid_out {
+        let encoded = encode_line(&metrics, text)?;
+        content.push_str(&format!(
+            "1 0 0 1 {x:.4} {baseline:.4} Tm\n/{resource} {size:.4} Tf\n<{}> Tj\n",
+            hex_encode(&encoded)
+        ));
+    }
+    content.push_str("ET\nQ\n");
+
+    let stream_id = allocate_ids(document, 1)?
+        .first()
+        .copied()
+        .ok_or(TextEditError::ObjectSpaceExhausted)?;
+    document.set_object(
+        stream_id,
+        Object::Stream {
+            dictionary: Dictionary::new(),
+            data: content.into_bytes(),
+        },
+    )?;
+    let mut contents = match mode {
+        OcrLayerMode::Searchable => effective.page(page_index)?.contents.clone(),
+        OcrLayerMode::Editable => Vec::new(),
+    };
+    contents.push(stream_id);
+    editor.set_contents(contents);
+    editor.commit(document)?;
+
+    Ok(OcrLayerOutcome {
+        page_index,
+        words: laid_out.len(),
+        mode,
+        font: FontChoice {
+            resource,
+            base_font: FALLBACK_BASE_FONT.to_owned(),
+            embedded: true,
+        },
     })
 }
 
@@ -6371,6 +6644,151 @@ mod tests {
         assert!(matches!(
             restyle_run_text(&mut document, 0, 99_999, &missing),
             Err(TextEditError::RunNotFound { .. })
+        ));
+    }
+
+    #[test]
+    fn ocr_editable_layer_replaces_page_text_with_words() {
+        let mut document = standard_font_document();
+        let words = vec![
+            OcrWordPlacement {
+                text: "Hello".to_owned(),
+                x: 72.0,
+                y: 60.0,
+                width: 60.0,
+                height: 20.0,
+            },
+            OcrWordPlacement {
+                text: "OCR".to_owned(),
+                x: 140.0,
+                y: 60.0,
+                width: 40.0,
+                height: 20.0,
+            },
+            OcrWordPlacement {
+                text: "editing".to_owned(),
+                x: 190.0,
+                y: 60.0,
+                width: 70.0,
+                height: 20.0,
+            },
+        ];
+        let outcome = apply_ocr_text_layer(&mut document, 0, &words, OcrLayerMode::Editable)
+            .expect("editable OCR layer");
+        assert_eq!(outcome.words, 3);
+        assert!(outcome.font.embedded);
+        let saved = document.save().expect("save the OCR layer");
+        let reparse = Document::from_bytes(saved).expect("reparse the OCR layer");
+        let text = reparse.page_text(0).expect("page text");
+        assert!(text.contains("Hello"), "text {text:?}");
+        assert!(text.contains("OCR"), "text {text:?}");
+        assert!(text.contains("editing"), "text {text:?}");
+        assert!(
+            !text.contains("Hello from PDFXI"),
+            "the old page text must be replaced: {text:?}"
+        );
+        let model = text_blocks(&reparse, 0).expect("text model");
+        let runs: usize = model.blocks.iter().map(|block| block.runs.len()).sum();
+        assert_eq!(runs, 3, "one run per recognized word");
+    }
+
+    #[test]
+    fn ocr_editable_layer_orders_words_geometrically() {
+        let mut document = standard_font_document();
+        // OCR lists the taller word first and its computed baseline is higher;
+        // the layer must still emit left-to-right on the shared line.
+        let words = vec![
+            OcrWordPlacement {
+                text: "OCR".to_owned(),
+                x: 140.0,
+                y: 56.0,
+                width: 40.0,
+                height: 24.0,
+            },
+            OcrWordPlacement {
+                text: "Hello".to_owned(),
+                x: 72.0,
+                y: 60.0,
+                width: 60.0,
+                height: 20.0,
+            },
+        ];
+        apply_ocr_text_layer(&mut document, 0, &words, OcrLayerMode::Editable)
+            .expect("editable OCR layer");
+        let saved = document.save().expect("save the OCR layer");
+        let reparse = Document::from_bytes(saved).expect("reparse the OCR layer");
+        let text = reparse.page_text(0).expect("page text");
+        let hello = text.find("Hello").expect("Hello in text");
+        let ocr = text.find("OCR").expect("OCR in text");
+        assert!(hello < ocr, "reading order is wrong: {text:?}");
+    }
+
+    #[test]
+    fn ocr_searchable_layer_keeps_content_and_adds_invisible_text() {
+        let mut document = standard_font_document();
+        let words = vec![OcrWordPlacement {
+            text: "Searchable".to_owned(),
+            x: 72.0,
+            y: 60.0,
+            width: 90.0,
+            height: 20.0,
+        }];
+        let outcome = apply_ocr_text_layer(&mut document, 0, &words, OcrLayerMode::Searchable)
+            .expect("searchable OCR layer");
+        assert_eq!(outcome.mode, OcrLayerMode::Searchable);
+        let saved = document.save().expect("save the OCR layer");
+        let reparse = Document::from_bytes(saved).expect("reparse the OCR layer");
+        let text = reparse.page_text(0).expect("page text");
+        assert!(
+            text.contains("Hello from PDFXI"),
+            "the original content remains: {text:?}"
+        );
+        assert!(text.contains("Searchable"), "OCR text added: {text:?}");
+        let content = reparse.page_content(0).expect("page content");
+        assert!(
+            String::from_utf8_lossy(&content).contains("3 Tr"),
+            "the layer must be invisible"
+        );
+    }
+
+    #[test]
+    fn ocr_layer_rejects_bad_boxes_and_bounds() {
+        let mut document = standard_font_document();
+        let base = OcrWordPlacement {
+            text: "x".to_owned(),
+            x: 10.0,
+            y: 10.0,
+            width: 5.0,
+            height: 5.0,
+        };
+        let mut bad = base.clone();
+        bad.width = f32::NAN;
+        assert!(matches!(
+            apply_ocr_text_layer(&mut document, 0, &[bad], OcrLayerMode::Editable),
+            Err(TextEditError::InvalidRect(_))
+        ));
+        assert!(matches!(
+            apply_ocr_text_layer(&mut document, 0, &[], OcrLayerMode::Editable),
+            Err(TextEditError::EmptyText)
+        ));
+        let long = OcrWordPlacement {
+            text: "x".repeat(MAX_OCR_WORD_CHARACTERS + 1),
+            ..base.clone()
+        };
+        assert!(matches!(
+            apply_ocr_text_layer(&mut document, 0, &[long], OcrLayerMode::Editable),
+            Err(TextEditError::InvalidRect(_))
+        ));
+        let off_page = OcrWordPlacement {
+            text: "off".to_owned(),
+            x: 1000.0,
+            y: 1000.0,
+            width: 10.0,
+            height: 10.0,
+        };
+        assert!(matches!(
+            apply_ocr_text_layer(&mut document, 0, &[off_page], OcrLayerMode::Editable),
+            Err(TextEditError::EmptyText)
         ));
     }
 

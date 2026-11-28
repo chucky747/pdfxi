@@ -103,11 +103,12 @@ pub use compare::{
     TextPage, compare_documents,
 };
 pub use content_edit::{
-    FALLBACK_BASE_FONT, FontChoice, ImageFormat, ImagePlacement, ObjectEditError, ObjectKind,
-    ObjectReplaceOutcome, ObjectReplacement, PageObject, PageTextModel, ReplaceOutcome,
-    RunStyleOverride, TextAlign, TextBlock, TextEditError, TextLine, TextPlacement, TextRun,
-    add_image, add_text_box, delete_object, list_objects, move_object, replace_object,
-    replace_run_text, resize_object, restyle_run_text, text_blocks,
+    FALLBACK_BASE_FONT, FontChoice, ImageFormat, ImagePlacement, MAX_OCR_CHARACTERS,
+    MAX_OCR_WORD_CHARACTERS, MAX_OCR_WORDS, ObjectEditError, ObjectKind, ObjectReplaceOutcome,
+    ObjectReplacement, OcrLayerMode, OcrLayerOutcome, OcrWordPlacement, PageObject, PageTextModel,
+    ReplaceOutcome, RunStyleOverride, TextAlign, TextBlock, TextEditError, TextLine, TextPlacement,
+    TextRun, add_image, add_text_box, apply_ocr_text_layer, delete_object, list_objects,
+    move_object, replace_object, replace_run_text, resize_object, restyle_run_text, text_blocks,
 };
 pub use document_annotations::{
     ARROW_HEAD_LENGTH, AnnotationEditError, AnnotationRef, AnnotationState, AnnotationSubtype,

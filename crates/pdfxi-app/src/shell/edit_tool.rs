@@ -124,6 +124,10 @@ pub(crate) struct EditToolState {
     drag_current: Point,
     /// Last toolbar window rectangle, used to ignore clicks on the card itself.
     window_rect: Option<egui::Rect>,
+    /// Whether the Recognize text options are expanded.
+    ocr_panel: bool,
+    /// Last OCR result or progress message.
+    ocr_status: Option<String>,
 }
 
 impl Default for EditToolState {
@@ -142,6 +146,8 @@ impl Default for EditToolState {
             drag_start: Point::new(0.0, 0.0),
             drag_current: Point::new(0.0, 0.0),
             window_rect: None,
+            ocr_panel: false,
+            ocr_status: None,
         }
     }
 }
@@ -665,6 +671,9 @@ impl PdfxiApp {
         let mut add_text = false;
         let mut add_image_file = false;
         let mut apply_text = false;
+        let mut toggle_ocr = false;
+        let mut ocr_searchable = false;
+        let mut ocr_editable = false;
 
         let response = egui::Window::new("Edit PDF")
             .open(&mut open)
@@ -716,6 +725,34 @@ impl PdfxiApp {
                     }
                 });
                 ui.horizontal(|ui| {
+                    if ui.button("Recognize text").clicked() {
+                        toggle_ocr = true;
+                    }
+                });
+                if self.edit.ocr_panel {
+                    ui.separator();
+                    ui.label(
+                        egui::RichText::new(
+                            "OCR runs the Windows engine on the selected page at 300 DPI. \
+                             Searchable keeps the scan and adds invisible text; editable replaces \
+                             the scan with real text you can change.",
+                        )
+                        .size(10.0)
+                        .weak(),
+                    );
+                    ui.horizontal(|ui| {
+                        if ui.button("Add searchable text").clicked() {
+                            ocr_searchable = true;
+                        }
+                        if ui.button("Make page editable").clicked() {
+                            ocr_editable = true;
+                        }
+                    });
+                    if let Some(status) = &self.edit.ocr_status {
+                        ui.label(status);
+                    }
+                }
+                ui.horizontal(|ui| {
                     ui.label("Text");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.edit.draft_text)
@@ -758,6 +795,22 @@ impl PdfxiApp {
         if add_image_file {
             self.choose_image_file();
         }
+        if toggle_ocr {
+            self.edit.ocr_panel = !self.edit.ocr_panel;
+            self.edit.ocr_status = None;
+        }
+        if ocr_searchable {
+            match self.run_ocr(super::ocr::OcrMode::Searchable) {
+                Ok(status) => self.edit.ocr_status = Some(status),
+                Err(error) => self.edit.error = Some(error),
+            }
+        }
+        if ocr_editable {
+            match self.run_ocr(super::ocr::OcrMode::Editable) {
+                Ok(status) => self.edit.ocr_status = Some(status),
+                Err(error) => self.edit.error = Some(error),
+            }
+        }
         if apply_text && let Err(error) = self.apply_edit_text() {
             self.edit.error = Some(error);
         }
@@ -786,6 +839,29 @@ impl PdfxiApp {
             return Err("The document permissions do not allow changes".to_owned());
         }
         Ok((id, session.document().clone()))
+    }
+
+    /// OCR the selected page and apply one text layer.
+    fn run_ocr(&mut self, mode: super::ocr::OcrMode) -> Result<String, String> {
+        let (id, document) = self.active_edit_target()?;
+        let page = self
+            .edit
+            .selection
+            .as_ref()
+            .map(|selection| selection.page)
+            .or_else(|| self.state.active_tab().map(|tab| tab.current_page()))
+            .unwrap_or(0);
+        let recognized = super::ocr::recognize_document_page(&document, page)?;
+        let mut candidate = document;
+        let words = super::ocr::apply_words(&mut candidate, page, &recognized, mode)?;
+        self.commit_edit(id, candidate)?;
+        self.edit.selection = None;
+        self.refresh_selection();
+        Ok(format!(
+            "{words} words on page {}: {}",
+            page + 1,
+            mode.label()
+        ))
     }
 
     /// The active document, read-only, for hit testing.

@@ -67,6 +67,7 @@ rfd = { version = "0.15", optional = true }
 # Persisted settings and the launch-flag parser; both are already in the
 # workspace lockfile (MIT OR Apache-2.0).
 serde.workspace = true
+serde_json.workspace = true
 toml.workspace = true
 eframe = { version = "0.33", optional = true }
 egui = { version = "0.33", optional = true }

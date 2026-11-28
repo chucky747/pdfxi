@@ -31,6 +31,25 @@ route reach the same state.
 | Change words | Select text, choose **Edit text** (or double-click), edit the text, then **Apply text** | The block is reflowed at its width; the original font is reused when it can encode the new words |
 | Add text | Type text, then place | New text box at a clamped 220x28 pt box |
 | Add image | Add image, pick PNG/JPEG, then click to place | Image at a 120x120 pt box |
+| Recognize text | Select the scanned page, choose **Recognize text**, then **Add searchable text** or **Make page editable** | OCR runs on the page at 300 DPI; searchable adds invisible text over the scan, editable replaces the scan with real text |
+
+## Recognize text (OCR)
+
+A scanned page is a single image, so **Edit text** cannot target individual
+words. Select the page and choose **Recognize text** to run the Windows OCR
+engine on it. Two outcomes are offered:
+
+- **Add searchable text** keeps the scan and appends an invisible text layer at
+  each recognized word. Find, search and copy work; the page still looks like
+  the scan and Edit PDF still selects the image.
+- **Make page editable** replaces the page content with real text at the
+  recognized positions and removes the image from the page. The words become
+  ordinary text blocks: click one, choose **Edit text**, and change it. The
+  bundled Courier Prime face is embedded, so the result is editable but is not
+  a pixel-perfect recreation of the scan.
+
+Both actions cover the selected page, or the current page when nothing is
+selected, and are one undoable edit. Save to keep the result.
 
 ## How changes are written
 
@@ -54,6 +73,10 @@ Save to write the edits to disk ([Open, save, and print](../open-save-print.md))
 - Object ids are positional; deleting a block renumbers later blocks, so the
   selection is cleared after a delete.
 - Image replacement in place is not offered: delete the old image, then add one.
+- OCR uses the Windows.Media.Ocr engine through PowerShell. It covers one page
+  per action, has no deskew or rotation detection, and follows the Windows OCR
+  language profile. Editable mode substitutes the bundled font and approximates
+  the original glyph positions; decorative or multi-column layouts may reflow.
 
 [Evidence: T-0264](../../../evidence/ui/T-0264.md), [T-0388](../../../evidence/app/T-0388.md) ·
 [Desktop viewer](../gui.md) · [Security](../security.md)
