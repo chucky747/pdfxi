@@ -1,0 +1,22 @@
+{
+  "id": "T-0392",
+  "lane": "integrator",
+  "title": "Ship 0.1.7 with viewer OCR and editable reconstruction",
+  "priority": "P0",
+  "status": "verified",
+  "depends_on": ["T-0391"],
+  "owns": [
+    "Cargo.toml",
+    "Cargo.lock",
+    "README.md",
+    "docs/releases/0.1.7.md",
+    "docs/book/src/releases/0.1.7.md",
+    "docs/book/src/SUMMARY.md",
+    "docs/book/src/install.md",
+    "docs/evidence/release/T-0392.md",
+    "orchestration/tasks/T-0392.json"
+  ],
+  "acceptance": "version 0.1.7 builds; the setup and binaries are signed and verify; the setup installs per-user and leaves a desktop shortcut; the installed viewer's Recognize text action makes a scanned page editable, verified with posted window messages and UI Automation; goal-verify --all is green at the release commit; evidence records hashes, signatures, shortcut and the OCR probe.",
+  "notes": "Release task for T-0391. Windows OCR only in the viewer; local self-signed signing remains.",
+  "evidence": "docs/evidence/release/T-0392.md"
+}

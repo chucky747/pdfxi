@@ -1,6 +1,6 @@
 # Installing PDFXI
 
-PDFXI `0.1.6` is a Windows x64 build. Two delivery forms exist: a per-user
+PDFXI `0.1.7` is a Windows x64 build. Two delivery forms exist: a per-user
 Inno Setup installer and a portable zip. Both are signed with a local
 self-signed certificate; read [Signing and trust](#signing-and-trust) before you
 run one.
@@ -11,7 +11,7 @@ The installer is built by `scripts/package.ps1` when Inno Setup 6's `ISCC.exe`
 is available. The output is:
 
 ```text
-target/package/pdfxi-setup-0.1.6-windows-x86_64.exe
+target/package/pdfxi-setup-0.1.7-windows-x86_64.exe
 ```
 
 It installs **for the current user only** (`PrivilegesRequired=lowest`): no
@@ -55,7 +55,7 @@ delete `%APPDATA%\PDFXI` as well.
 The portable archive is:
 
 ```text
-target/package/pdfxi-portable-0.1.6-windows-x86_64.zip
+target/package/pdfxi-portable-0.1.7-windows-x86_64.zip
 ```
 
 It contains the viewer, the CLI, the pinned `pdfium.dll` with its licences, the
@@ -178,9 +178,9 @@ cargo xtask docs            # documentation page presence check
 cache, the workspace root, the current directory, and `Path`, and fails with a
 message pointing at `scripts/fetch-pdfium.ps1` when none is present.
 
-`cargo xtask goal-verify --all` is green in `0.1.6`: every ADR 0009 row is
+`cargo xtask goal-verify --all` is green in `0.1.7`: every ADR 0009 row is
 `verified` or terminal, and PLAT-002 stays `deferred` because the project is
 Windows-only. `cargo xtask features verify` reports 146 rows, 142 `verified`
 (58 `gui`, 84 `cli`), 0 `library`, 1 `model`, 1 `deferred` and 3 `replaced`. See
-the [feature matrix](../../FEATURES.md), [release notes](../../releases/0.1.6.md)
+the [feature matrix](../../FEATURES.md), [release notes](../../releases/0.1.7.md)
 and ADR 0009.
