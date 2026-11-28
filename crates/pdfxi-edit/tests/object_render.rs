@@ -317,7 +317,7 @@ fn deleted_text_and_image_leave_no_content() {
 }
 
 #[test]
-fn resized_text_and_image_render_at_scaled_bounds() {
+fn resized_text_reflows_and_image_renders_at_new_bounds() {
     let mut document = Document::from_bytes(fixture_bytes()).expect("parse fixture");
     add_text_box(
         &mut document,
@@ -380,24 +380,18 @@ fn resized_text_and_image_render_at_scaled_bounds() {
         text_before, text_after
     );
     assert!(
-        (width_ratio - 1.5).abs() < 0.12,
-        "text ink width ratio was {width_ratio:.3}, expected about 1.5"
+        (height_ratio - 1.0).abs() < 0.15,
+        "the text font must not scale, height ratio {height_ratio:.3}"
     );
     assert!(
-        (height_ratio - 1.5).abs() < 0.15,
-        "text ink height ratio was {height_ratio:.3}, expected about 1.5"
+        (0.9..1.6).contains(&width_ratio),
+        "reflowed ink width ratio was {width_ratio:.3}"
     );
     assert!(
         (text_after.x0() - text_before.x0()).abs() < 2.0,
         "the resized text must keep its left edge, got {} vs {}",
         text_after.x0(),
         text_before.x0()
-    );
-    assert!(
-        (text_after.y0() - text_before.y0()).abs() < 2.5,
-        "the resized text must keep its bottom edge, got {} vs {}",
-        text_after.y0(),
-        text_before.y0()
     );
 
     assert_eq!(

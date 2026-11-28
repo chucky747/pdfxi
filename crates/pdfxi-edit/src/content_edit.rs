@@ -1564,7 +1564,8 @@ pub fn replace_object(
     let effective = effective_document(document)?;
     match (parsed, replacement) {
         (ParsedObjectId::Text(block_index), ObjectReplacement::Text(text)) => {
-            let outcome = replace_text_block(document, &effective, page_index, block_index, text)?;
+            let outcome =
+                replace_text_block(document, &effective, page_index, block_index, text, None)?;
             Ok(ObjectReplaceOutcome {
                 page_index,
                 id: id.to_owned(),
@@ -1595,6 +1596,50 @@ pub fn replace_object(
         }
         _ => Err(ObjectEditError::ReplacementKindMismatch),
     }
+}
+
+/// Replace a whole text block and extend the line toward the page's right edge.
+///
+/// Added words stay on the same line instead of wrapping at the block's old
+/// width. If the replacement is longer than the remaining page width, the
+/// reflow wraps at the page edge. Use [`resize_object`] to choose a narrower
+/// width deliberately.
+///
+/// # Errors
+///
+/// Returns [`ObjectEditError::ObjectNotFound`] for an unknown block,
+/// [`ObjectEditError::Text`] for empty text or a reflow/font failure, and the
+/// core errors of the write path.
+pub fn replace_text_block_inline(
+    document: &mut Document,
+    page_index: usize,
+    block_index: usize,
+    text: &str,
+) -> Result<ReplaceOutcome, ObjectEditError> {
+    if text.trim().is_empty() {
+        return Err(TextEditError::EmptyText.into());
+    }
+    let effective = effective_document(document)?;
+    let page = effective.page(page_index)?;
+    let model = text_blocks(&effective, page_index)?;
+    let block = model
+        .blocks
+        .iter()
+        .find(|block| block.index == block_index)
+        .ok_or_else(|| ObjectEditError::ObjectNotFound {
+            page: page_index,
+            id: text_object_id(block_index),
+        })?;
+    let available = page.media_box.right - f64::from(block.rect.x0());
+    let target_width = available.max(f64::from(block.rect.width())).max(4.0);
+    replace_text_block(
+        document,
+        &effective,
+        page_index,
+        block_index,
+        text,
+        Some(target_width),
+    )
 }
 
 /// Delete one existing text block or image XObject.
@@ -1783,34 +1828,6 @@ fn validate_scale(sx: f64, sy: f64) -> Result<(), ObjectEditError> {
     Ok(())
 }
 
-/// Scale `rect` about `(origin_x, origin_y)` in default user space.
-fn scale_rect_about(
-    rect: Rect,
-    origin_x: f64,
-    origin_y: f64,
-    sx: f64,
-    sy: f64,
-) -> Result<Rect, ObjectEditError> {
-    let coordinates = [
-        origin_x,
-        origin_y,
-        origin_x + (f64::from(rect.x1()) - origin_x) * sx,
-        origin_y + (f64::from(rect.y1()) - origin_y) * sy,
-    ];
-    if coordinates
-        .iter()
-        .any(|value| !value.is_finite() || value.abs() > MAX_COORDINATE)
-    {
-        return Err(ObjectEditError::CoordinateOutOfRange);
-    }
-    Ok(Rect::saturating(
-        coordinates[0] as f32,
-        coordinates[1] as f32,
-        coordinates[2] as f32,
-        coordinates[3] as f32,
-    ))
-}
-
 /// Rewrite one page's content into a new unfiltered stream.
 fn rewrite_page_content(
     document: &mut Document,
@@ -1867,7 +1884,7 @@ fn move_text_block(
     rewrite_page_content(document, effective, page_index, rewritten)
 }
 
-/// Resize a text block about its rectangle origin.
+/// Resize a text block by changing its wrap width and reflowing its text.
 fn resize_text_block(
     document: &mut Document,
     effective: &Document,
@@ -1877,6 +1894,7 @@ fn resize_text_block(
     sx: f64,
     sy: f64,
 ) -> Result<(), ObjectEditError> {
+    let _ = sy; // Text boxes reflow; a vertical drag does not scale glyphs.
     let model = text_blocks(effective, page_index)?;
     let block = model
         .blocks
@@ -1886,19 +1904,35 @@ fn resize_text_block(
             page: page_index,
             id: text_object_id(block_index),
         })?;
-    let origin_x = f64::from(block.rect.x0());
-    let origin_y = f64::from(block.rect.y0());
-    let scaled = scale_rect_about(block.rect, origin_x, origin_y, sx, sy)?;
-    if !rect_on_page(media_box, scaled) {
+    let available = f64::from(media_box.x1()) - f64::from(block.rect.x0());
+    let target_width = (f64::from(block.rect.width()) * sx).min(available).max(4.0);
+    if !target_width.is_finite() || available < 4.0 {
         return Err(ObjectEditError::ResizeOutOfBounds { page: page_index });
     }
-
-    let content = effective.page_content(page_index)?;
-    let fonts = load_fonts(effective, &effective.page(page_index)?)?;
-    let text_objects = scan_text_objects(&content, &fonts, &model)?;
-    let edits = plan_text_resize(&text_objects, block_index, (origin_x, origin_y), sx, sy)?;
-    let rewritten = apply_edits(&content, edits)?;
-    rewrite_page_content(document, effective, page_index, rewritten)
+    let paragraph = block
+        .lines
+        .iter()
+        .map(|line| {
+            line.run_indices
+                .iter()
+                .filter_map(|index| block.run(*index))
+                .map(|run| run.text.as_str())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    if paragraph.trim().is_empty() {
+        return Err(TextEditError::EmptyText.into());
+    }
+    replace_text_block(
+        document,
+        effective,
+        page_index,
+        block_index,
+        &paragraph,
+        Some(target_width),
+    )?;
+    Ok(())
 }
 
 /// Move one image usage by wrapping that `Do` in a translated graphics state.
@@ -2181,6 +2215,7 @@ fn replace_text_block(
     page_index: usize,
     block_index: usize,
     text: &str,
+    target_width: Option<f64>,
 ) -> Result<ReplaceOutcome, ObjectEditError> {
     if text.trim().is_empty() {
         return Err(TextEditError::EmptyText.into());
@@ -2207,7 +2242,9 @@ fn replace_text_block(
     let anchor = block.runs.first().ok_or_else(|| {
         ObjectEditError::UnsupportedContent("the text block has no runs to rebuild".to_owned())
     })?;
-    let target_width = f64::from(block.width.max(1.0));
+    let target_width = target_width
+        .unwrap_or_else(|| f64::from(block.width.max(1.0)))
+        .max(1.0);
     Ok(rebuild_block(
         document,
         effective,
@@ -2545,13 +2582,6 @@ struct PlacementInfo {
 }
 
 /// One `Tf` operator inside a text object.
-struct FontSizeInfo {
-    start: usize,
-    end: usize,
-    resource: String,
-    size: f64,
-}
-
 /// One text object (`BT` ... `ET`) with its placement and ownership facts.
 struct TextObjectInfo {
     bt_start: usize,
@@ -2559,7 +2589,6 @@ struct TextObjectInfo {
     first_show: Option<usize>,
     first_show_ctm: Matrix,
     placements: Vec<PlacementInfo>,
-    font_sizes: Vec<FontSizeInfo>,
     owners: BTreeSet<usize>,
 }
 
@@ -2610,7 +2639,6 @@ fn scan_text_objects(
                     first_show: None,
                     first_show_ctm: state.ctm,
                     placements: Vec::new(),
-                    font_sizes: Vec::new(),
                     owners: BTreeSet::new(),
                 });
             }
@@ -2620,17 +2648,6 @@ fn scan_text_objects(
                 }
                 if let Some(size) = operator.operands.get(1).and_then(Operand::as_number) {
                     state.font_size = size;
-                }
-                if let Some(object) = current.as_mut()
-                    && let Some(Operand::Name(resource)) = operator.operands.first()
-                    && let Some(size) = operator.operands.get(1).and_then(Operand::as_number)
-                {
-                    object.font_sizes.push(FontSizeInfo {
-                        start: operator.start,
-                        end: operator.end,
-                        resource: resource.clone(),
-                        size,
-                    });
                 }
             }
             "Tm" => {
@@ -2827,121 +2844,6 @@ fn plan_text_move(
     Ok(edits)
 }
 
-/// Build the placement and font-size edits that resize a text block.
-///
-/// The block origin is `(origin_x, origin_y)` in default user space. Text is
-/// kept extractable: `Tf` sizes scale by `sy`, the `Tm` horizontal term is
-/// corrected by `sx / sy`, `Tm` translations are mapped about the origin, and
-/// relative line moves scale by `sy`.
-fn plan_text_resize(
-    objects: &[TextObjectInfo],
-    block_index: usize,
-    origin: (f64, f64),
-    sx: f64,
-    sy: f64,
-) -> Result<Vec<ByteEdit>, ObjectEditError> {
-    let targets: Vec<&TextObjectInfo> = objects
-        .iter()
-        .filter(|object| object.owners.contains(&block_index))
-        .collect();
-    if targets.is_empty() {
-        return Err(ObjectEditError::UnsupportedContent(
-            "the text block has no locatable text object".to_owned(),
-        ));
-    }
-    for object in &targets {
-        if object.owners.len() > 1 || object.owners.contains(&usize::MAX) {
-            return Err(ObjectEditError::SharedTextObject { block_index });
-        }
-    }
-
-    let (origin_x, origin_y) = origin;
-    let horizontal_ratio = sx / sy;
-    let mut edits = Vec::new();
-    for object in targets {
-        let has_tm = object
-            .placements
-            .iter()
-            .any(|placement| placement.kind == PlacementKind::Tm);
-        if !has_tm {
-            return Err(ObjectEditError::UnsupportedContent(
-                "a text object positioned without Tm cannot be resized safely".to_owned(),
-            ));
-        }
-        if object.font_sizes.is_empty() {
-            return Err(ObjectEditError::UnsupportedContent(
-                "a text object without Tf cannot be resized safely".to_owned(),
-            ));
-        }
-        for placement in &object.placements {
-            if !linear_identity(placement.ctm) {
-                return Err(ObjectEditError::UnsupportedContent(
-                    "a text block under a scaled or rotated content transform cannot be resized safely"
-                        .to_owned(),
-                ));
-            }
-            let values = placement.values;
-            let ctm_x = placement.ctm.0[4];
-            let ctm_y = placement.ctm.0[5];
-            match placement.kind {
-                PlacementKind::Tm => {
-                    let (a, b, c, d) = (values[0], values[1], values[2], values[3]);
-                    if b.abs() > 1e-6 || c.abs() > 1e-6 {
-                        return Err(ObjectEditError::UnsupportedContent(
-                            "rotated or skewed text cannot be resized safely".to_owned(),
-                        ));
-                    }
-                    let scaled_a = a * horizontal_ratio;
-                    let translated_x =
-                        origin_x + (a * ctm_x + values[4] - origin_x) * sx - scaled_a * ctm_x;
-                    let translated_y =
-                        origin_y + (d * ctm_y + values[5] - origin_y) * sy - d * ctm_y;
-                    edits.push(ByteEdit {
-                        start: placement.start,
-                        end: placement.end,
-                        replacement: format!(
-                            "{} {} {} {} {} {} Tm",
-                            format_number(scaled_a)?,
-                            format_number(b * horizontal_ratio)?,
-                            format_number(c)?,
-                            format_number(d)?,
-                            format_number(translated_x)?,
-                            format_number(translated_y)?,
-                        )
-                        .into_bytes(),
-                    });
-                }
-                PlacementKind::Td | PlacementKind::TdUpper => {
-                    let name = if placement.kind == PlacementKind::TdUpper {
-                        "TD"
-                    } else {
-                        "Td"
-                    };
-                    edits.push(ByteEdit {
-                        start: placement.start,
-                        end: placement.end,
-                        replacement: format!(
-                            "{} {} {}",
-                            format_number(values[0] * sy)?,
-                            format_number(values[1] * sy)?,
-                            name
-                        )
-                        .into_bytes(),
-                    });
-                }
-            }
-        }
-        for font in &object.font_sizes {
-            edits.push(ByteEdit {
-                start: font.start,
-                end: font.end,
-                replacement: format!("/{} {} Tf", font.resource, format_number(font.size * sy)?)
-                    .into_bytes(),
-            });
-        }
-    }
-    Ok(edits)
-}
 fn reference_count(document: &Document, target: ObjectId) -> Result<usize, ObjectEditError> {
     let root = document.root()?;
     let mut counts: BTreeMap<ObjectId, usize> = BTreeMap::new();
@@ -6033,7 +5935,7 @@ mod tests {
     }
 
     #[test]
-    fn resize_text_block_scales_geometry_and_extraction() {
+    fn resize_text_block_reflows_at_the_new_width() {
         let mut document = fixture("microsoft-excel-2019-sample.pdf");
         add_text_box(
             &mut document,
@@ -6053,38 +5955,70 @@ mod tests {
             TextAlign::Left,
         )
         .expect("add kept text");
-        let before = list_objects(&document, 1)
+        let before_object = list_objects(&document, 1)
             .expect("list")
             .into_iter()
             .find(|object| object.text_preview.contains("Resize this paragraph"))
             .expect("text block to resize");
+        let before_index = before_object
+            .id
+            .strip_prefix("text:")
+            .expect("text id")
+            .parse::<usize>()
+            .expect("block index");
+        let before_model =
+            text_blocks(&effective_document(&document).expect("effective"), 1).expect("model");
+        let before_block = before_model
+            .blocks
+            .iter()
+            .find(|block| block.index == before_index)
+            .expect("text block to resize");
+        let before_width = before_block.width;
+        let before_lines = before_block.lines.len();
+        let before_font = before_block.runs[0].font_size;
+        let before_id = text_object_id(before_block.index);
         let kept_before = list_objects(&document, 1)
             .expect("list")
             .into_iter()
             .find(|object| object.text_preview.contains("Keep me untouched"))
             .expect("kept block");
 
-        resize_object(&mut document, 1, &before.id, 1.5, 2.0).expect("resize text");
+        resize_object(&mut document, 1, &before_id, 1.5, 2.0).expect("resize text");
 
-        let after = list_objects(&document, 1)
+        let after_object = list_objects(&document, 1)
             .expect("list after resize")
             .into_iter()
             .find(|object| object.text_preview.contains("Resize this paragraph"))
             .expect("resized block");
+        let after_index = after_object
+            .id
+            .strip_prefix("text:")
+            .expect("text id")
+            .parse::<usize>()
+            .expect("block index");
+        let after_model = text_blocks(&effective_document(&document).expect("effective"), 1)
+            .expect("model after resize");
+        let after_block = after_model
+            .blocks
+            .iter()
+            .find(|block| block.index == after_index)
+            .expect("resized block");
         assert!(
-            (after.rect.width() - before.rect.width() * 1.5).abs() < 1.0,
-            "width was {} expected {}",
-            after.rect.width(),
-            before.rect.width() * 1.5
+            (after_block.runs[0].font_size - before_font).abs() < 0.01,
+            "font size changed from {before_font} to {}",
+            after_block.runs[0].font_size
         );
         assert!(
-            (after.rect.height() - before.rect.height() * 2.0).abs() < 2.0,
-            "height was {} expected {}",
-            after.rect.height(),
-            before.rect.height() * 2.0
+            after_block.width >= before_width - 0.5,
+            "width shrank from {before_width} to {}",
+            after_block.width
         );
-        assert!((after.rect.x0() - before.rect.x0()).abs() < 0.5);
-        assert!((after.rect.y0() - before.rect.y0()).abs() < 0.5);
+        assert!(
+            after_block.lines.len() <= before_lines,
+            "wider should not add lines: {} -> {}",
+            before_lines,
+            after_block.lines.len()
+        );
         let kept_after = list_objects(&document, 1)
             .expect("list after resize")
             .into_iter()
@@ -6413,7 +6347,12 @@ mod tests {
             .find(|object| object.text_preview.contains("Round B undo"))
             .expect("resized block")
             .rect;
-        assert!((resized.width() - before.width() * 1.5).abs() < 1.0);
+        assert!(
+            resized.width() >= before.width() - 0.5,
+            "resized width {} is narrower than {}",
+            resized.width(),
+            before.width()
+        );
 
         session.undo().expect("undo resize");
         assert_eq!(session.bytes(), added.as_slice());
@@ -6790,6 +6729,36 @@ mod tests {
             apply_ocr_text_layer(&mut document, 0, &[off_page], OcrLayerMode::Editable),
             Err(TextEditError::EmptyText)
         ));
+    }
+
+    #[test]
+    fn inline_replacement_extends_the_line_instead_of_wrapping() {
+        let mut document = standard_font_document();
+        let model = text_blocks(&document, 0).expect("text model");
+        let block = &model.blocks[0];
+        let before_width = block.width;
+        let outcome = replace_text_block_inline(
+            &mut document,
+            0,
+            block.index,
+            "Hello brave from PDFXI with extra words",
+        )
+        .expect("inline replacement");
+        assert_eq!(outcome.lines, 1, "added words should stay on one line");
+        let saved = document.save().expect("save");
+        let reparse = Document::from_bytes(saved).expect("reparse");
+        let rebuilt = text_blocks(&reparse, 0).expect("rebuilt model");
+        let block = &rebuilt.blocks[0];
+        assert_eq!(block.lines.len(), 1, "one line after the edit");
+        assert!(
+            block.width > before_width,
+            "width {} should grow past {before_width}",
+            block.width
+        );
+        assert!(
+            reparse.page_text(0).expect("text").contains("brave"),
+            "replacement text is extractable"
+        );
     }
 
     fn standard_font_document() -> Document {

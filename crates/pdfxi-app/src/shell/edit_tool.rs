@@ -17,9 +17,9 @@ use std::path::Path;
 use pdfxi_core::Document;
 use pdfxi_edit::content_edit::{
     PageObject, TextAlign, add_image, add_text_box, delete_object, list_objects, move_object,
-    replace_object, resize_object, text_blocks,
+    replace_text_block_inline, resize_object, text_blocks,
 };
-use pdfxi_edit::{ImageFormat, ObjectKind, ObjectReplacement, Point, Rect};
+use pdfxi_edit::{ImageFormat, ObjectKind, Point, Rect};
 use pdfxi_security::Permission;
 
 use crate::ui::{PdfxiApp, active_tab_status, screen_to_canvas};
@@ -449,8 +449,8 @@ impl PdfxiApp {
 
     /// Replace the selected text block with the inline editor's text.
     ///
-    /// The block keeps its width and font rules; [`replace_object`] reflows the
-    /// replacement through the library's paragraph path.
+    /// The block keeps its font rules and extends toward the page edge, so added
+    /// words stay on the line instead of wrapping at the old block width.
     pub(crate) fn apply_edit_text(&mut self) -> Result<(), String> {
         let selection = self
             .edit
@@ -462,14 +462,8 @@ impl PdfxiApp {
             return Err("Type the replacement text first".to_owned());
         }
         let (id, mut candidate) = self.active_edit_target()?;
-        let object_id = object_id_at(&candidate, selection.page, selection.object)?;
-        replace_object(
-            &mut candidate,
-            selection.page,
-            &object_id,
-            ObjectReplacement::Text(&text),
-        )
-        .map_err(|error| error.to_string())?;
+        replace_text_block_inline(&mut candidate, selection.page, selection.object, &text)
+            .map_err(|error| error.to_string())?;
         self.commit_edit(id, candidate)?;
         self.edit.selection = None;
         self.edit.drag = None;
@@ -1289,12 +1283,20 @@ mod tests {
     }
 
     #[test]
-    fn resizing_a_text_block_scales_the_reopened_rect() {
+    fn resizing_a_text_block_reflows_the_reopened_text() {
         let mut app = app_with_fixture();
         let (index, selection) = select_first_text(&mut app);
         let before = selection.rect;
         let width = before[2] - before[0];
         let height = before[3] - before[1];
+        let before_model =
+            text_blocks(&active_document(&app), selection.page).expect("model before resize");
+        let before_block = before_model
+            .blocks
+            .iter()
+            .find(|block| block.index == selection.object)
+            .expect("the selected text block");
+        let before_font = before_block.runs[0].font_size;
 
         app.resize_selection(
             Handle::NorthEast,
@@ -1304,20 +1306,29 @@ mod tests {
         .expect("resize the text block");
 
         let document = save_and_reopen(&mut app, "resize");
-        let objects = list_objects(&document, 0).expect("list after the resize");
-        let resized = objects.get(index).expect("the block survives the resize");
+        let after_model = text_blocks(&document, selection.page).expect("model after resize");
+        let resized = after_model
+            .blocks
+            .iter()
+            .find(|block| block.index == index)
+            .expect("the block survives the resize");
         assert!(
-            (resized.rect.width() - width * 1.2).abs() <= width * 0.03 + 0.5,
-            "width {} did not scale to {}",
-            resized.rect.width(),
-            width * 1.2
+            (resized.runs[0].font_size - before_font).abs() < 0.01,
+            "font size changed from {before_font} to {}",
+            resized.runs[0].font_size
         );
         assert!(
-            (resized.rect.height() - height * 1.2).abs() <= height * 0.03 + 0.5,
-            "height {} did not scale to {}",
-            resized.rect.height(),
-            height * 1.2
+            resized.width >= before_block.width * 0.9,
+            "width was {} for a widened block (before {})",
+            resized.width,
+            before_block.width
         );
+        assert!(
+            !resized.lines.is_empty(),
+            "the resized block has no text lines"
+        );
+        let text = document.page_text(selection.page).expect("page text");
+        assert!(!text.trim().is_empty(), "the page text disappeared");
     }
 
     #[test]
@@ -1377,6 +1388,36 @@ mod tests {
         assert!(
             !text.contains("orchestra"),
             "the old sentence survived in {text:?}"
+        );
+    }
+
+    #[test]
+    fn editing_text_extends_the_line_instead_of_wrapping() {
+        let mut app = app_with_text_hello();
+        let before_model = text_blocks(&active_document(&app), 0).expect("model before edit");
+        let before_width = before_model.blocks[0].width;
+        let object = list_objects(&active_document(&app), 0)
+            .expect("list objects")
+            .into_iter()
+            .next()
+            .expect("one text block");
+        let cx = (object.rect.x0() + object.rect.x1()) * 0.5;
+        let cy = (object.rect.y0() + object.rect.y1()) * 0.5;
+        assert!(app.begin_text_edit_at(0, cx, cy), "open the editor");
+        app.edit.edit_text = "Hello brave from PDFXI with extra words".to_owned();
+        app.apply_edit_text().expect("apply the longer text");
+
+        let document = save_and_reopen(&mut app, "extend-line");
+        let model = text_blocks(&document, 0).expect("reopened model");
+        assert_eq!(
+            model.blocks[0].lines.len(),
+            1,
+            "added words wrapped instead of extending the line"
+        );
+        assert!(
+            model.blocks[0].width > before_width,
+            "width {} did not grow past {before_width}",
+            model.blocks[0].width
         );
     }
 

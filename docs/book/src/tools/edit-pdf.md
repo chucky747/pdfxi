@@ -26,9 +26,9 @@ route reach the same state.
 | Action | How | Effect |
 | --- | --- | --- |
 | Move | Drag the selection | Object moves by the PDF-space delta |
-| Resize | Drag a corner handle | Object scales about its lower-left origin |
+| Resize | Drag a corner handle | Text blocks reflow at the new width with the same font size; images scale about the lower-left origin |
 | Delete | Press Delete | Object removed; selection cleared |
-| Change words | Select text, choose **Edit text** (or double-click), edit the text, then **Apply text** | The block is reflowed at its width; the original font is reused when it can encode the new words |
+| Change words | Select text, choose **Edit text** (or double-click), edit the text, then **Apply text** | The block extends toward the page edge so added words stay on the line; it wraps only at the page edge. The original font is reused when it can encode the new words |
 | Add text | Type text, then place | New text box at a clamped 220x28 pt box |
 | Add image | Add image, pick PNG/JPEG, then click to place | Image at a 120x120 pt box |
 | Recognize text | Select the scanned page, choose **Recognize text**, then **Add searchable text** or **Make page editable** | OCR runs on the page at 300 DPI; searchable adds invisible text over the scan, editable replaces the scan with real text |
@@ -67,8 +67,12 @@ Save to write the edits to disk ([Open, save, and print](../open-save-print.md))
 - Standard-14 fonts without a `/Widths` array use a half-em advance for hit
   testing and reflow; the text stays in its original font, but exact glyph
   advances may differ until the font is embedded.
-- Resize anchors at the lower-left, so dragging a north/west handle grows the
-  object rather than moving the opposite edge.
+- Resizing a text block changes its wrap width and reflows the same words; the
+  font size does not change. A vertical-only drag has no extra effect. Images
+  still scale from their lower-left corner.
+- Edited text extends to the page's right edge. A block in a narrow column can
+  therefore grow past the column; resize it afterwards to restore the column
+  width.
 - No multi-select, grouping, z-order control, snapping, or alignment guides.
 - Object ids are positional; deleting a block renumbers later blocks, so the
   selection is cleared after a delete.
