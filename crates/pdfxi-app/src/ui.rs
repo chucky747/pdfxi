@@ -269,6 +269,40 @@ pub fn canvas_scroll_from_wheel(scroll: CanvasPoint, delta: egui::Vec2) -> Canva
     CanvasPoint::new(scroll.x - delta.x, scroll.y - delta.y)
 }
 
+/// Horizontal padding that centres canvas content narrower than the viewport.
+#[must_use]
+pub fn canvas_pad_x(layout: &CanvasLayout, viewport: CanvasSize) -> f32 {
+    let content_right = layout
+        .pages()
+        .iter()
+        .map(|page| page.rect.x + page.rect.width)
+        .fold(0.0_f32, f32::max);
+    ((viewport.width - content_right) * 0.5).max(0.0)
+}
+
+/// Scroll offsets that keep the canvas point under `pointer` fixed when the
+/// layout scale changes by `scale_factor`.
+///
+/// `pointer` is relative to the canvas origin, and `old_pad`/`new_pad` are the
+/// centring paddings before and after the zoom. Keeping the point under the
+/// cursor is what makes Ctrl+wheel feel like zooming into the page rather than
+/// jumping to its top-left corner.
+#[must_use]
+pub fn zoom_anchored_scroll(
+    scroll: CanvasPoint,
+    pointer: egui::Vec2,
+    old_pad: f32,
+    new_pad: f32,
+    scale_factor: f32,
+) -> CanvasPoint {
+    let canvas_x = scroll.x + pointer.x - old_pad;
+    let canvas_y = scroll.y + pointer.y;
+    CanvasPoint::new(
+        scale_factor * canvas_x - pointer.x + new_pad,
+        scale_factor * canvas_y - pointer.y,
+    )
+}
+
 /// Translate an `egui` key into the toolkit-independent [`ShortcutKey`].
 ///
 /// Returning `None` for keys outside the view-command map lets other widgets
@@ -3415,5 +3449,50 @@ mod tests {
         assert!((up.y - start.y).abs() < 1e-6);
         let right = canvas_scroll_from_wheel(start, egui::vec2(-25.0, 0.0));
         assert!((right.x - 35.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn zoom_keeps_the_canvas_point_under_the_pointer() {
+        let scroll = CanvasPoint::new(100.0, 200.0);
+        let pointer = egui::vec2(150.0, 80.0);
+        let next = zoom_anchored_scroll(scroll, pointer, 0.0, 0.0, 2.0);
+        // The canvas point under the pointer was (250, 280); the scroll
+        // compensates so it stays under the same screen position.
+        assert!((next.x - 350.0).abs() < 1e-3, "x was {}", next.x);
+        assert!((next.y - 480.0).abs() < 1e-3, "y was {}", next.y);
+        assert!(((next.x + pointer.x) - 2.0 * (scroll.x + pointer.x)).abs() < 1e-3);
+        assert!(((next.y + pointer.y) - 2.0 * (scroll.y + pointer.y)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn zoom_out_uses_the_new_centring_padding() {
+        let scroll = CanvasPoint::new(40.0, 60.0);
+        let pointer = egui::vec2(120.0, 90.0);
+        let next = zoom_anchored_scroll(scroll, pointer, 0.0, 30.0, 0.5);
+        assert!((next.x - (0.5 * 160.0 - 120.0 + 30.0)).abs() < 1e-3);
+        assert!((next.y - (0.5 * 150.0 - 90.0)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn canvas_pad_only_centres_content_that_fits() {
+        let wide = CanvasSize::new(1200.0, 900.0);
+        let narrow = CanvasSize::new(400.0, 900.0);
+        let sizes = [PageSize::new(612.0, 792.0)];
+        let fitting = CanvasLayout::standard_rotated(
+            ViewMode::SinglePage,
+            Zoom::custom(0.5),
+            wide,
+            &sizes,
+            Rotation::Deg0,
+        );
+        let filling = CanvasLayout::standard_rotated(
+            ViewMode::SinglePage,
+            Zoom::custom(1.0),
+            narrow,
+            &sizes,
+            Rotation::Deg0,
+        );
+        assert!(canvas_pad_x(&fitting, wide) > 0.0);
+        assert_eq!(canvas_pad_x(&filling, narrow), 0.0);
     }
 }

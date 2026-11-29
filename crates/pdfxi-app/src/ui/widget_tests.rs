@@ -463,3 +463,89 @@ fn signing_dialog_exposes_identity_controls_without_a_document() {
     harness.get_by_label("Certificate signature");
     harness.get_by_label("Choose PFX...");
 }
+
+/// Ctrl+wheel is reported by egui as a zoom delta, not a scroll delta. The
+/// canvas must turn it into a document zoom (centred on the pointer) and keep a
+/// plain wheel scrolling.
+#[test]
+fn ctrl_wheel_zooms_the_canvas_and_plain_wheel_still_scrolls() {
+    let mut app = PdfxiApp::new();
+    app.state.open_tab("zoom.pdf");
+    if let Some(tab) = app.state.active_tab_mut() {
+        tab.set_page_count(1);
+    }
+    app.page_sizes = vec![PageSize::new(612.0, 2000.0)];
+
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1200.0, 900.0))
+        .build_state(
+            |ctx, app| {
+                egui::CentralPanel::default().show(ctx, |ui| app.canvas_content_ui(ui));
+            },
+            app,
+        );
+    harness.run();
+    harness.event(egui::Event::PointerMoved(egui::pos2(600.0, 450.0)));
+    harness.run();
+
+    let before = harness
+        .state()
+        .state()
+        .active_tab()
+        .expect("tab")
+        .zoom()
+        .scale()
+        .expect("custom zoom");
+
+    // A plain wheel scrolls and leaves the document zoom alone.
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: egui::vec2(0.0, -1.0),
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run_steps(20);
+    assert_eq!(
+        harness
+            .state()
+            .state()
+            .active_tab()
+            .expect("tab")
+            .zoom()
+            .scale(),
+        Some(before),
+        "a plain wheel must not change the document zoom"
+    );
+    assert!(
+        harness.state().scroll_y > 0.0,
+        "a plain wheel down must still scroll toward later content"
+    );
+
+    // Ctrl+wheel up zooms the document in.
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: egui::vec2(0.0, 1.0),
+        modifiers: egui::Modifiers::CTRL,
+    });
+    harness.run_steps(40);
+    let zoomed_in = harness
+        .state()
+        .state()
+        .active_tab()
+        .expect("tab")
+        .zoom()
+        .scale()
+        .expect("custom zoom");
+    assert!(
+        zoomed_in > before,
+        "ctrl+wheel up must zoom in: {before} -> {zoomed_in}"
+    );
+    assert!(
+        zoomed_in <= 8.0,
+        "zoom must stay within the supported range, got {zoomed_in}"
+    );
+    assert!(
+        harness.state().status().contains("Zoom:"),
+        "status should report the zoom, got {:?}",
+        harness.state().status()
+    );
+}

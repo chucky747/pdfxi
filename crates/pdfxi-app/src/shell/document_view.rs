@@ -224,7 +224,36 @@ impl PdfxiApp {
                     return;
                 }
                 let viewport = CanvasSize::new(ui.available_width(), ui.available_height());
-                let Some(layout) = layout_for_state(&self.state, viewport, &self.page_sizes) else {
+                let origin = ui.min_rect().left_top();
+                // egui reports Ctrl+wheel and trackpad pinch as a zoom delta and
+                // keeps them out of the scroll delta. Resolve that delta before
+                // the layout is built so the canvas paints the new scale in the
+                // same frame, anchored under the pointer.
+                let (zoom_delta, zoom_pointer) = ui.input(|input| {
+                    (
+                        input.zoom_delta(),
+                        input
+                            .pointer
+                            .hover_pos()
+                            .or_else(|| input.pointer.interact_pos()),
+                    )
+                });
+                let zoomed = if (zoom_delta - 1.0).abs() > 0.001
+                    && zoom_pointer.map_or(self.split.is_none(), |pos| ui.max_rect().contains(pos))
+                {
+                    // egui smooths the zoom over several frames; keep painting
+                    // until the delta settles instead of waiting for the next
+                    // wheel event.
+                    ui.ctx().request_repaint();
+                    layout_for_state(&self.state, viewport, &self.page_sizes).and_then(|old| {
+                        self.zoom_canvas_at(&old, zoom_delta, zoom_pointer, origin, viewport)
+                    })
+                } else {
+                    None
+                };
+                let Some(layout) =
+                    zoomed.or_else(|| layout_for_state(&self.state, viewport, &self.page_sizes))
+                else {
                     ui.vertical_centered(|ui| {
                         ui.add_space(48.0);
                         ui.label(egui::RichText::new(canvas_placeholder(&self.state)).weak());
@@ -242,12 +271,7 @@ impl PdfxiApp {
                 let origin = ui.min_rect().left_top();
                 // Centre a page narrower than the viewport; wider pages keep
                 // normal left-aligned scrolling with no extra offset.
-                let content_right = layout
-                    .pages()
-                    .iter()
-                    .map(|page| page.rect.x + page.rect.width)
-                    .fold(0.0_f32, f32::max);
-                let pad_x = ((viewport.width - content_right) * 0.5).max(0.0);
+                let pad_x = canvas_pad_x(&layout, viewport);
                 let text_tool =
                     !self.edit.active && self.state.active_tool() == Toolset::TextSelection;
                 let (
@@ -479,6 +503,57 @@ impl PdfxiApp {
                     tab.set_scroll_offset(CanvasPoint::new(self.scroll_x, self.scroll_y));
                 }
             });
+    }
+
+    /// Apply an egui zoom delta to the active document zoom around `pointer`.
+    ///
+    /// `layout` is the pre-zoom layout. The rebuilt layout is returned so the
+    /// caller can paint the new scale in the same frame. `pointer` is a screen
+    /// position; the canvas point under it stays put, and the scroll is clamped
+    /// to the new content bounds.
+    fn zoom_canvas_at(
+        &mut self,
+        layout: &CanvasLayout,
+        factor: f32,
+        pointer: Option<egui::Pos2>,
+        origin: egui::Pos2,
+        viewport: CanvasSize,
+    ) -> Option<CanvasLayout> {
+        if !factor.is_finite() || factor <= 0.0 {
+            return None;
+        }
+        let old_scale = layout.scale();
+        if !old_scale.is_finite() || old_scale <= 0.0 {
+            return None;
+        }
+        let target = Zoom::custom(old_scale * factor);
+        if target.scale() == Some(old_scale) {
+            return None;
+        }
+        if self.state.set_zoom(target).is_err() {
+            return None;
+        }
+        let new_layout = layout_for_state(&self.state, viewport, &self.page_sizes)?;
+        let new_scale = new_layout.scale();
+        if !new_scale.is_finite() || new_scale <= 0.0 {
+            return None;
+        }
+        let rel = pointer.map_or(
+            egui::vec2(viewport.width * 0.5, viewport.height * 0.5),
+            |pos| egui::vec2(pos.x - origin.x, pos.y - origin.y),
+        );
+        let scroll = zoom_anchored_scroll(
+            CanvasPoint::new(self.scroll_x, self.scroll_y),
+            rel,
+            canvas_pad_x(layout, viewport),
+            canvas_pad_x(&new_layout, viewport),
+            new_scale / old_scale,
+        );
+        let clamped = new_layout.clamp_scroll(scroll.x, scroll.y);
+        self.scroll_x = clamped.x;
+        self.scroll_y = clamped.y;
+        self.status = format!("Zoom: {target}");
+        Some(new_layout)
     }
 
     /// Map the current text selection into screen rectangles for painting.

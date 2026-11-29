@@ -69,9 +69,10 @@ docs = [
     "crates/pdfxi-app/src/canvas.rs",
     "crates/pdfxi-app/src/raster.rs",
     "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/shell/document_view.rs",
 ]
 domain = "View & Navigate"
-evidence = "CARGO_TARGET_DIR=target/lanes/app; cargo test -p pdfxi-app: 42 passed, 0 failed. cargo test -p pdfxi-app --features ui,pdfium: 58 passed, 0 failed (raster::tests::zoom_and_rotation_changes_invalidate_the_previous_raster and raster::tests::caching_avoids_a_second_render ok). See docs/evidence/M1.md."
+evidence = "cargo test -p pdfxi-app --features ui,pdfium: passed; clippy and fmt clean; installed 0.1.9 probe with posted Ctrl+wheel. See docs/evidence/app/T-0395.md."
 host = "gui"
 id = "VIEW-003"
 notes = """
@@ -81,6 +82,10 @@ sanitize non-finite offsets. T-0028 adds real raster keys at the resolved canvas
 scale: each zoom level has a distinct scale_bits key, so zooming invalidates the
 previous raster and triggers a fresh render, while returning to a previous zoom
 reuses the cached raster. The loupe magnifier is tracked separately as VIEW-018.
+T-0395 consumes egui's zoom delta (Ctrl+wheel and trackpad pinch) in the canvas:
+the document zoom changes by the reported factor, the canvas point under the
+pointer stays put (including the centring padding change), a plain wheel still
+scrolls, and the result is clamped by Zoom and reported in the status line.
 """
 priority = "P0"
 status = "verified"
@@ -92,6 +97,10 @@ tests = [
     "raster::tests::caching_avoids_a_second_render",
     "raster::tests::lru_eviction_removes_the_least_recently_used_entry",
     "raster::tests::zero_limit_disables_caching",
+    "ui::tests::zoom_keeps_the_canvas_point_under_the_pointer",
+    "ui::tests::zoom_out_uses_the_new_centring_padding",
+    "ui::tests::canvas_pad_only_centres_content_that_fits",
+    "ui::widget_tests::ctrl_wheel_zooms_the_canvas_and_plain_wheel_still_scrolls",
 ]
 title = "Zoom pan loupe and fit modes"
 

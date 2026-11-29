@@ -1,0 +1,20 @@
+{
+  "id": "T-0395",
+  "lane": "app",
+  "title": "Zoom the document with Ctrl+wheel around the pointer",
+  "priority": "P0",
+  "status": "verified",
+  "depends_on": ["T-0393"],
+  "owns": [
+    "crates/pdfxi-app/src/shell/document_view.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/ui/widget_tests.rs",
+    "docs/book/src/gui.md",
+    "docs/evidence/app/T-0395.md",
+    "orchestration/feature-updates/T-0395.toml",
+    "orchestration/tasks/T-0395.json"
+  ],
+  "acceptance": "Ctrl+wheel (and trackpad pinch) changes the document zoom on the canvas, anchored at the pointer; a plain wheel still scrolls; the zoom is clamped and reported in the status line; widget and pure tests cover the routing and anchoring; the installed build is checked with posted wheel input.",
+  "notes": "Reported by the user: Ctrl+mouse scroll did not resize the on-screen document.",
+  "evidence": "docs/evidence/app/T-0395.md"
+}

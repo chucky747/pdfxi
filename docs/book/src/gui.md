@@ -60,6 +60,9 @@ is stale. Use <kbd>Ctrl</kbd>+<kbd>N</kbd>, the **Open a PDF** button, or the
 - The command bar and the page pill cover zoom in, zoom out, fit page, fit
   width, actual size, and rotate clockwise. Rotation changes the view only; it
   does not rewrite the file.
+- Hold <kbd>Ctrl</kbd> and turn the wheel (or pinch on a trackpad) to zoom the
+  document around the pointer. A plain wheel still scrolls; the zoom level is
+  clamped to the supported range and shown in the status line.
 
 ## Search
 
