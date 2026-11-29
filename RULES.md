@@ -18,7 +18,8 @@ The source of truth, in order:
 3. `docs/features.toml` and `docs/FEATURES.md` — feature parity matrix.
 4. `docs/ARCHITECTURE.md` — crate boundaries and contracts.
 5. `orchestration/BOARD.md` and `orchestration/tasks/` — live work state.
-6. Your lane file in `.opencode/agents/`.
+6. `docs/bugs/TRACKER.md` — live bug tracker and acceptance record.
+7. Your lane file in `.opencode/agents/`.
 
 If these disagree, stop editing and write an ADR or a blocker. Never guess a
 public interface into existence.
@@ -33,6 +34,8 @@ public interface into existence.
 - Report evidence, not claims. Paste command output, test names, file paths, and
   benchmark numbers.
 - Keep status updates short. The board is the durable state, not the chat.
+- Every new bug must be added to `docs/bugs/TRACKER.md` with a `BUG-NNN` ID
+  before work starts. Do not track defects only in chat or a plan file.
 - **Subagent model restriction.** Dispatch subagents only with
   `opencode-go/hy4-flash-free` or `opencode-go/deepseek-v4.1-flash`. Never
   dispatch a Claude model as a subagent, and never omit the model on a dispatch
@@ -162,6 +165,8 @@ A task is verified only when all of the following are true:
 5. Evidence is pasted into the task record.
 6. The claim is released and the integrator has snapshotted the verified paths.
 7. A memory inbox note exists.
+8. The issue is recorded in `docs/bugs/TRACKER.md` with its current status and
+   evidence. Acceptance is invalid if the tracker entry is missing or stale.
 
 ## 11. Git conventions
 

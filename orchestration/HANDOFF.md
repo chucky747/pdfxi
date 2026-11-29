@@ -1,11 +1,189 @@
-# PDFXI handoff - 2026-11-20
+# PDFXI handoff — 2026-11-29
 
-> The `Current state` section below is the Phase 1 snapshot and is kept for
-> history. The live state is the last checkpoint section (currently
-> `T-0255A checkpoint`): 145 feature rows with 33 `verified`, HEAD moving with
-> each checkpoint.
+> **Start here.** This top section is the live state for a fresh session. The
+> 2026-11-20/21 campaign logs are kept below under
+> [Historical checkpoints](#historical-checkpoints-2026-11-20--2026-11-21) for
+> provenance; do not treat them as current.
+>
+> Durable sources of truth: `docs/GOAL.md`, `docs/PLAN.md`,
+> `docs/features.toml`, `docs/bugs/TRACKER.md`, `orchestration/BOARD.md`, and
+> `orchestration/tasks/*.json`. `RULES.md` now requires a `BUG-NNN` tracker
+> entry before work starts and again at acceptance.
 
-## Current state
+## Live state
+
+- Repository: `https://github.com/chucky747/pdfxi`, branch `main`, no branches,
+  no worktrees. Everything since 0.1.4 is local and **not pushed**.
+- HEAD before this docs-only handoff commit: `53215fe`
+  (`docs(board): record 0.1.9 verification [T-0395 T-0396]`). Check
+  `git log -1 --oneline`; the commit on top of `53215fe` only touches this file,
+  `RULES.md` and `docs/bugs/TRACKER.md`.
+- Worktree: clean after this handoff commit. `docs/bugs/TRACKER.md` and the
+  RULES.md bug-tracker change were introduced in the same commit.
+- Claims: none (`orchestration/claims/` is empty).
+- Features: **146 rows, 142 verified (58 gui, 84 cli)**
+  (`cargo xtask features verify` prints `FEATURES OK`).
+- Gates on the current tree:
+  - `cargo xtask goal-verify --all` was green at the 0.1.9 release commit
+    `eddc8f0`: `GOAL VERIFIED: eddc8f05f4c4b7698f65310515331ea6fa288bf9`.
+    `db78fa9`, `53215fe` and this handoff commit are docs/board only.
+  - `cargo test -p pdfxi-app --features ui,pdfium`: 699 passed, 0 failed
+    (662 in the lib; 5 ignored, including the real OCR test).
+  - `cargo test -p pdfxi-edit`: 429 passed, 0 failed.
+  - clippy `--all-targets --all-features -- -D warnings` and
+    `cargo fmt --all --check`: clean.
+- Installed build: **0.1.9**, upgraded in place per-user at
+  `%LOCALAPPDATA%\Programs\PDFXI` (setup exit 0). Signed with the local
+  self-signed certificate `CN=PDFXI Local Build, O=PDFXI`
+  (thumbprint `95A135FA8A63BFCDBE7AB9E874BA5D743A4783C3`), signature `Valid`.
+  Desktop and Start Menu shortcuts target
+  `%LOCALAPPDATA%\Programs\PDFXI\pdfxi-ui.exe`.
+  - setup `pdfxi-setup-0.1.9-windows-x86_64.exe` sha256
+    `D920085B6E543A431F3E99656C4C80B599C57AE10A6BCC7ACFF66FA2D5EE344F`
+  - portable `pdfxi-portable-0.1.9-windows-x86_64.zip` sha256
+    `A7F7F0D9F6E6A558C6368607C4A52CB66E7E70E9205C55B3854D32B52E2BCBF4`
+  - install, probe and screenshots: `docs/evidence/release/T-0396.md` and
+    `docs/evidence/release/T-0396/`.
+- Bug tracker: `docs/bugs/TRACKER.md`. Open: BUG-001 (Recent tiles), BUG-003
+  (Edit text needs a separate Recognize step), BUG-004 (whole-page image
+  selection on scans), BUG-006 (no top-bar zoom buttons), TASK-002
+  (taste-skill audit/install), TASK-005 (human-like e2e test framework).
+  Recently fixed: BUG-007 (Ctrl+wheel zoom, 0.1.9), BUG-008 (inline edits and
+  reflow resize, 0.1.8).
+
+### Release line
+
+| Version | Checkpoint | Headline |
+| --- | --- | --- |
+| 0.1.6 | `b5ec217` | Wheel-down scrolls forward; visible **Edit text**; ASCII85/ASCIIHex/RunLength streams |
+| 0.1.7 | `52bc720` | Viewer **Recognize text**: searchable layer or editable page |
+| 0.1.8 | `281bcc7` | Inline edits extend the line; text resize reflows at the same font size |
+| 0.1.9 | `eddc8f0` | Ctrl+wheel / trackpad-pinch zoom around the pointer |
+
+Recent code commits: `2af0083`+`c426346` (T-0388), `71e66f3` (T-0390),
+`014e8de` (T-0391), `1beb627` (T-0393), `dcaed00` (T-0395). Evidence/gate
+commits: `5f4bdf0`, `7d9fde2`, `db78fa9`; board commits `8bb7fca`, `53215fe`.
+
+## What the installed 0.1.9 does
+
+- **Navigation:** real page rasters at the current zoom; wheel scrolls toward
+  later content; Ctrl+wheel and trackpad pinch zoom around the pointer
+  (10%-800%, `Zoom: N%`); bottom bar has zoom in/out, fit page, fit width,
+  actual size, rotate, page layout, split view and page controls.
+- **Edit PDF:** select, move, resize and delete text blocks and images; in-place
+  **Edit text** keeps added words on the line and updates the original font;
+  text resize changes the wrap width (images scale); **Add text**; **Recognize
+  text** with **Add searchable text** and **Make page editable**; **Add image**.
+- **Comments, forms, signing:** notes/highlights/replies, AcroForm fill and
+  flatten, FDF/XFDF import/export, PFX signing with a verification readout and
+  an E-signed badge, signature placement, request-signature mail handoff and a
+  local tracker.
+- **Other shipped tools:** Organize Pages (rotate/delete/move/extract/split/add
+  pages/combine), Export (8 targets), Convert to PDF, Protect/redact/sanitize,
+  bookmarks and document properties, notifications and shared-folder review,
+  Find, assistant panel with a bounded fenced document excerpt.
+
+Verified end-to-end on the installed builds this session: wheel direction,
+filter pages, OCR on a scanned page, inline edit + resize, Ctrl+wheel routing.
+
+## Known limits and open work
+
+1. **Ctrl+wheel installed gesture is not directly automatable.** winit's
+   `WM_MOUSEWHEEL` handler calls `update_modifiers`, which reads the physical
+   keyboard; posted key messages do not change it, and OS input injection is
+   forbidden. The routing is covered by
+   `ui::widget_tests::ctrl_wheel_zooms_the_canvas_and_plain_wheel_still_scrolls`;
+   the installed build was checked for plain-wheel scroll and the zoom pipeline
+   (100% -> 150%).
+2. **Edits are block-level, not caret-level.** A block can only be edited as a
+   whole; an edited block extends to the page edge, so in a narrow column it can
+   grow into the next column until resized.
+3. **OCR quality is basic.** Windows OCR at 300 DPI, editable mode rebuilds the
+   page in Courier Prime with approximated positions; no deskew, rotation or
+   language picker. Searchable mode leaves the image, so Edit PDF still selects
+   the image there. The thumbnail can show the old scan until rerender; the
+   bottom status can keep a stale label.
+4. **Setup cannot replace a running viewer.** Inno exits 5 when a viewer holds
+   the files; close it or install the portable package beside it (as done for
+   0.1.8 while 0.1.7 had unsaved work). Never force-close a session with unsaved
+   work.
+5. **CLI has no PDFium.** The packaged `pdfxi.exe` is built without the
+   `pdfium` feature, so CLI `render` fails; viewer rendering uses its own
+   PDFium. CLI `create ocr` accepts JPEG but rejects RGBA PNG.
+6. **Signing proves integrity only.** No trust anchor/store, timestamps, CRL or
+   OCSP (T-0267 territory); the badge means the digest matches and the signed
+   range covers the file, not that the identity is trusted.
+7. **Redaction limits:** vector paths under a mark are not removed; the
+   independent verifier scans UTF-8/UTF-16LE text only.
+8. **Open tracker items** are the next user-facing queue: BUG-001, BUG-003,
+   BUG-004, BUG-006, TASK-002, TASK-005. BUG-003 and BUG-004 overlap: make Edit
+   text auto-run OCR on an image-only page and prefer recognized text runs in
+   text-edit hit-testing.
+9. **Releases 0.1.4-0.1.9 are untagged local checkpoints.** Tag only after a
+   clean `goal-verify --all` and the project's release policy allows it.
+
+## Fresh-session checklist
+
+Run from the repository root on Windows/PowerShell:
+
+```powershell
+git status --short                     # must be empty before gating
+. .\scripts\env.ps1 -Lane integration  # per-lane CARGO_TARGET_DIR
+$env:TEMP = (Resolve-Path .\target\tmp).Path; $env:TMP = $env:TEMP
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test -p pdfxi-app --features ui,pdfium
+cargo xtask features verify
+cargo xtask goal-verify --all
+```
+
+Before starting a reported defect: add it to `docs/bugs/TRACKER.md` with the
+next `BUG-NNN`, then `cargo xtask claim <task> --lane <lane>`. At acceptance,
+update the tracker entry with tests, evidence paths and the installed-build
+result. A stale or missing tracker entry invalidates acceptance (RULES §2 and
+§10).
+
+For UI probes, the posted-message harness lives at
+`target\tmp\ui-fix\harness.ps1` (not committed; recreate from
+`docs/evidence/app/T-0393.md` and the T-0394/T-0396 evidence if missing).
+Two rules learned this session:
+
+- Post mouse-down and mouse-up in **separate frames** (a same-frame pair leaves
+  egui's drag state open and buttons never click).
+- Keep the test window **under the real cursor**; otherwise winit emits
+  `WM_MOUSELEAVE` after each synthetic move and egui drops the release.
+- Use UIA `Invoke` for buttons, and read values through `ValuePattern`.
+- Never inject OS-level mouse or keyboard input, and never close a user session
+  with unsaved changes.
+
+## Packaging and install
+
+```powershell
+. .\scripts\env.ps1 -Lane integration
+$env:TEMP = (Resolve-Path .\target\tmp).Path; $env:TMP = $env:TEMP
+cargo build --workspace --release
+cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium
+$env:PDFXI_SIGN_THUMBPRINT = '95A135FA8A63BFCDBE7AB9E874BA5D743A4783C3'
+.\scripts\package.ps1 -SkipBuild
+# install (close any running viewer first):
+.\target\package\pdfxi-setup-<version>-windows-x86_64.exe /VERYSILENT `
+  /SUPPRESSMSGBOXES /CURRENTUSER /NORESTART /TASKS=desktopicon
+```
+
+Then verify `pdfxi --version`, the `pdfxi-ui.exe` file version, Authenticode
+`Valid`, the desktop shortcut target, and one real UI journey with posted
+messages/UIA. Record hashes, signature status, shortcut and screenshots under
+`docs/evidence/release/T-XXXX/`.
+
+## Historical checkpoints (2026-11-20 .. 2026-11-21)
+
+The sections below are the Phase 1/feature-acceptance campaign logs. They are
+kept for provenance only; counts, commits, blockers (including the old
+"unsigned" blocker) and next actions in them are historical.
+
+---
+
+## Phase 1 snapshot (2026-11-20)
 
 - Repository: https://github.com/chucky747/pdfxi (public), branch `main`, no branches.
 - HEAD: the commit that added this file; check `git log -1 --oneline`. The release
