@@ -4,6 +4,7 @@
   "default_agent": "orchestrator",
   "instructions": ["RULES.md"],
   "permissions": [
+    { "action": "skill", "resource": "*", "effect": "allow" },
     { "action": "websearch", "resource": "*", "effect": "allow" },
     { "action": "read", "resource": "~/.config/opencode/memories/**", "effect": "allow" },
     { "action": "edit", "resource": "~/.config/opencode/memories/**", "effect": "allow" },

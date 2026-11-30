@@ -1,0 +1,23 @@
+# T-0400 / BUG-004 feature-matrix fragment.
+# No matrix status changes. This is a hit-test/selection fix inside already
+# verified surfaces. Rows checked: EDIT-001 (Edit text with paragraph reflow),
+# EDIT-004 (Add move resize and replace images), CREATE-008 (OCR scanned pages
+# to searchable PDF).
+
+task = "T-0400"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/ui/T-0400.md"
+docs = [
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "docs/book/src/tools/edit-pdf.md",
+    "docs/evidence/ui/T-0400.md",
+]
+feature_rows = []
+promoted_rows = []
+notes = """
+Text-first line selection is scoped to the Edit text action; a normal click
+still selects the whole-page image after OCR so it can be moved or deleted.
+docs/book/src/tools/edit-pdf.md documents the behavior; no matrix status change
+is warranted.
+"""

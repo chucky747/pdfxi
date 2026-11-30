@@ -1,0 +1,20 @@
+{
+    "id":  "T-0400",
+    "lane":  "app",
+    "title":  "Fix BUG-004 text-first and line-level selection",
+    "priority":  "P1",
+    "status":  "verified",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "crates/pdfxi-app/src/shell/edit_tool.rs",
+                 "docs/book/src/tools/edit-pdf.md",
+                 "docs/evidence/ui/T-0400.md",
+                 "docs/evidence/ui/t0400-*",
+                 "orchestration/feature-updates/T-0400.toml"
+             ],
+    "acceptance":  "After OCR, an Edit text click on a line selects recognized text and opens the inline editor; a normal click still selects the whole-page image. Tests cover image-only pages before and after OCR. Verified on the installed build.",
+    "notes":  "BUG-004. See plan section 4.3. Do not modify pdfxi-edit. Must land before T-0399.",
+    "evidence":  "docs/evidence/ui/T-0400.md"
+}

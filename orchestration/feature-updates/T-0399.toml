@@ -1,0 +1,34 @@
+# T-0399 / BUG-003 feature-matrix fragment.
+# No matrix status changes. This is a workflow fix inside already covered
+# surfaces. Rows checked: EDIT-001 (in-place text editing), EDIT-004 (image
+# objects and OCR-backed text layers), CREATE-008 (OCR scanned pages to
+# searchable/editable PDF).
+
+task = "T-0399"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/ui/T-0399.md"
+docs = [
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "crates/pdfxi-app/src/shell/ocr.rs",
+    "crates/pdfxi-app/src/shell/commands.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/tests/ui_controls.rs",
+    "docs/book/src/tools/edit-pdf.md",
+    "docs/evidence/ui/T-0399.md",
+]
+feature_rows = []
+promoted_rows = []
+notes = """
+Edit text on a page with no text layer now starts one bounded editable OCR job
+automatically, with no canvas click needed: a selected scan uses its centre,
+and with no selection the active tab's current page is used at its measured
+centre. Progress and Cancel are shown, and the inline editor opens on the
+recognized or nearest line. Text pages never run OCR. Closing the viewer
+window, closing a tab, deactivating the tool and a lost worker all cancel the
+job and kill the sidecar. OCR files live in a private per-job directory created
+with create_dir and create_new and removed on every exit path. Recognize text
+remains the explicit re-OCR and searchable-only path. Verified by deterministic
+UI and OCR tests including a real sleeping-sidecar cleanup test; the
+installed-build UIA check now triggers OCR without a canvas click.
+"""

@@ -1,0 +1,2 @@
+COMMAND: cargo xtask features verify
+FEATURES OK: 146 rows, 142 verified (58 gui, 84 cli)

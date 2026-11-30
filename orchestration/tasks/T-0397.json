@@ -1,0 +1,20 @@
+{
+    "id":  "T-0397",
+    "lane":  "app",
+    "title":  "Fix BUG-001 compact responsive Home/Recent layout",
+    "priority":  "P1",
+    "status":  "verified",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "crates/pdfxi-app/src/shell/empty_state.rs",
+                 "docs/book/src/library.md",
+                 "docs/evidence/ui/T-0397.md",
+                 "docs/evidence/ui/t0397-*",
+                 "orchestration/feature-updates/T-0397.toml"
+             ],
+    "acceptance":  "The Recent view renders compactly, every document is visible or reachable by scrolling, and a widget/UI test asserts the layout. All four theme/control combinations are captured. Verified on the installed build.",
+    "notes":  "BUG-001. See plan section 4.1.",
+    "evidence":  "docs/evidence/ui/T-0397.md"
+}

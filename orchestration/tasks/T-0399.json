@@ -1,0 +1,24 @@
+{
+    "id":  "T-0399",
+    "lane":  "app",
+    "title":  "Fix BUG-003 automatic OCR from Edit text",
+    "priority":  "P1",
+    "status":  "verified",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "crates/pdfxi-app/src/shell/edit_tool.rs",
+                 "crates/pdfxi-app/src/shell/ocr.rs",
+                 "crates/pdfxi-app/src/shell/commands.rs",
+                 "crates/pdfxi-app/tests/ui_controls.rs",
+                 "docs/book/src/tools/edit-pdf.md",
+                 "docs/evidence/ui/T-0399.md",
+                 "docs/evidence/ui/t0399-*",
+                 "orchestration/feature-updates/T-0399.toml",
+                 "crates/pdfxi-app/src/ui.rs"
+             ],
+    "acceptance":  "One Edit text action on a scanned page triggers OCR with progress and cancel and lands in the inline editor with no separate Recognize step. Text pages still edit immediately. Failure, timeout and cancel paths are handled. Tests cover both page kinds. Verified on the installed build.",
+    "notes":  "BUG-003. See plan section 4.4. Must wait for T-0400 to release edit_tool.rs.",
+    "evidence":  "docs/evidence/ui/T-0399.md"
+}

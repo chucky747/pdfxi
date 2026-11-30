@@ -24,11 +24,17 @@ pub(crate) fn shell_icon_button(
     label: &str,
 ) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    // Report the real enabled state so a disabled icon button is disabled in
+    // the accessibility tree too, and paint it muted (egui suppresses hover
+    // for disabled widgets, so this is the only disabled visual cue).
+    let enabled = response.enabled();
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
     if response.hovered() {
         ui.painter().rect_filled(rect, 7.0, palette.surface);
     }
-    let color = if response.hovered() {
+    let color = if !enabled {
+        palette.text_muted.gamma_multiply(0.5)
+    } else if response.hovered() {
         palette.text
     } else {
         palette.text_muted
@@ -208,7 +214,32 @@ pub(crate) fn title_icon_button(
     response
 }
 
+/// Font shared by the labelled tool button and the command bar's width probe.
+fn tool_button_font() -> egui::FontId {
+    egui::FontId::proportional(12.0)
+}
+
+/// Exact width of a labelled tool button for `label`, in UI points.
+///
+/// The command bar measures this before painting to decide whether the full
+/// labels fit the panel. Using the same galley-based calculation as the button
+/// itself keeps the responsive decision and the painted geometry in sync.
+#[must_use]
+pub(crate) fn shell_tool_button_width(ui: &egui::Ui, label: &str) -> f32 {
+    let galley =
+        ui.painter()
+            .layout_no_wrap(label.to_owned(), tool_button_font(), egui::Color32::WHITE);
+    galley.size().x + 40.0
+}
+
 /// Toolbar button with an icon and label.
+///
+/// Like [`shell_icon_button`] and [`shell_compact_tool_button`], this reports
+/// the real `response.enabled()` to `WidgetInfo` and mutes the glyph and label
+/// when disabled. Callers place some labelled buttons inside
+/// `add_enabled_ui(has_document)`; without a document they must be disabled to
+/// assistive technology and look disabled, not merely be functionally inert.
+/// The enabled, active and hover appearance is unchanged.
 pub(crate) fn shell_tool_button(
     ui: &mut egui::Ui,
     palette: Palette,
@@ -216,13 +247,10 @@ pub(crate) fn shell_tool_button(
     label: &str,
     active: bool,
 ) -> egui::Response {
-    let font = egui::FontId::proportional(12.0);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), font.clone(), palette.text);
-    let width = galley.size().x + 40.0;
+    let width = shell_tool_button_width(ui, label);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 32.0), egui::Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    let enabled = response.enabled();
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
     let background = if active {
         palette.accent_soft
     } else if response.hovered() {
@@ -231,7 +259,13 @@ pub(crate) fn shell_tool_button(
         egui::Color32::TRANSPARENT
     };
     ui.painter().rect_filled(rect, 8.0, background);
-    let color = if active { palette.accent } else { palette.text };
+    let color = if !enabled {
+        palette.text_muted.gamma_multiply(0.5)
+    } else if active {
+        palette.accent
+    } else {
+        palette.text
+    };
     icon(
         ui.painter(),
         egui::Rect::from_center_size(
@@ -245,7 +279,51 @@ pub(crate) fn shell_tool_button(
         egui::pos2(rect.left() + 27.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
         label,
-        font,
+        tool_button_font(),
+        color,
+    );
+    response
+}
+
+/// Icon-only 32 pt tool button for the compact command bar.
+///
+/// The label is no longer painted but stays the accessible name, and callers
+/// attach it as a hover tooltip. The same active/hover/disabled semantics and
+/// 8 pt corner radius as `shell_tool_button` are kept; the real
+/// `response.enabled()` is reported to `WidgetInfo` just as
+/// `shell_icon_button` does, so a disabled compact button is disabled to
+/// assistive technology too.
+pub(crate) fn shell_compact_tool_button(
+    ui: &mut egui::Ui,
+    palette: Palette,
+    glyph: Icon,
+    label: &str,
+    active: bool,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(32.0, 32.0), egui::Sense::click());
+    let enabled = response.enabled();
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
+    let background = if active {
+        palette.accent_soft
+    } else if response.hovered() {
+        palette.surface
+    } else {
+        egui::Color32::TRANSPARENT
+    };
+    ui.painter().rect_filled(rect, 8.0, background);
+    let color = if !enabled {
+        palette.text_muted.gamma_multiply(0.5)
+    } else if active {
+        palette.accent
+    } else if response.hovered() {
+        palette.text
+    } else {
+        palette.text_muted
+    };
+    icon(
+        ui.painter(),
+        egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(16.0)),
+        glyph,
         color,
     );
     response

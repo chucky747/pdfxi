@@ -1,0 +1,17 @@
+{
+  "id": "T-0403",
+  "lane": "integrator",
+  "title": "Release 0.1.10: build, sign, package, install and verify",
+  "priority": "P0",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "Cargo.toml",
+    "Cargo.lock",
+    "docs/evidence/release/T-0403.md",
+    "docs/evidence/release/T-0403/**"
+  ],
+  "acceptance": "0.1.10 is built from the reviewed tree, signed, packaged and installed per-user; pdfxi --version and the installed viewer file version are 0.1.10; Authenticode is Valid; the desktop shortcut targets the installed viewer; the installed smoke e2e suite is green (BUG-004 SKIP pointer_input_unavailable); four theme/control captures for BUG-001 and BUG-006 are reviewed; release evidence records hashes and exact commands.",
+  "notes": "Created at release time per plan section 5.3. Version bump, release build, package and install; installed journeys and captures follow in the next round.",
+  "evidence": "docs/evidence/release/T-0403.md"
+}

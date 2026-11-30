@@ -1,0 +1,21 @@
+{
+    "id":  "T-0402",
+    "lane":  "app",
+    "title":  "Fix BUG-006 top-bar zoom buttons",
+    "priority":  "P2",
+    "status":  "verified",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "crates/pdfxi-app/src/shell/command_bar.rs",
+                 "crates/pdfxi-app/src/shell/widgets.rs",
+                 "docs/book/src/gui.md",
+                 "docs/evidence/ui/T-0402.md",
+                 "docs/evidence/ui/t0402-*",
+                 "orchestration/feature-updates/T-0402.toml"
+             ],
+    "acceptance":  "Minus and plus buttons are visible immediately next to Find, match the toolbar style, zoom one step per click, expose accessible names and disabled states, are covered by a widget test, and are verified on the installed build in all four theme/control combinations.",
+    "notes":  "BUG-006. See plan section 4.6.",
+    "evidence":  "docs/evidence/ui/T-0402.md"
+}

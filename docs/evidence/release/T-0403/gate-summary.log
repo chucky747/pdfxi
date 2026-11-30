@@ -1,0 +1,32 @@
+﻿PDFXI 0.1.10 release gate summary (Round I2a) - all commands in target/integration
+
+CARGO_TARGET_DIR was explicitly set to target\integration after dot-sourcing scripts/env.ps1 -Lane integration (that lane name maps to target\lanes\integration).
+TEMP/TMP under target\tmp; setup TEMP/TMP under target\tmp\setup-temp.
+
+cargo fmt --all --check                                              EXIT=0
+cargo clippy --workspace --all-targets --all-features -- -D warnings  EXIT=0
+cargo test -p pdfxi-app --features ui,pdfium                         EXIT=0  702 lib + 1 mcp_edit_verify + 37 ui_controls = 740 passed; 5 ignored; 0 failed
+cargo test -p pdfxi-edit                                             EXIT=0
+cargo test -p pdfxi-testkit                                          EXIT=0
+cargo xtask features verify                                          EXIT=0  FEATURES OK: 146 rows, 142 verified (58 gui, 84 cli)
+cargo xtask docs                                                     EXIT=0  DOCS OK
+cargo xtask verify                                                   EXIT=0  VERIFY OK
+cargo deny check                                                     EXIT=0  advisories ok, bans ok, licenses ok, sources ok
+cargo audit                                                          NOT INSTALLED (exit 101): error: no such command: `audit`; help: find a package to install `audit` with `cargo search cargo-audit`
+cargo xtask goal-verify --all                                        EXIT=1  Error: worktree is not clean: (pre-commit; owner runs clean-tree check after commit)
+cargo xtask goal-verify --all --allow-dirty                          EXIT=0  GOAL VERIFIED: c2ccb01cade5e54ad2b310c6ad2382ac9a800579 unix=1796004635
+
+cargo build --workspace --release                                    EXIT=0
+cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium EXIT=0
+package.ps1 -SkipBuild -TargetDir target\integration                 EXIT=0  installer + binaries signed, status=Valid
+pdfxi-setup-0.1.10-windows-x86_64.exe /VERYSILENT ... /TASKS=desktopicon EXIT=0
+
+pdfxi --version = pdfxi 0.1.10
+viewer FileVersion=0.1.10
+Authenticode: installer Valid, installed viewer Valid, installed CLI Valid (CN=PDFXI Local Build, O=PDFXI)
+Shortcut: %USERPROFILE%\Desktop\PDFXI.lnk -> %LOCALAPPDATA%\Programs\PDFXI\pdfxi-ui.exe
+Installer SHA256=27E89733204DC3E322EAABE6717AFFFC3B18CE0578A8D053F522AF8C81EAF4B1
+Viewer SHA256=238B0DDEC38E6C37F38E61E227C664C6382707159962592AC9DF767BF90D8B6D
+CLI SHA256=91495CEFBB5F1201FA361131501636EFD825E8F584622CA1D25749C0C5640464
+
+Remaining: installed e2e smoke journeys, four BUG-001 and four BUG-006 captures, tracker verified promotions, TASK-005 Round B, clean-tree goal-verify after commit.

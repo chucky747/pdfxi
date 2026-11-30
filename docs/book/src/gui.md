@@ -60,6 +60,26 @@ is stale. Use <kbd>Ctrl</kbd>+<kbd>N</kbd>, the **Open a PDF** button, or the
 - The command bar and the page pill cover zoom in, zoom out, fit page, fit
   width, actual size, and rotate clockwise. Rotation changes the view only; it
   does not rewrite the file.
+- The top command bar also keeps **Zoom out** and **Zoom in** immediately to
+  the left of **Find** (visual order: minus, plus, Find, then Tools). They are
+  the same 22 pt icon buttons as the bottom-bar controls and step the same zoom
+  by one quarter per click. Their tooltips and accessible names are "Zoom out"
+  and "Zoom in". Both are disabled with no open document and at the 10% / 800%
+  clamps, and they stay disabled in the accessibility tree as well as visually.
+- The command bar is responsive. Before painting it measures the width the
+  full labelled layout would need from the actual label galleys *and* every
+  horizontal gap egui paints: `item_spacing.x` after each control in both the
+  left-to-right and right-to-left runs, plus the explicit group gap. It
+  compares that total with the available panel width. When the labels fit (for example
+  1920x1200 at 1.5x DPI, or 1280 UI points), it keeps the labelled buttons
+  exactly as before. When they do not (for example 1600x1000 at 1.5x DPI, or
+  1066 UI points), every tool button becomes an icon-only 32 pt button with
+  the same height, 8 pt corner radius, muted glyph, hover wash and active or
+  disabled state. The full label stays the accessible name and becomes the
+  hover tooltip, with shortcut hints kept where they existed. The order
+  **Zoom out, Zoom in, Find, Tools** does not change and the zoom pair stays
+  22 pt in both modes. No action moves into a popup or a scroll area: every
+  control remains one click away.
 - Hold <kbd>Ctrl</kbd> and turn the wheel (or pinch on a trackpad) to zoom the
   document around the pointer. A plain wheel still scrolls; the zoom level is
   clamped to the supported range and shown in the status line.

@@ -1,7 +1,9 @@
 # PDFXI Bug Tracker
 
-Last updated: 2026-11-29
-Next ID: BUG-009
+Last updated: 2026-11-29 (installed 0.1.10 verification complete, run
+`e2e-smoke-20261129-212244`; BUG-001/003/004/006/009 and TASK-006 verified;
+TASK-005 Round B still in_progress)
+Next ID: BUG-010
 
 This file is the durable record of user-reported defects and defect-driven
 tasks. It is required for acceptance: a bug is not accepted until its entry here
@@ -13,6 +15,9 @@ is updated with evidence and a verified status.
   ID. Do not keep defects only in chat, a plan file, or a commit message.
 - Non-defect work that comes out of a report (for example a test framework)
   uses `TASK-NNN` and the same fields.
+- Every new user request is recorded here before work starts, using the next
+  `BUG-NNN` or `TASK-NNN`. This includes design/UX changes, skill/tooling
+  requests and follow-up constraints; do not keep them only in chat.
 - Status values: `pending`, `in_progress`, `blocked`, `fixed`, `verified`,
   `duplicate`, `wontfix`.
 - `verified` means the fix was exercised on the installed build, the automated
@@ -27,46 +32,69 @@ is updated with evidence and a verified status.
 
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
-| BUG-001 | P1 | pending | app/ui, Home/Recent | Recent documents render as oversized vertical tile boxes |
-| TASK-002 | P1 | pending | skills / security | Security-audit then install the `taste-skill` skills |
-| BUG-003 | P1 | pending | app/ui, Edit PDF | `Edit text` requires a separate `Recognize text` step |
-| BUG-004 | P1 | pending | app/ui, Edit PDF | Scanned page selects as one whole-page image; no line selection |
-| TASK-005 | P1 | pending | qa / app | Human-like end-to-end feature test framework |
-| BUG-006 | P2 | pending | app/ui, top toolbar | No zoom in/out buttons near Find |
+| TASK-005 | P1 | in_progress | qa / app | Human-like end-to-end feature test framework (Round B pending) |
 
 ## Recently fixed
 
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
+| BUG-001 | P1 | verified | app/ui, Home/Recent | Recent documents render as oversized vertical tile boxes |
+| BUG-003 | P1 | verified | app/ui, Edit PDF | `Edit text` requires a separate `Recognize text` step |
+| BUG-004 | P1 | verified | app/ui, Edit PDF | Scanned page selects as one whole-page image; no line selection |
+| BUG-006 | P2 | verified | app/ui, top toolbar | No zoom in/out buttons near Find |
+| BUG-009 | P1 | verified | app/ui, top command bar | Top toolbar overlaps and clips at 1600x1000 on a 1.5x DPI display |
+| TASK-006 | P1 | verified | app/ui, Home/Recent | Apply taste-skill design to Recent list; remove boxed card containers |
 | BUG-007 | P1 | verified | app/ui, canvas zoom | Ctrl+mouse wheel did not zoom the on-screen document |
 | BUG-008 | P1 | verified | app/ui, Edit PDF text | Added text wrapped at the old block width and the box could not be widened |
+| TASK-002 | P1 | verified | skills / security | Security-audit then install the `taste-skill` skills |
+| TASK-007 | P1 | verified | tooling/skills | Ensure main agent and subagents can access project/global skills |
+
+All entries above are `verified` on the installed 0.1.10 build: the installed
+smoke run `e2e-smoke-20261129-212244` (4 PASS, 1 SKIP, exit 0) and the eight
+1600x1000 captures under `docs/evidence/release/T-0403/` are linked in each
+detail section below. TASK-005 stays `in_progress` for its Round B three-run
+flakes check and coverage report.
 
 ## BUG-001 — Recent documents render as oversized vertical tile boxes
 
 - Reported: 2026-11-29
 - Priority: P1
-- Status: pending
+- Status: verified
 - Area: app/ui, Home/Recent view
 - Observed: On launch, Home > Recent ("20 recent documents") shows each recent
   document in a very large tile or box laid out vertically. The layout consumes
   most of the window, only six of the 20 documents are visible, and the list is
   not scannable.
-- Expected: Recent documents use a compact, responsive list or grid. Each entry
-  shows the document name plus useful metadata (path and/or last-opened date),
-  rows/cards are readable, all 20 documents are reachable, and the layout holds
-  in all four theme and control combinations.
+- Expected: The Recent list uses the taste-skill design, with no boxed card
+  containers. Each entry shows the document name plus useful metadata (path
+  and/or last-opened date), rows are compact and readable, all 20 documents are
+  reachable, and the four theme/control captures are reviewed.
 - Repro: Launch pdfxi-ui 0.1.9 -> Home -> Recent on a profile with about 20
   recent documents.
-- Acceptance: The Recent view renders compactly, every document is visible or
-  reachable by scrolling, and a widget/UI test asserts the layout. Verified on
+- Acceptance: The Recent view renders compactly with transparent full-width
+  rows, hover-only highlight and no boxed card containers/borders/filled tiles;
+  every document is visible or reachable by scrolling; the four theme/control
+  captures are reviewed; and a widget/UI test asserts the layout. Verified on
   the installed build.
-- Evidence: Screenshot supplied in the 2026-11-29 session; not yet committed.
+- Evidence: `docs/evidence/ui/T-0397.md` with
+  `docs/evidence/ui/t0397-light-windows.png`, `t0397-light-macos.png`,
+  `t0397-dark-windows.png`, `t0397-dark-macos.png` and `t0397-bottom.png`.
+  Built-viewer e2e run `e2e-smoke-20261129-192425`: `home-recent-compact` PASS
+  (`target/e2e/e2e-smoke-20261129-192425/report.json`, 20 titles and 20
+  last-opened metadata hits). Installed 0.1.10 check: run
+  `e2e-smoke-20261129-212244` (`home-recent-compact` PASS, 20 titles and 20
+  last-opened metadata hits;
+  `target/e2e/installed-0.1.10/e2e-smoke-20261129-212244/report.json`) and
+  `docs/evidence/release/T-0403/t0403-bug001-{light,dark}-{windows,macos}.png`
+  — four 1600x1000 captures reviewed: compact transparent rows, no boxed cards,
+  only the neutral `t0397-fixtures` folder name and dates, no absolute paths or
+  real user names.
 
 ## TASK-002 — Security-audit then install the taste-skill skills
 
 - Reported: 2026-11-29
 - Priority: P1
-- Status: pending
+- Status: verified
 - Area: skills / security
 - Source: <https://github.com/Leonxlnx/taste-skill>
 - Scope: Fetch and read the repository without executing anything. Audit every
@@ -82,12 +110,24 @@ is updated with evidence and a verified status.
   findings). No prompt-injection or malicious behavior is found, or every issue
   is remediated. The source commit is pinned, and the installed skills are
   confirmed discoverable.
+- Note: After install, the taste skill must be discoverable by the main agent
+  and subagents; `verified` includes fresh-session discovery. The taste skill is
+  the design authority for TASK-006; the `opencode-visual-design-concepts` skill
+  does not apply.
+- Scope note: For TASK-002, `verified` means installed skills are discoverable;
+  it does not mean a viewer build was installed.
+- Evidence: `docs/evidence/security/T-0398.md` records the ACCEPT audit
+  (1,632 installed files, pinned commit
+  `952435f63acece7d2fcb4b4d3c1786c1c43603e0`), the post-reload `GET /api/skill`
+  listing with `design-taste-frontend`, and the fresh `general` subagent session
+  `ses_dd65053b5ffexAn54R4bv3zZDr` that loaded the skill from
+  `~/.config/opencode/skills/design-taste-frontend`.
 
 ## BUG-003 — Edit text requires a separate Recognize text step
 
 - Reported: 2026-11-29
 - Priority: P1
-- Status: pending
+- Status: verified
 - Area: app/ui, Edit PDF tool (OCR workflow)
 - Observed: On a scanned or image-only page, choosing "Edit text" does nothing
   useful until the user also clicks "Recognize text". The Edit PDF panel reports
@@ -106,13 +146,22 @@ is updated with evidence and a verified status.
   immediately. Progress, cancel, failure, and timeout paths are handled. Tests
   cover both page kinds, and the result is verified on the installed build.
 - Notes: Follow-up to T-0391 (Recognize text with searchable/editable OCR).
-- Evidence: Screenshot supplied in the 2026-11-29 session; not yet committed.
+- Evidence: `docs/evidence/ui/T-0399.md` with
+  `docs/evidence/ui/t0399-progress.png` and `docs/evidence/ui/t0399-cancel.png`.
+  Built-viewer e2e run `e2e-smoke-20261129-194442`: `bug-003-auto-ocr` PASS,
+  step 7 (inline editor after automatic OCR) in 1255 ms
+  (`target/e2e/t0399-postfix/e2e-smoke-20261129-194442/report.json`). Installed
+  0.1.10 check: run `e2e-smoke-20261129-212244` — `bug-003-auto-ocr` PASS, all
+  nine steps PASS, step 7 (inline editor after automatic OCR) in 353 ms; the
+  installed screenshot is
+  `target/e2e/installed-0.1.10/e2e-smoke-20261129-212244/bug-003-auto-ocr/screenshots/step-08-shot.png`
+  (`target/e2e/installed-0.1.10/e2e-smoke-20261129-212244/report.json`).
 
 ## BUG-004 — Scanned page selects as one whole-page image
 
 - Reported: 2026-11-29
 - Priority: P1
-- Status: pending
+- Status: verified
 - Area: app/ui, Edit PDF selection and OCR text layer
 - Observed: On the scanned McCarney PDF, Edit PDF reports
   "Image on page 1: x 0.0, y 0.0, 792.7 x 608.4". Any click selects the entire
@@ -131,14 +180,35 @@ is updated with evidence and a verified status.
   cover hit-testing on an image-only page before and after OCR. Verified on the
   installed build.
 - Notes: Overlaps BUG-003 (automatic OCR); this item covers the
-  selection/hit-testing half. Related to T-0391.
-- Evidence: Screenshot supplied in the 2026-11-29 session; not yet committed.
+  selection/hit-testing half. Related to T-0391. The manual installed click is
+  limited by `orchestration/blockers/T-0401.md`: pointer input cannot be
+  synthesized on this host, so the click half remains covered by the named
+  deterministic widget tests and reports SKIP (`pointer_input_unavailable`) in
+  the e2e journey.
+- Evidence: `docs/evidence/ui/T-0400.md` and the T-0399 nearest-line/auto-OCR
+  section of `docs/evidence/ui/T-0399.md`, with
+  `docs/evidence/ui/t0400-before-edit-text-click.png`,
+  `t0400-after-edit-text-click.png`, `t0400-normal-click-image-after-ocr.png`
+  and `t0400-inline-editor-on-line.png`. Installed 0.1.10 check: run
+  `e2e-smoke-20261129-212244` — `bug-004-line-selection` reports
+  `SKIP (pointer_input_unavailable)`, as expected. On the installed build the
+  auto-OCR path selected the nearest recognized line: with **Edit text** invoked
+  and nothing selected on the image-only page, OCR ran automatically and the
+  editor opened on the nearest line, visible in the installed screenshot
+  `target/e2e/installed-0.1.10/e2e-smoke-20261129-212244/bug-003-auto-ocr/screenshots/step-08-shot.png`
+  (the editor card and the canvas outline report that line). A synthesized
+  manual canvas click is impossible on this host — window activation is denied
+  and pointer messages never become egui interactions
+  (`orchestration/blockers/T-0401.md`) — so the direct manual-click half remains
+  covered by the deterministic widget tests in `docs/evidence/ui/T-0400.md`,
+  not by an installed click. Report:
+  `target/e2e/installed-0.1.10/e2e-smoke-20261129-212244/report.json`.
 
 ## TASK-005 — Human-like end-to-end feature test framework
 
 - Reported: 2026-11-29
 - Priority: P1
-- Status: pending
+- Status: in_progress
 - Area: qa / app; release gate
 - Goal: Catch UI and workflow regressions like BUG-001, BUG-003, and BUG-004
   automatically by driving the real installed build through scripted user
@@ -180,7 +250,7 @@ is updated with evidence and a verified status.
 
 - Reported: 2026-11-29
 - Priority: P2
-- Status: pending
+- Status: verified
 - Area: app/ui, top command bar
 - Observed: The top bar has Find at the far right but no visible Zoom out or
   Zoom in buttons beside it. Zoom controls exist only in the bottom status bar,
@@ -199,7 +269,118 @@ is updated with evidence and a verified status.
   expose accessible names and disabled states, are covered by a widget test,
   and are verified on the installed build in all four theme and control
   combinations.
-- Evidence: Screenshot supplied in the 2026-11-29 session; not yet committed.
+- Evidence: `docs/evidence/ui/T-0402.md` with
+  `docs/evidence/ui/t0402-light-windows.png`, `t0402-light-macos.png`,
+  `t0402-dark-windows.png` and `t0402-dark-macos.png`. Installed 0.1.10 check:
+  run `e2e-smoke-20261129-212244` — `top-zoom-buttons` PASS, one Zoom in click
+  reported `Zoom in: 125%`
+  (`target/e2e/installed-0.1.10/e2e-smoke-20261129-212244/report.json`) — plus
+  `docs/evidence/release/T-0403/t0403-bug006-{light,dark}-{windows,macos}.png`,
+  four 1600x1000 captures with `fixtures/minimal.pdf` open. All four were
+  reviewed: the right group reads minus, plus, Find, Tools left to right with no
+  overlap or clipping and Tools fully visible, and the status line is the
+  neutral `Opened fixtures/minimal.pdf`.
+
+## TASK-006 — Apply taste-skill design to the Recent documents list
+
+- Reported: 2026-11-29
+- Priority: P1
+- Status: verified
+- Area: app/ui, Home/Recent
+- Observed: The user rejected the oversized, boxed recent tiles. Each recent
+  document renders as a large card/box in a vertical stack, which consumes most
+  of the window, hides most of the 20 entries, and is not scannable.
+- Expected: Apply the taste-skill design to the Recent list: transparent
+  full-width rows with a hover-only highlight, no card containers, borders or
+  filled tiles; 13px/strong titles and 11px muted path/date metadata; dividers
+  of 0.5px at most. All 20 entries must be reachable, with four theme/control
+  captures reviewed.
+- Scope: Redesign the Home > Recent rows in `app/ui`; remove the boxed card
+  containers and apply the typography, spacing, divider and hover treatment
+  above.
+- Design authority: the installed `design-taste-frontend` taste skill. The
+  `opencode-visual-design-concepts` skill does not apply to this desktop UI.
+- Acceptance: Recent rows are transparent and full-width with hover-only
+  highlight and no card containers/borders/filled tiles; titles are 13px/strong
+  and metadata 11px/muted; dividers are 0.5px at most; all 20 documents are
+  reachable; four theme/control captures are reviewed; a widget/UI test asserts
+  the layout, and the result is verified on the installed build.
+- Notes: Related to T-0397 and BUG-001; this is the design-acceptance companion
+  to BUG-001, not a second defect.
+- Evidence: `docs/evidence/ui/T-0397.md` with
+  `docs/evidence/ui/t0397-light-windows.png`, `t0397-light-macos.png`,
+  `t0397-dark-windows.png`, `t0397-dark-macos.png` and `t0397-bottom.png`; the
+  four theme/control captures plus the bottom-of-list capture were reviewed.
+  Installed 0.1.10 check: run `e2e-smoke-20261129-212244`
+  (`home-recent-compact` PASS, 20 titles and 20 last-opened metadata hits;
+  `target/e2e/installed-0.1.10/e2e-smoke-20261129-212244/report.json`) and the
+  four `docs/evidence/release/T-0403/t0403-bug001-{light,dark}-{windows,macos}.png`
+  captures, each reviewed: transparent full-width rows, hover-only highlight,
+  no cards/borders/filled tiles, 13px/strong titles and 11px muted metadata,
+  and neutral `t0397-fixtures` path text only.
+
+## TASK-007 — Ensure main agent and subagents can access project/global skills
+
+- Reported: 2026-11-29
+- Priority: P1
+- Status: verified
+- Area: tooling/skills
+- Scope: Add an explicit `skill: allow` permission at project level; rely on
+  OpenCode discovery from `~/.config/opencode/skills` and `.opencode/skills`;
+  verify a fresh subagent can load the installed taste skill.
+- Acceptance: The main agent and a fresh subagent can load
+  `design-taste-frontend`; the five pre-existing skills are unchanged; no
+  secrets are added or exposed.
+- Notes: Supports TASK-006 (the taste skill is its design authority) and
+  TASK-002 (installed-skill discovery).
+- Evidence: `docs/evidence/security/T-0398.md` records the post-reload
+  `GET /api/skill` listing with `design-taste-frontend` and the main-agent
+  catalog of eight skills, plus the fresh `general` subagent session
+  `ses_dd65053b5ffexAn54R4bv3zZDr` that loaded the skill (body begins
+  `# tasteskill 2.5`, eight IDs visible); the five pre-existing global skills
+  are unchanged.
+
+## BUG-009 — Top toolbar overlaps and clips at 1600x1000 on a 1.5x DPI display
+
+- Reported: 2026-11-29
+- Priority: P1
+- Status: verified
+- Area: app/ui, top command bar
+- Observed: In the BUG-001 evidence captures (`t0397-light-windows.png`,
+  `t0397-dark-windows.png`) the window is 1600x1000 at 1.5x DPI, which is
+  1066 UI points wide. The left group (Open, Print, page rotation, Fit, Actual,
+  Edit, Comment, Highlight, Sign, Organize, Export, AI Assistant) and the
+  right group (zoom, Find, Tools) both claim their full width in one row, so
+  `AI Assistant` paints underneath `Tools` and `Tools` is clipped at the right
+  edge. At 1920x1200 the same bar fits, so the defect only shows on common
+  laptop-size or scaled displays.
+- Expected: The command bar never overlaps or clips at any supported width.
+  When the full labels do not fit, it switches to a quieter compact form
+  (icon buttons with the same accessible names and tooltips) instead of
+  drawing on top of itself. Find, the zoom pair and Tools stay grouped and
+  readable, and every action stays reachable in one click.
+- Repro: Launch pdfxi-ui at 1600x1000 with 1.5x DPI scaling -> observe the
+  top command bar on Home (no document) and with a document open.
+- Acceptance: At 1600x1000/1.5x and 1920x1200 no two command-bar controls
+  overlap, nothing is clipped, every control keeps its accessible name and
+  tooltip, the zoom/find/tools group stays adjacent, and a widget test asserts
+  the non-overlap at both widths. Verified on the installed build with the four
+  theme/control captures retaken.
+- Notes: Found during the T-0397 vision review and confirms the T-0402
+  "do not crowd or shift Find" clause. T-0402's 1920 capture did not expose it.
+- Evidence: `docs/evidence/ui/T-0404.md` with
+  `docs/evidence/ui/t0404-light-windows.png`, `t0404-light-macos.png`,
+  `t0404-dark-windows.png` and `t0404-dark-macos.png`; the regression was seen
+  in `t0397-light-windows.png` and `t0397-dark-windows.png`. Built-viewer e2e
+  run `e2e-smoke-20261129-193049` (`home-recent-compact` PASS) exercised the
+  fixed bar at 1600x1000 / 1.5x DPI. Installed 0.1.10 check: run
+  `e2e-smoke-20261129-212244` (`home-recent-compact` and `top-zoom-buttons`
+  PASS; `target/e2e/installed-0.1.10/e2e-smoke-20261129-212244/report.json`),
+  with all eight 1600x1000 captures under `docs/evidence/release/T-0403/`
+  (`t0403-bug001-*.png` on Home and `t0403-bug006-*.png` with a document open)
+  reviewed: every control is icon-only at 1066 UI points, no two controls
+  overlap, nothing is clipped, and Tools is fully visible at the right edge in
+  all four theme/control combinations.
 
 ## BUG-007 — Ctrl+mouse wheel does not zoom the document
 

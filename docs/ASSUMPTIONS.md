@@ -44,3 +44,20 @@ cross-cutting.
     retired Adobe-specific integration is delivered as a local file-based
     equivalent under ADR 0008. All three terminal states are accepted by
     milestone gates; `in-progress` and `planned` are not.
+13. **E2E gate viewer.** `cargo xtask e2e` inside `cargo xtask ci` drives a
+    built viewer via `--exe`; release verification reruns the journeys against
+    the installed viewer, so a built-viewer PASS is never claimed as an
+    installed-build PASS.
+14. **Automatic OCR lifecycle.** Edit text on an image-only page runs OCR on one
+    bounded worker, requests repaints while the job is live so the result is
+    applied on arrival, and on window close cancels and waits synchronously for
+    up to 2 s so the sidecar is killed before process exit; a worker still live
+    at that bound is the documented exception.
+15. **Text-first selection scope.** Text-first/nearest-line hit testing is
+    scoped to the Edit text action; ordinary clicks keep topmost-object order so
+    the whole-page image stays selectable for move, resize and delete.
+16. **Pointer input on this host.** Pointer input cannot be synthesized on the
+    agent host. Pointer journeys are opt-in (`--pointer-input` / `-PointerInput`)
+    and report SKIP (`pointer_input_unavailable`) there; UIA journeys and the
+    deterministic widget tests carry the coverage (see
+    `orchestration/blockers/T-0401.md`).

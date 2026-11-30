@@ -1,0 +1,40 @@
+# T-0397 - compact, transparent Home/Recent layout
+#
+# Defect fix (BUG-001): replaces the take(6) oversized 190x54 wrapped cards
+# with a compact responsive, scrollable list of all 20 persisted recents.
+# No matrix row changes status; the recents model and open command already had
+# verified rows.
+
+task = "T-0397"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/ui/T-0397.md"
+docs = [
+    "crates/pdfxi-app/src/shell/empty_state.rs",
+    "docs/book/src/library.md",
+]
+acceptance_items = ["BUG-001"]
+feature_rows = []
+promoted_rows = []
+notes = """
+Home now renders every persisted recent (up to library::MAX_RECENT = 20) in a
+vertical ScrollArea. RecentLayout clamps the column count to 1..=3 from the
+available width and keeps rows at 48 points tall. Each entry is one
+transparent full-width row: 13 pt strong title left, 11 pt muted date
+right-aligned on the title line, and shortened folder/date metadata below.
+There is no per-entry box, fill, stroke or rounded container; hover paints
+only a subtle surface wash and focus a 2 pt accent ring, with a 0.5 pt row
+divider. Missing entries are muted, labelled (missing) and AccessKit-disabled
+without a disabled box. Open another PDF stays outside the scroll area and the
+no-recents Open a PDF to begin CTA is unchanged. Four tests cover the pure
+layout at three widths, 20 entries with forced scrolling at 1000x300, the
+disabled missing row, and a click on a real fixture that opens a tab and
+reports status. Each row's painted metadata line (folder, last-opened date and
+last page) is also exposed as its own AccessKit Label node with the exact
+painted text, so screen readers and UIA journeys can see it while the row
+Button stays named by the title alone; a fifth widget test asserts both.
+Four 1600x1000 captures cover light/windows, light/macos, dark/windows and
+dark/macos. Matrix rows VIEW-001 (Open and print PDF documents) and
+MANAGE-002 (Home recents favorites and collections) were checked and remain
+verified; this is a layout and accessibility fix, not a new capability.
+"""

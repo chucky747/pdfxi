@@ -64,6 +64,9 @@ permissions:
   - action: edit
     resource: "crates/*/tests/**"
     effect: allow
+  - action: edit
+    resource: "docs/bugs/**"
+    effect: allow
   - action: shell
     resource: "*"
     effect: allow

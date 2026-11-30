@@ -13,6 +13,7 @@
 //! placement and object identification come from the library.
 
 use std::path::Path;
+use std::time::Duration;
 
 use pdfxi_core::Document;
 use pdfxi_edit::content_edit::{
@@ -22,6 +23,8 @@ use pdfxi_edit::content_edit::{
 use pdfxi_edit::{ImageFormat, ObjectKind, Point, Rect};
 use pdfxi_security::Permission;
 
+use super::commands::AppCommand;
+use super::ocr::{OcrError, OcrJob, OcrMode, OcrPhase, start_page_ocr};
 use crate::ui::{PdfxiApp, active_tab_status, screen_to_canvas};
 use crate::{CanvasLayout, CanvasRect, TabId};
 
@@ -30,6 +33,11 @@ use crate::{CanvasLayout, CanvasRect, TabId};
 /// The object is addressed by its position in the current
 /// [`list_objects`] result rather than by a stored identifier, so every
 /// mutation resolves the identifier from the live document first.
+///
+/// A text-first hit from the Edit text action also records the line that was
+/// clicked. The line is a hit-test/overlay hint only: move, resize, delete and
+/// Apply text still operate on the containing text block, which is why `rect`
+/// always stays the block rectangle.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct EditSelection {
     /// Zero-based page index.
@@ -38,6 +46,14 @@ pub(crate) struct EditSelection {
     pub object: usize,
     /// Placed rectangle in default user space as `[x0, y0, x1, y1]`, y up.
     pub rect: [f32; 4],
+    /// Zero-based index of the clicked line inside the text block, when the
+    /// selection came from an Edit text line hit.
+    pub line: Option<usize>,
+    /// Placed rectangle of the clicked line as `[x0, y0, x1, y1]`, y up.
+    pub line_rect: Option<[f32; 4]>,
+    /// Whole-block text captured by a text-first hit, used to prefill the inline
+    /// editor without re-reading the text model.
+    pub block_text: Option<String>,
     /// Short human label shown in the toolbar.
     pub label: String,
 }
@@ -96,7 +112,13 @@ pub(crate) struct CanvasPointer {
 }
 
 /// State of the Edit PDF tool and its toolbar window.
-#[derive(Clone, Debug, PartialEq)]
+///
+/// This type deliberately does not derive `Clone`, `Debug` or `PartialEq`: the
+/// in-flight [`OcrJob`] owns an `mpsc::Receiver`, atomic flags, a render token
+/// and the worker's join handle, none of which can be cloned or compared. No
+/// caller clones or compares
+/// this state (checked across the crate); the job is therefore kept out of any
+/// derived state surface, as section 4.4 of the bug-tracker plan requires.
 pub(crate) struct EditToolState {
     /// Whether the tool is active on the canvas.
     pub active: bool,
@@ -128,6 +150,8 @@ pub(crate) struct EditToolState {
     ocr_panel: bool,
     /// Last OCR result or progress message.
     ocr_status: Option<String>,
+    /// One bounded OCR worker, or `None` when no job is running.
+    ocr_job: Option<OcrJob>,
 }
 
 impl Default for EditToolState {
@@ -148,6 +172,7 @@ impl Default for EditToolState {
             window_rect: None,
             ocr_panel: false,
             ocr_status: None,
+            ocr_job: None,
         }
     }
 }
@@ -178,6 +203,7 @@ impl PdfxiApp {
 
     /// Leave the tool and return to the plain document view.
     pub(crate) fn deactivate_edit_tool(&mut self) {
+        self.cancel_ocr();
         self.edit.active = false;
         self.edit.selection = None;
         self.edit.drag = None;
@@ -244,6 +270,32 @@ impl PdfxiApp {
                 false
             }
         }
+    }
+
+    /// Select the recognized text line under `(x, y)` when one is hit.
+    ///
+    /// This priority belongs to the explicit **Edit text** action only. A plain
+    /// click keeps the topmost-object order of [`Self::edit_hit_test`] so a
+    /// whole-page scan remains selectable for move/resize/delete even after a
+    /// searchable OCR layer has been added. On a miss (for example an image-only
+    /// page before OCR) this falls back to the normal hit test.
+    pub(crate) fn edit_hit_test_text_first(&mut self, page: usize, x: f32, y: f32) -> bool {
+        let Some(document) = self.edit_document() else {
+            self.edit.selection = None;
+            return false;
+        };
+        if let Some(hit) = line_hit(&document, page, Point::new(x, y)) {
+            self.edit.selection = Some(selection_from_line_hit(page, &hit));
+            self.edit.text_editing = false;
+            self.edit.error = None;
+            self.status = format!(
+                "Edit PDF: selected text line {} on page {}",
+                hit.line_index + 1,
+                page + 1
+            );
+            return true;
+        }
+        self.edit_hit_test(page, x, y)
     }
 
     /// Move the selected object so its lower-left corner is `(x, y)`.
@@ -366,24 +418,57 @@ impl PdfxiApp {
 
     /// Begin in-place editing of the text block under `(x, y)`.
     ///
-    /// Selects the object, then prefills the inline editor from
-    /// [`text_blocks`]. Returns `false` when the click misses or hits a
-    /// non-text object.
+    /// This is the single entry point for the three explicit Edit text actions
+    /// (the button via [`Self::arm_text_edit`], double-click and the armed
+    /// click). It therefore prefers a recognized text line at the point and
+    /// records that line in the selection. Editing itself stays block-level:
+    /// the inline editor is prefilled from the whole block and **Apply text**
+    /// replaces the block. A click that misses every line falls back to the
+    /// ordinary topmost-object hit test, which still opens a text block when
+    /// the click lands in its padding.
     pub(crate) fn begin_text_edit_at(&mut self, page: usize, x: f32, y: f32) -> bool {
-        if !self.edit_hit_test(page, x, y) {
+        // A page with no text layer cannot be edited yet. Start one bounded,
+        // editable OCR job at the click point instead of selecting the scan and
+        // silently doing nothing. Text pages take the unchanged text-first path
+        // below and never pay for OCR.
+        if let Some(document) = self.edit_document()
+            && !page_has_text(&document, page)
+        {
+            if self.edit.ocr_job.is_some() {
+                self.status = "OCR is already running".to_owned();
+                return true;
+            }
+            self.start_ocr_job(page, OcrMode::Editable, Some((x, y)), true);
+            return true;
+        }
+        if !self.edit_hit_test_text_first(page, x, y) {
             self.edit.text_editing = false;
             return false;
         }
         let Some(selection) = self.edit.selection.clone() else {
             return false;
         };
+        if let Some(line) = selection.line {
+            // A text-first hit already captured the whole block while looking
+            // up the line, so the editor is prefilled without a second model
+            // read. Applying still replaces the block, not just this line.
+            self.edit.edit_text = selection.block_text.clone().unwrap_or_default();
+            self.edit.text_editing = true;
+            self.edit.edit_text_armed = false;
+            self.edit.error = None;
+            self.status = format!(
+                "Edit PDF: editing text line {}; choose Apply text",
+                line + 1
+            );
+            return true;
+        }
         let Some(document) = self.edit_document() else {
             return false;
         };
-        let Ok(objects) = list_objects(&document, page) else {
-            return false;
-        };
-        let Some(object) = objects.get(selection.object) else {
+        let Some(object) = list_objects(&document, page)
+            .ok()
+            .and_then(|objects| objects.get(selection.object).cloned())
+        else {
             return false;
         };
         if object.kind != ObjectKind::TextBlock {
@@ -401,13 +486,7 @@ impl PdfxiApp {
         else {
             return false;
         };
-        let joined = block
-            .runs
-            .iter()
-            .map(|run| run.text.as_str())
-            .collect::<Vec<_>>()
-            .join(" ");
-        self.edit.edit_text = joined.split_whitespace().collect::<Vec<_>>().join(" ");
+        self.edit.edit_text = normalized_text(block.runs.iter().map(|run| run.text.as_str()));
         self.edit.text_editing = true;
         self.edit.edit_text_armed = false;
         self.edit.error = None;
@@ -415,8 +494,15 @@ impl PdfxiApp {
         true
     }
 
-    /// Open the inline editor for the selected text block, or arm the next
-    /// click when nothing (or a non-text object) is selected.
+    /// Edit the selected text, or start OCR when the page has no text layer.
+    ///
+    /// A selected text block is reopened through [`Self::begin_text_edit_at`],
+    /// so the text-first line hit applies here too. A selected whole-page scan
+    /// with no text layer is OCR-ed at its own centre. With **no selection** the
+    /// active page's centre is used directly when that page has no text: one
+    /// Edit text action is enough even on an installed build whose UIA harness
+    /// cannot synthesize a canvas click (blockers/T-0401.md). Text-capable pages
+    /// and pages whose geometry is unavailable keep the armed-click fallback.
     pub(crate) fn arm_text_edit(&mut self) {
         self.edit.placing_text = false;
         self.edit.placing_image = None;
@@ -424,15 +510,46 @@ impl PdfxiApp {
         if let Some(selection) = self.edit.selection.clone()
             && let Some(document) = self.edit_document()
             && let Ok(objects) = list_objects(&document, selection.page)
-            && objects
-                .get(selection.object)
-                .is_some_and(|object| object.kind == ObjectKind::TextBlock)
         {
             let cx = (selection.rect[0] + selection.rect[2]) * 0.5;
             let cy = (selection.rect[1] + selection.rect[3]) * 0.5;
-            if self.begin_text_edit_at(selection.page, cx, cy) {
+            if objects
+                .get(selection.object)
+                .is_some_and(|object| object.kind == ObjectKind::TextBlock)
+            {
+                if self.begin_text_edit_at(selection.page, cx, cy) {
+                    return;
+                }
+            } else if objects
+                .get(selection.object)
+                .is_some_and(|object| object.kind == ObjectKind::Image)
+                && !page_has_text(&document, selection.page)
+            {
+                // The whole-page scan is selected and has no text layer: OCR it
+                // now and open the editor when the job completes.
+                if self.edit.ocr_job.is_none() {
+                    self.start_ocr_job(selection.page, OcrMode::Editable, Some((cx, cy)), true);
+                }
                 return;
             }
+        }
+        // Nothing selected: a scan still needs no second user action. Use the
+        // active tab's current page and its measured centre. A page that already
+        // has text (or an unmeasured page) must not start OCR here.
+        if self.edit.selection.is_none()
+            && self.edit.ocr_job.is_none()
+            && let Some(document) = self.edit_document()
+            && let Some(page) = self.state.active_tab().map(|tab| tab.current_page())
+            && !page_has_text(&document, page)
+            && let Ok((width, height)) = self.page_extent(page)
+        {
+            self.start_ocr_job(
+                page,
+                OcrMode::Editable,
+                Some((width * 0.5, height * 0.5)),
+                true,
+            );
+            return;
         }
         self.edit.edit_text_armed = true;
         self.status = "Edit PDF: click the text to edit".to_owned();
@@ -637,6 +754,40 @@ impl PdfxiApp {
             egui::Stroke::new(1.5_f32, accent),
             egui::StrokeKind::Outside,
         );
+        // An Edit text line hit is drawn as a 1 px inset accent rectangle inside
+        // the block outline. It follows an in-progress drag by the same delta as
+        // the block; the four corner handles are deliberately unchanged.
+        if let Some(line) = selection
+            .line_rect
+            .and_then(|values| Rect::new(values[0], values[1], values[2], values[3]).ok())
+        {
+            let dx = rect.x0() - selection.rect[0];
+            let dy = rect.y0() - selection.rect[1];
+            let shifted = Rect::new(
+                line.x0() + dx,
+                line.y0() + dy,
+                line.x1() + dx,
+                line.y1() + dy,
+            )
+            .ok();
+            if let Some(shifted) = shifted
+                && let Some(line_screen) =
+                    self.page_rect_to_screen(layout, selection.page, &shifted, origin, pad_x)
+            {
+                let inset = egui::Rect::from_min_max(
+                    egui::pos2(line_screen.left() + 1.0, line_screen.top() + 1.0),
+                    egui::pos2(line_screen.right() - 1.0, line_screen.bottom() - 1.0),
+                );
+                if inset.width() > 0.0 && inset.height() > 0.0 {
+                    painter.rect_stroke(
+                        inset,
+                        0.0,
+                        egui::Stroke::new(1.0_f32, accent),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+            }
+        }
         for center in screen_handle_positions(screen) {
             let handle = egui::Rect::from_center_size(center, egui::vec2(7.0, 7.0));
             painter.rect_filled(handle, 0.0, accent);
@@ -655,6 +806,9 @@ impl PdfxiApp {
     /// edit already covered by the `EditDocument` command proof and the unit
     /// tests, so this function is allowlisted by the no-dead-controls scanner.
     pub(crate) fn edit_tool_ui(&mut self, ctx: &egui::Context) {
+        // Poll before the early return: a completed job is applied even on the
+        // frame that closes the card, and a closed tab cancels its own job.
+        self.poll_ocr();
         if !self.edit.active {
             return;
         }
@@ -668,6 +822,8 @@ impl PdfxiApp {
         let mut toggle_ocr = false;
         let mut ocr_searchable = false;
         let mut ocr_editable = false;
+        let mut ocr_cancel = false;
+        let busy = self.edit.ocr_job.is_some();
 
         let response = egui::Window::new("Edit PDF")
             .open(&mut open)
@@ -708,7 +864,10 @@ impl PdfxiApp {
                     {
                         delete = true;
                     }
-                    if ui.button("Edit text").clicked() {
+                    if ui
+                        .add_enabled(!busy, egui::Button::new("Edit text"))
+                        .clicked()
+                    {
                         edit_text = true;
                     }
                     if ui.button("Add text").clicked() {
@@ -719,10 +878,28 @@ impl PdfxiApp {
                     }
                 });
                 ui.horizontal(|ui| {
-                    if ui.button("Recognize text").clicked() {
+                    if ui
+                        .add_enabled(!busy, egui::Button::new("Recognize text"))
+                        .clicked()
+                    {
                         toggle_ocr = true;
                     }
                 });
+                if busy {
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        let page = self.edit.ocr_job.as_ref().map_or(1, |job| job.page + 1);
+                        let phase = self
+                            .edit
+                            .ocr_job
+                            .as_ref()
+                            .map_or(OcrPhase::Rendering, OcrJob::phase);
+                        ui.label(format!("OCR page {page}: {}...", phase.label()));
+                        if ui.button("Cancel").clicked() {
+                            ocr_cancel = true;
+                        }
+                    });
+                }
                 if self.edit.ocr_panel {
                     ui.separator();
                     ui.label(
@@ -735,10 +912,16 @@ impl PdfxiApp {
                         .weak(),
                     );
                     ui.horizontal(|ui| {
-                        if ui.button("Add searchable text").clicked() {
+                        if ui
+                            .add_enabled(!busy, egui::Button::new("Add searchable text"))
+                            .clicked()
+                        {
                             ocr_searchable = true;
                         }
-                        if ui.button("Make page editable").clicked() {
+                        if ui
+                            .add_enabled(!busy, egui::Button::new("Make page editable"))
+                            .clicked()
+                        {
                             ocr_editable = true;
                         }
                     });
@@ -793,17 +976,29 @@ impl PdfxiApp {
             self.edit.ocr_panel = !self.edit.ocr_panel;
             self.edit.ocr_status = None;
         }
-        if ocr_searchable {
-            match self.run_ocr(super::ocr::OcrMode::Searchable) {
-                Ok(status) => self.edit.ocr_status = Some(status),
-                Err(error) => self.edit.error = Some(error),
-            }
+        if ocr_searchable || ocr_editable {
+            let page = self
+                .edit
+                .selection
+                .as_ref()
+                .map(|selection| selection.page)
+                .or_else(|| self.state.active_tab().map(|tab| tab.current_page()))
+                .unwrap_or(0);
+            let target = self.edit.selection.as_ref().map(|selection| {
+                (
+                    (selection.rect[0] + selection.rect[2]) * 0.5,
+                    (selection.rect[1] + selection.rect[3]) * 0.5,
+                )
+            });
+            let mode = if ocr_searchable {
+                OcrMode::Searchable
+            } else {
+                OcrMode::Editable
+            };
+            self.start_ocr_job(page, mode, target, false);
         }
-        if ocr_editable {
-            match self.run_ocr(super::ocr::OcrMode::Editable) {
-                Ok(status) => self.edit.ocr_status = Some(status),
-                Err(error) => self.edit.error = Some(error),
-            }
+        if ocr_cancel {
+            self.dispatch(AppCommand::CancelOcr, None);
         }
         if apply_text && let Err(error) = self.apply_edit_text() {
             self.edit.error = Some(error);
@@ -813,6 +1008,15 @@ impl PdfxiApp {
         }
         if !open || done {
             self.deactivate_edit_tool();
+        }
+        // BUG-003 liveness: the OCR worker posts its result through a channel,
+        // so nothing wakes egui when it finishes. Arm a bounded repaint while a
+        // job is running so `poll_ocr` on the next frame applies the result
+        // without waiting for unrelated input. Placed after the button actions
+        // so the frame that starts a job also schedules this repaint, and the
+        // frame where `poll_ocr` clears the job stops requesting it.
+        if self.edit.ocr_job.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
     }
 
@@ -835,27 +1039,247 @@ impl PdfxiApp {
         Ok((id, session.document().clone()))
     }
 
-    /// OCR the selected page and apply one text layer.
-    fn run_ocr(&mut self, mode: super::ocr::OcrMode) -> Result<String, String> {
-        let (id, document) = self.active_edit_target()?;
-        let page = self
-            .edit
-            .selection
-            .as_ref()
-            .map(|selection| selection.page)
-            .or_else(|| self.state.active_tab().map(|tab| tab.current_page()))
-            .unwrap_or(0);
-        let recognized = super::ocr::recognize_document_page(&document, page)?;
-        let mut candidate = document;
-        let words = super::ocr::apply_words(&mut candidate, page, &recognized, mode)?;
-        self.commit_edit(id, candidate)?;
-        self.edit.selection = None;
-        self.refresh_selection();
-        Ok(format!(
-            "{words} words on page {}: {}",
-            page + 1,
-            mode.label()
-        ))
+    /// Start one bounded OCR job for `page`.
+    ///
+    /// No I/O happens on the UI thread: the worker rasterizes and runs the
+    /// sidecar while this method only snapshots the session identity used to
+    /// reject a stale result when the job completes.
+    fn start_ocr_job(
+        &mut self,
+        page: usize,
+        mode: OcrMode,
+        target: Option<(f32, f32)>,
+        auto: bool,
+    ) -> bool {
+        if self.edit.ocr_job.is_some() {
+            return false;
+        }
+        let Ok((id, document)) = self.active_edit_target() else {
+            self.edit.error = Some("Open a document to recognize text".to_owned());
+            return false;
+        };
+        let identity = self
+            .sessions
+            .get(&id)
+            .map(|session| (session.revision_count(), session.bytes().len()))
+            .unwrap_or((0, 0));
+        self.edit.placing_text = false;
+        self.edit.placing_image = None;
+        self.edit.edit_text_armed = false;
+        self.edit.ocr_panel = true;
+        self.edit.ocr_status = Some(format!("OCR page {}: Rendering...", page + 1));
+        self.edit.error = None;
+        self.status = if auto {
+            format!("No text on page {}; recognizing...", page + 1)
+        } else {
+            format!("Recognizing page {}...", page + 1)
+        };
+        self.edit.ocr_job = Some(start_page_ocr(
+            document, page, mode, id, target, identity.0, identity.1,
+        ));
+        true
+    }
+
+    /// The tab a running OCR job belongs to, if any.
+    pub(crate) fn edit_ocr_tab(&self) -> Option<TabId> {
+        self.edit.ocr_job.as_ref().map(|job| job.tab)
+    }
+
+    /// Cancel a job bound to the active tab before that tab closes.
+    pub(crate) fn cancel_ocr_for_active_tab(&mut self) {
+        if self.edit_ocr_tab() == self.state.active_tab_id() {
+            self.cancel_ocr();
+        }
+    }
+
+    /// Cancel before stepping to another tab; a stepped-to tab is never the
+    /// job's tab in a one-active-tab shell.
+    pub(crate) fn cancel_ocr_if_tab_changes(&mut self) {
+        self.cancel_ocr();
+    }
+
+    /// Stop the running OCR job, if any, without touching the document.
+    ///
+    /// Safe to call with no job: the status still reports the no-op so the
+    /// `cancel-ocr` command has an observable effect in headless tests.
+    ///
+    /// This deliberately does **not** join the worker: the **Cancel** button and
+    /// tab close must stay responsive. It flips both tokens and drops the job,
+    /// so there is a residual window of up to one 50 ms sidecar tick in which
+    /// that detached worker is still dying. An OS window close arriving in that
+    /// tiny interval cannot join it, because the app no longer owns the job.
+    pub(crate) fn cancel_ocr(&mut self) {
+        let Some(job) = self.edit.ocr_job.take() else {
+            self.edit.ocr_status = Some("No OCR job is running".to_owned());
+            self.status = "No OCR job is running".to_owned();
+            return;
+        };
+        job.cancel();
+        self.edit.ocr_status = Some("OCR canceled".to_owned());
+        self.status = "OCR canceled".to_owned();
+    }
+
+    /// Cancel the running job and wait, bounded by `timeout`, for its worker to
+    /// finish before the viewer exits.
+    ///
+    /// The **Cancel** button and tab close use [`Self::cancel_ocr`], which only
+    /// flips flags. The window-close path must also kill the sidecar and remove
+    /// its private work directory: on Windows `std::process::exit(0)` runs
+    /// immediately after the close resolves, so a flag alone cannot stop the
+    /// child. Returns `false` when the worker is still running at `timeout`;
+    /// the close path still exits, which is the documented bound.
+    ///
+    /// Only a job still owned by the app can be joined. If [`Self::cancel_ocr`]
+    /// already took and dropped it (Cancel button or tab close), the detached
+    /// worker needs up to one 50 ms sidecar tick to die and a close in that
+    /// residual window cannot wait for it. This is accepted to keep Cancel
+    /// non-blocking; cleanup is idempotent and the OS reclaims any survivor
+    /// when the process exits.
+    pub(crate) fn cancel_ocr_and_wait(&mut self, timeout: Duration) -> bool {
+        let Some(job) = self.edit.ocr_job.take() else {
+            self.edit.ocr_status = Some("No OCR job is running".to_owned());
+            self.status = "No OCR job is running".to_owned();
+            return true;
+        };
+        let finished = job.cancel_and_wait(timeout);
+        let message = if finished {
+            "OCR canceled".to_owned()
+        } else {
+            "OCR canceled; the engine did not stop before the close deadline".to_owned()
+        };
+        self.edit.ocr_status = Some(message.clone());
+        self.status = message;
+        finished
+    }
+
+    /// Consume at most one completed OCR job per frame, never blocking.
+    ///
+    /// Called before the Edit PDF card's early return so a result is applied
+    /// even on the frame where the tool is closed. A result is discarded when
+    /// its tab is gone or the session changed while the job was running.
+    pub(crate) fn poll_ocr(&mut self) {
+        let Some(job) = self.edit.ocr_job.take() else {
+            return;
+        };
+        if self.state.active_tab_id() != Some(job.tab) || !self.sessions.contains_key(&job.tab) {
+            job.cancel();
+            self.edit.ocr_status = Some("OCR discarded: the tab was closed".to_owned());
+            self.status = "OCR discarded: the tab was closed".to_owned();
+            return;
+        }
+        match job.receiver.try_recv() {
+            Ok(Ok(recognized)) => {
+                // The worker has already dropped its sender, but cancelling here
+                // guarantees the render token and sidecar wait loop are stopped
+                // on every arm that drops the job, including this success arm's
+                // early returns (not editable, apply/commit failure).
+                job.cancel();
+                let identity = self
+                    .sessions
+                    .get(&job.tab)
+                    .map(|session| (session.revision_count(), session.bytes().len()));
+                if identity != Some((job.expected_revision, job.expected_bytes)) {
+                    job.cancel();
+                    let message = "OCR discarded: the document changed while OCR was running";
+                    self.edit.ocr_status = Some(message.to_owned());
+                    self.status = message.to_owned();
+                    return;
+                }
+                job.set_phase(OcrPhase::Applying);
+                let Ok((id, mut candidate)) = self.active_edit_target() else {
+                    self.edit.ocr_status =
+                        Some("OCR failed: the document is not editable".to_owned());
+                    self.status = self.edit.ocr_status.clone().unwrap_or_default();
+                    return;
+                };
+                let words = match super::ocr::apply_words(
+                    &mut candidate,
+                    job.page,
+                    &recognized,
+                    job.mode,
+                ) {
+                    Ok(words) => words,
+                    Err(error) => {
+                        self.edit.ocr_status = Some(format!("OCR failed: {error}"));
+                        self.status = self.edit.ocr_status.clone().unwrap_or_default();
+                        return;
+                    }
+                };
+                if let Err(error) = self.commit_edit(id, candidate) {
+                    self.edit.ocr_status = Some(format!("OCR failed: {error}"));
+                    self.status = self.edit.ocr_status.clone().unwrap_or_default();
+                    return;
+                }
+                self.edit.selection = None;
+                self.edit.drag = None;
+                let message = format!(
+                    "{words} words on page {}: {}",
+                    job.page + 1,
+                    job.mode.label()
+                );
+                self.edit.ocr_status = Some(message.clone());
+                self.status = message;
+                // The line-specific editor status is set last so it survives as
+                // the visible status after a successful editable job.
+                if job.mode == OcrMode::Editable
+                    && let Some((x, y)) = job.target
+                {
+                    self.open_ocr_line_editor(job.page, Point::new(x, y));
+                }
+            }
+            Ok(Err(OcrError::Cancelled)) => {
+                job.cancel();
+                self.edit.ocr_status = Some("OCR canceled".to_owned());
+                self.status = "OCR canceled".to_owned();
+            }
+            Ok(Err(OcrError::Timeout)) => {
+                job.cancel();
+                self.edit.ocr_status =
+                    Some("OCR timed out after 120 seconds; try Recognize text again".to_owned());
+                self.status = self.edit.ocr_status.clone().unwrap_or_default();
+            }
+            Ok(Err(OcrError::Failed(message))) => {
+                job.cancel();
+                self.edit.ocr_status = Some(format!("OCR failed: {message}"));
+                self.status = self.edit.ocr_status.clone().unwrap_or_default();
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                self.edit.ocr_status = Some(format!(
+                    "OCR page {}: {}...",
+                    job.page + 1,
+                    job.phase().label()
+                ));
+                self.status = self.edit.ocr_status.clone().unwrap_or_default();
+                self.edit.ocr_job = Some(job);
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                // A lost sender is indistinguishable from a worker that died
+                // mid-sidecar: stop its render token and wait loop before the
+                // job is dropped, or the PowerShell child can outlive the UI.
+                job.cancel();
+                self.edit.ocr_status =
+                    Some("OCR failed: the worker stopped unexpectedly".to_owned());
+                self.status = self.edit.ocr_status.clone().unwrap_or_default();
+            }
+        }
+    }
+
+    /// Open the inline editor on the recognized line closest to `point`.
+    fn open_ocr_line_editor(&mut self, page: usize, point: Point) {
+        let Some(document) = self.edit_document() else {
+            return;
+        };
+        let Some(hit) = nearest_line_hit(&document, page, point) else {
+            return;
+        };
+        self.edit.edit_text = hit.block_text.clone();
+        self.edit.selection = Some(selection_from_line_hit(page, &hit));
+        self.edit.text_editing = true;
+        self.edit.edit_text_armed = false;
+        self.status = format!(
+            "Edit PDF: editing text line {}; choose Apply text",
+            hit.line_index + 1
+        );
     }
 
     /// The active document, read-only, for hit testing.
@@ -1013,12 +1437,10 @@ fn selection_from(object: &PageObject, index: usize) -> EditSelection {
     EditSelection {
         page: object.page,
         object: index,
-        rect: [
-            object.rect.x0(),
-            object.rect.y0(),
-            object.rect.x1(),
-            object.rect.y1(),
-        ],
+        rect: rect_array(&object.rect),
+        line: None,
+        line_rect: None,
+        block_text: None,
         label: match object.kind {
             ObjectKind::TextBlock if !object.text_preview.is_empty() => {
                 format!("Text \"{}\"", object.text_preview)
@@ -1027,6 +1449,173 @@ fn selection_from(object: &PageObject, index: usize) -> EditSelection {
             ObjectKind::Image => "Image".to_owned(),
         },
     }
+}
+
+/// Whether `page` already has an editable text layer.
+///
+/// Uses the same text model as text-first hit testing, so a real text page and
+/// a page with a previous searchable/editable OCR layer both return `true`. An
+/// image-only scan returns `false` and is the only page kind that needs OCR.
+pub(crate) fn page_has_text(document: &Document, page: usize) -> bool {
+    text_blocks(document, page).is_ok_and(|model| !model.blocks.is_empty())
+}
+
+/// A recognized text line under a click point.
+///
+/// Text-first selection uses this to address a line while keeping the containing
+/// text block as the mutation target.
+#[derive(Clone, Debug, PartialEq)]
+struct LineHit {
+    /// Index of the containing text block in `list_objects` (text blocks are
+    /// the prefix of that list).
+    block_index: usize,
+    /// Zero-based line index inside the block, in reading order.
+    line_index: usize,
+    /// Placed rectangle of the containing block.
+    block_rect: [f32; 4],
+    /// Placed rectangle of the clicked line.
+    line_rect: [f32; 4],
+    /// Trimmed, whitespace-normalized text of the clicked line.
+    text: String,
+    /// Trimmed, whitespace-normalized text of the whole block, used to prefill
+    /// the inline editor so editing stays block-level.
+    block_text: String,
+}
+
+/// Find the smallest recognized text line containing `point` on `page`.
+///
+/// Overlapping lines prefer the smaller rectangle; an exact tie prefers the
+/// later line in reading order, matching the topmost-wins rule of a normal
+/// hit test.
+fn line_hit(document: &Document, page: usize, point: Point) -> Option<LineHit> {
+    let model = text_blocks(document, page).ok()?;
+    let mut best: Option<(LineHit, f32)> = None;
+    for block in &model.blocks {
+        let block_text = normalized_text(block.runs.iter().map(|run| run.text.as_str()));
+        for (line_index, line) in block.lines.iter().enumerate() {
+            if !line.rect.contains_point(point) {
+                continue;
+            }
+            let area = line.rect.width() * line.rect.height();
+            // Replace on equal area so a later reading-order line wins a tie.
+            if best
+                .as_ref()
+                .is_none_or(|(_, best_area)| area <= *best_area)
+            {
+                let text = normalized_text(
+                    line.run_indices
+                        .iter()
+                        .filter_map(|index| block.run(*index))
+                        .map(|run| run.text.as_str()),
+                );
+                best = Some((
+                    LineHit {
+                        block_index: block.index,
+                        line_index,
+                        block_rect: rect_array(&block.rect),
+                        line_rect: rect_array(&line.rect),
+                        text,
+                        block_text: block_text.clone(),
+                    },
+                    area,
+                ));
+            }
+        }
+    }
+    best.map(|(hit, _)| hit)
+}
+
+/// Find the recognized text line nearest `point`, including a point in the gap
+/// between lines.
+///
+/// OCR completion needs this fallback: a whole-page scan centre often falls
+/// between recognized lines, so strict containment would lose the click and
+/// leave the user back at the image. A point inside a line has distance zero;
+/// an exact tie prefers the later reading-order line.
+fn nearest_line_hit(document: &Document, page: usize, point: Point) -> Option<LineHit> {
+    let model = text_blocks(document, page).ok()?;
+    let mut best: Option<(LineHit, f32)> = None;
+    for block in &model.blocks {
+        let block_text = normalized_text(block.runs.iter().map(|run| run.text.as_str()));
+        for (line_index, line) in block.lines.iter().enumerate() {
+            let distance = rect_distance(&line.rect, point);
+            if best
+                .as_ref()
+                .is_none_or(|(_, best_distance)| distance <= *best_distance)
+            {
+                let text = normalized_text(
+                    line.run_indices
+                        .iter()
+                        .filter_map(|index| block.run(*index))
+                        .map(|run| run.text.as_str()),
+                );
+                best = Some((
+                    LineHit {
+                        block_index: block.index,
+                        line_index,
+                        block_rect: rect_array(&block.rect),
+                        line_rect: rect_array(&line.rect),
+                        text,
+                        block_text: block_text.clone(),
+                    },
+                    distance,
+                ));
+            }
+        }
+    }
+    best.map(|(hit, _)| hit)
+}
+
+/// Squared distance from `point` to a rectangle (zero when inside).
+fn rect_distance(rect: &Rect, point: Point) -> f32 {
+    let dx = if point.x < rect.x0() {
+        rect.x0() - point.x
+    } else if point.x > rect.x1() {
+        point.x - rect.x1()
+    } else {
+        0.0
+    };
+    let dy = if point.y < rect.y0() {
+        rect.y0() - point.y
+    } else if point.y > rect.y1() {
+        point.y - rect.y1()
+    } else {
+        0.0
+    };
+    dx * dx + dy * dy
+}
+
+/// Build the selection produced by an Edit text line hit.
+fn selection_from_line_hit(page: usize, hit: &LineHit) -> EditSelection {
+    let preview = if hit.text.is_empty() {
+        String::new()
+    } else {
+        format!(": {}", hit.text)
+    };
+    EditSelection {
+        page,
+        object: hit.block_index,
+        rect: hit.block_rect,
+        line: Some(hit.line_index),
+        line_rect: Some(hit.line_rect),
+        block_text: Some(hit.block_text.clone()),
+        label: format!("Text line {}{preview}", hit.line_index + 1),
+    }
+}
+
+/// A geometry rectangle as `[x0, y0, x1, y1]`, y up.
+fn rect_array(rect: &Rect) -> [f32; 4] {
+    [rect.x0(), rect.y0(), rect.x1(), rect.y1()]
+}
+
+/// Join text fragments with single spaces and trim the result.
+fn normalized_text<'a>(parts: impl Iterator<Item = &'a str>) -> String {
+    parts
+        .collect::<Vec<_>>()
+        .join(" ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The identifier of the object at `index` in the current page listing.
@@ -1114,6 +1703,7 @@ pub(crate) fn load_image_file(path: &Path) -> Result<(Vec<u8>, ImageFormat), Str
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pdfxi_edit::{OcrLayerMode, OcrWordPlacement, apply_ocr_text_layer};
     use std::path::PathBuf;
 
     fn fixture() -> PathBuf {
@@ -1151,6 +1741,106 @@ mod tests {
             .expect("an open session")
             .document()
             .clone()
+    }
+
+    /// A self-written, blank one-page 612x792 PDF used for synthetic fixtures.
+    fn blank_pdf_bytes() -> Vec<u8> {
+        b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> /Contents 4 0 R >>\nendobj\n4 0 obj\n<< /Length 0 >>\nstream\nendstream\nendobj\nxref\n0 5\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000219 00000 n \ntrailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n267\n%%EOF\n".to_vec()
+    }
+
+    /// Save a synthetic document under `target/tmp` and open it in a fresh app.
+    fn app_from_document(label: &str, document: &Document) -> PdfxiApp {
+        let directory =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/edit-tool");
+        std::fs::create_dir_all(&directory).expect("create the edit-tool temp directory");
+        let path = directory.join(format!("t0400-{label}-{}.pdf", std::process::id()));
+        let bytes = document.save().expect("save the synthetic document");
+        std::fs::write(&path, bytes).expect("write the synthetic document");
+        let mut app = PdfxiApp::new();
+        app.open_document(&path);
+        assert!(
+            app.state.active_tab_id().is_some(),
+            "the synthetic document opens"
+        );
+        app.edit.active = true;
+        app
+    }
+
+    /// A page with a full-page image and no text: the scan before OCR.
+    fn image_only_document() -> Document {
+        let mut document = Document::from_bytes(blank_pdf_bytes()).expect("blank page parses");
+        let rect = Rect::new(10.0, 10.0, 602.0, 782.0).expect("the scan rectangle");
+        add_image(&mut document, 0, rect, &solid_png(), ImageFormat::Png)
+            .expect("place the scan image");
+        document
+    }
+
+    /// Two synthetic recognized lines, each with two words, in top-left origin.
+    fn synthetic_ocr_words() -> Vec<OcrWordPlacement> {
+        vec![
+            OcrWordPlacement {
+                text: "Alpha".to_owned(),
+                x: 80.0,
+                y: 100.0,
+                width: 80.0,
+                height: 20.0,
+            },
+            OcrWordPlacement {
+                text: "first".to_owned(),
+                x: 170.0,
+                y: 100.0,
+                width: 70.0,
+                height: 20.0,
+            },
+            OcrWordPlacement {
+                text: "Beta".to_owned(),
+                x: 80.0,
+                y: 180.0,
+                width: 75.0,
+                height: 20.0,
+            },
+            OcrWordPlacement {
+                text: "second".to_owned(),
+                x: 165.0,
+                y: 180.0,
+                width: 90.0,
+                height: 20.0,
+            },
+        ]
+    }
+
+    /// The image-only page after a deterministic searchable OCR layer.
+    fn searched_image_document() -> Document {
+        let mut document = image_only_document();
+        apply_ocr_text_layer(
+            &mut document,
+            0,
+            &synthetic_ocr_words(),
+            OcrLayerMode::Searchable,
+        )
+        .expect("apply the synthetic searchable layer");
+        document
+    }
+
+    /// Every `(block, line)` pair in the page's text model, in reading order.
+    fn text_line_indices(document: &Document, page: usize) -> Vec<(usize, usize)> {
+        text_blocks(document, page)
+            .expect("page text model")
+            .blocks
+            .iter()
+            .flat_map(|block| {
+                block
+                    .lines
+                    .iter()
+                    .enumerate()
+                    .map(move |(line, _)| (block.index, line))
+            })
+            .collect()
+    }
+
+    /// Centre of a rectangle in PDF points.
+    fn center(rect: Rect) -> Point {
+        Point::new((rect.x0() + rect.x1()) * 0.5, (rect.y0() + rect.y1()) * 0.5)
     }
 
     /// Save the current session through `save_as` and parse the file again, so
@@ -1505,6 +2195,185 @@ mod tests {
     }
 
     #[test]
+    fn text_line_hit_returns_the_clicked_line() {
+        let mut document = Document::from_bytes(blank_pdf_bytes()).expect("blank page parses");
+        add_text_box(
+            &mut document,
+            0,
+            Rect::saturating(72.0, 500.0, 460.0, 620.0),
+            "Alpha first line\nBeta second line",
+            14.0,
+            TextAlign::Left,
+        )
+        .expect("add the two-line text box");
+        let app = app_from_document("two-lines", &document);
+        let active = active_document(&app);
+        let indices = text_line_indices(&active, 0);
+        assert!(
+            indices.len() >= 2,
+            "the fixture has at least two text lines"
+        );
+        let model = text_blocks(&active, 0).expect("text model");
+        let first = indices[0];
+        let second = indices[1];
+        for (block_index, line_index) in [first, second] {
+            let block = model
+                .blocks
+                .iter()
+                .find(|block| block.index == block_index)
+                .expect("the block exists");
+            let line = &block.lines[line_index];
+            let point = center(line.rect);
+            let hit = line_hit(&active, 0, point).expect("the line is hit");
+            assert_eq!(hit.block_index, block_index);
+            assert_eq!(hit.line_index, line_index);
+            let hit_rect = Rect::new(
+                hit.line_rect[0],
+                hit.line_rect[1],
+                hit.line_rect[2],
+                hit.line_rect[3],
+            )
+            .expect("the hit line rectangle");
+            assert!(hit_rect.contains_point(point));
+            let other = if line_index == 0 { 1 } else { 0 };
+            assert!(
+                !block.lines[other].rect.contains_point(point),
+                "the click also landed inside the other line"
+            );
+        }
+    }
+
+    #[test]
+    fn edit_text_hit_wins_over_a_whole_page_image() {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/text-hello.pdf");
+        let bytes = std::fs::read(&path).expect("read the text fixture");
+        let mut document = Document::from_bytes(bytes).expect("parse the text fixture");
+        let full_page = Rect::new(0.0, 0.0, 612.0, 792.0).expect("full-page rectangle");
+        add_image(&mut document, 0, full_page, &solid_png(), ImageFormat::Png)
+            .expect("cover the text with a full-page image");
+        let mut app = app_from_document("covered-text", &document);
+        let active = active_document(&app);
+        let model = text_blocks(&active, 0).expect("text model");
+        let point = center(model.blocks[0].lines[0].rect);
+        let objects = list_objects(&active, 0).expect("page objects");
+
+        assert!(
+            app.edit_hit_test(0, point.x, point.y),
+            "the legacy hit test finds the covering image"
+        );
+        let legacy = app.edit.selection.as_ref().expect("an image selection");
+        assert_eq!(objects[legacy.object].kind, ObjectKind::Image);
+
+        assert!(
+            app.edit_hit_test_text_first(0, point.x, point.y),
+            "the Edit text action finds the covered line"
+        );
+        let selection = app.edit.selection.as_ref().expect("a line selection");
+        assert_eq!(objects[selection.object].kind, ObjectKind::TextBlock);
+        assert!(selection.line.is_some(), "the line index is recorded");
+        assert!(selection.label.starts_with("Text line "));
+    }
+
+    #[test]
+    fn normal_click_still_selects_the_image_after_ocr() {
+        let document = searched_image_document();
+        let mut app = app_from_document("ocr-normal-click", &document);
+        let active = active_document(&app);
+        assert!(
+            !text_line_indices(&active, 0).is_empty(),
+            "the synthetic OCR layer added text"
+        );
+        let objects = list_objects(&active, 0).expect("page objects");
+        // The page centre is deliberately outside both recognized lines.
+        assert!(
+            app.edit_hit_test(0, 306.0, 396.0),
+            "a normal click still hits the scan"
+        );
+        let selection = app.edit.selection.as_ref().expect("a selection");
+        assert_eq!(objects[selection.object].kind, ObjectKind::Image);
+        assert!(selection.line.is_none(), "a normal click records no line");
+    }
+
+    #[test]
+    fn image_only_page_still_selects_the_image_before_ocr() {
+        let document = image_only_document();
+        let mut app = app_from_document("before-ocr", &document);
+        assert!(
+            text_line_indices(&active_document(&app), 0).is_empty(),
+            "an image-only page has no text blocks"
+        );
+        let objects = list_objects(&active_document(&app), 0).expect("page objects");
+        assert!(app.edit_hit_test(0, 306.0, 396.0));
+        let normal = app.edit.selection.as_ref().expect("a normal selection");
+        assert_eq!(objects[normal.object].kind, ObjectKind::Image);
+
+        assert!(
+            app.edit_hit_test_text_first(0, 306.0, 396.0),
+            "Edit text falls back to the image with no text layer"
+        );
+        let text_first = app.edit.selection.as_ref().expect("a fallback selection");
+        assert_eq!(objects[text_first.object].kind, ObjectKind::Image);
+        assert!(text_first.line.is_none());
+    }
+
+    #[test]
+    fn after_ocr_an_edit_text_click_selects_the_recognized_line_not_the_image() {
+        let document = searched_image_document();
+        let mut app = app_from_document("ocr-line-click", &document);
+        let active = active_document(&app);
+        let indices = text_line_indices(&active, 0);
+        assert!(indices.len() >= 2, "the OCR layer has two recognized lines");
+        let model = text_blocks(&active, 0).expect("text model");
+        let objects = list_objects(&active, 0).expect("page objects");
+        for (block_index, line_index) in indices.iter().take(2).copied() {
+            let block = model
+                .blocks
+                .iter()
+                .find(|block| block.index == block_index)
+                .expect("the block exists");
+            let point = center(block.lines[line_index].rect);
+            assert!(
+                app.edit_hit_test_text_first(0, point.x, point.y),
+                "the recognized line is hit"
+            );
+            let selection = app.edit.selection.as_ref().expect("a selection");
+            assert_eq!(selection.object, block_index);
+            assert_eq!(selection.line, Some(line_index));
+            assert_eq!(objects[selection.object].kind, ObjectKind::TextBlock);
+            let values = selection.line_rect.expect("a line rectangle");
+            let line_rect =
+                Rect::new(values[0], values[1], values[2], values[3]).expect("the line rectangle");
+            assert!(line_rect.contains_point(point));
+            assert!(selection.label.starts_with("Text line "));
+        }
+    }
+
+    #[test]
+    fn clicking_a_text_line_still_opens_the_inline_editor() {
+        let mut app = app_with_text_hello();
+        let active = active_document(&app);
+        let model = text_blocks(&active, 0).expect("text model");
+        let point = center(model.blocks[0].lines[0].rect);
+        assert!(
+            app.begin_text_edit_at(0, point.x, point.y),
+            "the Edit text line click opens the editor"
+        );
+        assert!(app.edit.text_editing, "the inline editor is open");
+        assert_eq!(
+            app.edit.edit_text, "Hello from PDFXI",
+            "the whole block is still prefilled"
+        );
+        let selection = app.edit.selection.as_ref().expect("a selection");
+        assert_eq!(selection.line, Some(0));
+        assert!(selection.line_rect.is_some());
+        assert!(
+            app.status().contains("editing text line 1"),
+            "the status names the clicked line: {}",
+            app.status()
+        );
+    }
+
+    #[test]
     fn load_image_file_identifies_png_and_rejects_other_bytes() {
         let directory =
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/edit-tool");
@@ -1522,6 +2391,869 @@ mod tests {
         assert!(load_image_file(&bad).is_err());
         let _ = std::fs::remove_file(&png);
         let _ = std::fs::remove_file(&bad);
+    }
+
+    // ---- T-0399 / BUG-003: automatic OCR from Edit text -------------------
+
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::Instant;
+
+    /// Clear injected OCR behavior; every test below owns its own thread-local
+    /// job behavior so parallel tests cannot leak a completion into each other.
+    fn reset_ocr() {
+        super::super::ocr::test_support::clear();
+    }
+
+    /// An image-only page opened in a fresh app with the Edit tool active.
+    ///
+    /// Tests run in parallel, so each one gets a unique on-disk fixture name.
+    fn ocr_image_app(label: &str) -> PdfxiApp {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let unique = format!("t0399-{label}-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+        let document = image_only_document();
+        app_from_document(&unique, &document)
+    }
+
+    /// Two recognized lines in raster pixels, matching the 300 DPI raster of a
+    /// 612x792 page (2550x3300 px). No Windows OCR is involved: the result is
+    /// injected into the real job receiver.
+    fn synthetic_recognized_page() -> super::super::ocr::RecognizedPage {
+        use super::super::ocr::OcrWord;
+        super::super::ocr::RecognizedPage {
+            width_px: 2550,
+            height_px: 3300,
+            words: vec![
+                OcrWord {
+                    text: "Alpha".to_owned(),
+                    x: 333.0,
+                    y: 417.0,
+                    width: 333.0,
+                    height: 83.0,
+                },
+                OcrWord {
+                    text: "first".to_owned(),
+                    x: 708.0,
+                    y: 417.0,
+                    width: 292.0,
+                    height: 83.0,
+                },
+                OcrWord {
+                    text: "Beta".to_owned(),
+                    x: 333.0,
+                    y: 750.0,
+                    width: 313.0,
+                    height: 83.0,
+                },
+                OcrWord {
+                    text: "second".to_owned(),
+                    x: 688.0,
+                    y: 750.0,
+                    width: 375.0,
+                    height: 83.0,
+                },
+            ],
+        }
+    }
+
+    /// Line centres and a gap point derived from the same OCR layer the job
+    /// will apply, so the assertions do not depend on y-axis conventions.
+    fn synthetic_line_targets() -> (Point, Point, Point, usize, usize) {
+        let mut document = image_only_document();
+        super::super::ocr::apply_words(
+            &mut document,
+            0,
+            &synthetic_recognized_page(),
+            OcrMode::Editable,
+        )
+        .expect("apply the synthetic layer to the reference page");
+        // The text extractor reads the persisted incremental layer, exactly as
+        // the app does after committing an edit.
+        let bytes = document.save().expect("save the reference page");
+        let document = Document::from_bytes(bytes).expect("reparse the reference page");
+        let model = text_blocks(&document, 0).expect("reference text model");
+        let mut lines: Vec<(Rect, usize)> = model
+            .blocks
+            .iter()
+            .flat_map(|block| {
+                block
+                    .lines
+                    .iter()
+                    .enumerate()
+                    .map(|(line_index, line)| (line.rect, line_index))
+            })
+            .collect();
+        // Reading order is not guaranteed to be top-to-bottom; sort explicitly
+        // so "first" is the upper line and "second" the lower one.
+        lines.sort_by(|a, b| {
+            ((b.0.y0() + b.0.y1()) * 0.5).total_cmp(&((a.0.y0() + a.0.y1()) * 0.5))
+        });
+        assert_eq!(lines.len(), 2, "the synthetic page has two lines");
+        let first = center(lines[0].0);
+        let second = center(lines[1].0);
+        // Between the lines, biased toward the lower one.
+        let gap_y = lines[0].0.y0() * 0.25 + lines[1].0.y1() * 0.75;
+        (
+            first,
+            second,
+            Point::new(second.x, gap_y),
+            lines[0].1,
+            lines[1].1,
+        )
+    }
+
+    #[test]
+    fn page_has_text_is_false_for_an_image_only_page_and_true_for_text() {
+        assert!(!page_has_text(&image_only_document(), 0));
+        let searched = searched_image_document();
+        let bytes = searched.save().expect("save the searchable layer");
+        let searched = Document::from_bytes(bytes).expect("reparse the searchable layer");
+        assert!(page_has_text(&searched, 0));
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/text-hello.pdf");
+        let bytes = std::fs::read(path).expect("read the text fixture");
+        let text = Document::from_bytes(bytes).expect("parse the text fixture");
+        assert!(page_has_text(&text, 0));
+    }
+
+    #[test]
+    fn edit_text_on_a_text_page_does_not_start_ocr() {
+        reset_ocr();
+        let mut app = app_with_text_hello();
+        let document = active_document(&app);
+        let objects = list_objects(&document, 0).expect("page objects");
+        let object = objects
+            .iter()
+            .find(|object| object.kind == ObjectKind::TextBlock)
+            .expect("a text block");
+        let cx = (object.rect.x0() + object.rect.x1()) * 0.5;
+        let cy = (object.rect.y0() + object.rect.y1()) * 0.5;
+        assert!(app.edit_hit_test(0, cx, cy));
+
+        app.arm_text_edit();
+
+        assert!(app.edit.ocr_job.is_none(), "a text page must not run OCR");
+        assert!(app.edit.text_editing, "the inline editor opens immediately");
+        assert!(app.edit.edit_text.contains("Hello from PDFXI"));
+    }
+
+    #[test]
+    fn edit_text_with_nothing_selected_on_a_text_page_arms_the_click_instead_of_ocr() {
+        reset_ocr();
+        let mut app = app_with_text_hello();
+        assert!(app.edit.selection.is_none(), "nothing is selected");
+
+        app.arm_text_edit();
+
+        assert!(app.edit.ocr_job.is_none(), "a text page must not run OCR");
+        assert!(app.edit.edit_text_armed, "the next click opens the editor");
+        assert!(
+            app.status().contains("click the text to edit"),
+            "status: {}",
+            app.status()
+        );
+        assert!(!app.edit.text_editing, "no editor opens without a click");
+    }
+
+    #[test]
+    fn edit_text_on_an_image_only_page_starts_an_editable_job() {
+        reset_ocr();
+        super::super::ocr::test_support::set_pending(true);
+        let mut app = ocr_image_app("image");
+        assert!(app.edit_hit_test(0, 306.0, 396.0));
+        let selection = app.edit.selection.clone().expect("the image selection");
+        let cx = (selection.rect[0] + selection.rect[2]) * 0.5;
+        let cy = (selection.rect[1] + selection.rect[3]) * 0.5;
+
+        app.arm_text_edit();
+
+        let job = app.edit.ocr_job.as_ref().expect("an OCR job started");
+        assert_eq!(job.page, 0);
+        assert_eq!(job.mode, OcrMode::Editable);
+        assert_eq!(job.target, Some((cx, cy)));
+        assert_eq!(job.phase(), OcrPhase::Rendering);
+        assert!(!app.edit.text_editing, "the editor waits for the result");
+        assert!(
+            app.status().contains("No text on page 1; recognizing"),
+            "status: {}",
+            app.status()
+        );
+    }
+
+    #[test]
+    fn edit_text_with_nothing_selected_on_an_image_only_page_starts_an_editable_job() {
+        reset_ocr();
+        super::super::ocr::test_support::set_pending(true);
+        let mut app = ocr_image_app("image");
+        assert!(app.edit.selection.is_none(), "nothing is selected");
+        let (width, height) = app.page_extent(0).expect("page extent");
+
+        app.arm_text_edit();
+
+        let job = app.edit.ocr_job.as_ref().expect("an OCR job started");
+        assert_eq!(job.page, 0);
+        assert_eq!(job.mode, OcrMode::Editable);
+        assert_eq!(job.target, Some((width * 0.5, height * 0.5)));
+        assert_eq!(job.phase(), OcrPhase::Rendering);
+        assert!(
+            !app.edit.edit_text_armed,
+            "one Edit text action must not wait for a canvas click"
+        );
+        assert!(!app.edit.text_editing, "the editor waits for the result");
+        assert!(
+            app.status().contains("No text on page 1; recognizing"),
+            "status: {}",
+            app.status()
+        );
+    }
+
+    #[test]
+    fn a_disconnected_ocr_worker_is_cancelled_and_reported() {
+        reset_ocr();
+        super::super::ocr::test_support::set_pending(true);
+        let mut app = ocr_image_app("image");
+        assert!(app.start_ocr_job(0, OcrMode::Editable, None, true));
+        let flag = app
+            .edit
+            .ocr_job
+            .as_ref()
+            .expect("a running job")
+            .cancel
+            .clone();
+        let render_cancel = app
+            .edit
+            .ocr_job
+            .as_ref()
+            .expect("a running job")
+            .render_cancel
+            .clone();
+        app.edit
+            .ocr_job
+            .as_mut()
+            .expect("a running job")
+            .disconnect_for_test();
+
+        app.poll_ocr();
+
+        assert!(
+            flag.load(Ordering::SeqCst),
+            "a lost sender must cancel the sidecar"
+        );
+        assert!(render_cancel.is_cancelled());
+        assert!(app.edit.ocr_job.is_none());
+        assert!(
+            app.status().contains("worker stopped unexpectedly"),
+            "status: {}",
+            app.status()
+        );
+    }
+
+    #[test]
+    fn ocr_completion_opens_the_inline_editor_at_the_clicked_line() {
+        reset_ocr();
+        let (first, _, _, first_line, _) = synthetic_line_targets();
+        super::super::ocr::test_support::set_completion(Ok(synthetic_recognized_page()));
+        let mut app = ocr_image_app("image");
+        assert!(app.start_ocr_job(0, OcrMode::Editable, Some((first.x, first.y)), true));
+        let id = app.state.active_tab_id().expect("an active tab");
+        let revision = app.sessions.get(&id).expect("a session").revision_count();
+
+        app.poll_ocr();
+
+        assert!(app.edit.ocr_job.is_none(), "the job completed");
+        assert!(app.edit.text_editing, "the inline editor is open");
+        let selection = app.edit.selection.as_ref().expect("a line selection");
+        assert_eq!(
+            selection.line,
+            Some(first_line),
+            "the clicked line was selected"
+        );
+        assert!(selection.line_rect.is_some());
+        assert!(selection.label.starts_with("Text line 1"));
+        assert!(app.edit.edit_text.contains("Alpha"));
+        let document = active_document(&app);
+        let text = document.page_text(0).expect("page text");
+        assert!(
+            text.contains("Alpha") && text.contains("Beta"),
+            "text {text:?}"
+        );
+        assert_eq!(
+            app.sessions.get(&id).expect("a session").revision_count(),
+            revision + 1,
+            "the words were committed exactly once"
+        );
+        assert!(
+            app.status()
+                .contains(&format!("editing text line {}", first_line + 1)),
+            "status: {}",
+            app.status()
+        );
+    }
+
+    #[test]
+    fn ocr_completion_uses_the_nearest_line_when_the_click_is_between_lines() {
+        reset_ocr();
+        let (_, _, gap, _, second_line) = synthetic_line_targets();
+        super::super::ocr::test_support::set_completion(Ok(synthetic_recognized_page()));
+        let mut app = ocr_image_app("image");
+        assert!(app.start_ocr_job(0, OcrMode::Editable, Some((gap.x, gap.y)), true));
+
+        app.poll_ocr();
+
+        let selection = app.edit.selection.as_ref().expect("a line selection");
+        assert_eq!(
+            selection.line,
+            Some(second_line),
+            "the gap point must land on the closer line, not the image: {:?}",
+            selection
+        );
+        assert!(app.edit.text_editing);
+        assert!(
+            app.status()
+                .contains(&format!("editing text line {}", second_line + 1)),
+            "status: {}",
+            app.status()
+        );
+    }
+
+    #[test]
+    fn ocr_progress_label_reports_rendering_then_recognizing() {
+        reset_ocr();
+        super::super::ocr::test_support::set_pending(true);
+        let mut app = ocr_image_app("image");
+        assert!(app.start_ocr_job(0, OcrMode::Editable, None, true));
+
+        app.poll_ocr();
+        assert!(
+            app.status().contains("Rendering"),
+            "status: {}",
+            app.status()
+        );
+
+        app.edit
+            .ocr_job
+            .as_ref()
+            .expect("the job is still running")
+            .set_phase(OcrPhase::Recognizing);
+        app.poll_ocr();
+        assert!(
+            app.status().contains("Recognizing"),
+            "status: {}",
+            app.status()
+        );
+    }
+
+    #[test]
+    fn edit_and_recognize_buttons_are_disabled_while_ocr_runs() {
+        reset_ocr();
+        super::super::ocr::test_support::set_pending(true);
+        let mut app = ocr_image_app("image");
+        assert!(app.start_ocr_job(0, OcrMode::Editable, None, true));
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(760.0, 720.0))
+            .build_state(
+                |ctx, app| {
+                    app.edit_tool_ui(ctx);
+                },
+                app,
+            );
+        // One frame is enough to inspect the widgets. `run()` would spin here:
+        // a running OCR job intentionally requests repaints so `poll_ocr`
+        // applies the worker result (the BUG-003 liveness fix).
+        harness.step();
+
+        assert!(
+            harness
+                .get_by_label("Edit text")
+                .accesskit_node()
+                .is_disabled()
+        );
+        assert!(
+            harness
+                .get_by_label("Recognize text")
+                .accesskit_node()
+                .is_disabled()
+        );
+        assert!(
+            !harness
+                .get_by_label("Cancel")
+                .accesskit_node()
+                .is_disabled()
+        );
+        assert!(
+            harness
+                .get_all_by_label("OCR page 1: Rendering...")
+                .next()
+                .is_some(),
+            "the progress label is visible while the job runs"
+        );
+    }
+
+    #[test]
+    fn ocr_job_requests_repaints_while_running() {
+        reset_ocr();
+        super::super::ocr::test_support::set_pending(true);
+        let mut app = ocr_image_app("image");
+        assert!(app.start_ocr_job(0, OcrMode::Editable, None, true));
+
+        // A flag shared with the render closure lets us drop the job between
+        // frames without losing ownership of the harness state.
+        let clear_job = std::rc::Rc::new(std::cell::Cell::new(false));
+        let clear = clear_job.clone();
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(760.0, 720.0))
+            .build_state(
+                move |ctx, app| {
+                    if clear.get() && app.edit.ocr_job.is_some() {
+                        app.cancel_ocr();
+                    }
+                    app.edit_tool_ui(ctx);
+                },
+                app,
+            );
+
+        // With a pending job the frame must schedule another repaint, so the
+        // worker's result is polled without waiting for unrelated input. This
+        // fails before the BUG-003 liveness fix.
+        harness.step();
+        assert!(
+            harness.ctx.has_requested_repaint(),
+            "a running OCR job keeps requesting repaints"
+        );
+
+        // Once the job is gone the liveness request stops (no busy loop).
+        clear_job.set(true);
+        harness.step();
+        assert!(
+            !harness.ctx.has_requested_repaint(),
+            "no repaint is requested once the OCR job is cleared"
+        );
+    }
+
+    #[test]
+    fn cancel_ocr_leaves_the_document_unchanged_and_reports_canceled() {
+        reset_ocr();
+        super::super::ocr::test_support::set_pending(true);
+        let mut app = ocr_image_app("image");
+        assert!(app.start_ocr_job(0, OcrMode::Editable, None, true));
+        let flag = app
+            .edit
+            .ocr_job
+            .as_ref()
+            .expect("a running job")
+            .cancel
+            .clone();
+        let render_cancel = app
+            .edit
+            .ocr_job
+            .as_ref()
+            .expect("a running job")
+            .render_cancel
+            .clone();
+        let before = active_document(&app).save().expect("save before cancel");
+
+        app.dispatch(AppCommand::CancelOcr, None);
+
+        assert!(
+            flag.load(Ordering::SeqCst),
+            "the sidecar cancel flag is set"
+        );
+        assert!(
+            render_cancel.is_cancelled(),
+            "the render token is cancelled"
+        );
+        assert!(app.edit.ocr_job.is_none());
+        assert!(
+            app.status().contains("canceled"),
+            "status: {}",
+            app.status()
+        );
+        assert_eq!(
+            active_document(&app).save().expect("save after cancel"),
+            before,
+            "cancel never changes the document"
+        );
+    }
+
+    #[test]
+    fn closing_the_tab_cancels_the_job_and_leaves_no_render_running() {
+        reset_ocr();
+        super::super::ocr::test_support::set_pending(true);
+        let mut app = ocr_image_app("image");
+        assert!(app.start_ocr_job(0, OcrMode::Searchable, None, false));
+        let flag = app
+            .edit
+            .ocr_job
+            .as_ref()
+            .expect("a running job")
+            .cancel
+            .clone();
+        let render_cancel = app
+            .edit
+            .ocr_job
+            .as_ref()
+            .expect("a running job")
+            .render_cancel
+            .clone();
+        let id = app.state.active_tab_id().expect("an active tab");
+
+        app.dispatch(AppCommand::CloseTab(id), None);
+
+        assert!(flag.load(Ordering::SeqCst));
+        assert!(render_cancel.is_cancelled());
+        assert!(app.edit.ocr_job.is_none());
+        assert!(app.state.tab(id).is_none(), "the tab closed");
+        app.poll_ocr();
+    }
+
+    #[test]
+    fn closing_the_window_cancels_the_ocr_job() {
+        // Both close flags converge on `resolve_window_close`, which is the
+        // same helper `eframe::App::update` calls before the platform close.
+        for flag in ["window", "platform"] {
+            reset_ocr();
+            super::super::ocr::test_support::set_pending(true);
+            let mut app = ocr_image_app(flag);
+            assert!(app.start_ocr_job(0, OcrMode::Editable, None, true));
+            let cancel = app
+                .edit
+                .ocr_job
+                .as_ref()
+                .expect("a running job")
+                .cancel
+                .clone();
+            let render_cancel = app
+                .edit
+                .ocr_job
+                .as_ref()
+                .expect("a running job")
+                .render_cancel
+                .clone();
+            if flag == "window" {
+                app.request_window_close = true;
+            } else {
+                app.request_platform_close = true;
+            }
+
+            assert!(
+                app.resolve_window_close(),
+                "the {flag} close flag must resolve to a platform close"
+            );
+
+            assert!(
+                cancel.load(Ordering::SeqCst),
+                "{flag} close set the cancel flag"
+            );
+            assert!(
+                render_cancel.is_cancelled(),
+                "{flag} close cancelled the render token"
+            );
+            assert!(app.edit.ocr_job.is_none(), "{flag} close dropped the job");
+            assert!(!app.request_window_close && !app.request_platform_close);
+        }
+
+        // The fast loop above proves both flags converge and both tokens are
+        // flipped. On Windows it is also proved against a real controllable
+        // sidecar: the close must kill the child and remove its private work
+        // directory before the process would exit, not just flip a flag.
+        #[cfg(all(windows, feature = "pdfium"))]
+        {
+            use super::super::ocr::test_support as ocr_test;
+            let _guard = ocr_test::LIVE_SIDECAR_LOCK
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            reset_ocr();
+            ocr_test::clear_sidecar();
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            let root = std::env::temp_dir().join(format!(
+                "pdfxi-ocr-window-close-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir(&root).expect("create the window-close work directory");
+            let marker = root.join("started.pid");
+            let command = format!(
+                "[System.IO.File]::WriteAllText('{}', [string]$PID); Start-Sleep -Seconds 30",
+                marker.display()
+            );
+            ocr_test::set_sidecar(ocr_test::SidecarSpec {
+                program: "powershell.exe".to_owned(),
+                args: vec!["-NoProfile".to_owned(), "-Command".to_owned(), command],
+                work_dir: Some(root.clone()),
+            });
+
+            let mut app = ocr_image_app("window-close-real");
+            assert!(app.start_ocr_job(0, OcrMode::Editable, None, true));
+            assert!(
+                app.edit.ocr_job.as_ref().expect("a live job").is_live(),
+                "start_page_ocr must store the worker handle for the close to wait on"
+            );
+
+            // WriteAllText is not atomic: the file may exist while it is still
+            // empty or half-written. Poll until a whole u32 parses instead of
+            // reading once after `exists()`.
+            let deadline = Instant::now() + Duration::from_secs(15);
+            let mut pid = None;
+            while pid.is_none() && Instant::now() < deadline {
+                if let Ok(text) = std::fs::read_to_string(&marker) {
+                    pid = text.trim().parse::<u32>().ok();
+                }
+                if pid.is_none() {
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+            }
+            let pid = pid.unwrap_or_else(|| {
+                panic!(
+                    "the sidecar never wrote a numeric PID to {} before the deadline",
+                    marker.display()
+                )
+            });
+            assert!(
+                ocr_test::process_is_alive(pid),
+                "sidecar {pid} should be running before the window close"
+            );
+            assert_eq!(
+                app.edit.ocr_job.as_ref().expect("a live job").phase(),
+                OcrPhase::Recognizing,
+                "the real worker must have reached the sidecar"
+            );
+
+            app.request_window_close = true;
+            assert!(
+                app.resolve_window_close(),
+                "the window close must resolve to a platform close"
+            );
+
+            assert!(app.edit.ocr_job.is_none(), "close dropped the job");
+            assert!(!app.request_window_close && !app.request_platform_close);
+            assert!(
+                !ocr_test::process_is_alive(pid),
+                "sidecar {pid} survived the window close"
+            );
+            assert!(
+                !root.exists(),
+                "the private work directory survived the window close"
+            );
+            ocr_test::clear_sidecar();
+        }
+    }
+
+    /// A normal OS close (Alt+F4 / window-menu Close / WM_CLOSE) on a clean
+    /// document is accepted by eframe in the same frame, so it never reaches
+    /// `resolve_window_close`. This test drives the exact clean branch of
+    /// `handle_close_request` and proves it kills the OCR job before exit.
+    #[test]
+    fn a_clean_os_close_cancels_ocr_before_exit() {
+        reset_ocr();
+        super::super::ocr::test_support::set_pending(true);
+        let mut app = ocr_image_app("clean-os-close");
+        assert!(app.start_ocr_job(0, OcrMode::Editable, None, true));
+        let cancel = app
+            .edit
+            .ocr_job
+            .as_ref()
+            .expect("a running job")
+            .cancel
+            .clone();
+        let render_cancel = app
+            .edit
+            .ocr_job
+            .as_ref()
+            .expect("a running job")
+            .render_cancel
+            .clone();
+        assert!(app.dirty_tab_ids().is_empty(), "the fixture starts clean");
+
+        // `requested = true` is what eframe reports for Alt+F4 / WM_CLOSE. A
+        // bare Context suffices: the clean branch sends no viewport command.
+        let ctx = egui::Context::default();
+        app.handle_close_request_with(&ctx, true);
+
+        assert!(
+            cancel.load(Ordering::SeqCst),
+            "the clean OS close set the sidecar cancel flag"
+        );
+        assert!(
+            render_cancel.is_cancelled(),
+            "the clean OS close cancelled the render token"
+        );
+        assert!(
+            app.edit.ocr_job.is_none(),
+            "the clean OS close dropped the job"
+        );
+        assert!(
+            app.status().contains("canceled"),
+            "status: {}",
+            app.status()
+        );
+        assert!(
+            app.pending_close.is_none() && !app.close_window_after_resolve,
+            "a clean close must not raise the unsaved-changes prompt"
+        );
+
+        // Keep the dirty path intact: Alt+F4 on a dirty document still prompts,
+        // so the app stays alive and OCR is not cancelled before the choice.
+        assert!(app.set_active_document_title("Dirty before close").is_ok());
+        assert!(app.start_ocr_job(0, OcrMode::Editable, None, true));
+        let dirty_cancel = app
+            .edit
+            .ocr_job
+            .as_ref()
+            .expect("a running job")
+            .cancel
+            .clone();
+        app.handle_close_request_with(&ctx, true);
+        assert!(app.pending_close.is_some(), "a dirty close must prompt");
+        assert!(
+            !dirty_cancel.load(Ordering::SeqCst),
+            "the dirty close keeps OCR running until the prompt resolves"
+        );
+        reset_ocr();
+
+        // On Windows the same clean branch is proved against a real sleeping
+        // sidecar: the close must kill the child and remove its private work
+        // directory before the process would exit. No process::exit is called.
+        #[cfg(all(windows, feature = "pdfium"))]
+        {
+            use super::super::ocr::test_support as ocr_test;
+            let _guard = ocr_test::LIVE_SIDECAR_LOCK
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            reset_ocr();
+            ocr_test::clear_sidecar();
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            let root = std::env::temp_dir().join(format!(
+                "pdfxi-ocr-clean-os-close-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir(&root).expect("create the clean-close work directory");
+            let marker = root.join("started.pid");
+            let command = format!(
+                "[System.IO.File]::WriteAllText('{}', [string]$PID); Start-Sleep -Seconds 30",
+                marker.display()
+            );
+            ocr_test::set_sidecar(ocr_test::SidecarSpec {
+                program: "powershell.exe".to_owned(),
+                args: vec!["-NoProfile".to_owned(), "-Command".to_owned(), command],
+                work_dir: Some(root.clone()),
+            });
+
+            let mut app = ocr_image_app("clean-os-close-real");
+            assert!(app.start_ocr_job(0, OcrMode::Editable, None, true));
+            assert!(
+                app.edit.ocr_job.as_ref().expect("a live job").is_live(),
+                "start_page_ocr must store a real worker for the clean close to join"
+            );
+            // Poll until a whole u32 is present; WriteAllText can leave an
+            // empty or partial file briefly after `exists()` becomes true.
+            let deadline = Instant::now() + Duration::from_secs(15);
+            let mut pid = None;
+            while pid.is_none() && Instant::now() < deadline {
+                if let Ok(text) = std::fs::read_to_string(&marker) {
+                    pid = text.trim().parse::<u32>().ok();
+                }
+                if pid.is_none() {
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+            }
+            let pid = pid.unwrap_or_else(|| {
+                panic!(
+                    "the sidecar never wrote a numeric PID to {} before the deadline",
+                    marker.display()
+                )
+            });
+            assert!(
+                ocr_test::process_is_alive(pid),
+                "sidecar {pid} should be running before the clean OS close"
+            );
+
+            app.handle_close_request_with(&ctx, true);
+
+            assert!(
+                app.edit.ocr_job.is_none(),
+                "the clean OS close dropped the live job"
+            );
+            assert!(
+                !ocr_test::process_is_alive(pid),
+                "sidecar {pid} survived the clean OS close"
+            );
+            assert!(
+                !root.exists(),
+                "the private work directory survived the clean OS close"
+            );
+            ocr_test::clear_sidecar();
+        }
+    }
+
+    #[test]
+    fn ocr_failure_keeps_manual_recognize_available() {
+        reset_ocr();
+        super::super::ocr::test_support::set_completion(Err(OcrError::Failed(
+            "the OCR engine is unavailable".to_owned(),
+        )));
+        let mut app = ocr_image_app("image");
+        assert!(app.start_ocr_job(0, OcrMode::Editable, None, true));
+
+        app.poll_ocr();
+
+        assert!(app.edit.ocr_job.is_none());
+        assert!(app.status().contains("failed"), "status: {}", app.status());
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(760.0, 720.0))
+            .build_state(
+                |ctx, app| {
+                    app.edit_tool_ui(ctx);
+                },
+                app,
+            );
+        harness.run();
+        assert!(
+            !harness
+                .get_by_label("Recognize text")
+                .accesskit_node()
+                .is_disabled(),
+            "manual re-OCR stays available after a failure"
+        );
+    }
+
+    #[test]
+    fn ocr_timeout_is_reported() {
+        reset_ocr();
+        super::super::ocr::test_support::set_completion(Err(OcrError::Timeout));
+        let mut app = ocr_image_app("image");
+        assert!(app.start_ocr_job(0, OcrMode::Editable, None, true));
+
+        app.poll_ocr();
+
+        assert!(app.edit.ocr_job.is_none());
+        assert!(
+            app.status().contains("timed out"),
+            "status: {}",
+            app.status()
+        );
+        assert!(
+            app.status().contains("Recognize text"),
+            "the explicit re-OCR path remains available"
+        );
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(760.0, 720.0))
+            .build_state(
+                |ctx, app| {
+                    app.edit_tool_ui(ctx);
+                },
+                app,
+            );
+        harness.run();
+        assert!(
+            !harness
+                .get_by_label("Recognize text")
+                .accesskit_node()
+                .is_disabled(),
+            "manual re-OCR stays enabled after a timeout"
+        );
     }
 
     /// A deterministic solid 8x8 RGB PNG.

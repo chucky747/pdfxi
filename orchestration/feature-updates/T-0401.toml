@@ -1,0 +1,24 @@
+# T-0401 / TASK-005 A1/A2 feature fragment.
+# No feature-matrix status changes. The e2e runner adds a test gate, not a
+# reachable product feature. Rows checked: VIEW-003 (Recent), VIEW-002 (zoom),
+# SAVE-001 (open/save).
+
+task = "T-0401"
+lane = "integrator"
+status = "in_progress"
+evidence = "docs/evidence/qa/T-0401.md"
+docs = [
+    "xtask/src/main.rs",
+    "scripts/e2e.ps1",
+    "scripts/e2e-selftest.ps1",
+    "scripts/e2e/journeys",
+    "docs/evidence/qa/T-0401.md",
+]
+feature_rows = []
+promoted_rows = []
+notes = """
+A1 adds the journey runner, three non-OCR smoke journeys, selftest, xtask e2e
+wiring and the 0.1.9 baseline. BUG-001 and BUG-006 journeys fail on 0.1.9 as
+expected; open/save passes. A2 adds the scanned fixture and the separate
+BUG-003/BUG-004 journeys. No matrix promotion until Round B.
+"""

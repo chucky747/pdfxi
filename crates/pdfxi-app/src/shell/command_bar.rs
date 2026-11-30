@@ -2,89 +2,367 @@
 
 use crate::design::{Icon, Palette};
 use crate::ui::{AppCommand, PdfxiApp};
+use crate::{MAX_ZOOM, MIN_ZOOM};
 
-use super::capabilities::command_bar_features;
-use super::widgets::{shell_icon_button, shell_tool_button};
+use super::capabilities::{FeatureButton, command_bar_features};
+use super::widgets::{
+    shell_compact_tool_button, shell_icon_button, shell_tool_button, shell_tool_button_width,
+};
+
+/// Gap before the page/zoom group, in UI points.
+const GROUP_GAP: f32 = 8.0;
+/// Size of the two page-rotation icon buttons in the labelled bar.
+const ROTATE_ICON: f32 = 30.0;
+/// Size of the two zoom icon buttons in both modes.
+const ZOOM_ICON: f32 = 22.0;
+/// Size of the icon-only tool buttons in compact mode.
+const COMPACT_ICON: f32 = 32.0;
+
+/// The four horizontal runs the bar paints, in paint order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BarGroup {
+    /// Open/Print/Undo/Redo plus the extra gap before the page group.
+    Primary,
+    /// Rotate and Fit/Actual, enabled only when a document is open.
+    Page,
+    /// Capability-gated feature buttons.
+    Features,
+    /// Tools/Find/zoom, painted right to left in a single layout.
+    Right,
+}
+
+/// One control the bar paints, in paint order.
+///
+/// The width probe and the paint loop both consume the list built by
+/// [`bar_items`], so the measured layout and the painted layout cannot drift
+/// apart when a control is added, removed or reordered.
+enum BarItem {
+    /// An extra fixed gap, painted with `ui.add_space`.
+    Gap(f32),
+    /// A labelled tool button; a 32 pt icon in compact mode.
+    Tool {
+        group: BarGroup,
+        glyph: Icon,
+        label: &'static str,
+        hover_text: Option<&'static str>,
+        command: AppCommand,
+        active: bool,
+    },
+    /// A fixed-size icon button (rotation and zoom).
+    Icon {
+        group: BarGroup,
+        glyph: Icon,
+        label: &'static str,
+        hover_text: &'static str,
+        command: AppCommand,
+        /// Size in the labelled bar.
+        size: f32,
+        /// Size in compact mode.
+        compact_size: f32,
+        enabled: bool,
+    },
+}
+
+impl BarItem {
+    /// The run this control belongs to.
+    fn group(&self) -> BarGroup {
+        match self {
+            Self::Gap(_) => BarGroup::Primary,
+            Self::Tool { group, .. } | Self::Icon { group, .. } => *group,
+        }
+    }
+}
+
+/// Build the command bar's controls in the exact order they are painted.
+fn bar_items(
+    features: &[FeatureButton],
+    can_undo: bool,
+    can_redo: bool,
+    can_zoom_in: bool,
+    can_zoom_out: bool,
+    tools_open: bool,
+    find_open: bool,
+) -> Vec<BarItem> {
+    let mut items = Vec::with_capacity(17 + features.len());
+    items.push(BarItem::Tool {
+        group: BarGroup::Primary,
+        glyph: Icon::File,
+        label: "Open",
+        hover_text: None,
+        command: AppCommand::OpenDialog,
+        active: false,
+    });
+    items.push(BarItem::Tool {
+        group: BarGroup::Primary,
+        glyph: Icon::Print,
+        label: "Print",
+        hover_text: Some("Print (Ctrl+P)"),
+        command: AppCommand::Print,
+        active: false,
+    });
+    if can_undo {
+        items.push(BarItem::Tool {
+            group: BarGroup::Primary,
+            glyph: Icon::ArrowLeft,
+            label: "Undo",
+            hover_text: Some("Undo (Ctrl+Z)"),
+            command: AppCommand::Undo,
+            active: false,
+        });
+    }
+    if can_redo {
+        items.push(BarItem::Tool {
+            group: BarGroup::Primary,
+            glyph: Icon::ArrowRight,
+            label: "Redo",
+            hover_text: Some("Redo (Ctrl+Y)"),
+            command: AppCommand::Redo,
+            active: false,
+        });
+    }
+    items.push(BarItem::Gap(GROUP_GAP));
+    for (glyph, label, command) in [
+        (
+            Icon::ArrowLeft,
+            "Rotate counter-clockwise",
+            AppCommand::RotateCounterclockwise,
+        ),
+        (
+            Icon::ArrowRight,
+            "Rotate clockwise",
+            AppCommand::RotateClockwise,
+        ),
+    ] {
+        items.push(BarItem::Icon {
+            group: BarGroup::Page,
+            glyph,
+            label,
+            hover_text: label,
+            command,
+            size: ROTATE_ICON,
+            compact_size: COMPACT_ICON,
+            enabled: true,
+        });
+    }
+    items.push(BarItem::Tool {
+        group: BarGroup::Page,
+        glyph: Icon::FitPage,
+        label: "Fit",
+        hover_text: Some("Fit the page in the window"),
+        command: AppCommand::FitPage,
+        active: false,
+    });
+    items.push(BarItem::Tool {
+        group: BarGroup::Page,
+        glyph: Icon::Fullscreen,
+        label: "Actual",
+        hover_text: Some("Actual size"),
+        command: AppCommand::ActualSize,
+        active: false,
+    });
+    for feature in features {
+        items.push(BarItem::Tool {
+            group: BarGroup::Features,
+            glyph: feature.icon,
+            label: feature.label,
+            hover_text: None,
+            command: feature.command.clone(),
+            active: false,
+        });
+    }
+    items.push(BarItem::Tool {
+        group: BarGroup::Right,
+        glyph: Icon::Organize,
+        label: "Tools",
+        hover_text: Some("Show or hide the tools panel"),
+        command: AppCommand::ToggleTools,
+        active: tools_open,
+    });
+    items.push(BarItem::Tool {
+        group: BarGroup::Right,
+        glyph: Icon::Search,
+        label: "Find",
+        hover_text: None,
+        command: AppCommand::ToggleFind,
+        active: find_open,
+    });
+    // In a right-to-left layout each subsequent control lands to the left of
+    // the previous one: Plus then Minus gives the visual order minus, plus,
+    // Find, Tools.
+    items.push(BarItem::Icon {
+        group: BarGroup::Right,
+        glyph: Icon::Plus,
+        label: "Zoom in",
+        hover_text: "Zoom in",
+        command: AppCommand::ZoomIn,
+        size: ZOOM_ICON,
+        compact_size: ZOOM_ICON,
+        enabled: can_zoom_in,
+    });
+    items.push(BarItem::Icon {
+        group: BarGroup::Right,
+        glyph: Icon::Minus,
+        label: "Zoom out",
+        hover_text: "Zoom out",
+        command: AppCommand::ZoomOut,
+        size: ZOOM_ICON,
+        compact_size: ZOOM_ICON,
+        enabled: can_zoom_out,
+    });
+    // The whole Page run is gated by `has_document` through a single
+    // `add_enabled_ui` scope at paint time.
+    items
+}
+
+/// Width the labelled bar needs, measured from the real text galleys and from
+/// the same item list the bar paints.
+///
+/// egui inserts `ui.spacing().item_spacing.x` after every widget in a
+/// horizontal layout, in both left-to-right and right-to-left runs. For `N`
+/// widgets there are `N - 1` interior gaps: twelve inside the left groups,
+/// one where the right-to-left group begins and three inside that group. The
+/// trailing gap after the last right-group widget lies outside the bar and
+/// does not need room. `ui.add_space` adds only its own amount on top of the
+/// item spacing already contributed by the preceding widget, which is why the
+/// explicit group gap is counted once here.
+fn labelled_bar_width(ui: &egui::Ui, items: &[BarItem]) -> f32 {
+    let spacing = ui.spacing().item_spacing.x;
+    let mut width = 0.0;
+    let mut widgets = 0usize;
+    for item in items {
+        match item {
+            BarItem::Gap(amount) => width += amount,
+            BarItem::Tool { label, .. } => {
+                width += shell_tool_button_width(ui, label);
+                widgets += 1;
+            }
+            BarItem::Icon { size, .. } => {
+                width += size;
+                widgets += 1;
+            }
+        }
+    }
+    width + widgets.saturating_sub(1) as f32 * spacing
+}
 
 impl PdfxiApp {
     /// The document command bar: only controls backed by a real command.
+    ///
+    /// The full labelled layout needs more than a 1600x1000 window at 1.5x
+    /// DPI (1066 UI points). Before painting, the bar measures that layout
+    /// from the actual label galleys *and* every horizontal gap egui paints.
+    /// If it does not fit, every tool button becomes an icon-only 32 pt
+    /// button with the same accessible name and a full-label tooltip; no
+    /// action is hidden behind a popup or a scroll area. When the labels fit,
+    /// the painted bar is the original labelled one.
     pub(crate) fn document_bar_ui(&mut self, ui: &mut egui::Ui, palette: Palette) {
         let has_document = self.state.active_tab().is_some();
+        let scale = self.state.active_tab().and_then(|tab| tab.zoom().scale());
+        // A fit zoom has no explicit scale and can still step into a custom
+        // zoom. Only the hard 10%/800% clamps (or no document) disable a button.
+        let can_zoom_out = has_document && scale.is_none_or(|value| value > MIN_ZOOM + 1e-4);
+        let can_zoom_in = has_document && scale.is_none_or(|value| value < MAX_ZOOM - 1e-4);
+        let can_undo = self.can_undo();
+        let can_redo = self.can_redo();
+        let features = command_bar_features(self.capabilities);
+        let items = bar_items(
+            &features,
+            can_undo,
+            can_redo,
+            can_zoom_in,
+            can_zoom_out,
+            self.tools_open,
+            self.find_open,
+        );
+        let compact = labelled_bar_width(ui, &items) > ui.available_width();
+
+        // One painter for every item. A labelled button keeps its current
+        // hover text (often none); when the bar has collapsed to icons, every
+        // button gains a tooltip — the existing hint if it had one, else the
+        // full label — so an icon-only action still reads clearly and keeps
+        // its shortcut hint. The local closure lives here, beside the
+        // dispatches, because the no-dead-controls gate requires a control's
+        // constructor and its dispatch to share a function: a separate
+        // module-level factory has no dispatch of its own and would be
+        // flagged.
+        let mut paint = |ui: &mut egui::Ui, item: &BarItem| match item {
+            BarItem::Gap(amount) => ui.add_space(*amount),
+            BarItem::Tool {
+                glyph,
+                label,
+                hover_text,
+                command,
+                active,
+                ..
+            } => {
+                let response = if compact {
+                    shell_compact_tool_button(ui, palette, *glyph, label, *active)
+                } else {
+                    shell_tool_button(ui, palette, *glyph, label, *active)
+                };
+                let response = if compact {
+                    match hover_text {
+                        Some(text) => response.on_hover_text(*text),
+                        None => response.on_hover_text(*label),
+                    }
+                } else {
+                    match hover_text {
+                        Some(text) => response.on_hover_text(*text),
+                        None => response,
+                    }
+                };
+                if response.clicked() {
+                    self.dispatch(command.clone(), Some(ui.ctx()));
+                }
+            }
+            BarItem::Icon {
+                glyph,
+                label,
+                hover_text,
+                command,
+                size,
+                compact_size,
+                enabled,
+                ..
+            } => {
+                let size = if compact { *compact_size } else { *size };
+                let mut paint_icon = |ui: &mut egui::Ui| {
+                    if shell_icon_button(ui, palette, *glyph, size, label)
+                        .on_hover_text(*hover_text)
+                        .clicked()
+                    {
+                        self.dispatch(command.clone(), Some(ui.ctx()));
+                    }
+                };
+                if *enabled {
+                    paint_icon(ui);
+                } else {
+                    ui.add_enabled_ui(false, |ui| paint_icon(ui));
+                }
+            }
+        };
+
         ui.horizontal_centered(|ui| {
-            if shell_tool_button(ui, palette, Icon::File, "Open", false).clicked() {
-                self.dispatch(AppCommand::OpenDialog, Some(ui.ctx()));
-            }
-            if shell_tool_button(ui, palette, Icon::Print, "Print", false)
-                .on_hover_text("Print (Ctrl+P)")
-                .clicked()
+            for item in items
+                .iter()
+                .filter(|item| item.group() == BarGroup::Primary)
             {
-                self.dispatch(AppCommand::Print, Some(ui.ctx()));
+                paint(ui, item);
             }
-            // Undo and redo exist only when the active session can use them.
-            if self.can_undo()
-                && shell_tool_button(ui, palette, Icon::ArrowLeft, "Undo", false)
-                    .on_hover_text("Undo (Ctrl+Z)")
-                    .clicked()
-            {
-                self.dispatch(AppCommand::Undo, Some(ui.ctx()));
-            }
-            if self.can_redo()
-                && shell_tool_button(ui, palette, Icon::ArrowRight, "Redo", false)
-                    .on_hover_text("Redo (Ctrl+Y)")
-                    .clicked()
-            {
-                self.dispatch(AppCommand::Redo, Some(ui.ctx()));
-            }
-            ui.add_space(8.0);
             ui.add_enabled_ui(has_document, |ui| {
-                if shell_icon_button(
-                    ui,
-                    palette,
-                    Icon::ArrowLeft,
-                    30.0,
-                    "Rotate counter-clockwise",
-                )
-                .on_hover_text("Rotate counter-clockwise")
-                .clicked()
-                {
-                    self.dispatch(AppCommand::RotateCounterclockwise, Some(ui.ctx()));
-                }
-                if shell_icon_button(ui, palette, Icon::ArrowRight, 30.0, "Rotate clockwise")
-                    .on_hover_text("Rotate clockwise")
-                    .clicked()
-                {
-                    self.dispatch(AppCommand::RotateClockwise, Some(ui.ctx()));
-                }
-                if shell_tool_button(ui, palette, Icon::FitPage, "Fit", false)
-                    .on_hover_text("Fit the page in the window")
-                    .clicked()
-                {
-                    self.dispatch(AppCommand::FitPage, Some(ui.ctx()));
-                }
-                if shell_tool_button(ui, palette, Icon::Fullscreen, "Actual", false)
-                    .on_hover_text("Actual size")
-                    .clicked()
-                {
-                    self.dispatch(AppCommand::ActualSize, Some(ui.ctx()));
+                for item in items.iter().filter(|item| item.group() == BarGroup::Page) {
+                    paint(ui, item);
                 }
             });
-
-            // Feature buttons exist only when their capability is enabled.
-            for feature in command_bar_features(self.capabilities) {
-                if shell_tool_button(ui, palette, feature.icon, feature.label, false).clicked() {
-                    self.dispatch(feature.command.clone(), Some(ui.ctx()));
-                }
+            for item in items
+                .iter()
+                .filter(|item| item.group() == BarGroup::Features)
+            {
+                paint(ui, item);
             }
-
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if shell_tool_button(ui, palette, Icon::Organize, "Tools", self.tools_open)
-                    .on_hover_text("Show or hide the tools panel")
-                    .clicked()
-                {
-                    self.dispatch(AppCommand::ToggleTools, Some(ui.ctx()));
-                }
-                if shell_tool_button(ui, palette, Icon::Search, "Find", self.find_open).clicked() {
-                    self.dispatch(AppCommand::ToggleFind, Some(ui.ctx()));
+                for item in items.iter().filter(|item| item.group() == BarGroup::Right) {
+                    paint(ui, item);
                 }
             });
         });
@@ -115,6 +393,474 @@ impl PdfxiApp {
         }
         if let Some(id) = close {
             self.dispatch(AppCommand::CloseTab(id), Some(ui.ctx()));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::Zoom;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::{NodeT, Queryable};
+
+    fn app_with_zoom(scale: f32) -> PdfxiApp {
+        let mut app = PdfxiApp::new();
+        app.state.open_tab("document.pdf");
+        app.state
+            .set_zoom(Zoom::custom(scale))
+            .expect("the tab was just opened");
+        app
+    }
+
+    /// Both zoom buttons drive the same commands as the bottom bar and report
+    /// the new zoom in the status line.
+    #[test]
+    fn top_bar_zoom_buttons_are_next_to_find_and_dispatch() {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1200.0, 120.0))
+            .build_state(
+                |ctx, app| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let palette = Palette::for_mode(app.theme);
+                        app.document_bar_ui(ui, palette);
+                    });
+                },
+                app_with_zoom(1.0),
+            );
+        harness.run();
+
+        assert!(
+            !harness
+                .get_by_label("Zoom out")
+                .accesskit_node()
+                .is_disabled()
+        );
+        assert!(
+            !harness
+                .get_by_label("Zoom in")
+                .accesskit_node()
+                .is_disabled()
+        );
+        harness.get_by_label("Zoom in").click();
+        harness.run();
+        assert_eq!(
+            harness
+                .state()
+                .state()
+                .active_tab()
+                .and_then(|tab| tab.zoom().scale()),
+            Some(1.25),
+            "one plus click steps the zoom by 0.25"
+        );
+        assert!(harness.state().status().contains("Zoom in"));
+        assert!(harness.state().status().contains("125%"));
+
+        harness.get_by_label("Zoom out").click();
+        harness.run();
+        assert_eq!(
+            harness
+                .state()
+                .state()
+                .active_tab()
+                .and_then(|tab| tab.zoom().scale()),
+            Some(1.0),
+            "one minus click reverses the step"
+        );
+        assert!(harness.state().status().contains("Zoom out"));
+    }
+
+    /// The buttons are genuinely disabled in the accessibility tree at the
+    /// 10% / 800% clamps, not merely painted grey.
+    #[test]
+    fn top_bar_zoom_buttons_disable_at_the_clamps() {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1200.0, 120.0))
+            .build_state(
+                |ctx, app| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let palette = Palette::for_mode(app.theme);
+                        app.document_bar_ui(ui, palette);
+                    });
+                },
+                app_with_zoom(MAX_ZOOM),
+            );
+        harness.run();
+
+        assert!(
+            harness
+                .get_by_label("Zoom in")
+                .accesskit_node()
+                .is_disabled(),
+            "plus must be disabled at 800%"
+        );
+        assert!(
+            !harness
+                .get_by_label("Zoom out")
+                .accesskit_node()
+                .is_disabled(),
+            "minus stays enabled at 800%"
+        );
+
+        harness
+            .state_mut()
+            .state
+            .set_zoom(Zoom::custom(MIN_ZOOM))
+            .expect("the tab is still open");
+        harness.run();
+
+        assert!(
+            harness
+                .get_by_label("Zoom out")
+                .accesskit_node()
+                .is_disabled(),
+            "minus must be disabled at 10%"
+        );
+        assert!(
+            !harness
+                .get_by_label("Zoom in")
+                .accesskit_node()
+                .is_disabled(),
+            "plus stays enabled at 10%"
+        );
+    }
+
+    #[test]
+    fn top_bar_zoom_buttons_are_disabled_without_a_document() {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1200.0, 120.0))
+            .build_state(
+                |ctx, app| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let palette = Palette::for_mode(app.theme);
+                        app.document_bar_ui(ui, palette);
+                    });
+                },
+                PdfxiApp::new(),
+            );
+        harness.run();
+
+        assert!(!harness.get_by_label("Find").accesskit_node().is_disabled());
+        assert!(
+            harness
+                .get_by_label("Zoom out")
+                .accesskit_node()
+                .is_disabled(),
+            "no document means nothing to zoom out of"
+        );
+        assert!(
+            harness
+                .get_by_label("Zoom in")
+                .accesskit_node()
+                .is_disabled(),
+            "no document means nothing to zoom into"
+        );
+    }
+
+    /// Explicit geometry assertion: one row, no overlap, 22 pt icon buttons,
+    /// and the visual order Zoom out, Zoom in, Find at both widths.
+    #[test]
+    fn top_bar_zoom_buttons_keep_find_adjacent() {
+        for width in [1024.0, 1440.0] {
+            let mut harness = Harness::builder()
+                .with_size(egui::vec2(width, 120.0))
+                .build_state(
+                    |ctx, app| {
+                        egui::CentralPanel::default().show(ctx, |ui| {
+                            let palette = Palette::for_mode(app.theme);
+                            app.document_bar_ui(ui, palette);
+                        });
+                    },
+                    app_with_zoom(1.0),
+                );
+            harness.run();
+
+            let zoom_out = harness.get_by_label("Zoom out").rect();
+            let zoom_in = harness.get_by_label("Zoom in").rect();
+            let find = harness.get_by_label("Find").rect();
+            assert!(
+                (zoom_out.center().y - find.center().y).abs() < 1.0
+                    && (zoom_in.center().y - find.center().y).abs() < 1.0,
+                "all three controls must share one row at {width}: {zoom_out:?} {zoom_in:?} {find:?}"
+            );
+            assert!(
+                zoom_out.left() < zoom_in.left() && zoom_in.left() < find.left(),
+                "left-to-right order must be Zoom out, Zoom in, Find at {width}: \
+                 zoom_out={zoom_out:?} zoom_in={zoom_in:?} find={find:?}"
+            );
+            assert!(
+                zoom_out.right() <= zoom_in.left() + 0.5 && zoom_in.right() <= find.left() + 0.5,
+                "the controls must not overlap at {width}"
+            );
+            assert!(
+                find.left() - zoom_in.right() < 16.0,
+                "the zoom group must stay immediately next to Find at {width}"
+            );
+            for (label, rect) in [("Zoom out", zoom_out), ("Zoom in", zoom_in)] {
+                assert!(
+                    (rect.width() - 22.0).abs() < 0.5 && (rect.height() - 22.0).abs() < 0.5,
+                    "{label} must be a 22 pt icon button at {width}: {rect:?}"
+                );
+            }
+        }
+    }
+
+    /// Every control the bar draws for a fully capable app with a document.
+    const BAR_BUTTONS: [&str; 17] = [
+        "Open",
+        "Print",
+        "Rotate counter-clockwise",
+        "Rotate clockwise",
+        "Fit",
+        "Actual",
+        "Edit",
+        "Comment",
+        "Highlight",
+        "Sign",
+        "Organize",
+        "Export",
+        "AI Assistant",
+        "Zoom out",
+        "Zoom in",
+        "Find",
+        "Tools",
+    ];
+
+    /// Render the real bar in a harness and collect each accessible button's
+    /// painted rect. The central panel fills the harness window, so the window
+    /// rect is the bar rect.
+    fn bar_rects(width: f32, height: f32) -> Vec<(&'static str, egui::Rect)> {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(width, height))
+            .build_state(
+                |ctx, app| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let palette = Palette::for_mode(app.theme);
+                        app.document_bar_ui(ui, palette);
+                    });
+                },
+                app_with_zoom(1.0),
+            );
+        harness.run();
+        BAR_BUTTONS
+            .iter()
+            .map(|label| (*label, harness.get_by_label(label).rect()))
+            .collect()
+    }
+
+    /// All buttons visible, inside the bar and clear of each other.
+    fn assert_no_overlap(width: f32, height: f32, rects: &[(&str, egui::Rect)]) {
+        let bar = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(width, height));
+        for (label, rect) in rects {
+            assert!(
+                rect.width() > 0.0 && rect.height() > 0.0,
+                "{label} has no visible area: {rect:?}"
+            );
+            assert!(
+                rect.min.x >= bar.min.x - 0.5
+                    && rect.min.y >= bar.min.y - 0.5
+                    && rect.max.x <= bar.max.x + 0.5
+                    && rect.max.y <= bar.max.y + 0.5,
+                "{label} escapes the bar: {rect:?} outside {bar:?}"
+            );
+        }
+        for (index, (left_label, left)) in rects.iter().enumerate() {
+            for (right_label, right) in rects.iter().skip(index + 1) {
+                let overlap = left.intersect(*right);
+                assert!(
+                    overlap.width() <= 0.5 || overlap.height() <= 0.5,
+                    "{left_label} and {right_label} overlap: {left:?} vs {right:?}"
+                );
+            }
+        }
+    }
+
+    /// BUG-009: the 1066 UI points of a 1600x1000 window at 1.5x DPI used to
+    /// make AI Assistant paint under Tools and clip Tools at the right edge.
+    #[test]
+    fn command_bar_does_not_overlap_at_1066_points() {
+        let rects = bar_rects(1066.0, 48.0);
+        assert_eq!(rects.len(), BAR_BUTTONS.len());
+        assert_no_overlap(1066.0, 48.0, &rects);
+    }
+
+    /// The labelled bar is still the default when the window is wide enough.
+    #[test]
+    fn command_bar_keeps_full_labels_when_they_fit() {
+        let rects = bar_rects(1280.0, 48.0);
+        assert_no_overlap(1280.0, 48.0, &rects);
+        for label in ["Open", "Print", "Edit", "Tools"] {
+            let (_, rect) = rects
+                .iter()
+                .find(|(name, _)| *name == label)
+                .unwrap_or_else(|| panic!("missing {label} button"));
+            assert!(
+                rect.width() > 32.5,
+                "{label} must keep its label at 1280, not collapse to a 32 pt icon: {rect:?}"
+            );
+        }
+    }
+
+    /// Collapsing labels must not cost an action or its accessible name: every
+    /// command is still queryable by its full label, and the tool buttons are
+    /// 32 pt icons while the zoom pair stays 22 pt.
+    #[test]
+    fn command_bar_preserves_accessible_names_in_compact_mode() {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1066.0, 48.0))
+            .build_state(
+                |ctx, app| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let palette = Palette::for_mode(app.theme);
+                        app.document_bar_ui(ui, palette);
+                    });
+                },
+                app_with_zoom(1.0),
+            );
+        harness.run();
+
+        for label in BAR_BUTTONS {
+            harness.get_by_role_and_label(egui::accesskit::Role::Button, label);
+        }
+        for label in [
+            "Open",
+            "Print",
+            "Fit",
+            "Actual",
+            "Edit",
+            "Comment",
+            "Highlight",
+            "Sign",
+            "Organize",
+            "Export",
+            "AI Assistant",
+            "Find",
+            "Tools",
+        ] {
+            let rect = harness.get_by_label(label).rect();
+            assert!(
+                (rect.width() - 32.0).abs() < 0.5 && (rect.height() - 32.0).abs() < 0.5,
+                "{label} must be a 32 pt compact button at 1066: {rect:?}"
+            );
+        }
+        for label in ["Zoom out", "Zoom in"] {
+            let rect = harness.get_by_label(label).rect();
+            assert!(
+                (rect.width() - 22.0).abs() < 0.5 && (rect.height() - 22.0).abs() < 0.5,
+                "{label} must stay a 22 pt icon at 1066: {rect:?}"
+            );
+        }
+    }
+
+    /// BUG-009 reviewer follow-up: Fit, Actual and the two rotate buttons live
+    /// inside `add_enabled_ui(has_document)`, so in the labelled bar they must
+    /// be disabled in the accessibility tree (and painted muted) without a
+    /// document, while Open, Print and Find stay enabled. With a document the
+    /// page controls are enabled again. This is the labelled counterpart of
+    /// the compact-bar disabled-state fix in `shell_compact_tool_button`.
+    #[test]
+    fn labelled_toolbar_reports_real_disabled_state() {
+        let render = |app: PdfxiApp| {
+            let mut harness = Harness::builder()
+                .with_size(egui::vec2(1280.0, 48.0))
+                .build_state(
+                    |ctx, app| {
+                        egui::CentralPanel::default().show(ctx, |ui| {
+                            let palette = Palette::for_mode(app.theme);
+                            app.document_bar_ui(ui, palette);
+                        });
+                    },
+                    app,
+                );
+            harness.run();
+            harness
+        };
+
+        // 1280 UI points keeps the full labels, so these are the labelled
+        // buttons drawn by `shell_tool_button`, not the compact icons.
+        let empty = render(PdfxiApp::new());
+        for label in [
+            "Fit",
+            "Actual",
+            "Rotate counter-clockwise",
+            "Rotate clockwise",
+        ] {
+            assert!(
+                empty.get_by_label(label).accesskit_node().is_disabled(),
+                "{label} must be AccessKit-disabled with no document"
+            );
+        }
+        for label in ["Open", "Print", "Find"] {
+            assert!(
+                !empty.get_by_label(label).accesskit_node().is_disabled(),
+                "{label} must stay enabled with no document"
+            );
+        }
+
+        let with_document = render(app_with_zoom(1.0));
+        for label in [
+            "Fit",
+            "Actual",
+            "Rotate counter-clockwise",
+            "Rotate clockwise",
+        ] {
+            assert!(
+                !with_document
+                    .get_by_label(label)
+                    .accesskit_node()
+                    .is_disabled(),
+                "{label} must be enabled with a document open"
+            );
+        }
+    }
+
+    /// BUG-009 follow-up: the old width probe counted button widths and the
+    /// explicit group gap but not egui's `item_spacing.x` between the roughly
+    /// sixteen widgets, leaving a band of window widths where the bar chose
+    /// labels that then overlapped or clipped. Sweep the whole transition and
+    /// prove the real painted bar never overlaps at any of these widths.
+    #[test]
+    fn command_bar_never_overlaps_across_the_transition() {
+        let widths = [
+            1066.0, 1100.0, 1140.0, 1160.0, 1180.0, 1200.0, 1220.0, 1240.0, 1280.0,
+        ];
+        for width in widths {
+            let rects = bar_rects(width, 48.0);
+            assert_eq!(
+                rects.len(),
+                BAR_BUTTONS.len(),
+                "wrong accessible control count at {width}"
+            );
+            assert_no_overlap(width, 48.0, &rects);
+        }
+
+        // The sweep endpoints must stay in their intended modes: the narrow
+        // window is fully compact, the wide one keeps the full labels.
+        let narrow = bar_rects(1066.0, 48.0);
+        for (label, rect) in &narrow {
+            if *label == "Zoom out" || *label == "Zoom in" {
+                assert!(
+                    (rect.width() - 22.0).abs() < 0.5,
+                    "{label} must stay a 22 pt icon at 1066: {rect:?}"
+                );
+            } else {
+                assert!(
+                    (rect.width() - COMPACT_ICON).abs() < 0.5,
+                    "{label} must be a 32 pt compact button at 1066: {rect:?}"
+                );
+            }
+        }
+        let wide = bar_rects(1280.0, 48.0);
+        for label in ["Open", "Print", "Edit", "Tools"] {
+            let (_, rect) = wide
+                .iter()
+                .find(|(name, _)| *name == label)
+                .unwrap_or_else(|| panic!("missing {label} button"));
+            assert!(
+                rect.width() > 32.5,
+                "{label} must keep its label at 1280: {rect:?}"
+            );
         }
     }
 }

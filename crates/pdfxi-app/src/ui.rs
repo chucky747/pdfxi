@@ -62,6 +62,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::OpenError;
 use crate::design::{self, Palette, ThemeMode, TitlePalette, metrics};
@@ -1136,14 +1137,46 @@ impl PdfxiApp {
     /// Cancel a window close while any tab has unsaved changes and prompt for
     /// each one. Closing a tab already prompted; the window path did not, so
     /// Alt+F4 or the title-bar close silently discarded every unsaved change.
+    ///
+    /// A **clean** OS close is not cancelled: eframe accepts it in this frame,
+    /// and the Windows platform close calls `std::process::exit(0)` before any
+    /// later `update` can join the OCR worker. The clean branch therefore kills
+    /// the sidecar and removes its work directory synchronously. See
+    /// [`Self::finish_clean_window_close`].
     fn handle_close_request(&mut self, ctx: &egui::Context) {
         let requested = ctx.input(|input| input.viewport().close_requested());
+        self.handle_close_request_with(ctx, requested);
+    }
+
+    /// The platform close decision, split from [`Self::handle_close_request`]
+    /// so the clean branch is testable without an `eframe::Frame`.
+    ///
+    /// `requested` is the `close_requested` value eframe read from the platform;
+    /// a bare [`egui::Context`] is enough to observe a `CancelClose` command
+    /// when a prompt is needed.
+    fn handle_close_request_with(&mut self, ctx: &egui::Context, requested: bool) {
         if !requested || self.request_window_close {
             return;
         }
         if self.begin_window_close_prompt() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        } else {
+            self.finish_clean_window_close();
         }
+    }
+
+    /// Finish a **clean** OS window close (Alt+F4, window-menu Close, WM_CLOSE).
+    ///
+    /// Unlike the app-level close flags folded by [`Self::resolve_window_close`],
+    /// a clean platform close is accepted by eframe in the same frame and never
+    /// reaches that helper again. This kills the OCR sidecar and removes its
+    /// private work directory before eframe exits, bounded at 2 s. A no-op when
+    /// no job exists. There is one residual window: `AppCommand::CancelOcr` or a
+    /// tab close already took and dropped the job, so its worker needs up to one
+    /// 50 ms sidecar tick to die and cannot be joined by a close in that tiny
+    /// interval. The Cancel button deliberately stays non-blocking.
+    pub(crate) fn finish_clean_window_close(&mut self) {
+        let _joined = self.cancel_ocr_and_wait(Duration::from_secs(2));
     }
 
     /// Open the unsaved-changes prompt for the first dirty tab.
@@ -2325,20 +2358,36 @@ impl PdfxiApp {
             let _ = (painter, dest);
         }
     }
-}
 
-impl eframe::App for PdfxiApp {
-    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        // Resolve the app-level close flag into a real platform close request.
-        // `ViewportCommand::Close` only posts an app event for the root
-        // viewport in eframe 0.33, so the window would stay open after the last
-        // dirty tab was resolved.
+    /// Resolve a pending window close into one platform close request.
+    ///
+    /// `ViewportCommand::Close` only posts an app event for the root viewport
+    /// in eframe 0.33, so the app-level flag is folded into the platform flag
+    /// here. OCR is cancelled and waited on first: on Windows
+    /// `request_platform_close` exits the process, which would otherwise leave
+    /// the sidecar running and its temporary files behind. The wait is bounded
+    /// at 2 s; if a wedged worker has not joined by then the process still
+    /// exits, and that sidecar may outlive it. Both flags converge on this
+    /// helper, so tests can drive the same path without an `eframe::Frame`.
+    pub(crate) fn resolve_window_close(&mut self) -> bool {
+        if self.request_window_close || self.request_platform_close {
+            let _joined = self.cancel_ocr_and_wait(Duration::from_secs(2));
+        }
         if self.request_window_close {
             self.request_window_close = false;
             self.request_platform_close = true;
         }
         if self.request_platform_close {
             self.request_platform_close = false;
+            return true;
+        }
+        false
+    }
+}
+
+impl eframe::App for PdfxiApp {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        if self.resolve_window_close() {
             request_platform_close(ctx, frame);
         }
         self.handle_close_request(ctx);

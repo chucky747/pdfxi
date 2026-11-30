@@ -1,0 +1,27 @@
+# T-0402 - top command-bar zoom buttons next to Find
+#
+# Defect fix (BUG-006): adds Zoom out and Zoom in icon buttons immediately
+# left of Find in the top document bar. No feature row changes status: the
+# bottom-bar zoom commands were already verified.
+
+task = "T-0402"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/ui/T-0402.md"
+docs = [
+    "crates/pdfxi-app/src/shell/command_bar.rs",
+    "crates/pdfxi-app/src/shell/widgets.rs",
+    "docs/book/src/gui.md",
+]
+acceptance_items = ["BUG-006"]
+feature_rows = []
+promoted_rows = []
+notes = """
+Adds 22 pt Icon::Minus / Icon::Plus buttons to the right-to-left Find group in
+document_bar_ui, dispatched through the existing AppCommand::ZoomOut / ZoomIn.
+Visual order is Zoom out, Zoom in, Find; the buttons are disabled (and reported
+disabled in the accessibility tree) without a document and at the 10%/800%
+clamps. shell_icon_button now forwards the real enabled state to WidgetInfo and
+paints a muted glyph when disabled. No matrix row changes: VIEW zoom rows were
+checked and remain verified with the bottom-bar controls and keyboard paths.
+"""

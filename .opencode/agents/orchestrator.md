@@ -19,6 +19,9 @@ permissions:
   - action: edit
     resource: "orchestration/**"
     effect: allow
+  - action: edit
+    resource: "docs/bugs/**"
+    effect: allow
   - action: shell
     resource: "*"
     effect: allow

@@ -1,0 +1,18 @@
+{
+    "id":  "T-0398",
+    "lane":  "security",
+    "title":  "Security-audit and stage the taste-skill skills",
+    "priority":  "P1",
+    "status":  "verified",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "docs/evidence/security/T-0398.md",
+                 "docs/evidence/security/T-0398-install.ps1",
+                 "docs/evidence/security/t0398-*"
+             ],
+    "acceptance":  "Audit evidence lists every file with a hash and a safe/suspicious/malicious verdict; nothing from the repository is executed; the source commit is pinned; the audited install is staged and a reviewed install script is provided; the orchestrator installs and confirms fresh-session discovery.",
+    "notes":  "TASK-002. See plan section 4.2.",
+    "evidence":  "docs/evidence/security/T-0398.md"
+}

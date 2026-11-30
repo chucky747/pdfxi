@@ -1,0 +1,196 @@
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.30s
+     Running `target\integration\debug\xtask.exe goal-verify --all`
+warning: 3 `tests` entr(ies) are not test citations and were skipped:
+  PLAT-001: scripts/package.ps1 -SkipBuild (package + manifest + secret scan)
+  PLAT-001: scripts/install.ps1 -DesktopShortcut (installed GUI + CLI smoke)
+  PLAT-002: cargo check --workspace --all-targets
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.08s
+warning: unused dependency `serde_json`
+  --> crates\pdfxi-app\Cargo.toml:70:1
+   |
+70 | serde_json.workspace = true
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `serde_json`
+warning: unused dependency `serde_json`
+  --> crates\pdfxi-app\Cargo.toml:82:1
+   |
+82 | serde_json.workspace = true
+   | ^^^^^^^^^^
+   |
+help: consider removing the dependency on `serde_json`
+warning: `pdfxi-app` (manifest) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.94s
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-accessibility/c08c6fafded4c22f\out\pdfxi_accessibility-c08c6fafded4c22f.exe)
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-app/1944f468f9b3ca83\out\pdfxi_app-1944f468f9b3ca83.exe)
+     Running tests\mcp_edit_verify.rs (target\integration\debug\build\pdfxi-app/17bfb503d35db03c\out\mcp_edit_verify-17bfb503d35db03c.exe)
+     Running tests\ui_controls.rs (target\integration\debug\build\pdfxi-app/f2908f79e7414849\out\ui_controls-f2908f79e7414849.exe)
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-assistant/7eaf1256d717d637\out\pdfxi_assistant-7eaf1256d717d637.exe)
+     Running tests\live.rs (target\integration\debug\build\pdfxi-assistant/59eb1596119315a3\out\live-59eb1596119315a3.exe)
+     Running tests\lockdown_live.rs (target\integration\debug\build\pdfxi-assistant/a4f073010f1fc93c\out\lockdown_live-a4f073010f1fc93c.exe)
+     Running tests\mcp.rs (target\integration\debug\build\pdfxi-assistant/61cfcb8e296db4eb\out\mcp-61cfcb8e296db4eb.exe)
+     Running tests\mcp_live.rs (target\integration\debug\build\pdfxi-assistant/f785828a3dd2d7b5\out\mcp_live-f785828a3dd2d7b5.exe)
+     Running tests\service.rs (target\integration\debug\build\pdfxi-assistant/a1a5a3aba7f886b6\out\service-a1a5a3aba7f886b6.exe)
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-automation/eb044d895b23c6a7\out\pdfxi_automation-eb044d895b23c6a7.exe)
+     Running unittests src\main.rs (target\integration\debug\build\pdfxi-cli/eee8ca0c198a085f\out\pdfxi-eee8ca0c198a085f.exe)
+     Running tests\cli.rs (target\integration\debug\build\pdfxi-cli/808ea255bb90adb1\out\cli-808ea255bb90adb1.exe)
+     Running tests\packaging.rs (target\integration\debug\build\pdfxi-cli/d29bc74504fc892b\out\packaging-d29bc74504fc892b.exe)
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-convert/5baa733b9c15f3b1\out\pdfxi_convert-5baa733b9c15f3b1.exe)
+     Running tests\conformance_export.rs (target\integration\debug\build\pdfxi-convert/1f70f8e3dff9b30d\out\conformance_export-1f70f8e3dff9b30d.exe)
+     Running tests\convert_to_pdf.rs (target\integration\debug\build\pdfxi-convert/0ddb02e65b515925\out\convert_to_pdf-0ddb02e65b515925.exe)
+     Running tests\create_pdf.rs (target\integration\debug\build\pdfxi-convert/407881d5de167608\out\create_pdf-407881d5de167608.exe)
+     Running tests\export_adapters.rs (target\integration\debug\build\pdfxi-convert/1547d7b6c110b587\out\export_adapters-1547d7b6c110b587.exe)
+     Running tests\html_pdf.rs (target\integration\debug\build\pdfxi-convert/503fb53a1ba0f43c\out\html_pdf-503fb53a1ba0f43c.exe)
+     Running tests\preflight_bytes.rs (target\integration\debug\build\pdfxi-convert/0626f87273d9ffb6\out\preflight_bytes-0626f87273d9ffb6.exe)
+     Running tests\t0180_closure.rs (target\integration\debug\build\pdfxi-convert/411b63c4b0ba0864\out\t0180_closure-411b63c4b0ba0864.exe)
+     Running tests\t0182_closure.rs (target\integration\debug\build\pdfxi-convert/955d18c9e856662c\out\t0182_closure-955d18c9e856662c.exe)
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-core/e3ab33caf5178736\out\pdfxi_core-e3ab33caf5178736.exe)
+     Running tests\deep_page_tree.rs (target\integration\debug\build\pdfxi-core/70700187be7e6417\out\deep_page_tree-70700187be7e6417.exe)
+     Running tests\malformed.rs (target\integration\debug\build\pdfxi-core/0616a6772560f93c\out\malformed-0616a6772560f93c.exe)
+     Running tests\realworld.rs (target\integration\debug\build\pdfxi-core/9be2a0ead4009a05\out\realworld-9be2a0ead4009a05.exe)
+     Running tests\tounicode_text.rs (target\integration\debug\build\pdfxi-core/ffeb5f127d74c68b\out\tounicode_text-ffeb5f127d74c68b.exe)
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-document/5e31bf5c8ee8ec21\out\pdfxi_document-5e31bf5c8ee8ec21.exe)
+     Running tests\session.rs (target\integration\debug\build\pdfxi-document/3fdca9bd472dbb6d\out\session-3fdca9bd472dbb6d.exe)
+     Running tests\signing.rs (target\integration\debug\build\pdfxi-document/4880947f1c243b2c\out\signing-4880947f1c243b2c.exe)
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-edit/c968256b2cda41a4\out\pdfxi_edit-c968256b2cda41a4.exe)
+     Running tests\object_render.rs (target\integration\debug\build\pdfxi-edit/7026804de83730a4\out\object_render-7026804de83730a4.exe)
+     Running tests\real_document_annotations.rs (target\integration\debug\build\pdfxi-edit/2e632bf7f20efc28\out\real_document_annotations-2e632bf7f20efc28.exe)
+     Running tests\real_document_navigation.rs (target\integration\debug\build\pdfxi-edit/6c7020645f237a9b\out\real_document_navigation-6c7020645f237a9b.exe)
+     Running tests\redaction_document.rs (target\integration\debug\build\pdfxi-edit/2549f25a14df78da\out\redaction_document-2549f25a14df78da.exe)
+     Running tests\text_render.rs (target\integration\debug\build\pdfxi-edit/936ecbdcc1551622\out\text_render-936ecbdcc1551622.exe)
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-forms/d471938f5b132ef0\out\pdfxi_forms-d471938f5b132ef0.exe)
+     Running tests\appearance_fidelity.rs (target\integration\debug\build\pdfxi-forms/cca341227a568665\out\appearance_fidelity-cca341227a568665.exe)
+     Running tests\real_document_form.rs (target\integration\debug\build\pdfxi-forms/252239d1ee602186\out\real_document_form-252239d1ee602186.exe)
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-render/33b2e151020d92be\out\pdfxi_render-33b2e151020d92be.exe)
+     Running tests\export_pdfium.rs (target\integration\debug\build\pdfxi-render/a1cfcc1d9be0056e\out\export_pdfium-a1cfcc1d9be0056e.exe)
+     Running tests\pdfium_backend.rs (target\integration\debug\build\pdfxi-render/56116c47426fb97f\out\pdfium_backend-56116c47426fb97f.exe)
+     Running tests\pdfium_protected.rs (target\integration\debug\build\pdfxi-render/b7a4f27217357ee0\out\pdfium_protected-b7a4f27217357ee0.exe)
+     Running tests\pdfium_text.rs (target\integration\debug\build\pdfxi-render/d8c213b39b2407a0\out\pdfium_text-d8c213b39b2407a0.exe)
+     Running tests\thumbnail_pdfium.rs (target\integration\debug\build\pdfxi-render/a883b9fbfcba34a3\out\thumbnail_pdfium-a883b9fbfcba34a3.exe)
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-security/f0bd03b5cb68e214\out\pdfxi_security-f0bd03b5cb68e214.exe)
+     Running tests\pfx_signing.rs (target\integration\debug\build\pdfxi-security/bab28df51f7511e3\out\pfx_signing-bab28df51f7511e3.exe)
+     Running tests\protect_document.rs (target\integration\debug\build\pdfxi-security/6898a6e33fd6bd57\out\protect_document-6898a6e33fd6bd57.exe)
+     Running tests\rsa_usage_scope.rs (target\integration\debug\build\pdfxi-security/0753c402284515e7\out\rsa_usage_scope-0753c402284515e7.exe)
+     Running tests\sanitize_pdfium.rs (target\integration\debug\build\pdfxi-security/753c07bcd6744eeb\out\sanitize_pdfium-753c07bcd6744eeb.exe)
+     Running tests\sanitize_verified.rs (target\integration\debug\build\pdfxi-security/9457422b3b833a29\out\sanitize_verified-9457422b3b833a29.exe)
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-standards/c04a9a40f0d3ab6e\out\pdfxi_standards-c04a9a40f0d3ab6e.exe)
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-testkit/03e4800360c26b27\out\pdfxi_testkit-03e4800360c26b27.exe)
+     Running tests\authoring_corpus.rs (target\integration\debug\build\pdfxi-testkit/0be84ef4ccbbbd0c\out\authoring_corpus-0be84ef4ccbbbd0c.exe)
+     Running tests\committed_fixtures.rs (target\integration\debug\build\pdfxi-testkit/cfcaac2c3e0bf5e9\out\committed_fixtures-cfcaac2c3e0bf5e9.exe)
+     Running tests\evidence_refs.rs (target\integration\debug\build\pdfxi-testkit/898f9ddb2d566a65\out\evidence_refs-898f9ddb2d566a65.exe)
+     Running tests\external_corpus.rs (target\integration\debug\build\pdfxi-testkit/c1891e18be2638ec\out\external_corpus-c1891e18be2638ec.exe)
+     Running tests\fuzz_seed_corpus.rs (target\integration\debug\build\pdfxi-testkit/402875035f072c48\out\fuzz_seed_corpus-402875035f072c48.exe)
+     Running tests\fuzz_smoke.rs (target\integration\debug\build\pdfxi-testkit/a850523469560009\out\fuzz_smoke-a850523469560009.exe)
+     Running tests\hostile_fixtures.rs (target\integration\debug\build\pdfxi-testkit/dfca57a8b4913655\out\hostile_fixtures-dfca57a8b4913655.exe)
+     Running tests\realworld_corpus.rs (target\integration\debug\build\pdfxi-testkit/bcaaa7d491a5307c\out\realworld_corpus-bcaaa7d491a5307c.exe)
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-text/06f06f2e5bc6c067\out\pdfxi_text-06f06f2e5bc6c067.exe)
+     Running unittests src\bin\fake_sidecar.rs (target\integration\debug\build\pdfxi-text/4017341a10d12f78\out\fake_sidecar-4017341a10d12f78.exe)
+     Running tests\sidecar_bridge.rs (target\integration\debug\build\pdfxi-text/d26c18c7c4b7ee03\out\sidecar_bridge-d26c18c7c4b7ee03.exe)
+     Running unittests src\main.rs (target\integration\debug\build\xtask/aba22dc71bfdc2dd\out\xtask-aba22dc71bfdc2dd.exe)
+   Doc-tests pdfxi_accessibility
+   Doc-tests pdfxi_app
+   Doc-tests pdfxi_assistant
+   Doc-tests pdfxi_automation
+   Doc-tests pdfxi_convert
+   Doc-tests pdfxi_core
+   Doc-tests pdfxi_document
+   Doc-tests pdfxi_edit
+   Doc-tests pdfxi_forms
+   Doc-tests pdfxi_render
+   Doc-tests pdfxi_security
+   Doc-tests pdfxi_standards
+   Doc-tests pdfxi_testkit
+   Doc-tests pdfxi_text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.84s
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-app/f435a1a4bf06409f\out\pdfxi_app-f435a1a4bf06409f.exe)
+     Running unittests src\bin\pdfxi-ui.rs (target\integration\debug\build\pdfxi-app/e5e6a2c7a31d3e78\out\pdfxi_ui-e5e6a2c7a31d3e78.exe)
+     Running tests\mcp_edit_verify.rs (target\integration\debug\build\pdfxi-app/7c3827d727bdb6ba\out\mcp_edit_verify-7c3827d727bdb6ba.exe)
+     Running tests\ui_controls.rs (target\integration\debug\build\pdfxi-app/91991fb39ec8b064\out\ui_controls-91991fb39ec8b064.exe)
+   Doc-tests pdfxi_app
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.44s
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-render/1162fbc180b7a9b8\out\pdfxi_render-1162fbc180b7a9b8.exe)
+     Running tests\export_pdfium.rs (target\integration\debug\build\pdfxi-render/1c6a031ea3968484\out\export_pdfium-1c6a031ea3968484.exe)
+     Running tests\pdfium_backend.rs (target\integration\debug\build\pdfxi-render/ca238fd75230a9bf\out\pdfium_backend-ca238fd75230a9bf.exe)
+     Running tests\pdfium_protected.rs (target\integration\debug\build\pdfxi-render/d158f44f09fe4466\out\pdfium_protected-d158f44f09fe4466.exe)
+     Running tests\pdfium_text.rs (target\integration\debug\build\pdfxi-render/1b142110df0944a5\out\pdfium_text-1b142110df0944a5.exe)
+     Running tests\thumbnail_pdfium.rs (target\integration\debug\build\pdfxi-render/3a5779d9399fae15\out\thumbnail_pdfium-3a5779d9399fae15.exe)
+   Doc-tests pdfxi_render
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.85s
+   Generated <repo>\target\integration\doc\pdfxi_accessibility\index.html and 16 other files
+warning: 3 `tests` entr(ies) are not test citations and were skipped:
+  PLAT-001: scripts/package.ps1 -SkipBuild (package + manifest + secret scan)
+  PLAT-001: scripts/install.ps1 -DesktopShortcut (installed GUI + CLI smoke)
+  PLAT-002: cargo check --workspace --all-targets
+Error: worktree is not clean:
+ M .opencode/agents/integrator.md
+ M .opencode/agents/orchestrator.md
+ M crates/pdfxi-app/src/shell/command_bar.rs
+ M crates/pdfxi-app/src/shell/commands.rs
+ M crates/pdfxi-app/src/shell/edit_tool.rs
+ M crates/pdfxi-app/src/shell/empty_state.rs
+ M crates/pdfxi-app/src/shell/ocr.rs
+ M crates/pdfxi-app/src/shell/widgets.rs
+ M crates/pdfxi-app/src/ui.rs
+ M crates/pdfxi-app/tests/ui_controls.rs
+ M docs/ASSUMPTIONS.md
+ M docs/TESTING.md
+ M docs/book/src/gui.md
+ M docs/book/src/library.md
+ M docs/book/src/testing.md
+ M docs/book/src/tools/edit-pdf.md
+ M docs/bugs/TRACKER.md
+ M opencode.json
+ M orchestration/BOARD.md
+ M xtask/src/main.rs
+?? docs/evidence/qa/T-0401.md
+?? docs/evidence/security/T-0398-install.ps1
+?? docs/evidence/security/T-0398.md
+?? docs/evidence/security/t0398-file-hashes.csv
+?? docs/evidence/ui/T-0397.md
+?? docs/evidence/ui/T-0399.md
+?? docs/evidence/ui/T-0400.md
+?? docs/evidence/ui/T-0402.md
+?? docs/evidence/ui/T-0404.md
+?? docs/evidence/ui/t0397-bottom.png
+?? docs/evidence/ui/t0397-dark-macos.png
+?? docs/evidence/ui/t0397-dark-windows.png
+?? docs/evidence/ui/t0397-light-macos.png
+?? docs/evidence/ui/t0397-light-windows.png
+?? docs/evidence/ui/t0399-cancel.png
+?? docs/evidence/ui/t0399-progress.png
+?? docs/evidence/ui/t0400-after-edit-text-click.png
+?? docs/evidence/ui/t0400-before-edit-text-click.png
+?? docs/evidence/ui/t0400-inline-editor-on-line.png
+?? docs/evidence/ui/t0400-normal-click-image-after-ocr.png
+?? docs/evidence/ui/t0402-dark-macos.png
+?? docs/evidence/ui/t0402-dark-windows.png
+?? docs/evidence/ui/t0402-light-macos.png
+?? docs/evidence/ui/t0402-light-windows.png
+?? docs/evidence/ui/t0404-dark-macos.png
+?? docs/evidence/ui/t0404-dark-windows.png
+?? docs/evidence/ui/t0404-light-macos.png
+?? docs/evidence/ui/t0404-light-windows.png
+?? docs/testing/
+?? fixtures/e2e/
+?? orchestration/blockers/T-0401.md
+?? orchestration/feature-updates/T-0397.toml
+?? orchestration/feature-updates/T-0399.toml
+?? orchestration/feature-updates/T-0400.toml
+?? orchestration/feature-updates/T-0401.toml
+?? orchestration/feature-updates/T-0402.toml
+?? orchestration/feature-updates/T-0404.toml
+?? orchestration/tasks/T-0397.json
+?? orchestration/tasks/T-0398.json
+?? orchestration/tasks/T-0399.json
+?? orchestration/tasks/T-0400.json
+?? orchestration/tasks/T-0401.json
+?? orchestration/tasks/T-0402.json
+?? orchestration/tasks/T-0403.json
+?? orchestration/tasks/T-0404.json
+?? scripts/e2e-selftest.ps1
+?? scripts/e2e.ps1
+?? scripts/e2e/
+
+
+error: process didn't exit successfully: `target\integration\debug\xtask.exe goal-verify --all` (exit code: 1)

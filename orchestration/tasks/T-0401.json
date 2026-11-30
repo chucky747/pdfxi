@@ -1,0 +1,26 @@
+{
+    "id":  "T-0401",
+    "lane":  "integrator",
+    "title":  "Build the human-like e2e feature test framework",
+    "priority":  "P1",
+    "status":  "in_progress",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "xtask/src/main.rs",
+                 "scripts/e2e.ps1",
+                 "scripts/e2e-selftest.ps1",
+                 "scripts/e2e/**",
+                 "fixtures/e2e/**",
+                 "docs/TESTING.md",
+                 "docs/testing/**",
+                 "docs/book/src/testing.md",
+                 "docs/evidence/qa/T-0401.md",
+                 "docs/evidence/qa/t0401-*",
+                 "orchestration/feature-updates/T-0401.toml"
+             ],
+    "acceptance":  "A journey runner drives the real viewer with UI Automation and posted messages, isolated profiles, seeded recents, fixed window/DPI, JSON reports, screenshots and triage. It reproduces BUG-001, BUG-003 and BUG-004 as failing journeys on 0.1.9. Three consecutive smoke runs are green after the fixes, every capability is mapped, and the gate is wired without OS input injection.",
+    "notes":  "TASK-005. See plan section 4.5. A1 then A2 then Round B after the 0.1.10 install.",
+    "evidence":  "docs/evidence/qa/T-0401.md"
+}

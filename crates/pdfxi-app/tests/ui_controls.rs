@@ -334,6 +334,7 @@ fn all_commands() -> Vec<(&'static str, AppCommand)> {
         ),
         // T-0220 acceptance-shell commands.
         ("EditDocument", AppCommand::EditDocument),
+        ("CancelOcr", AppCommand::CancelOcr),
         ("Comment", AppCommand::Comment),
         ("Highlight", AppCommand::Highlight),
         ("FillAndSign", AppCommand::FillAndSign),
@@ -523,6 +524,7 @@ const PROVEN_LABELS: &[&str] = &[
     "select-thumbnail-page",
     "set-close-policy",
     "edit-document",
+    "cancel-ocr",
     "comment",
     "highlight",
     "fill-and-sign",
@@ -757,6 +759,7 @@ fn command_labels_are_stable_unique_and_non_empty() {
         ("select-thumbnail-page", "select-thumbnail-page"),
         ("set-close-policy", "set-close-policy"),
         ("edit-document", "edit-document"),
+        ("cancel-ocr", "cancel-ocr"),
         ("comment", "comment"),
         ("highlight", "highlight"),
         ("fill-and-sign", "fill-and-sign"),
@@ -1990,6 +1993,16 @@ fn edit_document_command_activates_the_edit_tool() {
     assert!(!app.edit_tool_active(), "a second dispatch toggles it off");
 }
 
+/// The OCR Cancel control dispatches a real command. With no job running the
+/// command is an honest no-op with an observable status, which is the proof a
+/// headless harness can give without starting the Windows sidecar.
+#[test]
+fn cancel_ocr_command_reports_a_no_op_when_no_job_is_running() {
+    let mut app = PdfxiApp::new();
+    assert_dispatch_acts("cancel-ocr", &mut app, AppCommand::CancelOcr);
+    assert_eq!(app.status(), "No OCR job is running");
+}
+
 #[test]
 fn place_signature_tool_row_appears_with_a_document_and_opens_the_card() {
     let app = PdfxiApp::new();
@@ -2253,7 +2266,7 @@ const FUNCTION_ALLOWLIST: &[(&str, &str)] = &[
     ),
     (
         "edit_tool_ui",
-        "Edit PDF window: Done closes the tool, Delete calls delete_selection, Edit text calls arm_text_edit, Add text arms placement, Add image opens the rfd picker and arms load_image_file, and Apply text calls apply_edit_text; the EditDocument command proof and the edit_tool unit tests cover activation, hit-testing, move, resize, delete, reflow replacement and add image without a window",
+        "Edit PDF window: Done closes the tool, Delete calls delete_selection, Edit text calls arm_text_edit, Add text arms placement, Add image opens the rfd picker and arms load_image_file, Apply text calls apply_edit_text, the OCR buttons start one bounded job and Cancel dispatches CancelOcr; the EditDocument/CancelOcr command proofs and the edit_tool unit tests cover activation, automatic OCR, progress, cancel, hit-testing, move, resize, delete, reflow replacement and add image without a window",
     ),
     (
         "shell_icon_button",

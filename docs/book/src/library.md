@@ -43,6 +43,16 @@ on the window; it simply is not part of the library listing.
 - annotated when an entry no longer exists on disk, rather than failing to open
   or silently disappearing.
 
+On the Home screen the recents are drawn as a compact, responsive list rather
+than large tiles. Each row shows the document title, its containing folder, and
+the date it was last opened (plus the last page when it was past page one). The
+grid uses one, two, or three columns depending on the window width; rows are at
+most 48 points tall. All 20 entries are rendered, and a vertical scroll area
+reaches the rest when they do not fit in the window. The **Open another PDF**
+button sits below the list and stays reachable without scrolling. An entry whose
+file is missing is labelled `(missing)`, shown muted, and disabled — it
+cannot be clicked. Clicking any other row opens that document in a tab.
+
 Recent entries are stored in `%APPDATA%\PDFXI\library.toml` (or the platform
 config directory) and are local to this user.
 

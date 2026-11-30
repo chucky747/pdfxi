@@ -1,0 +1,21 @@
+{
+    "id":  "T-0404",
+    "lane":  "app",
+    "title":  "Fix BUG-009 responsive command bar without overlap or clipping",
+    "priority":  "P1",
+    "status":  "verified",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "crates/pdfxi-app/src/shell/command_bar.rs",
+                 "crates/pdfxi-app/src/shell/widgets.rs",
+                 "docs/book/src/gui.md",
+                 "docs/evidence/ui/T-0404.md",
+                 "docs/evidence/ui/t0404-*",
+                 "orchestration/feature-updates/T-0404.toml"
+             ],
+    "acceptance":  "At 1600x1000 with 1.5x DPI (1066 UI points) and at 1920x1200 no command-bar control overlaps or is clipped. Labels collapse to icon buttons with the same accessible names and tooltips when the full labels do not fit. Find, Zoom out, Zoom in and Tools stay adjacent and readable, every action is reachable in one click, and widget tests assert non-overlap and accessibility at both widths. Verified on the installed build with four retaken captures.",
+    "notes":  "BUG-009. Follow-up on T-0402/BUG-006. See docs/bugs/TRACKER.md and the T-0397 captures t0397-light-windows.png / t0397-dark-windows.png.",
+    "evidence":  "docs/evidence/ui/T-0404.md"
+}

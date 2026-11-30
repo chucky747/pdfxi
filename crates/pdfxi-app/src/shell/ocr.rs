@@ -8,14 +8,21 @@
 //! No OCR work touches the network, and the sidecar receives only a generated
 //! temporary image path.
 
-use std::fs::File;
+use std::fmt;
+use std::fs::{File, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use pdfxi_core::Document;
 use pdfxi_edit::{OcrLayerMode, OcrWordPlacement, apply_ocr_text_layer};
+use pdfxi_render::CancellationToken;
 use serde::Deserialize;
+
+use crate::TabId;
 
 /// Recognition resolution. 300 DPI is the accuracy/size sweet spot for print.
 pub(crate) const OCR_DPI: f32 = 300.0;
@@ -78,6 +85,217 @@ pub(crate) struct RecognizedPage {
     pub words: Vec<OcrWord>,
 }
 
+/// Why an OCR job did not produce a page.
+///
+/// The UI distinguishes an explicit cancellation and the 120-second timeout
+/// from an ordinary sidecar failure; all three leave the document untouched.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum OcrError {
+    /// The user cancelled the job (or the tool/tab closed).
+    Cancelled,
+    /// The sidecar exceeded [`OCR_TIMEOUT`].
+    Timeout,
+    /// Any other typed failure from rendering or the sidecar.
+    Failed(String),
+}
+
+impl fmt::Display for OcrError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Cancelled => formatter.write_str("OCR canceled"),
+            Self::Timeout => formatter.write_str("the OCR engine timed out"),
+            Self::Failed(message) => formatter.write_str(message),
+        }
+    }
+}
+
+/// One recognized page, or the typed reason it failed.
+pub(crate) type OcrResult = Result<RecognizedPage, OcrError>;
+
+/// The user-visible stage of a running OCR job.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum OcrPhase {
+    /// PDFium is rasterizing the page.
+    Rendering,
+    /// The Windows sidecar is recognizing words.
+    Recognizing,
+    /// The UI is applying the recognized words as one session edit.
+    Applying,
+}
+
+impl OcrPhase {
+    /// Short label for the progress line in the Edit PDF card.
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Rendering => "Rendering",
+            Self::Recognizing => "Recognizing",
+            Self::Applying => "Applying",
+        }
+    }
+
+    fn from_u8(value: u8) -> Self {
+        match value {
+            1 => Self::Recognizing,
+            2 => Self::Applying,
+            _ => Self::Rendering,
+        }
+    }
+}
+
+/// One bounded OCR job.
+///
+/// The receiver, cancellation flags and phase are atomic/channel based so the
+/// job can live outside a cloneable UI state: the worker owns the sender and
+/// sends exactly one [`OcrResult`] before it exits.
+pub(crate) struct OcrJob {
+    /// The worker's single result.
+    pub(crate) receiver: mpsc::Receiver<OcrResult>,
+    /// Set by the UI to stop the sidecar's wait loop.
+    pub(crate) cancel: Arc<AtomicBool>,
+    /// Render-side cancellation shared with PDFium.
+    pub(crate) render_cancel: CancellationToken,
+    /// Current phase, read by the UI each frame.
+    pub(crate) phase: Arc<AtomicU8>,
+    /// Tab the job belongs to; results for any other tab are discarded.
+    pub(crate) tab: TabId,
+    /// Zero-based page being recognized.
+    pub(crate) page: usize,
+    /// Searchable or editable layer.
+    pub(crate) mode: OcrMode,
+    /// Click/selection centre in PDF points used to open the editor.
+    pub(crate) target: Option<(f32, f32)>,
+    /// Session revision captured when the job started.
+    pub(crate) expected_revision: usize,
+    /// Session byte length captured when the job started.
+    pub(crate) expected_bytes: usize,
+    /// The worker thread, polled by [`OcrJob::cancel_and_wait`] so a window
+    /// close can wait for the sidecar to be killed and its private directory to
+    /// be removed before the process exits. `None` for test-injected jobs,
+    /// which have no worker.
+    handle: Option<std::thread::JoinHandle<()>>,
+    /// Keeps a test-only pending job's channel open; unused in production.
+    _keepalive: Option<mpsc::Sender<OcrResult>>,
+}
+
+impl OcrJob {
+    /// Request cancellation of both the render and the sidecar wait loop.
+    pub(crate) fn cancel(&self) {
+        self.cancel.store(true, Ordering::SeqCst);
+        self.render_cancel.cancel();
+    }
+
+    /// Cancel the job and wait, bounded by `timeout`, for its worker to exit.
+    ///
+    /// This sets both cancellation tokens and then polls the worker's join
+    /// handle every 10 ms. The sidecar wait loop checks the flag every 50 ms and
+    /// runs `kill_and_cleanup`, so a normal close joins in well under 100 ms.
+    ///
+    /// Returns `true` once the worker has finished (or when there is no worker,
+    /// as for a test-injected job) and `false` if `timeout` expired first. On a
+    /// timeout the caller must not assume cleanup finished; the window-close
+    /// path lets `std::process::exit(0)` run anyway, so a wedged sidecar can
+    /// still outlive the process. That is the documented bound of this helper.
+    pub(crate) fn cancel_and_wait(&self, timeout: Duration) -> bool {
+        self.cancel();
+        let deadline = Instant::now() + timeout;
+        loop {
+            match &self.handle {
+                None => return true,
+                Some(handle) if handle.is_finished() => return true,
+                Some(_) if Instant::now() >= deadline => return false,
+                Some(_) => std::thread::sleep(Duration::from_millis(10)),
+            }
+        }
+    }
+
+    /// The phase the UI should display now.
+    pub(crate) fn phase(&self) -> OcrPhase {
+        OcrPhase::from_u8(self.phase.load(Ordering::SeqCst))
+    }
+
+    pub(crate) fn set_phase(&self, phase: OcrPhase) {
+        self.phase.store(phase as u8, Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+impl OcrJob {
+    /// Drop the injected keepalive sender so the next poll sees a disconnect.
+    pub(crate) fn disconnect_for_test(&mut self) {
+        self._keepalive = None;
+    }
+
+    /// Whether this job has a real worker thread (not a test-injected job).
+    pub(crate) fn is_live(&self) -> bool {
+        self.handle.is_some()
+    }
+}
+
+/// The four temporary files of one OCR run inside a directory this job owns.
+///
+/// A private directory created with `create_dir` (which fails if the name
+/// already exists) prevents another process from pre-placing the `.ps1` that
+/// is later executed. Every file is opened with `create_new`, and the whole
+/// directory is removed on success, setup failure, cancellation, timeout and
+/// wait error.
+struct OcrWorkDir {
+    root: PathBuf,
+    image: PathBuf,
+    script: PathBuf,
+    stdout: PathBuf,
+    stderr: PathBuf,
+}
+
+impl OcrWorkDir {
+    fn from_root(root: PathBuf) -> Self {
+        Self {
+            image: root.join("scan.bmp"),
+            script: root.join("sidecar.ps1"),
+            stdout: root.join("words.json"),
+            stderr: root.join("errors.err"),
+            root,
+        }
+    }
+
+    /// Allocate a fresh directory, retrying only on a name collision.
+    fn create() -> Result<Self, OcrError> {
+        #[cfg(test)]
+        if let Some(root) = test_support::work_dir() {
+            return Ok(Self::from_root(root));
+        }
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or_default();
+        for attempt in 0..8_u64 {
+            let root = std::env::temp_dir().join(format!(
+                "pdfxi-ocr-{}-{nanos}-{}-{attempt}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            match std::fs::create_dir(&root) {
+                Ok(()) => return Ok(Self::from_root(root)),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => {
+                    return Err(OcrError::Failed(format!(
+                        "create OCR work directory: {error}"
+                    )));
+                }
+            }
+        }
+        Err(OcrError::Failed(
+            "could not allocate a private OCR work directory".to_owned(),
+        ))
+    }
+
+    /// Remove the directory and every file in it, on any exit path.
+    fn cleanup(&self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
 #[derive(Debug, Deserialize)]
 struct WordsFile {
     #[serde(default)]
@@ -95,30 +313,47 @@ struct WordJson {
     confidence: f32,
 }
 
-/// Rasterize one page and recognize its words.
+/// Rasterize one page and recognize its words, honoring a cancel flag.
 ///
-/// # Errors
-///
-/// Returns a message when the page cannot be saved or rendered, when the OCR
-/// sidecar is unavailable, fails, times out, or returns no words.
+/// The render token is the same one the job's [`OcrJob::cancel`] flips, so a
+/// cancelled render unwinds through PDFium instead of finishing unnoticed.
 #[cfg(feature = "pdfium")]
-pub(crate) fn recognize_document_page(
+fn recognize_document_page_with_cancel(
     document: &Document,
     page: usize,
-) -> Result<RecognizedPage, String> {
-    let bytes = document.save().map_err(|error| error.to_string())?;
+    cancel: &AtomicBool,
+    render_cancel: &CancellationToken,
+    phase: &AtomicU8,
+) -> OcrResult {
+    render_cancel
+        .check()
+        .map_err(|error| ocr_error("render", error))?;
+    if cancel.load(Ordering::SeqCst) {
+        return Err(OcrError::Cancelled);
+    }
+    let bytes = document
+        .save()
+        .map_err(|error| OcrError::Failed(error.to_string()))?;
     let renderer = pdfxi_render::PdfiumRenderer::from_bytes(bytes)
-        .map_err(|error| format!("cannot render the page for OCR: {error}"))?;
-    let cancellation = pdfxi_render::CancellationToken::new();
+        .map_err(|error| OcrError::Failed(format!("cannot render the page for OCR: {error}")))?;
     let rendered = pdfxi_render::Renderer::render_page(
         &renderer,
         pdfxi_render::PageIndex::new(page),
         OCR_DPI / 72.0,
-        &cancellation,
+        render_cancel,
         &mut |_| {},
     )
-    .map_err(|error| format!("cannot render the page for OCR: {error}"))?;
-    let words = recognize_rgba(rendered.width(), rendered.height(), rendered.pixels())?;
+    .map_err(|error| ocr_error("render", error))?;
+    if cancel.load(Ordering::SeqCst) {
+        return Err(OcrError::Cancelled);
+    }
+    phase.store(OcrPhase::Recognizing as u8, Ordering::SeqCst);
+    let words = recognize_rgba(
+        rendered.width(),
+        rendered.height(),
+        rendered.pixels(),
+        cancel,
+    )?;
     Ok(RecognizedPage {
         width_px: rendered.width(),
         height_px: rendered.height(),
@@ -126,17 +361,250 @@ pub(crate) fn recognize_document_page(
     })
 }
 
-/// Recognize words without PDFium (used by tests and non-PDF callers).
+/// Recognize words without PDFium (used by non-PDF callers).
+#[cfg(not(feature = "pdfium"))]
+fn recognize_document_page_with_cancel(
+    _document: &Document,
+    _page: usize,
+    _cancel: &AtomicBool,
+    _render_cancel: &CancellationToken,
+    _phase: &AtomicU8,
+) -> OcrResult {
+    Err(OcrError::Failed(
+        "this build cannot rasterize pages: enable the pdfium feature".to_owned(),
+    ))
+}
+
+/// Map a renderer error to a typed OCR failure, preserving cancellation.
+#[cfg(feature = "pdfium")]
+fn ocr_error(stage: &str, error: pdfxi_render::RenderError) -> OcrError {
+    if error == pdfxi_render::RenderError::Cancelled {
+        OcrError::Cancelled
+    } else {
+        OcrError::Failed(format!("cannot {stage} the page for OCR: {error}"))
+    }
+}
+
+/// Rasterize one page and recognize its words (the synchronous wrapper).
+///
+/// Used by the ignored real-Windows-OCR test. The viewer itself always uses
+/// [`start_page_ocr`], so this synchronous wrapper is test-only.
 ///
 /// # Errors
 ///
-/// Same failures as [`recognize_document_page`] except rendering.
-#[cfg(not(feature = "pdfium"))]
+/// Returns a message when rendering or the sidecar fails, times out, is
+/// cancelled, or returns no words.
+#[cfg(test)]
 pub(crate) fn recognize_document_page(
-    _document: &Document,
-    _page: usize,
+    document: &Document,
+    page: usize,
 ) -> Result<RecognizedPage, String> {
-    Err("this build cannot rasterize pages: enable the pdfium feature".to_owned())
+    recognize_document_page_with_cancel(
+        document,
+        page,
+        &AtomicBool::new(false),
+        &CancellationToken::new(),
+        &AtomicU8::new(OcrPhase::Rendering as u8),
+    )
+    .map_err(|error| error.to_string())
+}
+
+/// Start one bounded OCR worker for `page` and return its handle.
+///
+/// The worker sends exactly one result: a recognized page or a typed error.
+/// Cancellation, phase and the render token are shared so the UI can stop the
+/// sidecar and PDFium without blocking a frame.
+pub(crate) fn start_page_ocr(
+    document: Document,
+    page: usize,
+    mode: OcrMode,
+    tab: TabId,
+    target: Option<(f32, f32)>,
+    expected_revision: usize,
+    expected_bytes: usize,
+) -> OcrJob {
+    let cancel = Arc::new(AtomicBool::new(false));
+    let render_cancel = CancellationToken::new();
+    let phase = Arc::new(AtomicU8::new(OcrPhase::Rendering as u8));
+    let (sender, receiver) = mpsc::channel();
+
+    // Test-only injection paths. Both return a job whose receiver behaves
+    // exactly like the worker's, so the UI code under test is the real path.
+    #[cfg(test)]
+    if let Some(result) = test_support::take() {
+        let _ = sender.send(result);
+        return OcrJob {
+            receiver,
+            cancel,
+            render_cancel,
+            phase,
+            tab,
+            page,
+            mode,
+            target,
+            expected_revision,
+            expected_bytes,
+            handle: None,
+            _keepalive: None,
+        };
+    }
+    #[cfg(test)]
+    if test_support::pending() {
+        return OcrJob {
+            receiver,
+            cancel,
+            render_cancel,
+            phase,
+            tab,
+            page,
+            mode,
+            target,
+            expected_revision,
+            expected_bytes,
+            handle: None,
+            _keepalive: Some(sender),
+        };
+    }
+
+    let worker_cancel = Arc::clone(&cancel);
+    let worker_render = render_cancel.clone();
+    let worker_phase = Arc::clone(&phase);
+    let worker_sender = sender.clone();
+    let spawned = std::thread::Builder::new()
+        .name("pdfxi-ocr".to_owned())
+        .spawn(move || {
+            let result = recognize_document_page_with_cancel(
+                &document,
+                page,
+                &worker_cancel,
+                &worker_render,
+                &worker_phase,
+            );
+            let _ = worker_sender.send(result);
+        });
+    let handle = match spawned {
+        Ok(handle) => Some(handle),
+        Err(_) => {
+            let _ = sender.send(Err(OcrError::Failed(
+                "could not start the OCR worker".to_owned(),
+            )));
+            None
+        }
+    };
+    OcrJob {
+        receiver,
+        cancel,
+        render_cancel,
+        phase,
+        tab,
+        page,
+        mode,
+        target,
+        expected_revision,
+        expected_bytes,
+        handle,
+        _keepalive: None,
+    }
+}
+
+/// Test-only completion injection for the deterministic Edit PDF job tests.
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::{OcrError, OcrResult, RecognizedPage};
+    use std::cell::{Cell, RefCell};
+    use std::path::PathBuf;
+    use std::sync::Mutex;
+
+    thread_local! {
+        static COMPLETION: RefCell<Option<OcrResult>> = const { RefCell::new(None) };
+        static PENDING: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// A complete replacement command line for the Windows sidecar.
+    ///
+    /// `work_dir`, when set, is an existing directory the test created so it
+    /// can observe the child and the files that must be removed. The override is
+    /// global because `recognize_rgba` runs on its own worker thread.
+    #[derive(Clone)]
+    pub(crate) struct SidecarSpec {
+        pub program: String,
+        pub args: Vec<String>,
+        pub work_dir: Option<PathBuf>,
+    }
+
+    static SIDECAR: Mutex<Option<SidecarSpec>> = Mutex::new(None);
+
+    /// Serialize the live-sidecar tests: the command override is global because
+    /// `recognize_rgba` runs on its own worker thread, so two parallel tests
+    /// must not displace each other's `SidecarSpec`.
+    #[cfg(windows)]
+    pub(crate) static LIVE_SIDECAR_LOCK: Mutex<()> = Mutex::new(());
+
+    /// Whether a Windows process with `pid` is still running.
+    ///
+    /// Used by the live cancellation and window-close tests to check that the
+    /// sidecar child really exited, rather than only that a flag was flipped.
+    #[cfg(windows)]
+    pub(crate) fn process_is_alive(pid: u32) -> bool {
+        let script = format!(
+            "if (Get-Process -Id {pid} -ErrorAction SilentlyContinue) {{ 'alive' }} else {{ 'gone' }}"
+        );
+        let output = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-Command", &script])
+            .output()
+            .expect("probe the sidecar process");
+        String::from_utf8_lossy(&output.stdout).contains("alive")
+    }
+
+    /// Inject the next job result so no Windows sidecar is started.
+    pub(crate) fn set_completion(result: Result<RecognizedPage, OcrError>) {
+        COMPLETION.with(|slot| *slot.borrow_mut() = Some(result));
+    }
+
+    /// Make the next job wait indefinitely until the UI cancels it.
+    pub(crate) fn set_pending(pending: bool) {
+        PENDING.with(|flag| flag.set(pending));
+    }
+
+    /// Replace the sidecar command for the live-cleanup test.
+    pub(crate) fn set_sidecar(spec: SidecarSpec) {
+        *SIDECAR.lock().unwrap_or_else(|error| error.into_inner()) = Some(spec);
+    }
+
+    /// Remove only the sidecar override; `clear` deliberately leaves it alone
+    /// so parallel tests cannot displace a live cleanup test's command.
+    pub(crate) fn clear_sidecar() {
+        *SIDECAR.lock().unwrap_or_else(|error| error.into_inner()) = None;
+    }
+
+    /// Remove the thread-local injected behavior.
+    pub(crate) fn clear() {
+        COMPLETION.with(|slot| *slot.borrow_mut() = None);
+        PENDING.with(|flag| flag.set(false));
+    }
+
+    pub(super) fn take() -> Option<OcrResult> {
+        COMPLETION.with(|slot| slot.borrow_mut().take())
+    }
+
+    pub(super) fn pending() -> bool {
+        PENDING.with(|flag| flag.get())
+    }
+
+    pub(super) fn work_dir() -> Option<PathBuf> {
+        SIDECAR
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .as_ref()
+            .and_then(|spec| spec.work_dir.clone())
+    }
+
+    pub(super) fn sidecar_spec() -> Option<SidecarSpec> {
+        SIDECAR
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    }
 }
 
 /// Convert recognized pixel boxes to page points and apply one OCR layer.
@@ -180,21 +648,47 @@ pub(crate) fn apply_words(
     Ok(outcome.words)
 }
 
-/// Run the Windows OCR sidecar over an RGBA raster.
-fn recognize_rgba(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<OcrWord>, String> {
-    let bmp = bmp_rgb(width, height, rgba)?;
-    let image = temporary_path("bmp");
-    let script = temporary_path("ps1");
-    let stdout = temporary_path("json");
-    let stderr = temporary_path("err");
-    std::fs::write(&image, &bmp).map_err(|error| format!("write OCR image: {error}"))?;
-    std::fs::write(&script, WINDOWS_OCR_SCRIPT)
-        .map_err(|error| format!("write OCR sidecar: {error}"))?;
+/// Write a file that must not already exist inside this job's private directory.
+fn write_new_file(path: &Path, bytes: &[u8]) -> Result<(), std::io::Error> {
+    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+    file.write_all(bytes)
+}
+
+/// Create the output files with `create_new` so no pre-existing file is reused.
+fn new_output_file(path: &Path) -> Result<File, std::io::Error> {
+    OpenOptions::new().write(true).create_new(true).open(path)
+}
+
+/// Write the BMP, sidecar script and two output files for one OCR run.
+///
+/// Any failure removes the whole private directory, including files created by
+/// earlier steps, so a failed start leaves no multi-megabyte raster and no
+/// executable script behind. The caller owns cleanup after the sidecar exits.
+fn prepare_ocr_files(bmp: &[u8], work: &OcrWorkDir) -> Result<(File, File), OcrError> {
+    let fail = |stage: &str, error: std::io::Error| {
+        work.cleanup();
+        OcrError::Failed(format!("{stage}: {error}"))
+    };
+    write_new_file(&work.image, bmp).map_err(|error| fail("write OCR image", error))?;
+    write_new_file(&work.script, WINDOWS_OCR_SCRIPT.as_bytes())
+        .map_err(|error| fail("write OCR sidecar", error))?;
     let stdout_file =
-        File::create(&stdout).map_err(|error| format!("create OCR output: {error}"))?;
+        new_output_file(&work.stdout).map_err(|error| fail("create OCR output", error))?;
     let stderr_file =
-        File::create(&stderr).map_err(|error| format!("create OCR error log: {error}"))?;
-    let mut child = Command::new("powershell.exe")
+        new_output_file(&work.stderr).map_err(|error| fail("create OCR error log", error))?;
+    Ok((stdout_file, stderr_file))
+}
+
+/// Build the sidecar command. Tests may substitute a controllable command.
+fn sidecar_command(work: &OcrWorkDir) -> Command {
+    #[cfg(test)]
+    if let Some(spec) = test_support::sidecar_spec() {
+        let mut command = Command::new(&spec.program);
+        command.args(&spec.args);
+        return command;
+    }
+    let mut command = Command::new("powershell.exe");
+    command
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -202,50 +696,93 @@ fn recognize_rgba(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<OcrWord>, 
             "Bypass",
             "-File",
         ])
-        .arg(&script)
+        .arg(&work.script)
         .arg("-Image")
-        .arg(&image)
+        .arg(&work.image);
+    command
+}
+
+/// Kill and reap the sidecar, then remove its whole private directory.
+fn kill_and_cleanup(child: &mut Child, work: &OcrWorkDir) {
+    let _ = child.kill();
+    let _ = child.wait();
+    work.cleanup();
+}
+
+/// Run the Windows OCR sidecar over an RGBA raster.
+///
+/// The 50 ms wait loop checks `cancel` on every iteration: a cancellation kills
+/// and reaps the child, removes every temporary file and reports a typed
+/// cancellation. The 120-second timeout remains unchanged.
+fn recognize_rgba(
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    cancel: &AtomicBool,
+) -> Result<Vec<OcrWord>, OcrError> {
+    if cancel.load(Ordering::SeqCst) {
+        return Err(OcrError::Cancelled);
+    }
+    let bmp = bmp_rgb(width, height, rgba).map_err(OcrError::Failed)?;
+    if cancel.load(Ordering::SeqCst) {
+        return Err(OcrError::Cancelled);
+    }
+    let work = OcrWorkDir::create()?;
+    let (stdout_file, stderr_file) = prepare_ocr_files(&bmp, &work)?;
+    let mut child = sidecar_command(&work)
         .stdin(Stdio::null())
         .stdout(Stdio::from(stdout_file))
         .stderr(Stdio::from(stderr_file))
         .spawn()
-        .map_err(|error| format!("start the Windows OCR engine: {error}"))?;
+        .map_err(|error| {
+            work.cleanup();
+            OcrError::Failed(format!("start the Windows OCR engine: {error}"))
+        })?;
 
     let deadline = Instant::now() + OCR_TIMEOUT;
     let status = loop {
+        if cancel.load(Ordering::SeqCst) {
+            kill_and_cleanup(&mut child, &work);
+            return Err(OcrError::Cancelled);
+        }
         match child.try_wait() {
             Ok(Some(status)) => break status,
+            // The 50 ms poll stays: cancellation is observed within one tick.
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
             Ok(None) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                cleanup(&[&image, &script, &stdout, &stderr]);
-                return Err("the OCR engine timed out".to_owned());
+                kill_and_cleanup(&mut child, &work);
+                return Err(OcrError::Timeout);
             }
             Err(error) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                cleanup(&[&image, &script, &stdout, &stderr]);
-                return Err(format!("waiting for the OCR engine failed: {error}"));
+                kill_and_cleanup(&mut child, &work);
+                return Err(OcrError::Failed(format!(
+                    "waiting for the OCR engine failed: {error}"
+                )));
             }
         }
     };
-    let output = std::fs::read(&stdout).unwrap_or_default();
-    let errors = std::fs::read_to_string(&stderr).unwrap_or_default();
-    cleanup(&[&image, &script, &stdout, &stderr]);
+    let output = std::fs::read(&work.stdout).unwrap_or_default();
+    let errors = std::fs::read_to_string(&work.stderr).unwrap_or_default();
+    work.cleanup();
+    if cancel.load(Ordering::SeqCst) {
+        return Err(OcrError::Cancelled);
+    }
     if !status.success() {
         let message = errors.trim();
-        return Err(if message.is_empty() {
+        return Err(OcrError::Failed(if message.is_empty() {
             format!("the OCR engine exited with {status}")
         } else {
             format!("the OCR engine failed: {message}")
-        });
+        }));
     }
     if output.len() > MAX_OCR_STDOUT {
-        return Err("the OCR engine returned more data than the size limit".to_owned());
+        return Err(OcrError::Failed(
+            "the OCR engine returned more data than the size limit".to_owned(),
+        ));
     }
-    let text = String::from_utf8(output).map_err(|_| "the OCR output is not UTF-8".to_owned())?;
-    parse_words(&text)
+    let text = String::from_utf8(output)
+        .map_err(|_| OcrError::Failed("the OCR output is not UTF-8".to_owned()))?;
+    parse_words(&text).map_err(OcrError::Failed)
 }
 
 /// Parse the sidecar's `{ "words": [...] }` JSON.
@@ -356,23 +893,6 @@ fn bmp_rgb(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-fn temporary_path(extension: &str) -> PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_nanos())
-        .unwrap_or_default();
-    std::env::temp_dir().join(format!(
-        "pdfxi-ocr-{}-{nanos}.{extension}",
-        std::process::id()
-    ))
-}
-
-fn cleanup(paths: &[&Path]) {
-    for path in paths {
-        let _ = std::fs::remove_file(path);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -438,13 +958,126 @@ mod tests {
     }
 
     #[test]
+    fn cancel_before_the_sidecar_is_a_typed_cancellation() {
+        let cancel = AtomicBool::new(true);
+        let result = recognize_rgba(2, 2, &[255; 16], &cancel);
+        assert_eq!(result, Err(OcrError::Cancelled));
+        assert_eq!(OCR_TIMEOUT, Duration::from_secs(120));
+    }
+
+    #[test]
+    fn a_failed_ocr_setup_removes_files_written_before_the_failure() {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "pdfxi-ocr-cleanup-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir(&root).expect("create the OCR cleanup fixture directory");
+        let work = OcrWorkDir::from_root(root.clone());
+        // The script path is a directory, so the second write fails after the
+        // raster has already been written.
+        std::fs::create_dir(&work.script).expect("block the sidecar write");
+        let result = prepare_ocr_files(&[1, 2, 3], &work);
+        assert!(matches!(result, Err(OcrError::Failed(_))));
+        assert!(
+            !work.image.exists(),
+            "the BMP written before the failure was left behind"
+        );
+        assert!(!work.stdout.exists());
+        assert!(!work.stderr.exists());
+        assert!(
+            !root.exists(),
+            "the whole private work directory was left behind"
+        );
+    }
+
+    /// A real Windows sidecar is replaced by a sleeping PowerShell command.
+    /// Cancellation must kill that child and remove the private work directory
+    /// before the job is dropped, not merely flip the in-memory flags.
+    #[test]
+    #[cfg(windows)]
+    fn cancelling_the_sidecar_kills_the_child_and_removes_the_work_directory() {
+        use std::thread;
+        let _guard = test_support::LIVE_SIDECAR_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        test_support::clear_sidecar();
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "pdfxi-ocr-live-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir(&root).expect("create the live sidecar work directory");
+        let marker = root.join("started.pid");
+        let command = format!(
+            "[System.IO.File]::WriteAllText('{}', [string]$PID); Start-Sleep -Seconds 30",
+            marker.display()
+        );
+        test_support::set_sidecar(test_support::SidecarSpec {
+            program: "powershell.exe".to_owned(),
+            args: vec!["-NoProfile".to_owned(), "-Command".to_owned(), command],
+            work_dir: Some(root.clone()),
+        });
+        let cancel = Arc::new(AtomicBool::new(false));
+        let worker_cancel = Arc::clone(&cancel);
+        let handle = thread::spawn(move || recognize_rgba(2, 2, &[255; 16], &worker_cancel));
+
+        // WriteAllText is not atomic: the file may exist while it is still
+        // empty or half-written. Poll until a whole u32 parses instead of
+        // reading once after `exists()`.
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let mut pid = None;
+        while pid.is_none() && Instant::now() < deadline {
+            if let Ok(text) = std::fs::read_to_string(&marker) {
+                pid = text.trim().parse::<u32>().ok();
+            }
+            if pid.is_none() {
+                thread::sleep(Duration::from_millis(25));
+            }
+        }
+        let pid = pid.unwrap_or_else(|| {
+            panic!(
+                "the sidecar never wrote a numeric PID to {} before the deadline",
+                marker.display()
+            )
+        });
+        assert!(
+            test_support::process_is_alive(pid),
+            "sidecar {pid} should be running before cancel"
+        );
+
+        cancel.store(true, Ordering::SeqCst);
+        let result = handle.join().expect("the OCR worker did not panic");
+        assert_eq!(result, Err(OcrError::Cancelled));
+        assert!(
+            !test_support::process_is_alive(pid),
+            "sidecar {pid} survived cancellation"
+        );
+        assert!(
+            !root.exists(),
+            "the private work directory survived cancellation"
+        );
+        test_support::clear_sidecar();
+    }
+
+    #[test]
     #[ignore = "requires the Windows OCR language pack"]
     fn windows_ocr_recognizes_a_rendered_page() {
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../fixtures/text-hello.pdf");
         let bytes = std::fs::read(path).expect("read fixture");
         let document = Document::from_bytes(bytes).expect("parse fixture");
+        let started = Instant::now();
         let recognized = recognize_document_page(&document, 0).expect("Windows OCR");
+        println!(
+            "OCR render+sidecar: {:?} at {} DPI, one page",
+            started.elapsed(),
+            OCR_DPI
+        );
         assert!(
             recognized
                 .words

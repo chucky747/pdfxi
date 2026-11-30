@@ -1,0 +1,32 @@
+# T-0404 - BUG-009 responsive command bar
+#
+# Defect fix (BUG-009): the command bar measures the labelled layout before
+# painting and collapses to icon-only 32 pt tool buttons when the labels do
+# not fit. No feature row changes status: the GUI rows checked stay verified.
+
+task = "T-0404"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/ui/T-0404.md"
+docs = [
+    "crates/pdfxi-app/src/shell/command_bar.rs",
+    "crates/pdfxi-app/src/shell/widgets.rs",
+    "docs/book/src/gui.md",
+]
+acceptance_items = ["BUG-009"]
+feature_rows = []
+promoted_rows = []
+notes = """
+Measures every tool-button label galley and each egui item spacing in
+labelled_bar_width, then compares the total with ui.available_width(). A
+sweep test proves no overlap from 1066 to 1280 UI points. At 1066 UI points
+(1600x1000 at 1.5x DPI) the bar uses 32 pt icon buttons with the full label
+as accessible name and hover
+tooltip (shortcut hints kept), real response.enabled() in WidgetInfo, unchanged
+active/disabled semantics, 8 pt spacing and the right group Zoom out, Zoom in,
+Find, Tools. At 1280 UI points (1920x1200) the labelled bar is unchanged. The
+zoom pair stays 22 x 22 in both modes and no action moves into a popup or a
+scroll area. GUI rows checked and left as they are: VIEW-003 (zoom, including
+the four T-0402 top-bar zoom tests) and VIEW-004 (rotation/page display from
+the command bar), plus the T-0212 no-dead-controls gate. No matrix row changes.
+"""

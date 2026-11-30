@@ -160,6 +160,8 @@ pub enum AppCommand {
     SetClosePolicy(UiClosePolicy),
     /// Open the Edit PDF tool (capability-gated).
     EditDocument,
+    /// Cancel the running Edit PDF OCR job.
+    CancelOcr,
     /// Open the comment tool (capability-gated).
     Comment,
     /// Start a highlight (capability-gated).
@@ -440,6 +442,7 @@ impl AppCommand {
             Self::SelectThumbnailPage(_) => "select-thumbnail-page",
             Self::SetClosePolicy(_) => "set-close-policy",
             Self::EditDocument => "edit-document",
+            Self::CancelOcr => "cancel-ocr",
             Self::Comment => "comment",
             Self::Highlight => "highlight",
             Self::FillAndSign => "fill-and-sign",
@@ -542,18 +545,37 @@ impl crate::ui::PdfxiApp {
             AppCommand::OpenDropped(paths) => {
                 self.open_dropped(&paths);
             }
-            AppCommand::CloseActiveTab => self.close_active_tab(),
+            AppCommand::CloseActiveTab => {
+                self.cancel_ocr_for_active_tab();
+                self.close_active_tab();
+            }
             AppCommand::CloseTab(id) => {
+                if self.edit_ocr_tab() == Some(id) {
+                    self.cancel_ocr();
+                }
                 self.request_close_tab(id);
             }
             AppCommand::CloseOtherTabs => {
+                if self
+                    .edit_ocr_tab()
+                    .is_some_and(|job_tab| Some(job_tab) != self.state.active_tab_id())
+                {
+                    self.cancel_ocr();
+                }
                 self.close_other_tabs();
             }
-            AppCommand::ActivateTab(id) => self.activate_tab(id),
+            AppCommand::ActivateTab(id) => {
+                if self.edit_ocr_tab().is_some_and(|job_tab| job_tab != id) {
+                    self.cancel_ocr();
+                }
+                self.activate_tab(id);
+            }
             AppCommand::ActivateNextTab => {
+                self.cancel_ocr_if_tab_changes();
                 self.activate_next_tab();
             }
             AppCommand::ActivatePreviousTab => {
+                self.cancel_ocr_if_tab_changes();
                 self.activate_previous_tab();
             }
             AppCommand::ReorderTab { id, new_index } => {
@@ -641,6 +663,7 @@ impl crate::ui::PdfxiApp {
             }
             AppCommand::SetClosePolicy(policy) => self.set_close_policy(policy),
             AppCommand::EditDocument => self.handle_edit_document_command(),
+            AppCommand::CancelOcr => self.cancel_ocr(),
             AppCommand::Comment => self.start_note_tool(),
             AppCommand::Highlight => self.highlight_selection(),
             AppCommand::FillAndSign => self.open_fill_and_sign(),
