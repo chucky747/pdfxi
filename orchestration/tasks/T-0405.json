@@ -14,7 +14,9 @@
     "docs/bugs/TRACKER.md",
     "docs/evidence/qa/T-0401.md",
     "docs/evidence/release/T-0403.md",
-    "orchestration/tasks/T-0401.json"
+    "orchestration/tasks/T-0401.json",
+    "scripts/test-installer.ps1",
+    "orchestration/feature-updates/T-0401.toml"
   ],
   "acceptance": "cargo xtask ci is green on the clean 0.1.10 tree with the clipboard selection group either passing through a focus-preserving drag+copy or reporting an explicit host-capability SKIP; the waiver ADR is reviewed; TASK-005 is blocked, not verified, with the waiver linked; TASK-008 records the ci output and reviewer verdict.",
   "notes": "TASK-008. First ci run failed at installer-test ui-smoke: clipboard stayed the 33-char sentinel because Real-Chord aborted (Enter-Real cannot focus) after Real-Drag restored the foreground. Fixed by one Enter-Real focus session across raw RvW drag and captured Ctrl+C chord; this host took the PASS branch (REALCHORD foreground=True, 230 chars copied), so no keyboard_focus_unavailable SKIP was used. The forced-abort selftest proved exit 2 + SKIPPED; installer-test and signature checks pass. The dirty-tree PASS at HEAD 50a07b0 is retained as history; the clean-tree cargo xtask ci PASS and the clean cargo xtask goal-verify --all at commit 10463d2 are the release gate and are recorded in docs/bugs/TRACKER.md TASK-008 and docs/evidence/release/T-0403.md section 14. ADR 0015 is accepted (reviewer REVISE verdict, all corrections applied) and TASK-005 stays blocked. TASK-008 and T-0405 are verified.",

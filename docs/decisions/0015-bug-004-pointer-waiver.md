@@ -15,10 +15,11 @@
   `2026-11-29-pdfxi-bug-tracker-orchestration-dd6a26da.md` (the campaign plan)
   sections 4.5 and 8.
 - CI evidence: `target/ci/ci-run-first-fail.log` (first failed `cargo xtask ci`),
-  `target/ci/ci-run.log` / `target/ci/ci-report.md` (dirty-tree PASS at HEAD
-  `50a07b0`, retained as history but superseded as the gate), and
-  `target/ci/ci-run-clean.log` / `target/ci/goal-verify-clean.log` (clean PASS at
-  HEAD `10463d2`).
+  `target/ci/ci-run.log` / `target/ci/ci-report-dirty.md` (dirty-tree PASS at
+  HEAD `50a07b0`, retained as history but superseded as the gate; saved after
+  the clean run overwrote `ci-report.md`, which now belongs to the clean run),
+  and `target/ci/ci-run-clean.log` / `target/ci/goal-verify-clean.log` (clean
+  PASS at HEAD `10463d2`).
 
 ## Context
 
@@ -138,11 +139,13 @@ Run evidence: the first log above; this round's
 `target/ci/verify-signatures.log`, `target/tmp/ui-smoke-selftest/`, and the
 earlier `target/ci/installer-test.log`. `target/ci/ci-run.log` (SHA-256
 `D383751929FD4A45F36F44EC2EEE886DF7A3FEC30DB57A9607FBC424BDCD21D1`) ended with
-`LOCAL CI OK: <repo>\target\ci\ci-report.md` and `target/ci/ci-report.md`
-reads `status: PASS`, **but it was a dirty-tree PASS at HEAD `50a07b0`** (the
-ui-smoke fix was uncommitted). The clean-tree rerun is green at `10463d2`
-(see "Consequences" and "Evidence"); the dirty-tree PASS is retained only as
-history. The legacy installed smoke group
+the literal log line `LOCAL CI OK: <repo>\target\ci\ci-report.md`; the recorded
+dirty report is retained at `target/ci/ci-report-dirty.md` and reads
+`status: PASS`, **but it was a dirty-tree PASS at HEAD `50a07b0`** (the
+ui-smoke fix was uncommitted). `ci-report-dirty.md` was saved after the clean
+run overwrote `target/ci/ci-report.md`, which now belongs to the clean run. The
+clean-tree rerun is green at `10463d2` (see "Consequences" and "Evidence");
+the dirty-tree PASS is retained only as history. The legacy installed smoke group
 therefore passes **without a clipboard skip**; the pointer-dependent e2e
 criteria below remain waived/deferred, because the e2e runner still cannot
 synthesize the canvas click. No gate was weakened and no app source or feature
@@ -223,9 +226,10 @@ SIGNATURE CHECK PASS: thumbprint=95A135FA8A63BFCDBE7AB9E874BA5D743A4783C3
   clipboard sentinel), `target/ci/installer-test.log` and
   `target/ci/installer-test-round2.log` (fix runs),
   `target/ci/verify-signatures.log` (separate Authenticode check: installed
-  viewer and CLI signed and Valid), and `target/ci/ci-run.log` and
-  `target/ci/ci-report.md` (dirty-tree PASS at HEAD `50a07b0`, `status: PASS`,
-  retained as history).
+  viewer and CLI signed and Valid), `target/ci/ci-run.log` and
+  `target/ci/ci-report-dirty.md` (dirty-tree PASS at HEAD `50a07b0`,
+  `status: PASS`, retained as history; saved after the clean run overwrote
+  `ci-report.md`, which now belongs to the clean run).
 - `target/ci/ci-run-clean.log` (clean `cargo xtask ci` PASS at HEAD `10463d2`,
   `- status: PASS` / `LOCAL CI OK`, SHA-256
   `F397F3AF8678CA6C625CC5115B828DE8095B2CCF487B383CC294319A8653C91C`).

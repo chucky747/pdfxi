@@ -1,0 +1,19 @@
+{
+  "id": "T-0407",
+  "lane": "integrator",
+  "title": "Apply the final close-out review findings",
+  "priority": "P0",
+  "status": "verified",
+  "depends_on": ["T-0406"],
+  "owns": [
+    "docs/bugs/TRACKER.md",
+    "docs/evidence/release/T-0403.md",
+    "docs/evidence/qa/T-0401.md",
+    "docs/decisions/0015-bug-004-pointer-waiver.md",
+    "orchestration/tasks/T-0405.json",
+    "orchestration/tasks/T-0407.json"
+  ],
+  "acceptance": "All six final-review findings are corrected; the tracker scopes its installed-build claim; no current sentence claims TASK-005 verified; the dirty-tree report is cited by log only; the df55e31 goal-verify line and hash are recorded; T-0405 owns is complete; the tree is clean after the commit and the final goal-verify is green.",
+  "notes": "Final reviewer returned REVISE with six documentary findings; no code or gate defect. TASK-005 stays blocked under accepted ADR 0015.",
+  "evidence": "docs/evidence/release/T-0403.md"
+}

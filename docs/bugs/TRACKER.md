@@ -1,12 +1,13 @@
 # PDFXI Bug Tracker
 
-Last updated: 2026-11-29 (clean 0.1.10 release checkpoint at `10463d2`: `cargo
-xtask ci` `status: PASS` and clean `cargo xtask goal-verify --all` `GOAL
-VERIFIED`, with the clipboard smoke group 33 PASS / 0 FAIL / 0 SKIP; TASK-005
-blocked under accepted ADR 0015 pending an interactive pointer-capable host;
-TASK-008 closed as `verified`; three green smoke runs
-`e2e-smoke-20261129-215332`, `e2e-smoke-20261129-220323`,
-`e2e-smoke-20261129-220450`; all 15 capabilities mapped)
+Last updated: Mon 2026-11-30 (TASK-008 and T-0406/T-0407 closed; TASK-005
+blocked under accepted ADR 0015). Clean 0.1.10 release checkpoint at `10463d2`:
+`cargo xtask ci` `status: PASS` and clean `cargo xtask goal-verify --all`
+`GOAL VERIFIED`, with the clipboard smoke group 33 PASS / 0 FAIL / 0 SKIP;
+TASK-005 blocked pending an interactive pointer-capable host; three green smoke
+runs `e2e-smoke-20261129-215332`, `e2e-smoke-20261129-220323`,
+`e2e-smoke-20261129-220450`; all 15 capabilities mapped. The post-`df55e31`
+`goal-verify --all` gate is recorded in TASK-008 below.
 Next ID: BUG-010
 
 This file is the durable record of user-reported defects and defect-driven
@@ -54,14 +55,19 @@ is updated with evidence and a verified status.
 | TASK-002 | P1 | verified | skills / security | Security-audit then install the `taste-skill` skills |
 | TASK-007 | P1 | verified | tooling/skills | Ensure main agent and subagents can access project/global skills |
 
-All entries in the Recently fixed table are `verified` on the installed 0.1.10
-build: the installed smoke run `e2e-smoke-20261129-212244` (4 PASS, 1 SKIP,
-exit 0) and the eight 1600x1000 captures under `docs/evidence/release/T-0403/`
-are linked in each detail section below. The single qualification is BUG-004's
+The viewer entries in the Recently fixed table — BUG-001, BUG-003, BUG-004,
+BUG-006, BUG-009 and TASK-006 — are `verified` on the installed 0.1.10 build:
+the installed smoke run `e2e-smoke-20261129-212244` (4 PASS, 1 SKIP, exit 0)
+and the eight 1600x1000 captures under `docs/evidence/release/T-0403/` are
+linked in each detail section below. The single qualification is BUG-004's
 manual-pointer half: that is not an installed click on this host, but the
 installed auto-OCR nearest-line path (`bug-003-auto-ocr` step 08) plus the six
 deterministic hit-test tests in `docs/evidence/ui/T-0400.md` carry it under
-accepted ADR 0015. TASK-005 is **not** in that table: its
+accepted ADR 0015. The other entries are `verified` by other means, with no
+installed-viewer claim: TASK-002 and TASK-007 by skill discovery and their own
+scope notes (see their detail sections below), and TASK-008 by the clean release
+CI and goal-verify gates (section 14 of `docs/evidence/release/T-0403.md`), not
+by a viewer install. TASK-005 is **not** in that table: its
 Round B evidence (three consecutive green smoke runs
 `e2e-smoke-20261129-215332`, `e2e-smoke-20261129-220323`,
 `e2e-smoke-20261129-220450`, each 14 PASS / 2 environmental SKIP / 0 FAIL with
@@ -278,8 +284,10 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
   `target/tmp/ui-smoke-selftest/`, proving the explicit skip never reads as a
   PASS.
 - Final CI run (status: PASS, dirty tree): `cargo xtask ci` exited 0 with
-  `LOCAL CI OK: <repo>\target\ci\ci-report.md` (literal path in the log);
-  `target/ci/ci-report.md` reads `- status: PASS`. Full log
+  `LOCAL CI OK: <repo>\target\ci\ci-report.md` (literal path in the log); the
+  recorded dirty report is retained at `target/ci/ci-report-dirty.md` and reads
+  `- status: PASS`. That copy was saved after the clean run overwrote
+  `target/ci/ci-report.md`, which now belongs to the clean run. Full log
   `target/ci/ci-run.log` (SHA-256
   `D383751929FD4A45F36F44EC2EEE886DF7A3FEC30DB57A9607FBC424BDCD21D1`). This is
   a dirty-tree PASS at HEAD `50a07b0` (the ui-smoke fix was uncommitted),
@@ -326,6 +334,13 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
   both runs, a PowerShell `2>&1 | Tee-Object` artifact where native stderr
   makes `$?` False while `$LASTEXITCODE` is 0 (control probe `LASTEXIT=0
   SUCCESS=False`), not a gate failure.
+  Post-`df55e31` gate: after the docs-only commit
+  `df55e315a1010c0e6f01bd7a164dbb6aa8427031`, `cargo xtask goal-verify --all`
+  printed `GOAL VERIFIED: df55e315a1010c0e6f01bd7a164dbb6aa8427031
+  unix=1796014405` with explicit console `EXIT=0`. The log line itself carries
+  the SHA; `EXIT=0` was console output, not a line in the log. Log
+  `target/ci/goal-verify-final.log` (SHA-256
+  `EDB94810B1F9347DC1F448F3EF0ECB17D9C6A4777B3D3FC15FB3DFD5842EE72F`).
 - Reviewer verdict reference: the independent reviewer returned **REVISE** on
   ADR 0015 — the waiver accepted on its merits, subject to corrections. All
   corrections are applied in this revision: current-status honesty (`blocked`,
@@ -341,8 +356,10 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
   `orchestration/blockers/T-0401.md`.
 - Evidence: `target/ci/ci-run-first-fail.log`, `target/ci/installer-test.log`,
   `target/ci/installer-test-round2.log`, `target/ci/verify-signatures.log`,
-  `target/ci/ci-run.log`, `target/ci/ci-report.md`,
+  `target/ci/ci-run.log`, `target/ci/ci-report-dirty.md` (dirty PASS saved
+  after the clean run overwrote `ci-report.md`),
   `target/ci/ci-run-clean.log`, `target/ci/goal-verify-clean.log`,
+  `target/ci/goal-verify-final.log`,
   `docs/decisions/0015-bug-004-pointer-waiver.md` (status, review verdict and
   Consequences blocks), `docs/evidence/release/T-0403.md` sections 13-14.
 
