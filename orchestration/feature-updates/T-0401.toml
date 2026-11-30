@@ -5,7 +5,7 @@
 
 task = "T-0401"
 lane = "integrator"
-status = "in_progress"
+status = "blocked"
 evidence = "docs/evidence/qa/T-0401.md"
 docs = [
     "xtask/src/main.rs",
@@ -20,5 +20,11 @@ notes = """
 A1 adds the journey runner, three non-OCR smoke journeys, selftest, xtask e2e
 wiring and the 0.1.9 baseline. BUG-001 and BUG-006 journeys fail on 0.1.9 as
 expected; open/save passes. A2 adds the scanned fixture and the separate
-BUG-003/BUG-004 journeys. No matrix promotion until Round B.
+BUG-003/BUG-004 journeys. Round B is complete: three consecutive green
+installed smoke runs, all 15 capabilities mapped and the gate wired into
+cargo xtask ci. No feature-matrix changes: the runner adds a test gate, not a
+reachable product feature, so feature_rows and promoted_rows stay empty.
+TASK-005 is blocked under accepted ADR 0015: the BUG-004 pre-fix failing
+journey and the installed manual normal-click proof are deferred to an
+interactive pointer-capable host.
 """

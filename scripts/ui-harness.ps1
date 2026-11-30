@@ -584,29 +584,49 @@ function Real-Click {
     } finally { Exit-Real }
 }
 
+function Real-DragSession {
+    # Drag INSIDE an already-open Enter-Real focus session. Unlike Real-Drag it
+    # never enters or exits the session, so a following Real-Chord can reuse the
+    # same focus acquisition. The point-ownership guard lives here once; callers
+    # turn an ABORTED result into an explicit skip instead of repeating it.
+    param([int]$X1, [int]$Y1, [int]$X2, [int]$Y2, [bool]$Foreground = $true,
+          [int]$Steps = 16, [int]$SettleMs = 600, [IntPtr]$Hwnd = [IntPtr]::Zero)
+    if ($Hwnd -eq [IntPtr]::Zero) { $Hwnd = Get-UiWin }
+    $o = Get-WinOrigin $Hwnd
+    if (-not $Foreground) { "REALDRAG ABORTED: viewer is not the foreground window"; return }
+    if (-not (Test-PointIsUi ($o[0] + $X1) ($o[1] + $Y1) $Hwnd)) {
+        "REALDRAG ABORTED: start point is not on the viewer (foreground=$Foreground)"; return
+    }
+    [void][RvW]::SetCursorPos($o[0] + $X1, $o[1] + $Y1); Start-Sleep -Milliseconds 150
+    [RvW]::MouseButton($true, $false); Start-Sleep -Milliseconds 120
+    for ($i = 1; $i -le $Steps; $i++) {
+        $x = [int]($X1 + ($X2 - $X1) * $i / $Steps); $y = [int]($Y1 + ($Y2 - $Y1) * $i / $Steps)
+        [void][RvW]::SetCursorPos($o[0] + $x, $o[1] + $y); Start-Sleep -Milliseconds 35
+    }
+    Start-Sleep -Milliseconds 150
+    [RvW]::MouseButton($false, $false)
+    Start-Sleep -Milliseconds $SettleMs
+    "REALDRAG ($X1,$Y1)->($X2,$Y2) foreground=$Foreground"
+}
+
 function Real-Drag {
     param([int]$X1, [int]$Y1, [int]$X2, [int]$Y2, [int]$Steps = 16, [int]$SettleMs = 600, [IntPtr]$Hwnd = [IntPtr]::Zero)
     if ($Hwnd -eq [IntPtr]::Zero) { $Hwnd = Get-UiWin }
-    $o = Get-WinOrigin $Hwnd
     $fg = Enter-Real $Hwnd
     try {
-        if (-not (Test-PointIsUi ($o[0] + $X1) ($o[1] + $Y1) $Hwnd)) { "REALDRAG ABORTED: start point is not on the viewer (foreground=$fg)"; return }
-        [void][RvW]::SetCursorPos($o[0] + $X1, $o[1] + $Y1); Start-Sleep -Milliseconds 150
-        [RvW]::MouseButton($true, $false); Start-Sleep -Milliseconds 120
-        for ($i = 1; $i -le $Steps; $i++) {
-            $x = [int]($X1 + ($X2 - $X1) * $i / $Steps); $y = [int]($Y1 + ($Y2 - $Y1) * $i / $Steps)
-            [void][RvW]::SetCursorPos($o[0] + $x, $o[1] + $y); Start-Sleep -Milliseconds 35
-        }
-        Start-Sleep -Milliseconds 150
-        [RvW]::MouseButton($false, $false)
-        Start-Sleep -Milliseconds $SettleMs
-        "REALDRAG ($X1,$Y1)->($X2,$Y2) foreground=$fg"
+        Real-DragSession -X1 $X1 -Y1 $Y1 -X2 $X2 -Y2 $Y2 -Foreground $fg -Steps $Steps -SettleMs $SettleMs -Hwnd $Hwnd
     } finally { Exit-Real }
 }
 
 function Real-Chord {
     # Press a key chord by virtual-key codes, e.g. Real-Chord 0x11,0x4F for Ctrl+O.
     param([Parameter(Mandatory = $true)][int[]]$Vk, [int]$SettleMs = 700, [IntPtr]$Hwnd = [IntPtr]::Zero)
+    # Deterministic selftest hook: exercise ui-smoke's ABORTED/skip branch
+    # without sending keys or needing a running viewer. Unset in every
+    # production run, so this changes no shipped behavior.
+    if ($env:PDFXI_UI_SMOKE_FORCE_CHORD_ABORT) {
+        "REALCHORD ABORTED: forced by PDFXI_UI_SMOKE_FORCE_CHORD_ABORT (selftest)"; return
+    }
     if ($Hwnd -eq [IntPtr]::Zero) { $Hwnd = Get-UiWin }
     $fg = Enter-Real $Hwnd
     try {

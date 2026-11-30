@@ -9,53 +9,38 @@
 # clipboard. It generates the protected, rotated, deep and selection fixtures
 # with the installed CLI and uses the bundled PDFium checker as an independent
 # reader. It writes screenshots and a log under -OutDir and exits non-zero on
-# the first failed group.
+# the first failed group. Exit codes: 0 PASS, 1 failed assertion, 2 SKIPPED
+# (skips present, no failures). A release PASS requires skips=0.
 #
 # Usage:
 #   powershell -NoProfile -File scripts/ui-smoke.ps1 `
 #     -Exe "$env:LOCALAPPDATA\Programs\PDFXI\pdfxi-ui.exe"
+#   powershell -NoProfile -File scripts/ui-smoke.ps1 -SelfTest
 #
+# -SelfTest is a viewer-free check of the chord-abort -> SKIP -> exit 2 path.
 # The installed viewer and CLI must share a directory with pdfium.dll.
 
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'Run')]
 param(
-    [Parameter(Mandatory = $true)][string]$Exe,
-    [string]$Cli = '',
-    [string]$FixtureDir = '',
+    [Parameter(Mandatory = $true, ParameterSetName = 'Run')][string]$Exe,
+    [Parameter(ParameterSetName = 'Run')][string]$Cli = '',
+    [Parameter(ParameterSetName = 'Run')][string]$FixtureDir = '',
     [string]$OutDir = '',
-    [string]$PdfiumPath = '',
-    [int]$WaitMs = 3500
+    [Parameter(ParameterSetName = 'Run')][string]$PdfiumPath = '',
+    [Parameter(ParameterSetName = 'Run')][int]$WaitMs = 3500,
+    [Parameter(Mandatory = $true, ParameterSetName = 'SelfTest')][switch]$SelfTest
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-if (-not $FixtureDir) { $FixtureDir = Join-Path $root 'fixtures\ui-smoke' }
 if (-not $OutDir) { $OutDir = Join-Path $root 'target\tmp\ui-smoke' }
-$installDir = Split-Path $Exe -Parent
-if (-not $Cli) { $Cli = Join-Path $installDir 'pdfxi.exe' }
-if (-not $PdfiumPath) { $PdfiumPath = Join-Path $installDir 'pdfium.dll' }
-if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) { throw "viewer not found: $Exe" }
-if (-not (Test-Path -LiteralPath $Cli -PathType Leaf)) { throw "CLI not found: $Cli" }
-if (-not (Test-Path -LiteralPath $PdfiumPath -PathType Leaf)) { throw "pdfium.dll not found: $PdfiumPath" }
-$Exe = (Resolve-Path -LiteralPath $Exe).Path
-$Cli = (Resolve-Path -LiteralPath $Cli).Path
-$PdfiumPath = (Resolve-Path -LiteralPath $PdfiumPath).Path
 $OutDir = [System.IO.Path]::GetFullPath($OutDir)
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
-# The harness resolves its process by this path and writes screenshots here.
-# Set both after dot-sourcing: the harness defaults them to the real install.
-. (Join-Path $PSScriptRoot 'ui-harness.ps1')
-$script:RvUi = $Exe
-$script:RvDir = $OutDir
-
-# pdfium-check.ps1 preserves a caller-supplied path and loads it on first use.
-$script:PdfiumDll = $PdfiumPath
-. (Join-Path $PSScriptRoot 'pdfium-check.ps1')
-
 $script:Passes = 0
 $script:Failures = 0
-$script:Log = Join-Path $OutDir 'ui-smoke.log'
+$script:Skips = 0
+$script:Log = Join-Path $OutDir $(if ($SelfTest) { 'ui-smoke-selftest.log' } else { 'ui-smoke.log' })
 Remove-Item -LiteralPath $script:Log -Force -ErrorAction SilentlyContinue
 
 function Write-SmokePass {
@@ -73,6 +58,73 @@ function Write-SmokeFail {
     Write-Output $line
     Add-Content -LiteralPath $script:Log -Value $line
 }
+
+function Write-SmokeSkip {
+    param([string]$Message)
+    $script:Skips++
+    $line = "SKIP $Message"
+    Write-Output $line
+    Add-Content -LiteralPath $script:Log -Value $line
+}
+
+function Complete-Smoke {
+    # One exit point with three distinct, machine-readable summaries. A skip is
+    # never printed as a PASS; callers that require a clean gate check skips=0.
+    if ($script:Failures -gt 0) {
+        Write-Output "UI SMOKE FAILED: passes=$($script:Passes) failures=$($script:Failures) skips=$($script:Skips)"
+        Write-Output "log: $($script:Log)"
+        exit 1
+    }
+    if ($script:Skips -gt 0) {
+        Write-Output "UI SMOKE SKIPPED: passes=$($script:Passes) failures=0 skips=$($script:Skips)"
+        Write-Output "log: $($script:Log)"
+        exit 2
+    }
+    Write-Output "UI SMOKE PASS: passes=$($script:Passes) failures=0 skips=$($script:Skips)"
+    Write-Output "log: $($script:Log)"
+    exit 0
+}
+
+if ($SelfTest) {
+    # Deterministic, viewer-free check of the ABORTED -> SKIP -> exit 2 path.
+    # Real-Chord's env hook returns ABORTED without sending keys, so this proves
+    # the skip summary and exit code rather than merely setting a counter.
+    . (Join-Path $PSScriptRoot 'ui-harness.ps1')
+    $env:PDFXI_UI_SMOKE_FORCE_CHORD_ABORT = '1'
+    try {
+        $chord = Real-Chord -Vk 0x11, 0x43
+        Write-Output $chord
+        if ($chord -match 'ABORTED') {
+            Write-SmokeSkip 'clipboard assertion: keyboard_focus_unavailable (selftest forced chord abort)'
+        } else {
+            Write-SmokeFail 'selftest hook did not force an ABORTED chord'
+        }
+    } finally {
+        Remove-Item Env:\PDFXI_UI_SMOKE_FORCE_CHORD_ABORT -ErrorAction SilentlyContinue
+    }
+    Complete-Smoke
+}
+
+if (-not $FixtureDir) { $FixtureDir = Join-Path $root 'fixtures\ui-smoke' }
+$installDir = Split-Path $Exe -Parent
+if (-not $Cli) { $Cli = Join-Path $installDir 'pdfxi.exe' }
+if (-not $PdfiumPath) { $PdfiumPath = Join-Path $installDir 'pdfium.dll' }
+if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) { throw "viewer not found: $Exe" }
+if (-not (Test-Path -LiteralPath $Cli -PathType Leaf)) { throw "CLI not found: $Cli" }
+if (-not (Test-Path -LiteralPath $PdfiumPath -PathType Leaf)) { throw "pdfium.dll not found: $PdfiumPath" }
+$Exe = (Resolve-Path -LiteralPath $Exe).Path
+$Cli = (Resolve-Path -LiteralPath $Cli).Path
+$PdfiumPath = (Resolve-Path -LiteralPath $PdfiumPath).Path
+
+# The harness resolves its process by this path and writes screenshots here.
+# Set both after dot-sourcing: the harness defaults them to the real install.
+. (Join-Path $PSScriptRoot 'ui-harness.ps1')
+$script:RvUi = $Exe
+$script:RvDir = $OutDir
+
+# pdfium-check.ps1 preserves a caller-supplied path and loads it on first use.
+$script:PdfiumDll = $PdfiumPath
+. (Join-Path $PSScriptRoot 'pdfium-check.ps1')
 
 function Test-UiAlive {
     @(Get-UiProc).Count -gt 0
@@ -507,16 +559,65 @@ try {
     try { $savedClipboard = [System.Windows.Forms.Clipboard]::GetText() } catch { }
     [System.Windows.Forms.Clipboard]::SetText('PDFXI UI smoke clipboard sentinel')
     try {
-        Real-Drag ($bounds[0] + 12) ($bounds[1] + 12) ($bounds[2] - 12) ($bounds[3] - 12) | Out-Null
-        if (Assert-TreePattern -Label 'page drag selects text without a tool switch' -Pattern 'Selected [1-9][0-9]* characters') {
-            Real-Chord -Vk 0x11, 0x43 | Out-Null
-            Start-Sleep -Milliseconds 700
-            $clip = [System.Windows.Forms.Clipboard]::GetText()
-            if ($clip -match 'B1SELECTIONPROBE' -and $clip -match 'selection line 11') {
-                Write-SmokePass "Ctrl+C copied $($clip.Length) selected characters to the clipboard"
+        # Keep one focus session across the drag and the copy. Real-Drag would
+        # call Exit-Real between them, so a second Enter-Real in Real-Chord could
+        # not reacquire the viewer on hosts that deny foreground activation.
+        # Real-DragSession owns the point-ownership guard and never sends a
+        # MouseButton when focus or point ownership is unavailable.
+        $win = Get-UiWin
+        $fg = Enter-Real $win
+        $realSession = $script:RvSaved
+        try {
+            $x1 = $bounds[0] + 12; $y1 = $bounds[1] + 12
+            $x2 = $bounds[2] - 12; $y2 = $bounds[3] - 12
+            $drag = Real-DragSession -X1 $x1 -Y1 $y1 -X2 $x2 -Y2 $y2 -Foreground $fg -Hwnd $win
+            Write-Output $drag
+            Add-Content -LiteralPath $script:Log -Value $drag
+            if ($drag -match 'ABORTED') {
+                Write-SmokeSkip 'page drag: pointer_focus_unavailable'
             } else {
-                Write-SmokeFail "clipboard did not receive the selection (length $($clip.Length))"
+                # The selection assertion stays strict on the drag path: only
+                # the keyboard half may be skipped on a focus-denied host.
+                if (Assert-TreePattern -Label 'page drag selects text without a tool switch' -Pattern 'Selected [1-9][0-9]* characters') {
+                    $hit = @(Tree -Match 'Selected (\d+) characters' | Select-Object -First 1)
+                    $selectedChars = if ($hit.Count -and $hit[0] -match 'Selected (\d+) characters') { [int]$Matches[1] } else { -1 }
+                    # Capture the chord's status: piping it to Out-Null used to
+                    # hide REALCHORD ABORTED and turn a host focus limit into a
+                    # false clipboard failure.
+                    $chord = Real-Chord -Vk 0x11, 0x43
+                    Write-Output $chord
+                    Add-Content -LiteralPath $script:Log -Value $chord
+                    if ($chord -match 'ABORTED') {
+                        Write-SmokeSkip 'clipboard assertion: keyboard_focus_unavailable (drag selected text; Ctrl+C could not reach the viewer)'
+                    } else {
+                        Start-Sleep -Milliseconds 700
+                        $clip = [System.Windows.Forms.Clipboard]::GetText()
+                        $clipLines = @(($clip -replace "`r`n", "`n") -split "`n")
+                        Add-Content -LiteralPath $script:Log -Value ("CLIPBOARD len={0} lines={1} first='{2}' last='{3}'" -f $clip.Length, $clipLines.Count, $clipLines[0], $clipLines[$clipLines.Count - 1])
+                        # Require the whole selection that the app itself reports:
+                        # first marker, fully covered line 11, a final line, and
+                        # the exact UIA character count. egui stops one glyph
+                        # before the fixture's last '2' (UIA also reports 230),
+                        # so the literal "selection line 12" is not reachable
+                        # without an app change; the count equality is strict.
+                        $lastLine = $clipLines[$clipLines.Count - 1]
+                        if ($clip -match 'B1SELECTIONPROBE' -and
+                            $clip -match 'selection line 11' -and
+                            $lastLine -match '^selection line 1[0-9]?$' -and
+                            $clip.Length -eq $selectedChars) {
+                            Write-SmokePass "Ctrl+C copied $($clip.Length) selected characters to the clipboard (UIA Selected $selectedChars; B1SELECTIONPROBE -> $lastLine)"
+                        } else {
+                            Write-SmokeFail "clipboard did not receive the whole selection (length $($clip.Length), UIA selected $selectedChars, last='$lastLine'; expected B1SELECTIONPROBE and selection line 11)"
+                        }
+                    }
+                }
             }
+        } finally {
+            # Real-Chord saves/restores its own focus snapshot and clears it;
+            # restore the group's snapshot so this single Exit-Real returns the
+            # foreground and cursor captured before the drag.
+            $script:RvSaved = $realSession
+            Exit-Real
         }
     } finally {
         if ($null -ne $savedClipboard) { [System.Windows.Forms.Clipboard]::SetText($savedClipboard) } else { [System.Windows.Forms.Clipboard]::Clear() }
@@ -529,11 +630,5 @@ try {
 }
 
 # --- summary ---------------------------------------------------------------
-if ($script:Failures -gt 0) {
-    Write-Output "UI SMOKE FAILED: passes=$($script:Passes) failures=$($script:Failures)"
-    Write-Output "log: $($script:Log)"
-    exit 1
-}
-Write-Output "UI SMOKE PASS: $($script:Passes) checks"
-Write-Output "log: $($script:Log)"
-exit 0
+# Distinct PASS / SKIPPED / FAILED summaries with exit codes 0 / 2 / 1.
+Complete-Smoke

@@ -13,7 +13,9 @@ gone while the real installation and the real desktop shortcut are untouched.
 When Inno Setup (ISCC.exe) is not installed the script prints a loud
 SKIPPED line and exits 0, so a CI host without Inno Setup does not fail.
 
-Exit codes: 0 pass or skip, 1 failed assertion.
+Exit codes: 0 pass or skip, 1 failed assertion. An installed UI smoke that
+reports skips (ui-smoke.ps1 exit 2) is printed as an explicit SKIP, never a PASS;
+it does not fail the installer test. A release PASS still requires skips=0.
 
 .PARAMETER TargetDir
 Cargo target directory holding release\pdfxi.exe and release\pdfxi-ui.exe.
@@ -389,11 +391,20 @@ $uiArgs = @(
     '-PdfiumPath', (Join-Path $installDir 'pdfium.dll')
 )
 Write-Output ("UI SMOKE {0}" -f ($uiArgs -join ' '))
-& powershell @uiArgs
-if ($LASTEXITCODE -ne 0) {
-    Write-Fail "ui-smoke.ps1 exited $LASTEXITCODE (log: $(Join-Path $uiOut 'ui-smoke.log'))"
+$uiOutput = @(& powershell @uiArgs 2>&1)
+$uiOutput | ForEach-Object { Write-Output $_ }
+$uiExit = $LASTEXITCODE
+if ($uiExit -eq 2) {
+    # ui-smoke exit 2 means skips with no failures: an explicit host-capability
+    # SKIP, never a PASS. Keep the installer exit 0 but say so out loud so a
+    # release gate cannot mistake this run for clean coverage.
+    $summary = @($uiOutput | Where-Object { $_ -match '^UI SMOKE SKIPPED:' } | Select-Object -Last 1)
+    $skipCount = if ($summary.Count -and $summary[0] -match 'skips=(\d+)') { [int]$Matches[1] } else { 1 }
+    Write-Output "SKIP installed-build UI smoke ($skipCount skipped)"
+} elseif ($uiExit -ne 0) {
+    Write-Fail "ui-smoke.ps1 exited $uiExit (log: $(Join-Path $uiOut 'ui-smoke.log'))"
 } else {
-    Write-Pass 'installed-build UI smoke passed'
+    Write-Pass 'installed-build UI smoke passed (skips=0)'
 }
 
 # --- silent uninstall ------------------------------------------------------

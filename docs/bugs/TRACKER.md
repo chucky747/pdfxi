@@ -1,9 +1,13 @@
 # PDFXI Bug Tracker
 
-Last updated: 2026-11-29 (installed 0.1.10 verification complete; TASK-005
-Round B verified with three consecutive green smoke runs
-`e2e-smoke-20261129-215332`, `e2e-smoke-20261129-220323`,
-`e2e-smoke-20261129-220450`; all 15 capabilities mapped)
+Last updated: 2026-11-29 (installed 0.1.10 verification complete; `cargo xtask
+ci` dirty-tree PASS at HEAD `50a07b0` with `status: PASS` and the clipboard
+smoke group 33 PASS / 0 FAIL / 0 SKIP; ADR 0015 accepted after review; TASK-005
+Round B evidence retained but its status is `blocked`; TASK-008 `in_progress`
+until the clean-tree ci rerun and clean `goal-verify --all` are recorded after
+the commit; three green smoke runs `e2e-smoke-20261129-215332`,
+`e2e-smoke-20261129-220323`, `e2e-smoke-20261129-220450`; all 15 capabilities
+mapped)
 Next ID: BUG-010
 
 This file is the durable record of user-reported defects and defect-driven
@@ -31,13 +35,15 @@ is updated with evidence and a verified status.
 
 ## Open items
 
-None. All recorded defects and tasks are `verified`.
+| ID | Pri | Status | Area | Summary |
+|---|---|---|---|---|
+| TASK-008 | P1 | in_progress | qa / release | Run the release CI gate and resolve the TASK-005 BUG-004 acceptance gap with a reviewed waiver |
+| TASK-005 | P1 | blocked | qa / app | Human-like e2e framework: Round B evidence retained; BUG-004 pointer criteria deferred under accepted ADR 0015 |
 
 ## Recently fixed
 
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
-| TASK-005 | P1 | verified | qa / app | Human-like end-to-end feature test framework (three consecutive installed smoke runs green) |
 | BUG-001 | P1 | verified | app/ui, Home/Recent | Recent documents render as oversized vertical tile boxes |
 | BUG-003 | P1 | verified | app/ui, Edit PDF | `Edit text` requires a separate `Recognize text` step |
 | BUG-004 | P1 | verified | app/ui, Edit PDF | Scanned page selects as one whole-page image; no line selection |
@@ -49,15 +55,22 @@ None. All recorded defects and tasks are `verified`.
 | TASK-002 | P1 | verified | skills / security | Security-audit then install the `taste-skill` skills |
 | TASK-007 | P1 | verified | tooling/skills | Ensure main agent and subagents can access project/global skills |
 
-All entries above are `verified` on the installed 0.1.10 build: the installed
-smoke run `e2e-smoke-20261129-212244` (4 PASS, 1 SKIP, exit 0) and the eight
-1600x1000 captures under `docs/evidence/release/T-0403/` are linked in each
-detail section below. TASK-005 is now `verified`: three consecutive Round B
-smoke runs (`e2e-smoke-20261129-215332`, `e2e-smoke-20261129-220323`,
-`e2e-smoke-20261129-220450`) are each 14 PASS / 2 environmental SKIP / 0 FAIL
-with exit 0, all 15 `Capability` variants are mapped by reachable journeys, and
-the e2e gate is wired into `cargo xtask ci` without OS input injection. Evidence:
-`docs/evidence/qa/T-0401.md`.
+All entries in the Recently fixed table are `verified` on the installed 0.1.10
+build: the installed smoke run `e2e-smoke-20261129-212244` (4 PASS, 1 SKIP,
+exit 0) and the eight 1600x1000 captures under `docs/evidence/release/T-0403/`
+are linked in each detail section below. The single qualification is BUG-004's
+manual-pointer half: that is not an installed click on this host, but the
+installed auto-OCR nearest-line path (`bug-003-auto-ocr` step 08) plus the six
+deterministic hit-test tests in `docs/evidence/ui/T-0400.md` carry it under
+accepted ADR 0015. TASK-005 is **not** in that table: its
+Round B evidence (three consecutive green smoke runs
+`e2e-smoke-20261129-215332`, `e2e-smoke-20261129-220323`,
+`e2e-smoke-20261129-220450`, each 14 PASS / 2 environmental SKIP / 0 FAIL with
+exit 0; 15 `Capability` variants mapped; e2e gate wired into `cargo xtask ci`
+without OS input injection) still stands, but two pointer-dependent acceptance
+criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
+(accepted 2026-11-29), not `verified`. Evidence: `docs/evidence/qa/T-0401.md`,
+`docs/decisions/0015-bug-004-pointer-waiver.md`.
 
 ## BUG-001 — Recent documents render as oversized vertical tile boxes
 
@@ -167,6 +180,11 @@ the e2e gate is wired into `cargo xtask ci` without OS input injection. Evidence
 - Priority: P1
 - Status: verified
 - Area: app/ui, Edit PDF selection and OCR text layer
+- Scope note (ADR 0015): `verified` covers the installed auto-OCR nearest-line
+  selection and the six deterministic hit-test tests (including the normal
+  click on the image). It does **not** claim an installed manual pointer click,
+  which this host cannot synthesize; see
+  `docs/decisions/0015-bug-004-pointer-waiver.md` (accepted 2026-11-29).
 - Observed: On the scanned McCarney PDF, Edit PDF reports
   "Image on page 1: x 0.0, y 0.0, 792.7 x 608.4". Any click selects the entire
   page as a single image object. No line, word, or run can be selected, so text
@@ -208,12 +226,106 @@ the e2e gate is wired into `cargo xtask ci` without OS input injection. Evidence
   not by an installed click. Report:
   `target/e2e/installed-0.1.10/e2e-smoke-20261129-212244/report.json`.
 
+## TASK-008 — Release CI gate and the TASK-005 BUG-004 acceptance gap
+
+- Reported: 2026-11-29
+- Priority: P1
+- Status: in_progress
+- Area: qa / release, acceptance integrity
+- Source: orchestrator review of the committed 0.1.10 campaign against the
+  plan's TASK-005 acceptance.
+- Observed:
+  1. The plan's release checkpoint command `cargo xtask ci` was never run after
+     the 0.1.10 install; the recorded gates were `verify`, `docs`,
+     `features`, `deny`, `goal-verify` and the e2e suite, but not `ci`.
+  2. TASK-005 acceptance requires BUG-004 to be reproduced as a failing journey
+     on 0.1.9. The recorded A2 baseline is `SKIP (pointer_input_unavailable)`,
+     not a failure, because this host cannot synthesize pointer input and the
+     installed 0.1.9 binary cannot be modified or rebuilt without a forbidden
+     second checkout.
+  3. The installed BUG-004 check covers the auto-OCR nearest-line path (Edit
+     text with nothing selected, editor and line outline captured) but not the
+     manual "a normal click still selects the whole-page image" path; that half
+     is covered only by deterministic widget tests.
+- Expected: Run `cargo xtask ci` on the clean 0.1.10 tree and record its exact
+  output. Either produce the missing BUG-004 pre-fix journey and installed
+  normal-click proof with a non-OS-input canvas path (or an interactive
+  desktop), or remove TASK-005 from `verified` and record an explicit,
+  reviewed acceptance waiver.
+- Acceptance: The `ci` run and report are recorded; the reviewer accepts the
+  waiver (or the missing evidence exists); TASK-005 and the tracker statuses
+  match the actual evidence; the waiver states exactly which criteria are
+  deferred and which host would satisfy them.
+- First CI run (status: FAIL): `cargo xtask ci` on the clean committed 0.1.10
+  tree failed only at `installer-test` -> `scripts/ui-smoke.ps1`:
+  `FAIL clipboard did not receive the selection (length 33)` (the 33-character
+  sentinel), `UI SMOKE FAILED: passes=32 failures=1`,
+  `INSTALLER TEST FAILED: 1 assertion(s)`, `LOCAL CI FAILED`. Full log:
+  `target/ci/ci-run-first-fail.log` (SHA-256
+  `F5C909AC2E5C4DC7D316F721A30041B84CEC9BC77118DA51EBF15B95BABF2FB8`);
+  report copy `target/ci/ci-report-first-fail.md`. `Real-Drag` had exited the
+  focus session and `REALCHORD ABORTED` was hidden by `Out-Null`; host keyboard
+  focus limit, not a product regression.
+- Fix (T-0405, no app source or matrix edit): one `Enter-Real` session across
+  the raw `RvW` drag and the copied chord, strict selected-text assertion,
+  captured chord status, `Exit-Real` in `finally`, and a generic
+  `Write-SmokeSkip` helper/counter for a genuine `keyboard_focus_unavailable`
+  host. On this host the chord succeeded, so no skip was used:
+  `REALCHORD 0x11+0x43 foreground=True`, `PASS Ctrl+C copied 230 selected
+  characters to the clipboard`, `UI SMOKE PASS: passes=33 failures=0 skips=0`,
+  `INSTALLER TEST PASS` (`target/ci/installer-test.log` and
+  `target/ci/installer-test-round2.log`). The forced-abort selftest exited 2
+  with `UI SMOKE SKIPPED: passes=0 failures=0 skips=1` under
+  `target/tmp/ui-smoke-selftest/`, proving the explicit skip never reads as a
+  PASS.
+- Final CI run (status: PASS, dirty tree): `cargo xtask ci` exited 0 with
+  `LOCAL CI OK: <repo>\target\ci\ci-report.md` (literal path in the log);
+  `target/ci/ci-report.md` reads `- status: PASS`. Full log
+  `target/ci/ci-run.log` (SHA-256
+  `D383751929FD4A45F36F44EC2EEE886DF7A3FEC30DB57A9607FBC424BDCD21D1`). This is
+  a dirty-tree PASS at HEAD `50a07b0` (the ui-smoke fix was uncommitted); a
+  clean-tree rerun follows the commit. The `ci` signature step skipped only
+  because `PDFXI_SIGN_THUMBPRINT` was unset in that shell; the separate
+  `scripts/verify-signatures.ps1` run with the thumbprint set reports both
+  installed binaries signed and `Valid` (`target/ci/verify-signatures.log`).
+- Reviewer verdict: the independent reviewer returned **REVISE** on ADR 0015 —
+  the waiver accepted on its merits, subject to corrections. All corrections
+  are applied in this revision: current-status honesty (`blocked`, not
+  `verified`), dirty-tree gate wording, the two exact discharge commands, the
+  hidden `Out-Null` chord output, the pointer/touch API wording, the
+  signature-skip reason, and the smoke skip/exit semantics. ADR 0015 is
+  **accepted (2026-11-29)**. TASK-008 stays `in_progress` until the clean-tree
+  `cargo xtask ci` rerun and the clean `cargo xtask goal-verify --all` are
+  recorded after the commit.
+- Notes: No OS-level input injection is permitted. The host probes and the
+  UIA/posted-message failure are recorded in
+  `orchestration/blockers/T-0401.md`.
+- Evidence: `target/ci/ci-run-first-fail.log`, `target/ci/installer-test.log`,
+  `target/ci/installer-test-round2.log`, `target/ci/verify-signatures.log`,
+  `target/ci/ci-run.log`, `target/ci/ci-report.md`,
+  `docs/decisions/0015-bug-004-pointer-waiver.md` (status and review verdict
+  blocks), `docs/evidence/release/T-0403.md` section 13.
+
 ## TASK-005 — Human-like end-to-end feature test framework
 
 - Reported: 2026-11-29
 - Priority: P1
-- Status: verified
+- Status: blocked
 - Area: qa / app; release gate
+- Waiver (ADR 0015, accepted 2026-11-29 after review): the BUG-004 pre-fix
+  failing journey and the installed manual "normal click still selects the image"
+  check are deferred on this host, not passed. An interactive pointer-capable
+  desktop closes the waiver by running these exact two commands and recording
+  both artifacts:
+
+  ```powershell
+  cargo xtask e2e --journey bug-004-line-selection --pointer-input --exe "<path to a preserved 0.1.9 pdfxi-ui.exe>"
+  cargo xtask e2e --journey bug-004-line-selection --pointer-input --exe "%LOCALAPPDATA%\Programs\PDFXI\pdfxi-ui.exe"
+  ```
+
+  The first must show the sanity/line-selection failure; the second must PASS.
+  Scope: installed auto-OCR line selection and deterministic hit-test tests
+  remain verified; see `docs/decisions/0015-bug-004-pointer-waiver.md`.
 - Goal: Catch UI and workflow regressions like BUG-001, BUG-003, and BUG-004
   automatically by driving the real installed build through scripted user
   journeys, rather than relying only on unit and widget tests.
