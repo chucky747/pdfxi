@@ -1,0 +1,55 @@
+{
+  "id": "home-recent-compact",
+  "title": "Home/Recent seeds twenty recents and renders them compactly with metadata",
+  "suite": "smoke",
+  "bug": "BUG-001",
+  "requires": "",
+  "capabilities": ["Recent"],
+  "seed_recents": 20,
+  "launch": { "args": [] },
+  "steps": [
+    {
+      "kind": "wait_uia",
+      "description": "Home view shows the Recent heading",
+      "timeout_ms": 15000,
+      "pattern": "^Recent$"
+    },
+    {
+      "kind": "assert_uia",
+      "description": "The first seeded recent title is visible",
+      "timeout_ms": 10000,
+      "pattern": "^E2E Recent 01$",
+      "min_hits": 1
+    },
+    {
+      "kind": "assert_uia",
+      "description": "All twenty seeded recent titles are reachable in the UIA tree",
+      "timeout_ms": 10000,
+      "pattern": "^E2E Recent (0[1-9]|1[0-9]|20)$",
+      "min_hits": 20
+    },
+    {
+      "kind": "assert_uia",
+      "description": "A last-opened metadata line is visible next to the recents",
+      "timeout_ms": 10000,
+      "pattern": "2026-11-29",
+      "min_hits": 1
+    },
+    {
+      "kind": "assert_no_hang",
+      "description": "Viewer is still responsive after the recent journey",
+      "timeout_ms": 10000
+    },
+    {
+      "kind": "shot",
+      "description": "Capture the recent list",
+      "timeout_ms": 10000,
+      "name": "home-recent-after-scroll"
+    },
+    {
+      "kind": "end",
+      "description": "End the home recent journey",
+      "timeout_ms": 10000
+    }
+  ]
+}

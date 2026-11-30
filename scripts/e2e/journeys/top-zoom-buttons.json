@@ -1,0 +1,66 @@
+{
+  "id": "top-zoom-buttons",
+  "title": "Zoom out and Zoom in buttons sit next to Find in the top toolbar",
+  "suite": "smoke",
+  "bug": "BUG-006",
+  "requires": "",
+  "capabilities": ["Documents"],
+  "launch": { "args": ["{ROOT}/fixtures/text-hello.pdf"] },
+  "steps": [
+    {
+      "kind": "wait_uia",
+      "description": "Document opens and the top toolbar Find button is present",
+      "timeout_ms": 15000,
+      "pattern": "^Find$"
+    },
+    {
+      "kind": "assert_uia",
+      "description": "The opened document is reported in the status line",
+      "timeout_ms": 10000,
+      "pattern": "text-hello",
+      "min_hits": 1
+    },
+    {
+      "kind": "assert_near_uia",
+      "description": "Zoom out and Zoom in are immediately next to Find in the top toolbar",
+      "timeout_ms": 10000,
+      "anchor": "Find",
+      "names": ["Zoom out", "Zoom in"],
+      "max_distance_px": 220,
+      "same_row_tolerance_px": 18
+    },
+    {
+      "kind": "invoke_near",
+      "description": "Click the top toolbar Zoom in button next to Find",
+      "timeout_ms": 10000,
+      "anchor": "Find",
+      "name": "Zoom in",
+      "max_distance_px": 220,
+      "same_row_tolerance_px": 18,
+      "settle_ms": 900
+    },
+    {
+      "kind": "assert_uia",
+      "description": "Zoom in advances the zoom by one 25 percent step",
+      "timeout_ms": 10000,
+      "pattern": "Zoom in:\\s*125\\s*%",
+      "min_hits": 1
+    },
+    {
+      "kind": "assert_no_hang",
+      "description": "Viewer is still responsive after the zoom step",
+      "timeout_ms": 10000
+    },
+    {
+      "kind": "shot",
+      "description": "Capture the toolbar after the Zoom in click",
+      "timeout_ms": 10000,
+      "name": "top-zoom-after-plus"
+    },
+    {
+      "kind": "end",
+      "description": "End the top zoom journey",
+      "timeout_ms": 10000
+    }
+  ]
+}

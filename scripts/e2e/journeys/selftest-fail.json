@@ -1,0 +1,29 @@
+{
+  "id": "selftest-fail",
+  "title": "Selftest: a journey that deliberately fails at a known step",
+  "suite": "selftest",
+  "bug": "",
+  "requires": "",
+  "capabilities": [],
+  "launch": { "args": [] },
+  "steps": [
+    {
+      "kind": "wait_uia",
+      "description": "Empty Home state appears on a clean profile",
+      "timeout_ms": 15000,
+      "pattern": "Open a PDF to begin"
+    },
+    {
+      "kind": "assert_uia",
+      "description": "Deliberate failure: this sentinel is never present",
+      "timeout_ms": 10000,
+      "pattern": "^PDFXI E2E SELFTEST SENTINEL$",
+      "min_hits": 1
+    },
+    {
+      "kind": "end",
+      "description": "End the failing selftest journey",
+      "timeout_ms": 10000
+    }
+  ]
+}

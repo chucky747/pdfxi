@@ -1,0 +1,51 @@
+{
+  "id": "files-panel",
+  "title": "Files rail opens the local library panel",
+  "suite": "smoke",
+  "bug": "",
+  "requires": "",
+  "capabilities": ["Files"],
+  "launch": { "args": [] },
+  "steps": [
+    {
+      "kind": "wait_uia",
+      "description": "The viewer shell is ready",
+      "timeout_ms": 15000,
+      "pattern": "^Home$"
+    },
+    {
+      "kind": "invoke",
+      "description": "Invoke the Files rail item",
+      "timeout_ms": 10000,
+      "name": "Files",
+      "type": "Button",
+      "settle_ms": 800
+    },
+    {
+      "kind": "assert_uia",
+      "description": "The Files heading is present",
+      "timeout_ms": 10000,
+      "pattern": "^Files$",
+      "type": "Text",
+      "min_hits": 1
+    },
+    {
+      "kind": "assert_uia",
+      "description": "A clean library reports that it is empty",
+      "timeout_ms": 10000,
+      "pattern": "No PDFs in this folder yet",
+      "min_hits": 1
+    },
+    {
+      "kind": "shot",
+      "description": "Capture the Files panel",
+      "timeout_ms": 10000,
+      "name": "files-panel"
+    },
+    {
+      "kind": "end",
+      "description": "End the Files journey",
+      "timeout_ms": 10000
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "id": "bug-003-auto-ocr",
+  "title": "Edit text on an image-only page starts OCR automatically and opens the inline editor",
+  "suite": "smoke",
+  "bug": "BUG-003",
+  "requires": "windows_ocr",
+  "capabilities": ["Edit"],
+  "fixtures_to_copy": [
+    { "from": "{ROOT}/fixtures/e2e/scanned-two-lines.pdf", "to": "{JOURNEY}/auto-ocr.pdf" }
+  ],
+  "launch": { "args": ["{JOURNEY}/auto-ocr.pdf"] },
+  "steps": [
+    {
+      "kind": "wait_uia",
+      "description": "Fresh scanned fixture opens",
+      "timeout_ms": 15000,
+      "pattern": "Opened"
+    },
+    {
+      "kind": "invoke",
+      "description": "Open the Edit PDF tool",
+      "timeout_ms": 10000,
+      "name": "Edit PDF",
+      "type": "Button",
+      "settle_ms": 900
+    },
+    {
+      "kind": "wait_uia",
+      "description": "Edit PDF panel is present",
+      "timeout_ms": 10000,
+      "pattern": "^Recognize text$"
+    },
+    {
+      "kind": "assert_uia",
+      "description": "Sanity: Edit PDF starts with no object selected on the image-only page",
+      "timeout_ms": 10000,
+      "pattern": "No object selected",
+      "min_hits": 1
+    },
+    {
+      "kind": "invoke",
+      "description": "Choose Edit text directly, with no manual Recognize text click",
+      "timeout_ms": 10000,
+      "name": "Edit text",
+      "type": "Button",
+      "settle_ms": 1200
+    },
+    {
+      "kind": "wait_uia",
+      "description": "Automatic OCR progress and Cancel control appear",
+      "timeout_ms": 20000,
+      "pattern": "(?i)recognizing|\\bCancel\\b"
+    },
+    {
+      "kind": "wait_uia",
+      "description": "Inline editor opens after automatic OCR without a second step",
+      "timeout_ms": 120000,
+      "pattern": "editing text line|Text line [0-9]"
+    },
+    {
+      "kind": "shot",
+      "description": "Capture the automatic-OCR editor result",
+      "timeout_ms": 10000,
+      "name": "bug-003-after-auto-ocr"
+    },
+    {
+      "kind": "end",
+      "description": "End the automatic-OCR journey",
+      "timeout_ms": 10000
+    }
+  ]
+}

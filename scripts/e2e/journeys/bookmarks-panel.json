@@ -1,0 +1,44 @@
+{
+  "id": "bookmarks-panel",
+  "title": "Pages panel exposes the Bookmarks heading and Add bookmark command",
+  "suite": "smoke",
+  "bug": "",
+  "requires": "",
+  "capabilities": ["Bookmarks"],
+  "launch": { "args": ["{ROOT}/fixtures/minimal.pdf"] },
+  "steps": [
+    {
+      "kind": "wait_uia",
+      "description": "Minimal PDF opens and the Pages side panel is active",
+      "timeout_ms": 15000,
+      "pattern": "^Pages \\(1\\)$"
+    },
+    {
+      "kind": "assert_uia",
+      "description": "The Bookmarks section is visible in the Pages panel",
+      "timeout_ms": 10000,
+      "pattern": "^Bookmarks$",
+      "type": "Button",
+      "min_hits": 1
+    },
+    {
+      "kind": "assert_uia",
+      "description": "Add bookmark is available for the open document",
+      "timeout_ms": 10000,
+      "pattern": "^Add bookmark$",
+      "type": "Button",
+      "min_hits": 1
+    },
+    {
+      "kind": "shot",
+      "description": "Capture the Bookmarks section",
+      "timeout_ms": 10000,
+      "name": "bookmarks-panel"
+    },
+    {
+      "kind": "end",
+      "description": "End the Bookmarks journey",
+      "timeout_ms": 10000
+    }
+  ]
+}

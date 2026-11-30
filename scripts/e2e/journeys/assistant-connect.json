@@ -1,0 +1,51 @@
+{
+  "id": "assistant-connect",
+  "title": "AI Assistant opens the connect card without contacting a model",
+  "suite": "smoke",
+  "bug": "",
+  "requires": "",
+  "capabilities": ["AssistantConnect", "AiAssistant"],
+  "launch": { "args": ["{ROOT}/fixtures/minimal.pdf"] },
+  "steps": [
+    {
+      "kind": "wait_uia",
+      "description": "Minimal PDF opens",
+      "timeout_ms": 15000,
+      "pattern": "Opened"
+    },
+    {
+      "kind": "invoke",
+      "description": "Invoke the top-bar AI Assistant button",
+      "timeout_ms": 10000,
+      "name": "AI Assistant",
+      "type": "Button",
+      "index": 0,
+      "settle_ms": 900
+    },
+    {
+      "kind": "assert_uia",
+      "description": "The connection action is visible on a clean profile",
+      "timeout_ms": 10000,
+      "pattern": "^Connect to OpenCode$",
+      "min_hits": 1
+    },
+    {
+      "kind": "assert_uia",
+      "description": "The assistant reports that it is not connected",
+      "timeout_ms": 10000,
+      "pattern": "Not connected",
+      "min_hits": 1
+    },
+    {
+      "kind": "shot",
+      "description": "Capture the assistant connect card",
+      "timeout_ms": 10000,
+      "name": "assistant-connect-card"
+    },
+    {
+      "kind": "end",
+      "description": "End the assistant connect journey",
+      "timeout_ms": 10000
+    }
+  ]
+}

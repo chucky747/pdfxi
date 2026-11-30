@@ -1,0 +1,54 @@
+{
+  "id": "forms-fill-sign",
+  "title": "Fill & Sign opens the real form-field panel on an AcroForm fixture",
+  "suite": "smoke",
+  "bug": "",
+  "requires": "",
+  "capabilities": ["Forms"],
+  "fixtures_to_copy": [
+    { "from": "{ROOT}/fixtures/authoring/authoring-forms.pdf", "to": "{JOURNEY}/form-copy.pdf" }
+  ],
+  "launch": { "args": ["{JOURNEY}/form-copy.pdf"] },
+  "steps": [
+    {
+      "kind": "wait_uia",
+      "description": "Form fixture opens",
+      "timeout_ms": 15000,
+      "pattern": "Opened"
+    },
+    {
+      "kind": "invoke",
+      "description": "Invoke Fill & Sign from the tools panel",
+      "timeout_ms": 10000,
+      "name": "Fill & Sign",
+      "type": "Button",
+      "settle_ms": 1000
+    },
+    {
+      "kind": "assert_uia",
+      "description": "The Fill & Sign panel window is open",
+      "timeout_ms": 10000,
+      "pattern": "^Fill & Sign$",
+      "type": "Window",
+      "min_hits": 1
+    },
+    {
+      "kind": "assert_uia",
+      "description": "Real form fields are listed for the opened page",
+      "timeout_ms": 10000,
+      "pattern": "3 field\\(s\\), 3 on this page",
+      "min_hits": 1
+    },
+    {
+      "kind": "shot",
+      "description": "Capture the Fill & Sign panel",
+      "timeout_ms": 10000,
+      "name": "forms-fill-sign-panel"
+    },
+    {
+      "kind": "end",
+      "description": "End the Fill & Sign journey",
+      "timeout_ms": 10000
+    }
+  ]
+}

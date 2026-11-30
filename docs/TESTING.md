@@ -38,6 +38,32 @@ to change the start time. The job runs `cargo xtask ci`; the 24-hour fuzz and
 mutation campaigns remain explicit blocked items until the host toolchain can
 run them.
 
+## End-to-end journeys (TASK-005)
+
+`cargo xtask e2e` runs scripted journeys against the real viewer using UI
+Automation and posted messages; see [the e2e guide](testing/e2e.md). The
+installed build is used when `--exe` is omitted; a lane build is passed
+explicitly as `--exe <viewer.exe>`. `cargo xtask e2e --list` discovers
+journeys without a viewer. `cargo xtask ci` calls the smoke suite without
+pointer input.
+
+`cargo xtask e2e --coverage` checks that every `Capability` variant is mapped
+by a journey; it needs no suite or viewer. See [the coverage gate](testing/e2e-coverage.md).
+
+Pointer input (click/drag/wheel) is opt-in: `-PointerInput` in the runner and
+`--pointer-input` in xtask are both off by default. A journey declaring
+`requires: "pointer_input"` or containing a pointer step is reported as
+`SKIP (pointer_input_unavailable)` instead of failing; a run with only passes
+and skips exits 0. Windows OCR journeys declare `requires: "windows_ocr"` and
+skip when OCR language data is absent. This host cannot synthesize pointer
+input; see `orchestration/blockers/T-0401.md`. Evidence and the current round
+state are in `docs/evidence/qa/T-0401.md`.
+
+A journey declaring `requires: "shared_folder"` skips as
+`SKIP (shared_folder_unavailable)` when its viewer window has no `Shared`
+rail button; the skip is reported like the pointer skip and no other journey
+is affected.
+
 ## Rules
 
 - No network, GUI, sleeps, or secrets in fast tests.
@@ -114,6 +140,9 @@ cargo fuzz run parser
 cargo xtask bench
 cargo xtask bench --report
 cargo xtask bench --update-baseline
+cargo xtask e2e --list
+cargo xtask e2e --coverage
+cargo xtask e2e --suite smoke --exe <viewer.exe>
 ```
 
 ## Tracked benchmark harness (T-0120)

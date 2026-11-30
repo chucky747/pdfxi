@@ -1,8 +1,9 @@
 # PDFXI Bug Tracker
 
-Last updated: 2026-11-29 (installed 0.1.10 verification complete, run
-`e2e-smoke-20261129-212244`; BUG-001/003/004/006/009 and TASK-006 verified;
-TASK-005 Round B still in_progress)
+Last updated: 2026-11-29 (installed 0.1.10 verification complete; TASK-005
+Round B verified with three consecutive green smoke runs
+`e2e-smoke-20261129-215332`, `e2e-smoke-20261129-220323`,
+`e2e-smoke-20261129-220450`; all 15 capabilities mapped)
 Next ID: BUG-010
 
 This file is the durable record of user-reported defects and defect-driven
@@ -30,14 +31,13 @@ is updated with evidence and a verified status.
 
 ## Open items
 
-| ID | Pri | Status | Area | Summary |
-|---|---|---|---|---|
-| TASK-005 | P1 | in_progress | qa / app | Human-like end-to-end feature test framework (Round B pending) |
+None. All recorded defects and tasks are `verified`.
 
 ## Recently fixed
 
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
+| TASK-005 | P1 | verified | qa / app | Human-like end-to-end feature test framework (three consecutive installed smoke runs green) |
 | BUG-001 | P1 | verified | app/ui, Home/Recent | Recent documents render as oversized vertical tile boxes |
 | BUG-003 | P1 | verified | app/ui, Edit PDF | `Edit text` requires a separate `Recognize text` step |
 | BUG-004 | P1 | verified | app/ui, Edit PDF | Scanned page selects as one whole-page image; no line selection |
@@ -52,8 +52,12 @@ is updated with evidence and a verified status.
 All entries above are `verified` on the installed 0.1.10 build: the installed
 smoke run `e2e-smoke-20261129-212244` (4 PASS, 1 SKIP, exit 0) and the eight
 1600x1000 captures under `docs/evidence/release/T-0403/` are linked in each
-detail section below. TASK-005 stays `in_progress` for its Round B three-run
-flakes check and coverage report.
+detail section below. TASK-005 is now `verified`: three consecutive Round B
+smoke runs (`e2e-smoke-20261129-215332`, `e2e-smoke-20261129-220323`,
+`e2e-smoke-20261129-220450`) are each 14 PASS / 2 environmental SKIP / 0 FAIL
+with exit 0, all 15 `Capability` variants are mapped by reachable journeys, and
+the e2e gate is wired into `cargo xtask ci` without OS input injection. Evidence:
+`docs/evidence/qa/T-0401.md`.
 
 ## BUG-001 — Recent documents render as oversized vertical tile boxes
 
@@ -208,7 +212,7 @@ flakes check and coverage report.
 
 - Reported: 2026-11-29
 - Priority: P1
-- Status: in_progress
+- Status: verified
 - Area: qa / app; release gate
 - Goal: Catch UI and workflow regressions like BUG-001, BUG-003, and BUG-004
   automatically by driving the real installed build through scripted user
@@ -245,6 +249,22 @@ flakes check and coverage report.
     exercise it, and `docs/testing` is updated.
   - Wired into the local gate without weakening existing gates, with portable
     paths and no secrets.
+- Evidence (Round B, installed 0.1.10): three consecutive smoke runs, each
+  `14 PASS / 0 FAIL / 2 SKIP` (skips: `bug-004-line-selection`
+  `pointer_input_unavailable`, `shared-panel` `shared_folder_unavailable`) and
+  exit 0:
+  - `e2e-smoke-20261129-215332` —
+    `target/e2e/roundb-1/e2e-smoke-20261129-215332/report.json`, SHA-256
+    `4844805366BB32CF768BAA7F4599DF512FD8B8124F6A014DBA80513733AA93CF`.
+  - `e2e-smoke-20261129-220323` —
+    `target/e2e/roundb-2/e2e-smoke-20261129-220323/report.json`, SHA-256
+    `45105BBE269CD7B674FF18520DFE7D0D40BD97395AA4DBFB3A3AF3262F158357`.
+  - `e2e-smoke-20261129-220450` —
+    `target/e2e/roundb-3/e2e-smoke-20261129-220450/report.json`, SHA-256
+    `EE0F1A8B71E837F08FDB2348A817ED674B656CCFA42076631FFDA66075514C56`.
+  - Coverage gate: `cargo xtask e2e --coverage` → `E2E COVERAGE OK: 15
+    capabilities mapped by 16 journey(s)`; `cargo xtask e2e --list` →
+    `E2E LIST OK: 19 journeys`. Full report: `docs/evidence/qa/T-0401.md`.
 
 ## BUG-006 — No zoom in/out buttons near Find in the top toolbar
 

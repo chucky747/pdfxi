@@ -3,7 +3,7 @@
     "lane":  "integrator",
     "title":  "Build the human-like e2e feature test framework",
     "priority":  "P1",
-    "status":  "in_progress",
+    "status":  "verified",
     "depends_on":  [
 
                    ],

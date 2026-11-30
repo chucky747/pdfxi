@@ -1,0 +1,51 @@
+{
+  "id": "protect-card",
+  "title": "Protect PDF tool opens the password and permissions card",
+  "suite": "smoke",
+  "bug": "",
+  "requires": "",
+  "capabilities": ["Protect"],
+  "launch": { "args": ["{ROOT}/fixtures/minimal.pdf"] },
+  "steps": [
+    {
+      "kind": "wait_uia",
+      "description": "Minimal PDF opens",
+      "timeout_ms": 15000,
+      "pattern": "Opened"
+    },
+    {
+      "kind": "invoke",
+      "description": "Invoke Protect PDF from the tools panel",
+      "timeout_ms": 10000,
+      "name": "Protect PDF",
+      "type": "Button",
+      "settle_ms": 900
+    },
+    {
+      "kind": "assert_uia",
+      "description": "The Protect PDF card is present",
+      "timeout_ms": 10000,
+      "pattern": "^Protect PDF$",
+      "type": "Window",
+      "min_hits": 1
+    },
+    {
+      "kind": "assert_uia",
+      "description": "The card offers real password protection",
+      "timeout_ms": 10000,
+      "pattern": "Password protection",
+      "min_hits": 1
+    },
+    {
+      "kind": "shot",
+      "description": "Capture the Protect PDF card",
+      "timeout_ms": 10000,
+      "name": "protect-card"
+    },
+    {
+      "kind": "end",
+      "description": "End the Protect PDF journey",
+      "timeout_ms": 10000
+    }
+  ]
+}

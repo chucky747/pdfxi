@@ -1,0 +1,59 @@
+{
+  "id": "comments-uia",
+  "title": "Comment button selects the comment tool and the Comments rail shows the review panel",
+  "suite": "smoke",
+  "bug": "",
+  "requires": "",
+  "capabilities": ["Comments"],
+  "launch": { "args": ["{ROOT}/fixtures/minimal.pdf"] },
+  "steps": [
+    {
+      "kind": "wait_uia",
+      "description": "Minimal PDF opens and the status line reports it",
+      "timeout_ms": 15000,
+      "pattern": "Opened"
+    },
+    {
+      "kind": "invoke",
+      "description": "Invoke the top-bar Comment button (the first of the two Comment controls)",
+      "timeout_ms": 10000,
+      "name": "Comment",
+      "type": "Button",
+      "index": 0,
+      "settle_ms": 800
+    },
+    {
+      "kind": "assert_uia",
+      "description": "The comment tool reports that a note can be placed on the page",
+      "timeout_ms": 10000,
+      "pattern": "Comment: click a page to place a note",
+      "min_hits": 1
+    },
+    {
+      "kind": "invoke",
+      "description": "Open the Comments rail panel",
+      "timeout_ms": 10000,
+      "name": "Comments",
+      "type": "Button",
+      "settle_ms": 800
+    },
+    {
+      "kind": "assert_uia",
+      "description": "The comments/review panel reports the empty review list",
+      "timeout_ms": 10000,
+      "pattern": "No comments in this document",
+      "min_hits": 1
+    },
+    {
+      "kind": "shot",
+      "description": "Capture the comments review panel",
+      "timeout_ms": 10000,
+      "name": "comments-review-panel"
+    },
+    {
+      "kind": "end",
+      "description": "End the comments journey",
+      "timeout_ms": 10000
+    }
+  ]
+}

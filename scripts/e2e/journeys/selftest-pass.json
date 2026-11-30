@@ -1,0 +1,33 @@
+{
+  "id": "selftest-pass",
+  "title": "Selftest: a journey that passes on a clean profile",
+  "suite": "selftest",
+  "bug": "",
+  "requires": "",
+  "capabilities": [],
+  "launch": { "args": [] },
+  "steps": [
+    {
+      "kind": "wait_uia",
+      "description": "Empty Home state appears on a clean profile",
+      "timeout_ms": 15000,
+      "pattern": "Open a PDF to begin"
+    },
+    {
+      "kind": "assert_no_hang",
+      "description": "Viewer is responsive",
+      "timeout_ms": 10000
+    },
+    {
+      "kind": "shot",
+      "description": "Capture the empty Home state",
+      "timeout_ms": 10000,
+      "name": "selftest-pass-empty-home"
+    },
+    {
+      "kind": "end",
+      "description": "End the passing selftest journey",
+      "timeout_ms": 10000
+    }
+  ]
+}

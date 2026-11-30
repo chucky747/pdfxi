@@ -1,0 +1,22 @@
+{
+  "id": "selftest-pointer-skip",
+  "title": "Selftest: a pointer_input journey is skipped when the switch is off",
+  "suite": "selftest",
+  "bug": "",
+  "requires": "pointer_input",
+  "capabilities": [],
+  "launch": { "args": [] },
+  "steps": [
+    {
+      "kind": "click",
+      "description": "Pointer step that must not execute without -PointerInput",
+      "x": 800,
+      "y": 420,
+      "settle_ms": 100
+    },
+    {
+      "kind": "end",
+      "description": "End the pointer skip selftest journey"
+    }
+  ]
+}

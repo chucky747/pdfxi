@@ -1,0 +1,51 @@
+{
+  "id": "export-card",
+  "title": "Top-bar Export opens the real export card",
+  "suite": "smoke",
+  "bug": "",
+  "requires": "",
+  "capabilities": ["Export"],
+  "launch": { "args": ["{ROOT}/fixtures/minimal.pdf"] },
+  "steps": [
+    {
+      "kind": "wait_uia",
+      "description": "Minimal PDF opens",
+      "timeout_ms": 15000,
+      "pattern": "Opened"
+    },
+    {
+      "kind": "invoke",
+      "description": "Invoke the top-bar Export button",
+      "timeout_ms": 10000,
+      "name": "Export",
+      "type": "Button",
+      "index": 0,
+      "settle_ms": 900
+    },
+    {
+      "kind": "assert_uia",
+      "description": "The export card states the format choice",
+      "timeout_ms": 10000,
+      "pattern": "Convert this PDF to:",
+      "min_hits": 1
+    },
+    {
+      "kind": "assert_uia",
+      "description": "The export card reports its next action",
+      "timeout_ms": 10000,
+      "pattern": "Export: choose a format, then Export",
+      "min_hits": 1
+    },
+    {
+      "kind": "shot",
+      "description": "Capture the export card",
+      "timeout_ms": 10000,
+      "name": "export-card"
+    },
+    {
+      "kind": "end",
+      "description": "End the export journey",
+      "timeout_ms": 10000
+    }
+  ]
+}

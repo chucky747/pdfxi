@@ -1,0 +1,65 @@
+{
+  "id": "print-card",
+  "title": "Top-bar Print opens the print card and Cancel closes it",
+  "suite": "smoke",
+  "bug": "",
+  "requires": "",
+  "capabilities": ["Print"],
+  "launch": { "args": ["{ROOT}/fixtures/minimal.pdf"] },
+  "steps": [
+    {
+      "kind": "wait_uia",
+      "description": "Minimal PDF opens",
+      "timeout_ms": 15000,
+      "pattern": "Opened"
+    },
+    {
+      "kind": "invoke",
+      "description": "Invoke the top-bar Print button",
+      "timeout_ms": 10000,
+      "name": "Print",
+      "type": "Button",
+      "index": 0,
+      "settle_ms": 900
+    },
+    {
+      "kind": "assert_uia",
+      "description": "The Print dialog is present",
+      "timeout_ms": 10000,
+      "pattern": "^Print$",
+      "type": "Window",
+      "min_hits": 1
+    },
+    {
+      "kind": "assert_uia",
+      "description": "The card explains the real Windows print dialog",
+      "timeout_ms": 10000,
+      "pattern": "Windows print dialog",
+      "min_hits": 1
+    },
+    {
+      "kind": "invoke",
+      "description": "Cancel the print card without spooling a job",
+      "timeout_ms": 10000,
+      "name": "Cancel",
+      "type": "Button",
+      "settle_ms": 700
+    },
+    {
+      "kind": "assert_no_hang",
+      "description": "Viewer remains responsive after cancelling print",
+      "timeout_ms": 10000
+    },
+    {
+      "kind": "shot",
+      "description": "Capture the viewer after the print card is closed",
+      "timeout_ms": 10000,
+      "name": "print-card-cancelled"
+    },
+    {
+      "kind": "end",
+      "description": "End the print journey",
+      "timeout_ms": 10000
+    }
+  ]
+}

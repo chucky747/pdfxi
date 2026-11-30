@@ -1,0 +1,44 @@
+{
+  "id": "shared-panel",
+  "title": "Shared rail opens the configured shared folder panel",
+  "suite": "smoke",
+  "bug": "",
+  "requires": "shared_folder",
+  "capabilities": ["Shared"],
+  "launch": { "args": [] },
+  "steps": [
+    {
+      "kind": "wait_uia",
+      "description": "The viewer shell is ready",
+      "timeout_ms": 15000,
+      "pattern": "^Home$"
+    },
+    {
+      "kind": "invoke",
+      "description": "Invoke the Shared rail item when a shared folder is configured",
+      "timeout_ms": 10000,
+      "name": "Shared",
+      "type": "Button",
+      "settle_ms": 800
+    },
+    {
+      "kind": "assert_uia",
+      "description": "The Shared heading is present",
+      "timeout_ms": 10000,
+      "pattern": "^Shared$",
+      "type": "Text",
+      "min_hits": 1
+    },
+    {
+      "kind": "shot",
+      "description": "Capture the Shared panel",
+      "timeout_ms": 10000,
+      "name": "shared-panel"
+    },
+    {
+      "kind": "end",
+      "description": "End the Shared journey",
+      "timeout_ms": 10000
+    }
+  ]
+}

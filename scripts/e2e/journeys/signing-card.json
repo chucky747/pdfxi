@@ -1,0 +1,52 @@
+{
+  "id": "signing-card",
+  "title": "Top-bar Sign opens the certificate signing card",
+  "suite": "smoke",
+  "bug": "",
+  "requires": "",
+  "capabilities": ["Signing"],
+  "launch": { "args": ["{ROOT}/fixtures/minimal.pdf"] },
+  "steps": [
+    {
+      "kind": "wait_uia",
+      "description": "Minimal PDF opens",
+      "timeout_ms": 15000,
+      "pattern": "Opened"
+    },
+    {
+      "kind": "invoke",
+      "description": "Invoke the top-bar Sign button",
+      "timeout_ms": 10000,
+      "name": "Sign",
+      "type": "Button",
+      "index": 0,
+      "settle_ms": 900
+    },
+    {
+      "kind": "assert_uia",
+      "description": "The Sign window is present",
+      "timeout_ms": 10000,
+      "pattern": "^Sign$",
+      "type": "Window",
+      "min_hits": 1
+    },
+    {
+      "kind": "assert_uia",
+      "description": "The signing card exposes its signature options",
+      "timeout_ms": 10000,
+      "pattern": "Signature options",
+      "min_hits": 1
+    },
+    {
+      "kind": "shot",
+      "description": "Capture the signing card",
+      "timeout_ms": 10000,
+      "name": "signing-card"
+    },
+    {
+      "kind": "end",
+      "description": "End the signing journey",
+      "timeout_ms": 10000
+    }
+  ]
+}

@@ -1,0 +1,121 @@
+{
+  "id": "bug-004-line-selection",
+  "title": "After manual OCR an Edit text click selects a recognized line, not the whole-page image",
+  "suite": "smoke",
+  "bug": "BUG-004",
+  "requires": "pointer_input",
+  "capabilities": ["Edit"],
+  "launch": { "args": ["{ROOT}/fixtures/e2e/scanned-two-lines.pdf"] },
+  "steps": [
+    {
+      "kind": "wait_uia",
+      "description": "Scanned fixture opens",
+      "timeout_ms": 15000,
+      "pattern": "Opened"
+    },
+    {
+      "kind": "invoke",
+      "description": "Open the Edit PDF tool",
+      "timeout_ms": 10000,
+      "name": "Edit PDF",
+      "type": "Button",
+      "settle_ms": 900
+    },
+    {
+      "kind": "wait_uia",
+      "description": "Edit PDF panel is present",
+      "timeout_ms": 10000,
+      "pattern": "^Recognize text$"
+    },
+    {
+      "kind": "click_page_fraction",
+      "description": "Click the page to select the whole-page image",
+      "timeout_ms": 10000,
+      "fx": 0.75,
+      "fy": 0.60,
+      "settle_ms": 900
+    },
+    {
+      "kind": "assert_uia",
+      "description": "Sanity: before OCR the whole-page image is selected",
+      "timeout_ms": 10000,
+      "pattern": "Image on page 1:",
+      "min_hits": 1
+    },
+    {
+      "kind": "invoke",
+      "description": "Expand the manual Recognize text options",
+      "timeout_ms": 10000,
+      "name": "Recognize text",
+      "type": "Button",
+      "settle_ms": 700
+    },
+    {
+      "kind": "wait_uia",
+      "description": "Manual Add searchable text action is available on 0.1.9",
+      "timeout_ms": 10000,
+      "pattern": "^Add searchable text$"
+    },
+    {
+      "kind": "invoke",
+      "description": "Run manual OCR to add a searchable text layer",
+      "timeout_ms": 10000,
+      "name": "Add searchable text",
+      "type": "Button",
+      "settle_ms": 1000
+    },
+    {
+      "kind": "wait_uia",
+      "description": "OCR finishes and reports recognized words",
+      "timeout_ms": 120000,
+      "pattern": "words on page 1"
+    },
+    {
+      "kind": "assert_uia",
+      "description": "OCR recognized at least one word on the scanned page",
+      "timeout_ms": 10000,
+      "pattern": "[1-9][0-9]* words on page 1",
+      "min_hits": 1
+    },
+    {
+      "kind": "shot",
+      "description": "Capture the page after manual OCR",
+      "timeout_ms": 10000,
+      "name": "bug-004-after-ocr"
+    },
+    {
+      "kind": "click_page_fraction",
+      "description": "Click a known recognized line on the page",
+      "timeout_ms": 10000,
+      "fx": 0.30,
+      "fy": 0.15,
+      "settle_ms": 900
+    },
+    {
+      "kind": "invoke",
+      "description": "Choose Edit text on the clicked line",
+      "timeout_ms": 10000,
+      "name": "Edit text",
+      "type": "Button",
+      "settle_ms": 1200
+    },
+    {
+      "kind": "assert_uia",
+      "description": "Inline editor opens on the recognized line instead of the whole-page image",
+      "timeout_ms": 15000,
+      "pattern": "editing text line|Text line [0-9]",
+      "min_hits": 1
+    },
+    {
+      "kind": "shot",
+      "description": "Capture the Edit text result",
+      "timeout_ms": 10000,
+      "name": "bug-004-after-edit-text"
+    },
+    {
+      "kind": "end",
+      "description": "End the line-selection journey",
+      "timeout_ms": 10000
+    }
+  ]
+}

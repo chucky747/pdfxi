@@ -114,6 +114,37 @@ enum Command {
     InstallerTest,
     /// Run the complete local CI gate and write `target/ci/ci-report.md`.
     Ci,
+    /// Run scripted human-like journeys against a viewer using UI Automation.
+    E2e {
+        /// Journey suite to run.
+        #[arg(long, default_value = "smoke")]
+        suite: String,
+        /// Viewer executable; defaults to the per-user installed build.
+        #[arg(long)]
+        exe: Option<PathBuf>,
+        /// Artifact directory; defaults to target/e2e.
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Run only this journey id (comma-separated ids are accepted).
+        #[arg(long)]
+        journey: Option<String>,
+        /// Companion CLI used by saved-file text assertions.
+        #[arg(long)]
+        cli: Option<PathBuf>,
+        /// List discovered journeys without launching a viewer.
+        #[arg(long)]
+        list: bool,
+        /// Check that every Capability variant is mapped by a journey, then exit.
+        /// Needs neither a suite nor a viewer.
+        #[arg(long)]
+        coverage: bool,
+        /// Keep the isolated profile after the run.
+        #[arg(long)]
+        keep: bool,
+        /// Enable pointer-input journey steps (click/drag/wheel). Off by default.
+        #[arg(long)]
+        pointer_input: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -214,6 +245,27 @@ fn main() -> Result<()> {
         },
         Command::InstallerTest => installer_test(),
         Command::Ci => ci(),
+        Command::E2e {
+            suite,
+            exe,
+            out,
+            journey,
+            cli,
+            list,
+            coverage,
+            keep,
+            pointer_input,
+        } => e2e(E2eRunOptions {
+            suite: &suite,
+            exe: exe.as_deref(),
+            out: out.as_deref(),
+            journey: journey.as_deref(),
+            cli: cli.as_deref(),
+            list,
+            coverage,
+            keep,
+            pointer_input,
+        }),
     }
 }
 
@@ -288,6 +340,7 @@ fn ci() -> Result<()> {
         docs()?;
         bench_command(false, false)?;
         installer_test()?;
+        e2e_ci_step()?;
         screen_reader_smoke()?;
         signature_check()?;
         Ok(())
@@ -301,8 +354,10 @@ fn ci() -> Result<()> {
          - host: Windows (the only verified target)\n\n\
          Steps: `cargo xtask verify` (fmt, clippy, tests, doc -j 1, feature \
          matrix), `cargo deny check`, `cargo xtask docs` (mdBook when MDBOOK is \
-         available), `cargo xtask bench`, `cargo xtask installer-test`, the NVDA \
-         screen-reader smoke, and the Authenticode signature check.\n\n\
+         available), `cargo xtask bench`, `cargo xtask installer-test`, the \
+         smoke e2e journey step (`cargo xtask e2e --suite smoke --exe <built \
+         viewer>`, built locally rather than requiring a per-user install), the \
+         NVDA screen-reader smoke, and the Authenticode signature check.\n\n\
          GitHub CI is not used. This local run is the verified gate.\n"
     );
     let path = report_dir.join("ci-report.md");
@@ -1452,6 +1507,143 @@ fn installer_test() -> Result<()> {
     )
 }
 
+/// Arguments for one `scripts/e2e.ps1` invocation.
+///
+/// Grouped in a struct so adding a capability switch does not grow the
+/// function's positional argument list.
+#[derive(Debug, Default)]
+struct E2eRunOptions<'a> {
+    suite: &'a str,
+    exe: Option<&'a Path>,
+    out: Option<&'a Path>,
+    journey: Option<&'a str>,
+    cli: Option<&'a Path>,
+    list: bool,
+    coverage: bool,
+    keep: bool,
+    pointer_input: bool,
+}
+
+/// Run scripted human-like journeys through `scripts/e2e.ps1`.
+///
+/// `--list` is deliberately independent of both `--suite` and a viewer: it
+/// discovers journeys and exits. `--coverage` is likewise a static gate: it
+/// checks the Capability enum against the journeys and needs neither a suite
+/// nor a viewer. A run resolves `--exe` when supplied and only falls back to
+/// the per-user installed build for release runs. Pointer steps are opt-in via
+/// `--pointer-input`; the runner skips those journeys otherwise.
+fn e2e(options: E2eRunOptions<'_>) -> Result<()> {
+    let E2eRunOptions {
+        suite,
+        exe,
+        out,
+        journey,
+        cli,
+        list,
+        coverage,
+        keep,
+        pointer_input,
+    } = options;
+    let mut args: Vec<String> = vec!["-Suite".to_owned(), suite.to_owned()];
+    if list {
+        args.push("-List".to_owned());
+    }
+    if coverage {
+        args.push("-Coverage".to_owned());
+    }
+    if keep {
+        args.push("-Keep".to_owned());
+    }
+    if pointer_input {
+        args.push("-PointerInput".to_owned());
+    }
+    if let Some(journey) = journey {
+        args.push("-Journey".to_owned());
+        args.push(journey.to_owned());
+    }
+    if let Some(out) = out {
+        args.push("-OutDir".to_owned());
+        args.push(out.to_string_lossy().into_owned());
+    }
+    if !list && !coverage {
+        let viewer = match exe {
+            Some(exe) => {
+                let path = if exe.is_absolute() {
+                    exe.to_path_buf()
+                } else {
+                    root().join(exe)
+                };
+                if !path.is_file() {
+                    bail!("e2e viewer not found: {}", path.display());
+                }
+                path
+            }
+            None => installed_viewer()?,
+        };
+        args.push("-Exe".to_owned());
+        args.push(viewer.to_string_lossy().into_owned());
+    }
+    if let Some(cli) = cli {
+        if !cli.is_file() {
+            bail!("e2e CLI not found: {}", cli.display());
+        }
+        args.push("-Cli".to_owned());
+        args.push(cli.to_string_lossy().into_owned());
+    }
+    run_powershell_script("scripts/e2e.ps1", &args)?;
+    println!(
+        "E2E OK (suite={suite}, list={list}, coverage={coverage}, pointer_input={pointer_input})"
+    );
+    Ok(())
+}
+
+/// Build a debug viewer and CLI for the local CI e2e gate.
+///
+/// The gate passes `--exe` explicitly, so it never depends on a prior per-user
+/// install. The built viewer resolves PDFium through `PDFIUM_PATH` (set by
+/// `scripts/env.ps1`) or the installed shared library directory.
+fn e2e_ci_step() -> Result<()> {
+    run(
+        "cargo",
+        &[
+            "build",
+            "-p",
+            "pdfxi-app",
+            "--bin",
+            "pdfxi-ui",
+            "--features",
+            "ui,pdfium",
+        ],
+    )?;
+    run("cargo", &["build", "-p", "pdfxi-cli", "--bin", "pdfxi"])?;
+    require_pdfium()?;
+    let target = env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root().join("target"));
+    let target = if target.is_absolute() {
+        target
+    } else {
+        root().join(target)
+    };
+    let exe = target.join("debug").join("pdfxi-ui.exe");
+    let cli = target.join("debug").join("pdfxi.exe");
+    if !exe.is_file() {
+        bail!("e2e ci viewer not found: {}", exe.display());
+    }
+    if !cli.is_file() {
+        bail!("e2e ci CLI not found: {}", cli.display());
+    }
+    let out = root().join("target").join("e2e").join("ci");
+    println!("E2E CI viewer={} cli={}", exe.display(), cli.display());
+    e2e(E2eRunOptions {
+        suite: "smoke",
+        exe: Some(&exe),
+        out: Some(&out),
+        cli: Some(&cli),
+        ..E2eRunOptions::default()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1565,5 +1757,89 @@ mod tests {
         assert!(!evidence_has_existing_path(
             "docs/evidence/does-not-exist.md"
         ));
+    }
+
+    #[test]
+    fn e2e_list_parses_without_suite_or_viewer() {
+        let cli = Cli::try_parse_from(["xtask", "e2e", "--list"]).expect("parse --list");
+        match cli.command {
+            Command::E2e { suite, list, .. } => {
+                assert_eq!(suite, "smoke");
+                assert!(list);
+            }
+            other => panic!("expected the e2e command, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn e2e_coverage_is_available_without_a_suite() {
+        let cli = Cli::try_parse_from(["xtask", "e2e", "--coverage"]).expect("parse --coverage");
+        match cli.command {
+            Command::E2e { coverage, .. } => assert!(coverage),
+            other => panic!("expected the e2e command, got {other:?}"),
+        }
+        // The default suite still applies, and no viewer flag is required.
+        let cli = Cli::try_parse_from(["xtask", "e2e", "--coverage", "--exe", "x.exe"])
+            .expect("parse --coverage with --exe");
+        match cli.command {
+            Command::E2e { coverage, exe, .. } => {
+                assert!(coverage);
+                assert_eq!(exe, Some(PathBuf::from("x.exe")));
+            }
+            other => panic!("expected the e2e command, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn e2e_accepts_explicit_suite_flag() {
+        let cli = Cli::try_parse_from(["xtask", "e2e", "--suite", "full"]).expect("parse --suite");
+        match cli.command {
+            Command::E2e { suite, .. } => assert_eq!(suite, "full"),
+            other => panic!("expected the e2e command, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn e2e_defaults_to_the_smoke_suite() {
+        let cli = Cli::try_parse_from(["xtask", "e2e"]).expect("parse default e2e");
+        match cli.command {
+            Command::E2e {
+                suite,
+                list,
+                exe,
+                out,
+                journey,
+                cli,
+                coverage,
+                keep,
+                pointer_input,
+            } => {
+                assert_eq!(suite, "smoke");
+                assert!(!list);
+                assert!(!coverage);
+                assert!(exe.is_none());
+                assert!(out.is_none());
+                assert!(journey.is_none());
+                assert!(cli.is_none());
+                assert!(!keep);
+                assert!(!pointer_input);
+            }
+            other => panic!("expected the e2e command, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn e2e_pointer_input_is_opt_in() {
+        let default = Cli::try_parse_from(["xtask", "e2e"]).expect("parse default e2e");
+        match default.command {
+            Command::E2e { pointer_input, .. } => assert!(!pointer_input),
+            other => panic!("expected the e2e command, got {other:?}"),
+        }
+        let enabled = Cli::try_parse_from(["xtask", "e2e", "--pointer-input"])
+            .expect("parse --pointer-input");
+        match enabled.command {
+            Command::E2e { pointer_input, .. } => assert!(pointer_input),
+            other => panic!("expected the e2e command, got {other:?}"),
+        }
     }
 }

@@ -1,0 +1,109 @@
+{
+  "id": "smoke-open-save",
+  "title": "Open a real PDF, mutate a page, save through the Unsaved changes dialog, and verify its text",
+  "suite": "smoke",
+  "bug": "",
+  "requires": "",
+  "capabilities": ["Documents"],
+  "fixtures_to_copy": [
+    { "from": "{ROOT}/fixtures/text-hello.pdf", "to": "{JOURNEY}/open-copy.pdf" }
+  ],
+  "launch": { "args": ["{JOURNEY}/open-copy.pdf"] },
+  "steps": [
+    {
+      "kind": "wait_uia",
+      "description": "Document opens from the launch argument",
+      "timeout_ms": 15000,
+      "pattern": "Opened"
+    },
+    {
+      "kind": "assert_uia",
+      "description": "Status line names the opened fixture copy",
+      "timeout_ms": 10000,
+      "pattern": "open-copy\\.pdf",
+      "min_hits": 1
+    },
+    {
+      "kind": "assert_uia",
+      "description": "Bottom bar reports the real page count",
+      "timeout_ms": 10000,
+      "pattern": "^of 1$",
+      "min_hits": 1
+    },
+    {
+      "kind": "shot",
+      "description": "Capture the opened document",
+      "timeout_ms": 10000,
+      "name": "open-save-before"
+    },
+    {
+      "kind": "assert_no_hang",
+      "description": "Viewer is responsive before the edit",
+      "timeout_ms": 10000
+    },
+    {
+      "kind": "invoke",
+      "description": "Open the Pages panel overflow menu",
+      "timeout_ms": 10000,
+      "name": "Page options",
+      "type": "Button",
+      "settle_ms": 700
+    },
+    {
+      "kind": "wait_uia",
+      "description": "Page menu exposes the real Rotate right command",
+      "timeout_ms": 10000,
+      "pattern": "^Rotate right$"
+    },
+    {
+      "kind": "invoke",
+      "description": "Rotate page 1 through the page command",
+      "timeout_ms": 10000,
+      "name": "Rotate right",
+      "type": "Button",
+      "settle_ms": 900
+    },
+    {
+      "kind": "assert_uia",
+      "description": "Rotation is a real document mutation, not a view change",
+      "timeout_ms": 10000,
+      "pattern": "Rotated page 1",
+      "min_hits": 1
+    },
+    {
+      "kind": "invoke",
+      "description": "Close the dirty document tab, not the window caption",
+      "timeout_ms": 10000,
+      "name": "Close tab open-copy\\.pdf",
+      "regex": true,
+      "type": "Button",
+      "settle_ms": 900
+    },
+    {
+      "kind": "wait_uia",
+      "description": "Unsaved changes dialog appears for the mutated document",
+      "timeout_ms": 10000,
+      "pattern": "Unsaved changes"
+    },
+    {
+      "kind": "invoke",
+      "description": "Save the mutated document through the dialog button",
+      "timeout_ms": 10000,
+      "name": "Save",
+      "type": "Button",
+      "settle_ms": 1500
+    },
+    {
+      "kind": "assert_file_text",
+      "description": "The saved copy still contains the fixture text",
+      "timeout_ms": 15000,
+      "file": "{JOURNEY}/open-copy.pdf",
+      "contains": "Hello from PDFXI"
+    },
+    {
+      "kind": "end",
+      "description": "End the open/save journey",
+      "timeout_ms": 10000
+    }
+  ]
+}

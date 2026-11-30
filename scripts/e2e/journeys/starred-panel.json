@@ -1,0 +1,51 @@
+{
+  "id": "starred-panel",
+  "title": "Starred rail opens the starred documents panel",
+  "suite": "smoke",
+  "bug": "",
+  "requires": "",
+  "capabilities": ["Starred"],
+  "launch": { "args": [] },
+  "steps": [
+    {
+      "kind": "wait_uia",
+      "description": "The viewer shell is ready",
+      "timeout_ms": 15000,
+      "pattern": "^Home$"
+    },
+    {
+      "kind": "invoke",
+      "description": "Invoke the Starred rail item",
+      "timeout_ms": 10000,
+      "name": "Starred",
+      "type": "Button",
+      "settle_ms": 800
+    },
+    {
+      "kind": "assert_uia",
+      "description": "The Starred heading is present",
+      "timeout_ms": 10000,
+      "pattern": "^Starred$",
+      "type": "Text",
+      "min_hits": 1
+    },
+    {
+      "kind": "assert_uia",
+      "description": "A clean profile reports that nothing is starred",
+      "timeout_ms": 10000,
+      "pattern": "Star a document to keep it here",
+      "min_hits": 1
+    },
+    {
+      "kind": "shot",
+      "description": "Capture the Starred panel",
+      "timeout_ms": 10000,
+      "name": "starred-panel"
+    },
+    {
+      "kind": "end",
+      "description": "End the Starred journey",
+      "timeout_ms": 10000
+    }
+  ]
+}
