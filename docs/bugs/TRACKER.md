@@ -1,13 +1,12 @@
 # PDFXI Bug Tracker
 
-Last updated: 2026-11-29 (installed 0.1.10 verification complete; `cargo xtask
-ci` dirty-tree PASS at HEAD `50a07b0` with `status: PASS` and the clipboard
-smoke group 33 PASS / 0 FAIL / 0 SKIP; ADR 0015 accepted after review; TASK-005
-Round B evidence retained but its status is `blocked`; TASK-008 `in_progress`
-until the clean-tree ci rerun and clean `goal-verify --all` are recorded after
-the commit; three green smoke runs `e2e-smoke-20261129-215332`,
-`e2e-smoke-20261129-220323`, `e2e-smoke-20261129-220450`; all 15 capabilities
-mapped)
+Last updated: 2026-11-29 (clean 0.1.10 release checkpoint at `10463d2`: `cargo
+xtask ci` `status: PASS` and clean `cargo xtask goal-verify --all` `GOAL
+VERIFIED`, with the clipboard smoke group 33 PASS / 0 FAIL / 0 SKIP; TASK-005
+blocked under accepted ADR 0015 pending an interactive pointer-capable host;
+TASK-008 closed as `verified`; three green smoke runs
+`e2e-smoke-20261129-215332`, `e2e-smoke-20261129-220323`,
+`e2e-smoke-20261129-220450`; all 15 capabilities mapped)
 Next ID: BUG-010
 
 This file is the durable record of user-reported defects and defect-driven
@@ -37,13 +36,13 @@ is updated with evidence and a verified status.
 
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
-| TASK-008 | P1 | in_progress | qa / release | Run the release CI gate and resolve the TASK-005 BUG-004 acceptance gap with a reviewed waiver |
 | TASK-005 | P1 | blocked | qa / app | Human-like e2e framework: Round B evidence retained; BUG-004 pointer criteria deferred under accepted ADR 0015 |
 
 ## Recently fixed
 
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
+| TASK-008 | P1 | verified | qa / release | Release CI gate green on the clean 0.1.10 tree; TASK-005 pointer criteria deferred under accepted ADR 0015 |
 | BUG-001 | P1 | verified | app/ui, Home/Recent | Recent documents render as oversized vertical tile boxes |
 | BUG-003 | P1 | verified | app/ui, Edit PDF | `Edit text` requires a separate `Recognize text` step |
 | BUG-004 | P1 | verified | app/ui, Edit PDF | Scanned page selects as one whole-page image; no line selection |
@@ -230,7 +229,7 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 
 - Reported: 2026-11-29
 - Priority: P1
-- Status: in_progress
+- Status: verified
 - Area: qa / release, acceptance integrity
 - Source: orchestrator review of the committed 0.1.10 campaign against the
   plan's TASK-005 acceptance.
@@ -283,28 +282,69 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
   `target/ci/ci-report.md` reads `- status: PASS`. Full log
   `target/ci/ci-run.log` (SHA-256
   `D383751929FD4A45F36F44EC2EEE886DF7A3FEC30DB57A9607FBC424BDCD21D1`). This is
-  a dirty-tree PASS at HEAD `50a07b0` (the ui-smoke fix was uncommitted); a
-  clean-tree rerun follows the commit. The `ci` signature step skipped only
-  because `PDFXI_SIGN_THUMBPRINT` was unset in that shell; the separate
-  `scripts/verify-signatures.ps1` run with the thumbprint set reports both
-  installed binaries signed and `Valid` (`target/ci/verify-signatures.log`).
-- Reviewer verdict: the independent reviewer returned **REVISE** on ADR 0015 —
-  the waiver accepted on its merits, subject to corrections. All corrections
-  are applied in this revision: current-status honesty (`blocked`, not
-  `verified`), dirty-tree gate wording, the two exact discharge commands, the
-  hidden `Out-Null` chord output, the pointer/touch API wording, the
-  signature-skip reason, and the smoke skip/exit semantics. ADR 0015 is
-  **accepted (2026-11-29)**. TASK-008 stays `in_progress` until the clean-tree
-  `cargo xtask ci` rerun and the clean `cargo xtask goal-verify --all` are
-  recorded after the commit.
+  a dirty-tree PASS at HEAD `50a07b0` (the ui-smoke fix was uncommitted),
+  retained as history and superseded by the clean checkpoint below. The `ci`
+  signature step skipped only because `PDFXI_SIGN_THUMBPRINT` was unset in that
+  shell; the separate `scripts/verify-signatures.ps1` run with the thumbprint
+  set reports both installed binaries signed and `Valid`
+  (`target/ci/verify-signatures.log`).
+- Clean release checkpoint (status: PASS): on the clean committed tree at HEAD
+  `10463d2df391dac4c47bffc27c3b22de8ba7cdb6` the release owner ran:
+
+  ```powershell
+  cargo xtask ci
+  cargo xtask goal-verify --all
+  ```
+
+  `cargo xtask ci` finished with `- status: PASS` in `target/ci/ci-report.md`;
+  `cargo xtask goal-verify --all` ran on the clean tree without
+  `--allow-dirty`. Key lines (verbatim):
+
+  ```text
+  VERIFY OK
+  DOCS OK
+  BENCH OK (report_mode=false)
+  PASS Ctrl+C copied 230 selected characters to the clipboard (UIA Selected 230; B1SELECTIONPROBE -> selection line 1)
+  UI SMOKE PASS: passes=33 failures=0 skips=0
+  PASS installed-build UI smoke passed (skips=0)
+  INSTALLER TEST PASS
+  E2E OK (suite=smoke, list=false, coverage=false, pointer_input=false)
+  SCREEN READER SMOKE PASS: 14 checks
+  LOCAL CI OK: <repo>\target\ci\ci-report.md
+  FEATURES OK: 146 rows, 142 verified (58 gui, 84 cli)
+  GOAL VERIFIED: 10463d2df391dac4c47bffc27c3b22de8ba7cdb6 unix=1796013826
+  ```
+
+  Logs: `target/ci/ci-run-clean.log` (SHA-256
+  `F397F3AF8678CA6C625CC5115B828DE8095B2CCF487B383CC294319A8653C91C`) and
+  `target/ci/goal-verify-clean.log` (SHA-256
+  `A98E151934CD5986F6EA87494DC8191BF03FAE42F209E9C6295216240570D488`). The
+  separate Authenticode check remains in `target/ci/verify-signatures.log`
+  (`PASS signed and valid` for the installed viewer and CLI; `SIGNATURE CHECK
+  PASS: thumbprint=95A135FA8A63BFCDBE7AB9E874BA5D743A4783C3`). TASK-005 stays
+  `blocked` under accepted ADR 0015. The wrapper printed `Exit code: 1` for
+  both runs, a PowerShell `2>&1 | Tee-Object` artifact where native stderr
+  makes `$?` False while `$LASTEXITCODE` is 0 (control probe `LASTEXIT=0
+  SUCCESS=False`), not a gate failure.
+- Reviewer verdict reference: the independent reviewer returned **REVISE** on
+  ADR 0015 — the waiver accepted on its merits, subject to corrections. All
+  corrections are applied in this revision: current-status honesty (`blocked`,
+  not `verified`), dirty-tree gate wording, the two exact discharge commands,
+  the hidden `Out-Null` chord output, the pointer/touch API wording, the
+  signature-skip reason, and the smoke skip/exit semantics. Rendered review
+  confirmation: the reviewer's follow-up read of the rendered ADR found every
+  listed correction present, with no remaining blocking finding; ADR 0015 is
+  **accepted (2026-11-29)**. TASK-008 is `verified` on the clean release
+  checkpoint above; TASK-005 stays `blocked` under the accepted waiver.
 - Notes: No OS-level input injection is permitted. The host probes and the
   UIA/posted-message failure are recorded in
   `orchestration/blockers/T-0401.md`.
 - Evidence: `target/ci/ci-run-first-fail.log`, `target/ci/installer-test.log`,
   `target/ci/installer-test-round2.log`, `target/ci/verify-signatures.log`,
   `target/ci/ci-run.log`, `target/ci/ci-report.md`,
-  `docs/decisions/0015-bug-004-pointer-waiver.md` (status and review verdict
-  blocks), `docs/evidence/release/T-0403.md` section 13.
+  `target/ci/ci-run-clean.log`, `target/ci/goal-verify-clean.log`,
+  `docs/decisions/0015-bug-004-pointer-waiver.md` (status, review verdict and
+  Consequences blocks), `docs/evidence/release/T-0403.md` sections 13-14.
 
 ## TASK-005 — Human-like end-to-end feature test framework
 

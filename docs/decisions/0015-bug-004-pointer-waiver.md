@@ -7,15 +7,18 @@
   current-status honesty (`blocked`, not `verified`), dirty-tree gate wording,
   the two exact discharge commands, the hidden `Out-Null` chord output, the
   pointer/touch API wording, the signature-skip reason, and the smoke skip/exit
-  semantics. TASK-008 stays `in_progress` until the clean-tree `cargo xtask ci`
-  and clean `cargo xtask goal-verify --all` are recorded after the commit.
+  semantics. The clean-tree `cargo xtask ci` and clean
+  `cargo xtask goal-verify --all` are recorded at commit `10463d2` (see
+  "Consequences" and "Evidence"); TASK-008 is `verified`.
 - Related: `docs/bugs/TRACKER.md` TASK-005, TASK-008, BUG-004;
   `docs/evidence/qa/T-0401.md`; `orchestration/blockers/T-0401.md`;
   `2026-11-29-pdfxi-bug-tracker-orchestration-dd6a26da.md` (the campaign plan)
   sections 4.5 and 8.
-- CI evidence: `target/ci/ci-run-first-fail.log` (first failed `cargo xtask ci`)
-  and `target/ci/ci-run.log` / `target/ci/ci-report.md` (dirty-tree PASS at HEAD
-  `50a07b0`; a clean-tree rerun follows the commit).
+- CI evidence: `target/ci/ci-run-first-fail.log` (first failed `cargo xtask ci`),
+  `target/ci/ci-run.log` / `target/ci/ci-report.md` (dirty-tree PASS at HEAD
+  `50a07b0`, retained as history but superseded as the gate), and
+  `target/ci/ci-run-clean.log` / `target/ci/goal-verify-clean.log` (clean PASS at
+  HEAD `10463d2`).
 
 ## Context
 
@@ -137,8 +140,9 @@ earlier `target/ci/installer-test.log`. `target/ci/ci-run.log` (SHA-256
 `D383751929FD4A45F36F44EC2EEE886DF7A3FEC30DB57A9607FBC424BDCD21D1`) ended with
 `LOCAL CI OK: <repo>\target\ci\ci-report.md` and `target/ci/ci-report.md`
 reads `status: PASS`, **but it was a dirty-tree PASS at HEAD `50a07b0`** (the
-ui-smoke fix was uncommitted). A clean-tree `cargo xtask ci` rerun follows the
-commit; it is not yet claimed as green. The legacy installed smoke group
+ui-smoke fix was uncommitted). The clean-tree rerun is green at `10463d2`
+(see "Consequences" and "Evidence"); the dirty-tree PASS is retained only as
+history. The legacy installed smoke group
 therefore passes **without a clipboard skip**; the pointer-dependent e2e
 criteria below remain waived/deferred, because the e2e runner still cannot
 synthesize the canvas click. No gate was weakened and no app source or feature
@@ -178,8 +182,8 @@ SIGNATURE CHECK PASS: thumbprint=95A135FA8A63BFCDBE7AB9E874BA5D743A4783C3
 4. All other TASK-005 criteria stand as verified and are unaffected by this
    waiver: runner, isolation, BUG-001/BUG-003 baselines, coverage gate and the
    three green installed smoke runs. The recorded `cargo xtask ci` gate is a
-   **dirty-tree PASS at HEAD `50a07b0`**; a clean-tree rerun after the commit is
-   still required.
+   clean-tree PASS at HEAD `10463d2` (`status: PASS`); the earlier dirty-tree
+   PASS at `50a07b0` is retained only as history.
 5. No OS-level input injection and no second checkout are introduced or
    permitted to close the gap.
 6. The drag-select/Ctrl+C smoke group is **not** waived: the focus-preserving
@@ -200,10 +204,14 @@ SIGNATURE CHECK PASS: thumbprint=95A135FA8A63BFCDBE7AB9E874BA5D743A4783C3
 - The e2e runner keeps `requires: "pointer_input"` and the opt-in
   `--pointer-input` switch, so the journey remains valid and is skipped, not
   failed, on headless hosts.
-- The recorded `cargo xtask ci` PASS is dirty-tree at HEAD `50a07b0`; the clean
-  rerun after the commit, and the clean `cargo xtask goal-verify --all`, are
-  **pending**, not green. The waiver changes acceptance status, not the code or
-  the gates.
+- The clean `cargo xtask ci` finished with `- status: PASS` / `LOCAL CI OK` on
+  the clean tree at HEAD `10463d2` (`target/ci/ci-run-clean.log`, SHA-256
+  `F397F3AF8678CA6C625CC5115B828DE8095B2CCF487B383CC294319A8653C91C`), and the
+  clean `cargo xtask goal-verify --all` printed `GOAL VERIFIED: 10463d2...`
+  (`target/ci/goal-verify-clean.log`, SHA-256
+  `A98E151934CD5986F6EA87494DC8191BF03FAE42F209E9C6295216240570D488`). The
+  earlier dirty-tree PASS at `50a07b0` is retained as history but is superseded
+  as the gate. The waiver changes acceptance status, not the code or the gates.
 
 ## Evidence
 
@@ -216,5 +224,11 @@ SIGNATURE CHECK PASS: thumbprint=95A135FA8A63BFCDBE7AB9E874BA5D743A4783C3
   `target/ci/installer-test-round2.log` (fix runs),
   `target/ci/verify-signatures.log` (separate Authenticode check: installed
   viewer and CLI signed and Valid), and `target/ci/ci-run.log` and
-  `target/ci/ci-report.md` (dirty-tree PASS at HEAD `50a07b0`, `status: PASS`;
-  a clean-tree rerun follows the commit).
+  `target/ci/ci-report.md` (dirty-tree PASS at HEAD `50a07b0`, `status: PASS`,
+  retained as history).
+- `target/ci/ci-run-clean.log` (clean `cargo xtask ci` PASS at HEAD `10463d2`,
+  `- status: PASS` / `LOCAL CI OK`, SHA-256
+  `F397F3AF8678CA6C625CC5115B828DE8095B2CCF487B383CC294319A8653C91C`).
+- `target/ci/goal-verify-clean.log` (clean `cargo xtask goal-verify --all`
+  without `--allow-dirty`, `GOAL VERIFIED: 10463d2...`, SHA-256
+  `A98E151934CD5986F6EA87494DC8191BF03FAE42F209E9C6295216240570D488`).

@@ -1,0 +1,20 @@
+{
+  "id": "T-0406",
+  "lane": "integrator",
+  "title": "Record the clean release CI and goal verification, close TASK-008",
+  "priority": "P0",
+  "status": "verified",
+  "depends_on": ["T-0405"],
+  "owns": [
+    "docs/bugs/TRACKER.md",
+    "docs/evidence/release/T-0403.md",
+    "docs/evidence/qa/T-0401.md",
+    "docs/decisions/0015-bug-004-pointer-waiver.md",
+    "orchestration/tasks/T-0401.json",
+    "orchestration/tasks/T-0405.json",
+    "orchestration/tasks/T-0406.json"
+  ],
+  "acceptance": "The clean-tree cargo xtask ci PASS and the clean cargo xtask goal-verify --all PASS at commit 10463d2 are recorded in T-0403 and TASK-008 with the exact log lines and SHA-256; ADR 0015 no longer calls the clean runs pending; TASK-005 stays blocked under the accepted waiver; TASK-008 and T-0405 move to verified; the board regenerates and the tree is clean after the final commit.",
+  "notes": "Final close-out of the TASK-005 acceptance correction. The dirty-tree PASS at 50a07b0 is retained as history; the clean runs at 10463d2 are the release gate. The wrapper-reported exit code 1 was a PowerShell stderr artifact (LASTEXIT=0), not a gate failure.",
+  "evidence": "docs/evidence/release/T-0403.md"
+}

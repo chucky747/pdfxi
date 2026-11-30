@@ -3,7 +3,7 @@
   "lane": "integrator",
   "title": "Fix the release CI clipboard gate and record the TASK-005 waiver",
   "priority": "P1",
-  "status": "in_progress",
+  "status": "verified",
   "depends_on": [],
   "owns": [
     "scripts/ui-smoke.ps1",
@@ -17,6 +17,6 @@
     "orchestration/tasks/T-0401.json"
   ],
   "acceptance": "cargo xtask ci is green on the clean 0.1.10 tree with the clipboard selection group either passing through a focus-preserving drag+copy or reporting an explicit host-capability SKIP; the waiver ADR is reviewed; TASK-005 is blocked, not verified, with the waiver linked; TASK-008 records the ci output and reviewer verdict.",
-  "notes": "TASK-008. First ci run failed at installer-test ui-smoke: clipboard stayed the 33-char sentinel because Real-Chord aborted (Enter-Real cannot focus) after Real-Drag restored the foreground. Fixed by one Enter-Real focus session across raw RvW drag and captured Ctrl+C chord; this host took the PASS branch (REALCHORD foreground=True, 230 chars copied), so no keyboard_focus_unavailable SKIP was used. The forced-abort selftest proved exit 2 + SKIPPED; installer-test and signature checks pass. The recorded cargo xtask ci PASS is a dirty-tree PASS at HEAD 50a07b0, not a clean-tree green. ADR 0015 is accepted (reviewer REVISE verdict, all corrections applied) and TASK-005 is blocked; TASK-008 and T-0405 stay in_progress until the clean-tree cargo xtask ci rerun and clean cargo xtask goal-verify --all are recorded after the commit.",
+  "notes": "TASK-008. First ci run failed at installer-test ui-smoke: clipboard stayed the 33-char sentinel because Real-Chord aborted (Enter-Real cannot focus) after Real-Drag restored the foreground. Fixed by one Enter-Real focus session across raw RvW drag and captured Ctrl+C chord; this host took the PASS branch (REALCHORD foreground=True, 230 chars copied), so no keyboard_focus_unavailable SKIP was used. The forced-abort selftest proved exit 2 + SKIPPED; installer-test and signature checks pass. The dirty-tree PASS at HEAD 50a07b0 is retained as history; the clean-tree cargo xtask ci PASS and the clean cargo xtask goal-verify --all at commit 10463d2 are the release gate and are recorded in docs/bugs/TRACKER.md TASK-008 and docs/evidence/release/T-0403.md section 14. ADR 0015 is accepted (reviewer REVISE verdict, all corrections applied) and TASK-005 stays blocked. TASK-008 and T-0405 are verified.",
   "evidence": "docs/evidence/release/T-0403.md; docs/decisions/0015-bug-004-pointer-waiver.md; target/ci/ci-run-first-fail.log; target/ci/installer-test.log; target/ci/installer-test-round2.log; target/ci/verify-signatures.log; target/ci/ci-run.log; target/ci/ci-report.md"
 }
