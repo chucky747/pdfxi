@@ -1,0 +1,16 @@
+{
+  "id": "T-0408",
+  "lane": "integrator",
+  "title": "Correct the Round B remaining-work close-out sentence",
+  "priority": "P1",
+  "status": "verified",
+  "depends_on": ["T-0407"],
+  "owns": [
+    "docs/evidence/qa/T-0401.md",
+    "docs/evidence/release/T-0403.md",
+    "orchestration/tasks/T-0408.json"
+  ],
+  "acceptance": "The Round B section no longer says all four remaining-work items are closed; item 4 is explicitly unresolved and TASK-005 blocked; T-0403 notes that post-df55e31 commits are documentation-only and the final gate is reported in the close-out; the tree is clean after the commit.",
+  "notes": "Residual contradiction found by the orchestrator after T-0407: the Round B opening sentence claims all four remaining-work items closed while item 4 is annotated not met.",
+  "evidence": "docs/evidence/qa/T-0401.md"
+}
