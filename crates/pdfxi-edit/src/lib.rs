@@ -120,7 +120,7 @@ pub use document_annotations::{
     add_free_text, add_highlight, add_ink, add_line, add_line_styled, add_polygon,
     add_polygon_styled, add_square, add_square_styled, add_squiggly, add_stamp, add_strikeout,
     add_text_note, add_underline, delete_annotation, export_xfdf, import_xfdf, list_annotations,
-    reply_to, set_state, update_contents,
+    move_annotation, reply_to, set_state, update_contents,
 };
 pub use find_replace::{
     FindReplaceError, ReplaceAllPlan, ReplaceLimits, ReplaceStep, SearchDocument, SearchHit,

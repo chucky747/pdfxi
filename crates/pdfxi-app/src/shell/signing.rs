@@ -20,7 +20,7 @@ use pdfxi_security::{
 
 use super::capabilities::Capability;
 use super::sign_request::{SignRequestStatus, SignRequestTracker, open_mailto, request_mailto_url};
-use crate::ui::{AppCommand, PdfxiApp};
+use crate::ui::{AppCommand, HelpTopic, PdfxiApp};
 
 /// State of the Sign card and the last verification readout.
 #[derive(Default)]
@@ -789,11 +789,18 @@ impl PdfxiApp {
         let mut load = false;
         let mut sign = false;
         let mut request = false;
+        let mut help_identity = false;
+        let mut help_request = false;
+        // The title-bar close button writes `false` here; both it and the
+        // bottom Close button leave through the same deferred `close` flag, so
+        // the card never closes in the middle of its own layout pass.
+        let mut visible = true;
         let page_count = self
             .state
             .active_tab()
             .map_or(1, |tab| tab.page_count().max(1));
         egui::Window::new("Sign")
+            .open(&mut visible)
             .collapsible(false)
             .resizable(true)
             .default_width(430.0)
@@ -810,13 +817,32 @@ impl PdfxiApp {
                 );
                 ui.separator();
 
-                ui.label("Identity");
+                ui.label("Identity").on_hover_text(
+                    "The certificate and private key that sign this document. \
+                     They stay on this machine.",
+                );
+                ui.label(
+                    egui::RichText::new(
+                        "PKCS#12 (.pfx/.p12) holds your certificate and private key; \
+                         PFX is the common Windows name. Use the file from your \
+                         certificate issuer or IT. The container password unlocks \
+                         that container.",
+                    )
+                    .size(11.0)
+                    .color(ui.visuals().weak_text_color()),
+                );
                 let path_label = self.signing.pfx_path.as_ref().map_or_else(
                     || "No PKCS#12 container chosen".to_owned(),
                     |path| path.display().to_string(),
                 );
                 ui.label(path_label);
-                if ui.button("Choose PFX...").clicked() {
+                if ui
+                    .button("Choose PFX...")
+                    .on_hover_text(
+                        "Open a PKCS#12 file (.pfx or .p12) from your certificate issuer or IT",
+                    )
+                    .clicked()
+                {
                     choose = true;
                 }
                 ui.add(
@@ -824,6 +850,10 @@ impl PdfxiApp {
                         .password(true)
                         .hint_text("Container password")
                         .desired_width(260.0),
+                )
+                .on_hover_text(
+                    "Unlocks the PKCS#12 container. It is cleared after the identity \
+                     loads and is never saved.",
                 );
                 match &self.signing.subject {
                     Some(subject) => {
@@ -847,6 +877,9 @@ impl PdfxiApp {
                 if let Some(error) = &self.signing.identity_error {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
+                if ui.button("Certificate identity help").clicked() {
+                    help_identity = true;
+                }
                 if let Some(progress) = &self.signing.progress {
                     ui.label(progress);
                 }
@@ -854,7 +887,8 @@ impl PdfxiApp {
                 ui.separator();
                 ui.label("Signature options");
                 ui.horizontal(|ui| {
-                    ui.label("Reason");
+                    ui.label("Reason")
+                        .on_hover_text("Why you signed. Optional.");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.signing.reason)
                             .hint_text("Optional reason")
@@ -862,7 +896,8 @@ impl PdfxiApp {
                     );
                 });
                 ui.horizontal(|ui| {
-                    ui.label("Location");
+                    ui.label("Location")
+                        .on_hover_text("Where you signed. Optional.");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.signing.location)
                             .hint_text("Optional location")
@@ -880,7 +915,8 @@ impl PdfxiApp {
                     }
                     ui.label(format!("of {page_count}"));
                 });
-                ui.label("Appearance");
+                ui.label("Appearance")
+                    .on_hover_text("Text drawn on the page where the signature is placed.");
                 ui.add(
                     egui::TextEdit::multiline(&mut self.signing.appearance)
                         .hint_text("Text drawn on the page")
@@ -898,23 +934,27 @@ impl PdfxiApp {
                     {
                         sign = true;
                     }
-                    if ui.button("Close").clicked() {
-                        close = true;
-                    }
                 });
 
                 ui.separator();
                 ui.heading("Request signature");
+                ui.label("Recipient email").on_hover_text(
+                    "The address that receives the request. PDFXI opens your own mail client.",
+                );
                 ui.add(
                     egui::TextEdit::singleline(&mut self.signing.request_recipient)
                         .hint_text("Recipient email")
                         .desired_width(300.0),
                 );
+                ui.label("Subject")
+                    .on_hover_text("Email subject. Optional; blank uses the default subject.");
                 ui.add(
                     egui::TextEdit::singleline(&mut self.signing.request_subject)
                         .hint_text("Subject (optional)")
                         .desired_width(300.0),
                 );
+                ui.label("Message")
+                    .on_hover_text("Email body. Optional; blank uses the default message.");
                 ui.add(
                     egui::TextEdit::multiline(&mut self.signing.request_message)
                         .hint_text("Message (optional)")
@@ -932,6 +972,9 @@ impl PdfxiApp {
                 }
                 if let Some(error) = &self.signing.tracker_error {
                     ui.colored_label(ui.visuals().error_fg_color, error);
+                }
+                if ui.button("Signature request help").clicked() {
+                    help_request = true;
                 }
 
                 ui.separator();
@@ -960,7 +1003,21 @@ impl PdfxiApp {
                 }
 
                 self.signature_verification_ui(ui);
+
+                ui.separator();
+                ui.horizontal(|ui| {
+                    if ui
+                        .button("Close")
+                        .on_hover_text("Close this card; the loaded identity is kept")
+                        .clicked()
+                    {
+                        close = true;
+                    }
+                });
             });
+        if !visible {
+            close = true;
+        }
         if choose {
             self.choose_signing_identity();
         }
@@ -972,6 +1029,12 @@ impl PdfxiApp {
         }
         if request {
             self.send_signature_request();
+        }
+        if help_identity {
+            self.open_help_topic(HelpTopic::RequestSignature);
+        }
+        if help_request {
+            self.open_help_topic(HelpTopic::RequestSignature);
         }
         if close {
             self.close_sign_dialog();
@@ -1172,7 +1235,58 @@ fn now_unix() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::{NodeT, Queryable};
     use pdfxi_document::DocumentSession;
+
+    /// A harness showing the Sign card for an open, unsaved tab.
+    fn sign_card_harness() -> Harness<'static, PdfxiApp> {
+        sign_card_harness_with(|_| {})
+    }
+
+    /// The same harness with the card's state prepared before the first frame.
+    fn sign_card_harness_with(configure: impl FnOnce(&mut PdfxiApp)) -> Harness<'static, PdfxiApp> {
+        let mut app = PdfxiApp::new();
+        app.state.open_tab("signing-card.pdf");
+        app.signing.open = true;
+        configure(&mut app);
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1100.0, 1050.0))
+            .build_state(|ctx, app| app.signing_dialog_ui(ctx), app);
+        harness.run();
+        harness
+    }
+
+    #[test]
+    fn sign_card_help_controls_open_the_request_signature_topic() {
+        let mut harness = sign_card_harness();
+        harness.get_by_label("Certificate identity help").click();
+        harness.run();
+        assert!(harness.state().help_open());
+        assert_eq!(
+            harness.state().help_topic(),
+            Some(HelpTopic::RequestSignature),
+            "the identity help reaches the certificate/PKCS#12 topic"
+        );
+        assert!(
+            harness.state().signing.open,
+            "opening Help must leave the Sign card open"
+        );
+
+        harness.state_mut().dispatch(AppCommand::CloseHelp, None);
+        harness.run();
+        assert!(!harness.state().help_open());
+        assert_eq!(harness.state().help_topic(), None);
+
+        harness.get_by_label("Signature request help").click();
+        harness.run();
+        assert!(harness.state().help_open());
+        assert_eq!(
+            harness.state().help_topic(),
+            Some(HelpTopic::RequestSignature),
+            "the request help reaches the request topic"
+        );
+    }
 
     #[test]
     fn signature_overlay_geometry_sits_inside_the_page() {
@@ -1296,6 +1410,124 @@ mod tests {
 
         app.close_sign_dialog();
         assert!(!app.sign_dialog_open());
+    }
+
+    /// BUG-013: the request fields carried only placeholder hints and the card
+    /// never said what a PKCS#12 container is.
+    #[test]
+    fn sign_card_labels_request_fields_and_explains_pkcs12() {
+        let harness = sign_card_harness_with(|app| {
+            app.signing.request_recipient = "ada@example.com".to_owned();
+            app.signing.request_subject = "Please sign".to_owned();
+            app.signing.request_message = "Thanks".to_owned();
+        });
+
+        harness.get_by_label("Certificate signature");
+        // Each request field carries a visible label directly above its editor,
+        // so the placeholder is a hint rather than the only name.
+        for (label, value) in [
+            ("Recipient email", "ada@example.com"),
+            ("Subject", "Please sign"),
+            ("Message", "Thanks"),
+        ] {
+            let label_rect = harness
+                .get_by_role_and_label(egui::accesskit::Role::Label, label)
+                .rect();
+            let field_rect = harness
+                .query_all_by_value(value)
+                .find(|node| {
+                    matches!(
+                        node.accesskit_node().role(),
+                        egui::accesskit::Role::TextInput
+                            | egui::accesskit::Role::MultilineTextInput
+                    )
+                })
+                .unwrap_or_else(|| panic!("{label} has no text field showing {value:?}"))
+                .rect();
+            assert!(
+                label_rect.bottom() <= field_rect.top() + 1.0,
+                "{label} must sit above its field: label={label_rect:?} field={field_rect:?}"
+            );
+        }
+        harness.get_by_label_contains("PKCS#12 (.pfx/.p12) holds your certificate and private key");
+        harness.get_by_label_contains("The container password unlocks that container");
+    }
+
+    /// BUG-013: the only Close button sat in the same row as Sign, halfway down
+    /// the card. It now sits at the bottom, under the tracked requests, and the
+    /// window also carries the conventional title-bar ✕.
+    #[test]
+    fn sign_card_keeps_close_out_of_the_sign_row() {
+        let harness = sign_card_harness();
+
+        let sign = harness
+            .get_by_role_and_label(egui::accesskit::Role::Button, "Sign")
+            .rect();
+        let close = harness
+            .get_by_role_and_label(egui::accesskit::Role::Button, "Close")
+            .rect();
+        let tracked = harness.get_by_label("Tracked requests").rect();
+        assert!(
+            (close.center().y - sign.center().y).abs() > 1.0,
+            "Close must not share the Sign row: close={close:?} sign={sign:?}"
+        );
+        assert!(
+            close.top() > tracked.bottom(),
+            "Close must sit below the tracked-requests area: \
+             close={close:?} tracked={tracked:?}"
+        );
+        // The title-bar close affordance exists and is distinct from Close.
+        let title_close = harness
+            .get_by_role_and_label(egui::accesskit::Role::Button, "Close window")
+            .rect();
+        assert!(
+            title_close.top() < sign.top(),
+            "the title-bar ✕ must sit above the card content: {title_close:?}"
+        );
+    }
+
+    /// The title-bar ✕ and the bottom Close both go through the deferred close
+    /// path, so neither leaves the card open or the app in a half-closed state.
+    #[test]
+    fn sign_card_title_bar_and_bottom_close_both_close_the_card() {
+        let mut bottom = sign_card_harness();
+        bottom
+            .get_by_role_and_label(egui::accesskit::Role::Button, "Close")
+            .click();
+        bottom.run();
+        assert!(!bottom.state().sign_dialog_open());
+        assert!(bottom.state().signing.progress.is_none());
+
+        let mut title_bar = sign_card_harness();
+        title_bar
+            .get_by_role_and_label(egui::accesskit::Role::Button, "Close window")
+            .click();
+        title_bar.run();
+        assert!(!title_bar.state().sign_dialog_open());
+        assert!(title_bar.state().signing.progress.is_none());
+    }
+
+    /// The explanations the review asked for are reachable from the dialog
+    /// without a separate help window.
+    #[test]
+    fn sign_card_explains_the_identity_and_request_fields_on_hover() {
+        let mut harness = sign_card_harness();
+
+        harness.get_by_label("Identity").hover();
+        harness.run();
+        harness.get_by_label_contains("The certificate and private key that sign");
+
+        harness
+            .get_by_role_and_label(egui::accesskit::Role::Button, "Choose PFX...")
+            .hover();
+        harness.run();
+        harness.get_by_label_contains("Open a PKCS#12 file (.pfx or .p12)");
+
+        harness
+            .get_by_role_and_label(egui::accesskit::Role::Label, "Recipient email")
+            .hover();
+        harness.run();
+        harness.get_by_label_contains("The address that receives the request");
     }
 
     /// Sign a real fixture with the pinned PFX and prove the badge rule tracks

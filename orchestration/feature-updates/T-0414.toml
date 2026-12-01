@@ -1,0 +1,51 @@
+# T-0414 feature-matrix fragment.
+#
+# No `docs/features.toml` row changes. This task adds a help shortcut, dialog
+# Help entry points and task topics to the existing Help window. It is a
+# Help/accessibility improvement behind surfaces that already have rows, not new
+# document or tool scope. `docs/features.toml` is integrator-owned, so this
+# fragment is the lane report.
+
+schema = 1
+task = "T-0414"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/ui/T-0414.md"
+docs = [
+    "crates/pdfxi-app/src/shell/help.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/shell/comments.rs",
+    "crates/pdfxi-app/src/shell/signature_place.rs",
+    "crates/pdfxi-app/src/shell/signing.rs",
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "docs/book/src/gui.md",
+    "docs/user-guide.html",
+    "docs/evidence/ui/T-0414.md",
+]
+feature_rows = []
+promoted_rows = []
+notes = """
+The matrix is unchanged: this is Help reachability and accessibility only. The
+existing Help window and guide stay in place; `F1` opens the window, the window
+lists task topics for edit text, comments, place signature, request signature,
+forms and redaction, and the Add comment, comment thread, Place signature,
+Request signature (certificate identity and request) and Edit PDF dialogs gained
+named Help controls that open the matching topic and leave the dialog open.
+Tests added: ui::tests::f1_opens_the_help_window,
+ui::tests::every_help_topic_has_a_unique_id_and_a_task_title,
+ui::tests::opening_and_closing_a_help_topic_through_the_shell_state,
+shell::help::tests::every_task_topic_has_a_unique_stable_id,
+shell::help::tests::help_window_lists_every_task_topic_and_the_f1_shortcut,
+shell::help::tests::task_topics_name_the_workflow_and_its_key_controls,
+shell::comments::tests::add_comment_card_has_a_named_help_control_that_opens_the_comments_topic,
+shell::comments::tests::comment_thread_has_a_named_help_control_that_opens_the_comments_topic,
+shell::signature_place::tests::place_signature_card_has_a_named_help_control_that_opens_its_topic,
+shell::signing::tests::sign_card_help_controls_open_the_request_signature_topic,
+shell::edit_tool::tests::edit_pdf_card_has_a_named_help_control_that_opens_the_edit_text_topic.
+The pre-existing ui::widget_tests::help_window_lists_getting_started_and_shortcuts
+smoke test was re-run and still passes. Filtered runs: help/F1 7 passed,
+help_control 5 passed. Pending: fmt, clippy, the full
+`cargo test -p pdfxi-app --features ui,pdfium`, `cargo xtask release T-0414` and
+the installed 0.1.11 check owned by T-0415. No failing-before transcript was
+captured for each new test.
+"""

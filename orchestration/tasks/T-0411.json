@@ -1,0 +1,23 @@
+{
+    "id":  "T-0411",
+    "lane":  "app",
+    "title":  "Comment tool cursor, readable text, move and delete",
+    "priority":  "P1",
+    "status":  "fixed",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "crates/pdfxi-app/src/shell/comments.rs",
+                 "crates/pdfxi-app/src/shell/document_view.rs",
+                 "crates/pdfxi-app/src/ui.rs",
+                 "crates/pdfxi-edit/src/document_annotations.rs",
+                 "crates/pdfxi-edit/tests/annotations.rs",
+                 "docs/evidence/ui/T-0411.md",
+                 "orchestration/feature-updates/T-0411.toml",
+                 "crates/pdfxi-edit/src/lib.rs"
+             ],
+    "acceptance":  "Comment selection shows a crosshair and ghost insertion marker; a placed note renders readable text or a legible preview; notes can be dragged and the move persists after reopen; clicking a note selects it and Delete removes only that annotation; deterministic tests and an installed check cover short and long notes.",
+    "notes":  "BUG-011. Crosshair/ghost preview, readable comment, drag, select and targeted delete.",
+    "evidence":  "docs/evidence/ui/T-0411.md"
+}

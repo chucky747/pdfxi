@@ -7,7 +7,7 @@ use crate::raster::RasterKey;
 use crate::ui::LiveTexture;
 use crate::ui::*;
 use crate::{
-    CanvasLayout, CanvasPoint, CanvasRect, CanvasSize, FindMatch, PaneRect, Rotation, Toolset,
+    CanvasLayout, CanvasPoint, CanvasRect, CanvasSize, FindMatch, PaneRect, Rotation,
     uv_quad_for_rotation,
 };
 
@@ -272,8 +272,11 @@ impl PdfxiApp {
                 // Centre a page narrower than the viewport; wider pages keep
                 // normal left-aligned scrolling with no extra offset.
                 let pad_x = canvas_pad_x(&layout, viewport);
-                let text_tool =
-                    !self.edit.active && self.state.active_tool() == Toolset::TextSelection;
+                let text_tool = super::comments::text_tool_owns_press(
+                    self.edit.active,
+                    self.note_tool_active(),
+                    self.state.active_tool(),
+                );
                 let (
                     scroll_delta,
                     hover,
@@ -337,10 +340,27 @@ impl PdfxiApp {
                 // scrolling alone.
                 let _ = self.sync_active_page_from_canvas(&layout);
 
+                // Signature placement: while the Place signature card is armed,
+                // a canvas press places the signature at the pointer and owns
+                // the press, so no text selection or comment lands under it.
+                let card_owns_pointer = self.signature_card_owns_pointer(hover);
+                if pressed && card_owns_pointer {
+                    // The card's own window owns the gesture even before the
+                    // page is armed; the release must not reach a form widget.
+                    self.signature_place.press_held = true;
+                }
+                let signature_press_owned = pressed
+                    && self.signature_placement_armed()
+                    && self.signature_place_press(&layout, origin, pad_x, hover);
+
                 // Text drag: anchor on press, advance the head while dragging.
                 // Real page text is not wired yet, so the slice is empty.
 
-                if text_tool && let Some(pos) = hover {
+                if text_tool
+                    && !signature_press_owned
+                    && !card_owns_pointer
+                    && let Some(pos) = hover
+                {
                     let point = screen_to_canvas(pos, origin, self.scroll_x - pad_x, self.scroll_y);
                     if pressed {
                         self.selection.begin_at(point, &layout, &self.text_pages);
@@ -358,7 +378,7 @@ impl PdfxiApp {
 
                 // Edit PDF tool: hit-test, move, resize and place text. The
                 // tool owns the pointer only while it is active.
-                if self.edit.active {
+                if self.edit.active && !signature_press_owned && !card_owns_pointer {
                     self.edit_tool_pointer(
                         &layout,
                         origin,
@@ -377,7 +397,10 @@ impl PdfxiApp {
 
                 // Comment tool: one click places a note and opens its draft.
                 if !self.edit.active
+                    && !signature_press_owned
+                    && !card_owns_pointer
                     && self.note_tool_active()
+                    && !self.note_draft_open()
                     && pressed
                     && let Some(pos) = hover
                 {
@@ -390,6 +413,59 @@ impl PdfxiApp {
                         let note = super::comments::note_point(height, x, y_down);
                         self.begin_note_draft_at(page, note.x, note.y);
                     }
+                }
+
+                // Comment selection and drag: a press on a note, stamp or ink
+                // annotation selects the topmost one and anchors a drag; the
+                // release commits the net move as one undoable session edit. The
+                // armed note tool and an open thread popup own the pointer
+                // instead.
+                if !self.edit.active
+                    && !signature_press_owned
+                    && !card_owns_pointer
+                    && !self.note_tool_active()
+                    && !self.note_draft_open()
+                    && !self.comments.popup_open
+                {
+                    let pointer = hover.and_then(|pos| {
+                        let point =
+                            screen_to_canvas(pos, origin, self.scroll_x - pad_x, self.scroll_y);
+                        layout.page_point(point).map(|(page, x, y_down)| {
+                            let height = self
+                                .page_sizes
+                                .get(page)
+                                .map_or(792.0, |size| size.height_pt);
+                            (page, x, height - y_down)
+                        })
+                    });
+                    if pressed && let Some((page, x, y)) = pointer {
+                        match self.comment_hit_test(page, x, y) {
+                            Some(id) => {
+                                self.begin_comment_drag(page, &id, x, y);
+                            }
+                            None => self.clear_comment_selection(),
+                        }
+                    } else if dragging && let Some((_, x, y)) = pointer {
+                        self.update_comment_drag(x, y);
+                    }
+                    if released && self.comment_drag_active() {
+                        let (x, y) = pointer.map_or_else(
+                            || self.comment_drag_pointer().unwrap_or_default(),
+                            |(_, x, y)| (x, y),
+                        );
+                        self.finish_comment_drag(x, y);
+                    }
+                }
+
+                // Delete removes only the selected comment, independent of the
+                // Undo history, while no document edit tool or text field owns
+                // the key.
+                if delete_pressed
+                    && !self.edit.active
+                    && !self.note_tool_active()
+                    && !ui.ctx().wants_keyboard_input()
+                {
+                    self.delete_selected_comment();
                 }
 
                 // Report the page under the cursor in canvas coordinates.
@@ -487,15 +563,35 @@ impl PdfxiApp {
                 // Form field widgets from the real AcroForm, drawn at their
                 // page rectangles with the same mapping as the find and
                 // annotation overlays. Text fields take focus and typing;
-                // checkboxes toggle on click.
-                self.form_widgets_ui(ui, &layout, origin, pad_x);
+                // checkboxes toggle on click. A press the signature card owns
+                // suppresses them until release, so one click cannot also
+                // toggle a field under the pointer.
+                if !self.signature_place.press_held {
+                    self.form_widgets_ui(ui, &layout, origin, pad_x);
+                }
 
                 // E-signed chip: a label above the typed signature note, shown
                 // only while the badge predicate holds for this tab.
                 self.signature_badge_ui(ui, &layout, origin, pad_x);
 
+                // Comment overlay: ghost placement marker, readable note labels
+                // and the selection/drag outline, above the rasters and below
+                // the thread popup.
+                self.comment_overlay_ui(ui, &layout, origin, pad_x);
+
+                // Place signature ghost: the real 220x56 pt rectangle at the
+                // pointer with the armed mode's preview inside it.
+                self.signature_preview_ui(ui, &layout, origin, pad_x);
+
                 // Thread popup anchored beside the selected annotation.
                 self.annotation_popup_ui(ui, &layout, origin, pad_x);
+
+                // The signature gesture ends on a button-up frame, when form
+                // widgets become interactive again. A release the app never saw
+                // (focus loss) keeps them hidden only until the next button-up.
+                if !pressed && !dragging {
+                    self.signature_place.press_held = false;
+                }
 
                 // Persist the active tab's final scroll position so a later tab
                 // switch can restore exactly where the user left this document.

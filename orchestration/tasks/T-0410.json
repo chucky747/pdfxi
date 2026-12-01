@@ -1,0 +1,19 @@
+{
+    "id":  "T-0410",
+    "lane":  "app",
+    "title":  "Keep existing fonts and highlights when entering Edit text",
+    "priority":  "P1",
+    "status":  "fixed",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "crates/pdfxi-app/src/shell/edit_tool.rs",
+                 "crates/pdfxi-app/src/shell/document_view.rs",
+                 "crates/pdfxi-app/src/ui.rs",
+                 "docs/evidence/ui/T-0410.md"
+             ],
+    "acceptance":  "Fix is implemented with deterministic regression tests that fail without the change, rustdoc/docs updated, feature fragment added, evidence recorded, and the installed 0.1.11 build checked; no unwrap/expect/panic in non-test code.",
+    "notes":  "BUG-010. Entering Edit text must not change fonts or drop highlight annotations.",
+    "evidence":  "docs/evidence/ui/T-0410.md"
+}

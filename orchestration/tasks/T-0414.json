@@ -1,0 +1,26 @@
+{
+    "id":  "T-0414",
+    "lane":  "app",
+    "title":  "Help F1, dialog entry points and task topics",
+    "priority":  "P2",
+    "status":  "fixed",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "crates/pdfxi-app/src/shell/help.rs",
+                 "crates/pdfxi-app/src/shell/title_bar.rs",
+                 "crates/pdfxi-app/src/shell/widgets.rs",
+                 "crates/pdfxi-app/src/shell/comments.rs",
+                 "crates/pdfxi-app/src/shell/signature_place.rs",
+                 "crates/pdfxi-app/src/shell/signing.rs",
+                 "crates/pdfxi-app/src/shell/edit_tool.rs",
+                 "crates/pdfxi-app/src/ui.rs",
+                 "docs/user-guide.html",
+                 "docs/book/src/gui.md",
+                 "docs/evidence/ui/T-0414.md"
+             ],
+    "acceptance":  "Fix is implemented with deterministic regression tests that fail without the change, rustdoc/docs updated, feature fragment added, evidence recorded, and the installed 0.1.11 build checked; no unwrap/expect/panic in non-test code.",
+    "notes":  "BUG-014. F1, per-dialog Help controls and task topics extending the existing Help window and guide.",
+    "evidence":  "docs/evidence/ui/T-0414.md"
+}

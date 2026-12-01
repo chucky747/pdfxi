@@ -1,0 +1,59 @@
+# T-0411 feature-matrix fragment.
+#
+# No `docs/features.toml` row changes. This task fixes BUG-011 inside the
+# already verified REVIEW-001 note/markup row: the Comment tool now has a
+# crosshair and ghost placement marker, notes show a readable label on the
+# canvas, and a note, stamp or ink annotation can be selected, dragged and
+# deleted from the page. No new annotation kind or host is introduced.
+# `docs/features.toml` is integrator-owned, so this fragment is the lane report.
+
+schema = 1
+task = "T-0411"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/ui/T-0411.md"
+docs = [
+    "crates/pdfxi-edit/src/document_annotations.rs",
+    "crates/pdfxi-edit/src/lib.rs",
+    "crates/pdfxi-edit/tests/annotations.rs",
+    "crates/pdfxi-app/src/shell/comments.rs",
+    "crates/pdfxi-app/src/shell/document_view.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "docs/evidence/ui/T-0411.md",
+]
+acceptance_items = ["BUG-011"]
+feature_rows = []
+promoted_rows = []
+notes = """
+Adds `pdfxi_edit::move_annotation(document, page, id, dx, dy)`, which stages a
+single translated annotation dictionary: `/Rect`, `/QuadPoints`, every
+`/InkList` point, `/Vertices`, `/L` and a callout `/CL`, with `/M` refreshed.
+The appearance stream and `/RD` are left unchanged because both are relative to
+`/Rect`. Non-finite deltas and malformed geometry arrays are typed errors.
+
+The app gains `comment_overlay_ui`: a crosshair plus a 24 pt ghost marker while
+the note tool is armed, a rounded snippet label with a full-text tooltip beside
+every note icon, an accent selection outline, and a translated outline/label
+during a drag. The text tool is gated while the note tool is armed, so one press
+cannot both select text and place a note. `comment_hit_test`, `begin_comment_drag`,
+`finish_comment_drag` and `comment_drag_active` expose canvas selection and drag;
+the release commits one undoable session edit through `PdfxiApp::move_annotation`.
+Delete removes only the selected annotation (and its replies) through the
+existing `delete_annotation` path. Escape and a tool switch clear the note tool,
+drag, selection and popup.
+
+Tests added: seven `crates/pdfxi-edit/tests/annotations.rs` move cases (rect,
+quads, ink, line, polygon, `/RD`, non-finite and unknown id, save/reopen), and
+the app tests `overlay_labels_stay_short_for_short_and_long_notes`,
+`crosshair_is_shown_only_over_a_page_with_the_note_tool`,
+`an_armed_note_tool_takes_the_press_from_text_selection`,
+`drag_delta_is_clamped_inside_the_page`,
+`hit_test_selects_the_topmost_note_at_its_rect`,
+`dragging_a_note_persists_the_new_position_after_reopen`,
+`delete_removes_only_the_selected_note` and
+`escape_and_a_tool_switch_disarm_the_comment_tool`.
+
+Residual: only notes, stamps and ink are canvas-selectable; free text, shapes,
+clouds and image-only signatures still use the panel, and BUG-012 covers
+signature placement. The installed-build check is pending the 0.1.11 release.
+"""

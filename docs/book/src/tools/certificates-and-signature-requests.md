@@ -7,17 +7,28 @@ same operation ([T-0245](../../../evidence/ui/T-0245.md)).
 
 ## Certificate signing
 
-Open **Tools - Sign** with a document open. The card requires an active, writable
-tab; encrypted documents are refused because the session cannot re-encrypt.
+Open the **Sign** card from **Tools → Request signature** or from the
+**Request signature** button in the command bar; both open the same card and
+need a document open. The card requires an active, writable tab; encrypted
+documents are refused because the session cannot re-encrypt.
 
 1. **Identity** - choose a PKCS#12 bundle (`.pfx` or `.p12`), enter its password,
-   and press **Load identity**. The key must be RSA with at least 2048 bits. The
-   password is cleared after a successful import and is never written to settings
-   or logs; the private key stays in memory.
-2. **Options** - reason, location, page, and appearance text. Blank reason and
-   location fall back to `Digitally signed` and `PDFXI`.
+   and press **Load identity**. PKCS#12 holds your certificate and private key;
+   PFX is the common Windows name for that container, and the container password
+   unlocks it. Use the file from your certificate issuer or IT. The key must be
+   RSA with at least 2048 bits. The password is cleared after a successful
+   import and is never written to settings or logs; the private key stays in
+   memory.
+2. **Options** - **Reason**, **Location**, page, and **Appearance** text. Blank
+   reason and location fall back to `Digitally signed` and `PDFXI`.
 3. **Sign** - appends the visible `/Text` note, then the CMS/PKCS#7 signature as
    two incremental revisions. The note is inside the signed byte range.
+
+**Identity**, **Choose PFX...**, **Container password**, **Reason**,
+**Location**, **Appearance** and the request fields each explain themselves on
+hover, so the card does not depend on a separate help window. The card closes
+with the title-bar ✕ or the **Close** button at the bottom; both keep the loaded
+identity for the next visit.
 
 The **E-signed** chip appears only when `Valid && bytes_match &&
 covers_entire_file && !appended`. That is an integrity-and-coverage claim, not an
@@ -33,7 +44,8 @@ result until the bytes are checked again, and the readout is scoped to its tab.
 
 ## Requesting a signature
 
-The lower half of the card composes a **mailto:** request:
+The lower half of the card composes a **mailto:** request. Each field carries a
+visible label above its editor:
 
 - **Recipient email**, optional **Subject** and **Message**; blank values get a
   default subject and body.

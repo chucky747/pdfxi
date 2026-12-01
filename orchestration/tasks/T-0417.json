@@ -1,0 +1,17 @@
+{
+  "id": "T-0417",
+  "lane": "integrator",
+  "title": "Document the BUG-010 auto-OCR gate and the Request signature rename",
+  "priority": "P2",
+  "status": "fixed",
+  "depends_on": ["T-0410", "T-0413"],
+  "owns": [
+    "docs/book/src/tools/edit-pdf.md",
+    "docs/ASSUMPTIONS.md",
+    "docs/book/src/security.md",
+    "orchestration/tasks/T-0417.json"
+  ],
+  "acceptance": "edit-pdf.md and ASSUMPTIONS describe the non-destructive automatic-OCR gate and the explicit Make page editable path; security.md uses Request signature instead of Tools - Sign; no other files change.",
+  "notes": "T-0410 and T-0413 could not edit these docs paths under their lane allowlists; docs-only follow-up.",
+  "evidence": "docs/evidence/ui/T-0410.md"
+}

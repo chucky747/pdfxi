@@ -1,0 +1,22 @@
+{
+    "id":  "T-0413",
+    "lane":  "app",
+    "title":  "Request signature naming, dialog Close and field explanations",
+    "priority":  "P2",
+    "status":  "fixed",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "crates/pdfxi-app/src/shell/capabilities.rs",
+                 "crates/pdfxi-app/src/shell/command_bar.rs",
+                 "crates/pdfxi-app/src/shell/signing.rs",
+                 "docs/book/src/tools/certificates-and-signature-requests.md",
+                 "docs/evidence/ui/T-0413.md",
+                 "crates/pdfxi-app/src/ui/widget_tests.rs",
+                 "crates/pdfxi-app/tests/ui_controls.rs"
+             ],
+    "acceptance":  "Fix is implemented with deterministic regression tests that fail without the change, rustdoc/docs updated, feature fragment added, evidence recorded, and the installed 0.1.11 build checked; no unwrap/expect/panic in non-test code.",
+    "notes":  "BUG-013. Rename the top-bar action, conventional Close, named fields and help for PKCS#12/PFX.",
+    "evidence":  "docs/evidence/ui/T-0413.md"
+}

@@ -1,0 +1,21 @@
+{
+    "id":  "T-0412",
+    "lane":  "app",
+    "title":  "Place signature insertion preview and post-placement move",
+    "priority":  "P2",
+    "status":  "fixed",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "crates/pdfxi-app/src/shell/signature_place.rs",
+                 "crates/pdfxi-app/src/shell/document_view.rs",
+                 "crates/pdfxi-app/src/shell/comments.rs",
+                 "crates/pdfxi-app/src/ui.rs",
+                 "docs/evidence/ui/T-0412.md",
+                 "orchestration/feature-updates/T-0412.toml"
+             ],
+    "acceptance":  "A signature stamp preview follows the pointer over the page, the click places it at the pointer (the dialog button still works for keyboard users), and the placed stamp/ink can be selected and dragged with the move persisting after reopen; deterministic tests and an installed check cover typed and drawn signatures.",
+    "notes":  "BUG-012. Stamp preview follows the pointer and the placed signature can be dragged.",
+    "evidence":  "docs/evidence/ui/T-0412.md"
+}

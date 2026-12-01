@@ -99,6 +99,24 @@ with per-span boxes. Options, match navigation, and the result cap are in
   visible overlay block, the green `✓ E-signed` chip, and what its readout
   proves.
 
+## Help and task topics
+
+The title-bar **Help** control and <kbd>F1</kbd> open the same **PDFXI help**
+window, and <kbd>F1</kbd> is listed with the other shortcuts in it.
+<kbd>Ctrl</kbd>+<kbd>F1</kbd> and <kbd>Shift</kbd>+<kbd>F1</kbd> are not the
+help path.
+
+The window carries task topics for editing text, commenting on a page, placing a
+signature, requesting a signature, filling a form, and redaction. Each topic is a
+short workflow that names the controls it uses, and **Open user guide** opens the
+[user guide](../../user-guide.html).
+
+The **Add comment** card, the comment thread, the **Place signature** card, both
+**Request signature** sections (certificate identity and the request itself),
+and the **Edit PDF** card each have a named Help control. It opens the matching
+topic with its heading expanded and highlighted, and leaves the dialog open so
+the pending comment, signature or edit is not lost.
+
 ## Assistant
 
 The AI Assistant is live and connects only to the OpenCode service on this

@@ -1,0 +1,31 @@
+{
+    "id":  "T-0415",
+    "lane":  "integrator",
+    "title":  "Release 0.1.11 with the five fixes and installed verification",
+    "priority":  "P0",
+    "status":  "queued",
+    "depends_on":  [
+                       "T-0410",
+                       "T-0411",
+                       "T-0412",
+                       "T-0413",
+                       "T-0414"
+                   ],
+    "owns":  [
+                 "Cargo.toml",
+                 "Cargo.lock",
+                 "docs/evidence/release/T-0415.md",
+                 "docs/evidence/release/T-0415/",
+                 "docs/bugs/TRACKER.md",
+                 "orchestration/BOARD.md",
+                 "docs/features.toml",
+                 "orchestration/feature-updates/T-0410.toml",
+                 "orchestration/feature-updates/T-0411.toml",
+                 "orchestration/feature-updates/T-0412.toml",
+                 "orchestration/feature-updates/T-0413.toml",
+                 "orchestration/feature-updates/T-0414.toml"
+             ],
+    "acceptance":  "0.1.11 builds and is signed, packaged and installed with a desktop shortcut to the new binary; the five fixes are exercised on the installed build with captures; cargo xtask ci and the clean goal-verify pass; tracker entries move to verified with evidence.",
+    "notes":  "Version bump, release build, sign, package, install, desktop shortcut, installed checks, tracker close-out.",
+    "evidence":  "docs/evidence/release/T-0415.md"
+}

@@ -52,7 +52,17 @@ cross-cutting.
     bounded worker, requests repaints while the job is live so the result is
     applied on arrival, and on window close cancels and waits synchronously for
     up to 2 s so the sidecar is killed before process exit; a worker still live
-    at that bound is the documented exception.
+    at that bound is the documented exception. "Image-only" is a hard gate:
+    automatic editable OCR runs only when the run model has no text block, the
+    PDFium text layer extracts no non-whitespace text, and the page content has
+    no text-showing, path-painting or shading operator. Editable OCR replaces
+    the page `/Contents`, so anything else (text in a Form XObject, unloadable
+    fonts, vector highlights) is refused with the status "This page has content
+    that OCR would replace. Use Make page editable to continue."; the explicit
+    Recognize text / Make page editable controls remain the only destructive
+    path. A page whose content is a Form XObject is refused even when the form
+    only paints an image and needs one explicit Make page editable click
+    (`docs/evidence/ui/T-0410.md`).
 15. **Text-first selection scope.** Text-first/nearest-line hit testing is
     scoped to the Edit text action; ordinary clicks keep topmost-object order so
     the whole-page image stays selectable for move, resize and delete.

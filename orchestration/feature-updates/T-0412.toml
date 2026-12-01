@@ -1,0 +1,80 @@
+# T-0412 feature-matrix fragment.
+#
+# No `docs/features.toml` row changes. This task fixes BUG-012 inside the
+# already verified Fill & Sign signature-placement surface: the card now arms
+# the page, a ghost follows the pointer, a click places the signature where the
+# pointer is, and the placed typed stamp or drawn ink can be selected and dragged
+# through the T-0411 annotation layer. No new annotation kind or host is added.
+# `docs/features.toml` is integrator-owned, so this fragment is the lane report.
+
+schema = 1
+task = "T-0412"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/ui/T-0412.md"
+docs = [
+    "crates/pdfxi-app/src/shell/signature_place.rs",
+    "crates/pdfxi-app/src/shell/document_view.rs",
+    "crates/pdfxi-app/src/shell/comments.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "docs/evidence/ui/T-0412.md",
+]
+acceptance_items = ["BUG-012"]
+feature_rows = []
+promoted_rows = []
+notes = """
+`SignaturePlaceState` gains `armed` and `window_rect`. Choosing Type, Draw or
+Image in the card arms the page; opening the card, closing it, a successful
+placement and `select_tool` clear it; opening the card also disarms the comment
+tool so only one ghost is armed. `pub fn signature_preview_rect(media,
+pointer, size)` centres the 220x56 pt signature on the pointer and clamps it
+inside the page media box; the ghost and the click placement both use it, while
+the card's fixed bottom-right default is computed independently so the keyboard
+path stays fixed. `pub fn signature_placement_owns_press(armed,
+inside_window)` states when a canvas press belongs to placement.
+
+`document_view` calls `signature_place_press` on a primary press while armed and
+skips text selection, Edit PDF, comment placement and comment drag when the
+press was consumed. `signature_card_owns_pointer` suppresses every canvas
+pointer branch while the pointer is over the open card (armed or not), and
+`press_held` suppresses form widgets until the release, so one click produces
+one action including an AcroForm widget under the pointer. The overlay sets
+`CursorIcon::Crosshair` over a page (outside the card window) and draws a
+translucent ghost clipped to the page: the typed name (`Signature` placeholder),
+the normalized draw polyline mapped per point through the page transform
+(rotation-aware), or a framed image placeholder with no per-frame file read.
+Escape (`clear_selection`) also disarms the card.
+
+`placement_target` is split into `placement_document`, `placement_target_at(page,
+rect)` and the unchanged fixed-corner `placement_target`; the new
+`place_typed_signature_at`, `place_drawn_signature_at` and
+`place_image_signature_at` reuse the existing bodies. The card buttons still
+place at the fixed bottom-right rectangle, so keyboard use and the existing tests
+are unchanged. Drawn pad rows are now flipped into PDF user space
+(`rect.y1() - ny * height`), fixing a mirrored stroke.
+
+Post-placement move reuses T-0411: `comment_hit_test` already covers
+`AnnotationKind::Stamp` and `AnnotationKind::Pencil`, so no library or hit-test
+change was needed; the tests prove hit test, drag and save/reopen.
+
+Tests added: `signature_preview_rect_clamps_at_all_four_edges`,
+`signature_preview_rect_respects_a_media_box_that_starts_away_from_zero`,
+`a_press_inside_the_card_window_does_not_place`,
+`opening_closing_and_switching_tools_disarm_the_page`,
+`the_card_window_owns_pointer_gestures_over_it`,
+`a_canvas_press_places_at_the_pointer_and_a_card_press_does_not`,
+`typed_and_drawn_click_placement_uses_the_pointer_rect_not_the_default`,
+`drawn_pad_rows_map_to_the_same_pdf_rows`,
+`typed_click_placement_can_be_hit_tested_dragged_and_reopened` and
+`drawn_click_placement_can_be_hit_tested_dragged_and_reopened`. The three
+signature persistence tests, the Place-signature widget test and the no-dead-
+controls row still pass.
+
+Residual: image signatures are page content (an image XObject), so the annotation
+layer cannot drag them; moving an image signature is not claimed and needs the
+Edit PDF object model. The ghost's screen mapping follows the existing
+`page_sizes` convention, so a media box with a non-zero origin would offset the
+ghost. The installed-build screenshot and the 0.1.11 install check are still
+owed; the BUG-012 tracker row needs the integrator. No mdBook page documents
+`Place signature` (the docs gap is recorded in the evidence file).
+"""

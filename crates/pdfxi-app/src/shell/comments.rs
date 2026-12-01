@@ -6,9 +6,9 @@
 //! document, and it keeps the shell free of annotation semantics.
 
 use pdfxi_edit::{
-    AnnotationState, AnnotationSubtype, AnnotationView, Point, Rect, add_highlight, add_squiggly,
-    add_strikeout, add_text_note, add_underline, delete_annotation, list_annotations, reply_to,
-    set_state, update_contents,
+    AnnotationKind, AnnotationState, AnnotationSubtype, AnnotationView, NOTE_ICON_SIZE, Point,
+    Rect, add_highlight, add_squiggly, add_strikeout, add_text_note, add_underline,
+    delete_annotation, list_annotations, move_annotation, reply_to, set_state, update_contents,
 };
 use pdfxi_security::Permission;
 
@@ -16,7 +16,7 @@ use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
 
 use crate::canvas::{CanvasLayout, CanvasRect};
 use crate::design::{Icon, Palette, icon};
-use crate::ui::{AppCommand, PdfxiApp};
+use crate::ui::{AppCommand, HelpTopic, PdfxiApp, screen_to_canvas};
 
 /// One annotation in the open document, with its zero-based page.
 #[derive(Clone, Debug, PartialEq)]
@@ -92,6 +92,27 @@ pub(crate) struct NoteDraft {
     pub text: String,
 }
 
+/// A note, stamp or ink annotation being dragged on the page.
+///
+/// The anchor and the current pointer are both PDF user-space points
+/// (bottom-left origin), so the committed delta is independent of zoom, scroll
+/// and page rotation.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct CommentDrag {
+    /// Page that owns the annotation.
+    pub page: usize,
+    /// Annotation `/NM` identifier.
+    pub id: String,
+    /// Pointer position at the press, in PDF user space.
+    pub origin_x: f32,
+    /// Pointer position at the press, in PDF user space.
+    pub origin_y: f32,
+    /// Latest pointer position, in PDF user space.
+    pub current_x: f32,
+    /// Latest pointer position, in PDF user space.
+    pub current_y: f32,
+}
+
 /// Comments state owned by the shell.
 #[derive(Default)]
 pub(crate) struct CommentsUiState {
@@ -103,6 +124,7 @@ pub(crate) struct CommentsUiState {
     pub(crate) edit_text: String,
     pub(crate) note_draft: Option<NoteDraft>,
     pub(crate) note_tool: bool,
+    pub(crate) drag: Option<CommentDrag>,
     pub(crate) hint: Option<String>,
     pub(crate) error: Option<String>,
     next_id: u64,
@@ -119,6 +141,7 @@ impl CommentsUiState {
         self.edit_text.clear();
         self.note_draft = None;
         self.note_tool = false;
+        self.drag = None;
     }
 }
 
@@ -152,6 +175,91 @@ fn snippet(text: &str) -> String {
     let mut trimmed: String = flat.chars().take(41).collect();
     trimmed.push('…');
     trimmed
+}
+
+/// Slack, in PDF points, added around an annotation rectangle for hit tests.
+///
+/// A note icon is 24 points square, but a thin ink stroke can have a rectangle
+/// only a point or two high; the slack keeps such annotations clickable.
+const COMMENT_HIT_SLOP: f32 = 2.0;
+
+/// The label drawn beside a note icon on the canvas.
+///
+/// The full text is always available through the hover tooltip; this is the
+/// short, single-line preview. An annotation with no `/Contents` still gets a
+/// legible label instead of an empty box.
+fn comment_label(contents: &str) -> String {
+    let preview = snippet(contents);
+    if preview.is_empty() {
+        "(no text)".to_owned()
+    } else {
+        preview
+    }
+}
+
+/// Whether an entry is a sticky-note comment (a `/Text` annotation).
+fn is_note_entry(entry: &AnnotationEntry) -> bool {
+    entry.view.subtype == AnnotationSubtype::Text
+}
+
+/// Whether a comment annotation can be selected and dragged on the canvas.
+///
+/// Notes, stamps and ink are the kinds the canvas draws a marker for. Text
+/// markup (highlights and friends) is selected through the panel instead, so a
+/// page click does not accidentally grab a paragraph of quads.
+fn is_draggable_entry(entry: &AnnotationEntry) -> bool {
+    matches!(
+        entry.view.kind,
+        Some(AnnotationKind::Note | AnnotationKind::Stamp | AnnotationKind::Pencil)
+    )
+}
+
+/// The cursor to show for the comment tool.
+///
+/// The crosshair is set only while the note tool is armed and the pointer is
+/// over a page, which is exactly when the ghost marker is drawn. Because egui
+/// resets the cursor every frame, an unarmed tool cannot leave a stuck
+/// crosshair behind.
+#[must_use]
+pub fn comment_cursor(note_tool_active: bool, over_page: bool) -> Option<egui::CursorIcon> {
+    (note_tool_active && over_page).then_some(egui::CursorIcon::Crosshair)
+}
+
+/// Whether a canvas press belongs to the text-selection tool.
+///
+/// An armed comment tool owns the press: the same primary press must not also
+/// start a text selection under the note that is about to be placed.
+#[must_use]
+pub fn text_tool_owns_press(
+    edit_active: bool,
+    note_tool_active: bool,
+    tool: crate::Toolset,
+) -> bool {
+    !edit_active && !note_tool_active && tool == crate::Toolset::TextSelection
+}
+
+/// Clamp a drag delta so the annotation stays inside the page.
+///
+/// An annotation wider or taller than the page cannot stay fully inside; its
+/// delta is then zero rather than an inverted clamp range.
+fn clamp_comment_delta(
+    rect: Rect,
+    page_width: f32,
+    page_height: f32,
+    dx: f32,
+    dy: f32,
+) -> (f32, f32) {
+    let clamp = |delta: f32, low: f32, high: f32| {
+        if high >= low && delta.is_finite() {
+            delta.clamp(low, high)
+        } else {
+            0.0
+        }
+    };
+    (
+        clamp(dx, -rect.x0(), page_width - rect.x1()),
+        clamp(dy, -rect.y0(), page_height - rect.y1()),
+    )
 }
 
 /// A parsed `/M` value: zoned when the PDF carries an offset, wall time when it
@@ -363,6 +471,7 @@ impl PdfxiApp {
             return;
         }
         self.comments.note_tool = true;
+        self.comments.drag = None;
         self.comments.hint = Some("Click a page to place a comment.".to_owned());
         self.status = "Comment: click a page to place a note".to_owned();
     }
@@ -580,6 +689,178 @@ impl PdfxiApp {
             }
             Err(error) => self.comments.error = Some(error),
         }
+    }
+
+    /// The topmost note, stamp or ink annotation at a PDF point on `page`.
+    ///
+    /// `x` and `y` are PDF user-space points (bottom-left origin). Annotations
+    /// are tested from the end of the page's `/Annots` array, which is the paint
+    /// order, so the annotation drawn on top wins. A small slack makes thin ink
+    /// strokes clickable.
+    #[must_use]
+    pub fn comment_hit_test(&self, page: usize, x: f32, y: f32) -> Option<String> {
+        if !x.is_finite() || !y.is_finite() {
+            return None;
+        }
+        self.comments
+            .entries
+            .iter()
+            .rev()
+            .filter(|entry| entry.page == page && is_draggable_entry(entry))
+            .find(|entry| {
+                let rect = entry.view.rect;
+                x >= rect.x0() - COMMENT_HIT_SLOP
+                    && x <= rect.x1() + COMMENT_HIT_SLOP
+                    && y >= rect.y0() - COMMENT_HIT_SLOP
+                    && y <= rect.y1() + COMMENT_HIT_SLOP
+            })
+            .map(|entry| entry.view.id.clone())
+    }
+
+    /// Select an annotation and anchor a drag at a PDF point.
+    ///
+    /// Returns `false` when the identifier is not on the page, so a canvas press
+    /// on empty space is distinguishable from a press on a marker.
+    pub fn begin_comment_drag(&mut self, page: usize, id: &str, x: f32, y: f32) -> bool {
+        if !x.is_finite() || !y.is_finite() {
+            return false;
+        }
+        if !self
+            .comments
+            .entries
+            .iter()
+            .any(|entry| entry.page == page && entry.view.id == id && is_draggable_entry(entry))
+        {
+            return false;
+        }
+        self.comments.selected = Some((page, id.to_owned()));
+        self.comments.popup_open = false;
+        self.comments.drag = Some(CommentDrag {
+            page,
+            id: id.to_owned(),
+            origin_x: x,
+            origin_y: y,
+            current_x: x,
+            current_y: y,
+        });
+        true
+    }
+
+    /// Advance the in-flight drag to a PDF point.
+    pub(crate) fn update_comment_drag(&mut self, x: f32, y: f32) {
+        if let Some(drag) = self.comments.drag.as_mut()
+            && x.is_finite()
+            && y.is_finite()
+        {
+            drag.current_x = x;
+            drag.current_y = y;
+        }
+    }
+
+    /// Whether a comment drag is in flight.
+    #[must_use]
+    pub fn comment_drag_active(&self) -> bool {
+        self.comments.drag.is_some()
+    }
+
+    /// The latest pointer position of an in-flight drag, in PDF user space.
+    pub(crate) fn comment_drag_pointer(&self) -> Option<(f32, f32)> {
+        self.comments
+            .drag
+            .as_ref()
+            .map(|drag| (drag.current_x, drag.current_y))
+    }
+
+    /// Finish a drag at a PDF point, committing one undoable session edit.
+    ///
+    /// The net delta is clamped to the page, then applied through
+    /// `PdfxiApp::move_annotation`. A release that did not move the pointer by
+    /// at least half a point only selects the annotation. Returns `true` when a
+    /// move was committed.
+    pub fn finish_comment_drag(&mut self, x: f32, y: f32) -> bool {
+        let Some(drag) = self.comments.drag.take() else {
+            return false;
+        };
+        let (x, y) = if x.is_finite() && y.is_finite() {
+            (x, y)
+        } else {
+            (drag.current_x, drag.current_y)
+        };
+        let dx = x - drag.origin_x;
+        let dy = y - drag.origin_y;
+        if dx.abs() < 0.5 && dy.abs() < 0.5 {
+            self.comments.selected = Some((drag.page, drag.id));
+            return false;
+        }
+        let (page_width, page_height) = self
+            .page_sizes
+            .get(drag.page)
+            .map_or((612.0, 792.0), |size| (size.width_pt, size.height_pt));
+        let rect = self
+            .comments
+            .entries
+            .iter()
+            .find(|entry| entry.page == drag.page && entry.view.id == drag.id)
+            .map(|entry| entry.view.rect);
+        let (dx, dy) = rect.map_or((dx, dy), |rect| {
+            clamp_comment_delta(rect, page_width, page_height, dx, dy)
+        });
+        match self.move_annotation(drag.page, &drag.id, dx, dy) {
+            Ok(()) => {
+                self.comments.error = None;
+                self.status = "Comment moved".to_owned();
+                true
+            }
+            Err(error) => {
+                self.comments.error = Some(error);
+                false
+            }
+        }
+    }
+
+    /// Clear the canvas comment selection and the thread popup.
+    pub(crate) fn clear_comment_selection(&mut self) {
+        self.comments.drag = None;
+        self.comments.selected = None;
+        self.comments.popup_open = false;
+        self.comments.editing = false;
+    }
+
+    /// Disarm the note tool and drop every in-flight comment interaction.
+    ///
+    /// Called from Escape and from a tool switch, so neither a crosshair nor a
+    /// half-finished drag can survive a mode change.
+    pub(crate) fn clear_comment_interaction(&mut self) {
+        self.comments.note_tool = false;
+        self.clear_comment_selection();
+    }
+
+    /// Delete the canvas-selected comment through the existing library path.
+    ///
+    /// Returns `false` when nothing is selected.
+    pub(crate) fn delete_selected_comment(&mut self) -> bool {
+        let Some((page, id)) = self.comments.selected.clone() else {
+            return false;
+        };
+        self.delete_annotation(page, &id);
+        true
+    }
+
+    /// Move an annotation as one undoable session edit.
+    ///
+    /// The active session's document is cloned, mutated by
+    /// [`pdfxi_edit::move_annotation`], then committed once so Undo restores the
+    /// previous position in a single step.
+    pub(crate) fn move_annotation(
+        &mut self,
+        page: usize,
+        id: &str,
+        dx: f32,
+        dy: f32,
+    ) -> Result<(), String> {
+        let (tab, mut candidate) = self.annotation_target()?;
+        move_annotation(&mut candidate, page, id, dx, dy).map_err(|error| error.to_string())?;
+        self.commit_annotation(tab, candidate, ())
     }
 
     /// Clone the active document for a library mutation.
@@ -867,6 +1148,7 @@ impl PdfxiApp {
         };
         let mut save = false;
         let mut cancel = false;
+        let mut help = false;
         egui::Window::new("Add comment")
             .collapsible(false)
             .resizable(true)
@@ -890,6 +1172,9 @@ impl PdfxiApp {
                     if ui.button("Cancel").clicked() {
                         cancel = true;
                     }
+                    if ui.button("Comment help").clicked() {
+                        help = true;
+                    }
                 });
             });
         if save {
@@ -899,7 +1184,201 @@ impl PdfxiApp {
             self.dispatch(AppCommand::CancelNoteDraft, Some(ctx));
         } else {
             self.comments.note_draft = Some(draft);
+            if help {
+                // Help opens above this card and leaves the draft untouched.
+                self.open_help_topic(HelpTopic::Comments);
+            }
         }
+    }
+
+    /// Draw the comment overlay above the page rasters and below the popup.
+    ///
+    /// While the note tool is armed a crosshair cursor and a ghost note marker
+    /// follow the pointer, clamped inside the page. Every note gets a small
+    /// rounded label beside its baked-in icon with a truncated preview, and the
+    /// full text on hover. The selected marker gets an accent outline, and an
+    /// in-flight drag translates that outline, the label and a translucent
+    /// marker by the pointer delta until the release commits the move.
+    pub(crate) fn comment_overlay_ui(
+        &self,
+        ui: &egui::Ui,
+        layout: &CanvasLayout,
+        origin: egui::Pos2,
+        pad_x: f32,
+    ) {
+        let palette = Palette::for_mode(self.theme);
+        let hover = ui.input(|input| input.pointer.hover_pos());
+
+        // Ghost insertion marker: the same 24-point square the library writes,
+        // kept fully inside the page so the preview shows the real landing spot.
+        if self.note_tool_active()
+            && let Some(pos) = hover
+        {
+            let point = screen_to_canvas(pos, origin, self.scroll_x - pad_x, self.scroll_y);
+            if let Some((page, x_pt, y_down_pt)) = layout.page_point(point)
+                && let Some(size) = self.page_sizes.get(page)
+            {
+                if let Some(cursor) = comment_cursor(true, true) {
+                    ui.ctx().set_cursor_icon(cursor);
+                }
+                let extent = NOTE_ICON_SIZE;
+                let x = x_pt.clamp(0.0, (size.width_pt - extent).max(0.0));
+                let y_down = y_down_pt.clamp(0.0, (size.height_pt - extent).max(0.0));
+                if let Some(marker) = self.page_local_screen_rect(
+                    layout,
+                    origin,
+                    pad_x,
+                    page,
+                    CanvasRect::new(x, y_down, extent, extent),
+                ) {
+                    let clip = self.page_screen_rect(layout, origin, pad_x, page);
+                    ui.painter()
+                        .with_clip_rect(clip.intersect(ui.clip_rect()))
+                        .rect(
+                            marker,
+                            3.0,
+                            egui::Color32::from_rgba_unmultiplied(255, 209, 26, 80),
+                            egui::Stroke::new(1.5_f32, palette.accent),
+                            egui::StrokeKind::Outside,
+                        );
+                }
+            }
+        }
+
+        let drag = self.comments.drag.as_ref();
+        for entry in &self.comments.entries {
+            if !is_draggable_entry(entry) {
+                continue;
+            }
+            let page_height = self
+                .page_sizes
+                .get(entry.page)
+                .map_or(792.0, |size| size.height_pt);
+            let (offset_x, offset_y) = drag
+                .filter(|drag| drag.page == entry.page && drag.id == entry.view.id)
+                .map_or((0.0, 0.0), |drag| {
+                    (
+                        drag.current_x - drag.origin_x,
+                        drag.current_y - drag.origin_y,
+                    )
+                });
+            let rect = entry.view.rect;
+            let local = CanvasRect::new(
+                rect.x0() + offset_x,
+                page_height - rect.y1() - offset_y,
+                rect.width(),
+                rect.height(),
+            );
+            let Some(icon) = self.page_local_screen_rect(layout, origin, pad_x, entry.page, local)
+            else {
+                continue;
+            };
+            let clip = self
+                .page_screen_rect(layout, origin, pad_x, entry.page)
+                .intersect(ui.clip_rect());
+            let painter = ui.painter().with_clip_rect(clip);
+            let selected = self
+                .comments
+                .selected
+                .as_ref()
+                .is_some_and(|(page, id)| *page == entry.page && *id == entry.view.id);
+            let dragging = offset_x != 0.0 || offset_y != 0.0;
+            if dragging {
+                // The page raster still shows the icon where it was; this
+                // translucent marker shows where the release will put it.
+                painter.rect_filled(
+                    icon,
+                    3.0,
+                    egui::Color32::from_rgba_unmultiplied(255, 209, 26, 90),
+                );
+            }
+            if selected || dragging {
+                painter.rect_stroke(
+                    icon.expand(1.0),
+                    3.0,
+                    egui::Stroke::new(2.0_f32, palette.accent),
+                    egui::StrokeKind::Outside,
+                );
+            }
+            if !is_note_entry(entry) {
+                continue;
+            }
+            let label = comment_label(&entry.view.contents);
+            let galley =
+                painter.layout_no_wrap(label, egui::FontId::proportional(11.0), palette.text);
+            let label_size = galley.size();
+            let page_rect = self.page_screen_rect(layout, origin, pad_x, entry.page);
+            let preferred = icon.right() + 4.0;
+            let label_left = if preferred + label_size.x + 10.0 <= page_rect.right() {
+                preferred
+            } else {
+                (icon.left() - 4.0 - label_size.x - 10.0).max(page_rect.left())
+            };
+            let label_rect = egui::Rect::from_min_size(
+                egui::pos2(label_left, icon.top()),
+                egui::vec2(label_size.x + 10.0, label_size.y + 6.0),
+            );
+            painter.rect(
+                label_rect,
+                5.0,
+                palette.surface,
+                egui::Stroke::new(1.0_f32, palette.border),
+                egui::StrokeKind::Inside,
+            );
+            painter.galley(
+                egui::pos2(label_rect.left() + 5.0, label_rect.top() + 3.0),
+                galley,
+                palette.text,
+            );
+            let response = ui.interact(
+                label_rect,
+                ui.id()
+                    .with(("comment-label", entry.page, entry.view.id.as_str())),
+                egui::Sense::hover(),
+            );
+            response.on_hover_text(&entry.view.contents);
+        }
+    }
+
+    /// Map a page-local rectangle (top-left origin) into screen coordinates.
+    pub(crate) fn page_local_screen_rect(
+        &self,
+        layout: &CanvasLayout,
+        origin: egui::Pos2,
+        pad_x: f32,
+        page: usize,
+        local: CanvasRect,
+    ) -> Option<egui::Rect> {
+        let mapped = layout.page_rect_to_canvas(page, local)?;
+        Some(egui::Rect::from_min_size(
+            egui::pos2(
+                origin.x + mapped.x - self.scroll_x + pad_x,
+                origin.y + mapped.y - self.scroll_y,
+            ),
+            egui::vec2(mapped.width, mapped.height),
+        ))
+    }
+
+    /// The screen rectangle of a laid-out page, used to clip overlay drawing.
+    pub(crate) fn page_screen_rect(
+        &self,
+        layout: &CanvasLayout,
+        origin: egui::Pos2,
+        pad_x: f32,
+        page: usize,
+    ) -> egui::Rect {
+        layout.pages().get(page).map_or_else(
+            || egui::Rect::from_min_size(origin, egui::vec2(0.0, 0.0)),
+            |geometry| {
+                egui::Rect::from_min_size(
+                    egui::pos2(
+                        origin.x + geometry.rect.x - self.scroll_x + pad_x,
+                        origin.y + geometry.rect.y - self.scroll_y,
+                    ),
+                    egui::vec2(geometry.rect.width, geometry.rect.height),
+                )
+            },
+        )
     }
 
     /// Comment thread popup anchored near the annotation on the canvas.
@@ -1027,6 +1506,9 @@ impl PdfxiApp {
                             Some(ui.ctx()),
                         );
                     }
+                    if ui.button("Comment help").clicked() {
+                        self.open_help_topic(HelpTopic::Comments);
+                    }
                 });
                 if self.comments.editing {
                     ui.add(
@@ -1103,12 +1585,63 @@ mod tests {
         assert!(short.ends_with('…'));
         assert_eq!(short.chars().count(), 42);
     }
+
+    #[test]
+    fn overlay_labels_stay_short_for_short_and_long_notes() {
+        assert_eq!(comment_label("  Short note  "), "Short note");
+        let label = comment_label(&"word ".repeat(20));
+        assert!(label.ends_with('…'));
+        assert_eq!(label.chars().count(), 42);
+        assert_eq!(comment_label("   "), "(no text)");
+    }
+
+    #[test]
+    fn crosshair_is_shown_only_over_a_page_with_the_note_tool() {
+        assert_eq!(
+            comment_cursor(true, true),
+            Some(egui::CursorIcon::Crosshair)
+        );
+        assert_eq!(comment_cursor(true, false), None);
+        assert_eq!(comment_cursor(false, true), None);
+        assert_eq!(comment_cursor(false, false), None);
+    }
+
+    #[test]
+    fn an_armed_note_tool_takes_the_press_from_text_selection() {
+        use crate::Toolset;
+        assert!(text_tool_owns_press(false, false, Toolset::TextSelection));
+        assert!(!text_tool_owns_press(false, true, Toolset::TextSelection));
+        assert!(!text_tool_owns_press(true, false, Toolset::TextSelection));
+        assert!(!text_tool_owns_press(false, false, Toolset::Select));
+    }
+
+    #[test]
+    fn drag_delta_is_clamped_inside_the_page() {
+        let marker = Rect::new(10.0, 10.0, 110.0, 110.0).expect("rect");
+        assert_eq!(
+            clamp_comment_delta(marker, 612.0, 792.0, -50.0, -50.0),
+            (-10.0, -10.0)
+        );
+        assert_eq!(
+            clamp_comment_delta(marker, 612.0, 792.0, 1000.0, 1000.0),
+            (502.0, 682.0)
+        );
+        // An annotation larger than the page cannot stay inside; its delta is
+        // zero instead of an inverted clamp range.
+        let oversized = Rect::new(-10.0, -10.0, 700.0, 900.0).expect("rect");
+        assert_eq!(
+            clamp_comment_delta(oversized, 612.0, 792.0, 20.0, 20.0),
+            (0.0, 0.0)
+        );
+    }
 }
 
 #[cfg(all(test, feature = "pdfium"))]
 mod integration_tests {
     use super::*;
     use crate::selection::TextAnchor;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
     use std::path::PathBuf;
 
     fn fixture() -> PathBuf {
@@ -1130,6 +1663,73 @@ mod integration_tests {
             crate::OpenOutcome::Opened { .. }
         ));
         app
+    }
+
+    #[test]
+    fn add_comment_card_has_a_named_help_control_that_opens_the_comments_topic() {
+        let mut app = open_excel();
+        app.begin_note_draft_at(0, 72.0, 500.0);
+        assert!(app.note_draft_open());
+
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(900.0, 700.0))
+            .build_state(|ctx, app| app.note_draft_ui(ctx), app);
+        harness.run();
+        harness.get_by_label("Comment help").click();
+        harness.run();
+
+        assert!(harness.state().help_open());
+        assert_eq!(harness.state().help_topic(), Some(HelpTopic::Comments));
+        assert!(
+            harness.state().note_draft_open(),
+            "opening Help must leave the pending comment alone"
+        );
+    }
+
+    #[test]
+    fn comment_thread_has_a_named_help_control_that_opens_the_comments_topic() {
+        let mut app = open_excel();
+        app.dispatch(
+            AppCommand::AddNote {
+                page: 0,
+                x: 72.0,
+                y: 500.0,
+                contents: "Root comment".to_owned(),
+            },
+            None,
+        );
+        let id = app.annotations()[0].view.id.clone();
+        app.open_annotation_popup(0, &id);
+        assert!(app.comments.popup_open);
+
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(900.0, 700.0))
+            .build_state(
+                |ctx, app| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let layout = CanvasLayout::new(
+                            crate::ViewMode::SinglePage,
+                            crate::Zoom::default(),
+                            crate::CanvasSize::new(900.0, 700.0),
+                            &[crate::PageSize::new(612.0, 792.0)],
+                            crate::canvas::DEFAULT_GAP,
+                            crate::canvas::DEFAULT_PADDING,
+                        );
+                        app.annotation_popup_ui(ui, &layout, egui::pos2(40.0, 40.0), 24.0);
+                    });
+                },
+                app,
+            );
+        harness.run();
+        harness.get_by_label("Comment help").click();
+        harness.run();
+
+        assert!(harness.state().help_open());
+        assert_eq!(harness.state().help_topic(), Some(HelpTopic::Comments));
+        assert!(
+            harness.state().comments.popup_open,
+            "opening Help must leave the thread open"
+        );
     }
 
     #[test]
@@ -1476,5 +2076,136 @@ mod integration_tests {
                 "saved highlight missing from the {scale} scale raster"
             );
         }
+    }
+
+    /// Create a note through the same command the palette uses.
+    fn add_note_at(app: &mut PdfxiApp, page: usize, x: f32, y: f32, contents: &str) -> String {
+        app.dispatch(
+            AppCommand::AddNote {
+                page,
+                x,
+                y,
+                contents: contents.to_owned(),
+            },
+            None,
+        );
+        app.annotations()
+            .last()
+            .expect("a note was added")
+            .view
+            .id
+            .clone()
+    }
+
+    #[test]
+    fn hit_test_selects_the_topmost_note_at_its_rect() {
+        let mut app = open_excel();
+        let first = add_note_at(&mut app, 0, 96.0, 600.0, "First");
+        let second = add_note_at(&mut app, 0, 200.0, 600.0, "Second");
+
+        // The note rect is the 24-point icon: click its centre.
+        assert_eq!(app.comment_hit_test(0, 108.0, 612.0), Some(first.clone()));
+        assert_eq!(app.comment_hit_test(0, 212.0, 612.0), Some(second.clone()));
+        assert_eq!(
+            app.comment_hit_test(0, 500.0, 100.0),
+            None,
+            "empty page space selects nothing"
+        );
+        assert_eq!(
+            app.comment_hit_test(1, 108.0, 612.0),
+            None,
+            "the same point on another page is not a hit"
+        );
+
+        // A note added later paints above the earlier one, so it wins.
+        let top = add_note_at(&mut app, 0, 96.0, 600.0, "On top");
+        assert_eq!(app.comment_hit_test(0, 108.0, 612.0), Some(top));
+    }
+
+    #[test]
+    fn dragging_a_note_persists_the_new_position_after_reopen() {
+        let dir = temp_dir("drag");
+        let saved = dir.join("moved.pdf");
+        let mut app = open_excel();
+        let id = add_note_at(&mut app, 0, 100.0, 500.0, "Move me");
+
+        assert!(app.begin_comment_drag(0, &id, 110.0, 510.0));
+        assert!(app.comment_drag_active());
+        app.update_comment_drag(140.0, 530.0);
+        assert!(app.finish_comment_drag(140.0, 530.0));
+        assert!(!app.comment_drag_active());
+        let moved = app
+            .annotations()
+            .iter()
+            .find(|entry| entry.view.id == id)
+            .expect("moved note");
+        assert_eq!((moved.view.rect.x0(), moved.view.rect.y0()), (130.0, 520.0));
+        assert_eq!(app.status(), "Comment moved");
+
+        app.save_active_as(&saved).expect("save");
+        let reopened = pdfxi_document::DocumentSession::open(&saved).expect("reopen");
+        let saved_views = list_annotations(reopened.document(), 0).expect("list");
+        assert_eq!(saved_views.len(), 1);
+        assert_eq!(
+            (saved_views[0].rect.x0(), saved_views[0].rect.y0()),
+            (130.0, 520.0)
+        );
+
+        // One drag is one undoable session edit.
+        assert!(app.can_undo());
+        app.undo_document().expect("undo");
+        let restored = app
+            .annotations()
+            .iter()
+            .find(|entry| entry.view.id == id)
+            .expect("restored note");
+        assert_eq!(
+            (restored.view.rect.x0(), restored.view.rect.y0()),
+            (100.0, 500.0)
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn delete_removes_only_the_selected_note() {
+        let mut app = open_excel();
+        let keep = add_note_at(&mut app, 0, 80.0, 640.0, "Keep me");
+        let remove = add_note_at(&mut app, 0, 300.0, 400.0, "Delete me");
+        assert_eq!(app.annotation_count(), 2);
+
+        assert!(app.begin_comment_drag(0, &remove, 310.0, 410.0));
+        assert!(
+            !app.finish_comment_drag(310.0, 410.0),
+            "a click selects without moving"
+        );
+        assert!(app.delete_selected_comment());
+        assert_eq!(app.annotation_count(), 1);
+        assert_eq!(app.annotations()[0].view.id, keep);
+        assert!(app.comments_error().is_none(), "{:?}", app.comments_error());
+    }
+
+    #[test]
+    fn escape_and_a_tool_switch_disarm_the_comment_tool() {
+        let mut app = open_excel();
+        app.dispatch(AppCommand::Comment, None);
+        assert!(app.note_tool_active());
+        app.dispatch(AppCommand::ClearSelection, None);
+        assert!(!app.note_tool_active(), "Escape disarms the note tool");
+
+        app.dispatch(AppCommand::Comment, None);
+        assert!(app.note_tool_active());
+        app.select_tool(crate::Toolset::Select);
+        assert!(
+            !app.note_tool_active(),
+            "a tool switch disarms the note tool"
+        );
+
+        let id = add_note_at(&mut app, 0, 120.0, 560.0, "Selectable");
+        assert!(app.begin_comment_drag(0, &id, 130.0, 570.0));
+        assert!(app.comment_drag_active());
+        app.select_tool(crate::Toolset::Hand);
+        assert!(!app.comment_drag_active(), "no drag survives a tool switch");
+        assert!(app.selected_annotation().is_none());
     }
 }

@@ -94,6 +94,7 @@
     <li><a href="#convert">Convert and export</a></li>
     <li><a href="#protect">Protect, redact, sanitize</a></li>
     <li><a href="#signing">Signatures and certificates</a></li>
+    <li><a href="#help">Help and task topics</a></li>
     <li><a href="#shortcuts">Keyboard shortcuts</a></li>
     <li><a href="#accessibility">Accessibility</a></li>
     <li><a href="#privacy">Privacy and local data</a></li>
@@ -159,9 +160,14 @@
 <p>Digital signatures use a certificate and private key you supply (PKCS#12 or PEM). PDFXI writes a real CMS signature over the signed byte range and verifies it locally, reporting whether the bytes are intact and whether the certificate chain and time are acceptable. A certificate-addressed encryption envelope lets you encrypt a payload for a recipient's public key; the matching private key is required to open it.</p>
 <p>A signature request is a local workflow: PDFXI prepares a document and a request file, and the returned signed copy is verified when you add it back. No signature data is uploaded.</p>
 
+<h2 id="help">Help and task topics</h2>
+<p>The title-bar <strong>Help</strong> control and <kbd>F1</kbd> open the PDFXI Help window. It lists the keyboard shortcuts, theme and privacy notes, and a set of task topics: edit text, comment on a page, place a signature, request a signature, fill a form, and redact. Each topic is a short workflow that names the controls it uses. <strong>Open user guide</strong> in the window opens this guide.</p>
+<p>The <strong>Add comment</strong> card, a comment thread, the <strong>Place signature</strong> card, both <strong>Request signature</strong> sections, and the <strong>Edit PDF</strong> card have a named Help control. It opens the matching topic and leaves the dialog open, so a pending comment, signature or edit is not lost.</p>
+
 <h2 id="shortcuts">Keyboard shortcuts</h2>
 <table>
   <tr><th>Action</th><th>Shortcut</th></tr>
+  <tr><td>Help</td><td><kbd>F1</kbd></td></tr>
   <tr><td>Open a PDF</td><td><kbd>Ctrl+O</kbd></td></tr>
   <tr><td>Find text</td><td><kbd>Ctrl+F</kbd></td></tr>
   <tr><td>Close the tab</td><td><kbd>Ctrl+W</kbd></td></tr>

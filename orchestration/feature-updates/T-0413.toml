@@ -1,0 +1,42 @@
+# T-0413 feature-matrix fragment.
+#
+# No `docs/features.toml` row changes. This task only renames the signature
+# entry point, moves the dialog Close button and explains the request fields
+# and the PKCS#12/PFX container; everything it touches already sits behind the
+# existing signing rows (SEC-005 and the Tools `Request signature` surface).
+# `docs/features.toml` is integrator-owned, so this fragment is the lane report.
+
+schema = 1
+task = "T-0413"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/ui/T-0413.md"
+docs = [
+    "crates/pdfxi-app/src/shell/capabilities.rs",
+    "crates/pdfxi-app/src/shell/command_bar.rs",
+    "crates/pdfxi-app/src/shell/signing.rs",
+    "docs/book/src/tools/certificates-and-signature-requests.md",
+    "docs/evidence/ui/T-0413.md",
+]
+feature_rows = []
+promoted_rows = []
+notes = """
+The matrix is unchanged: this is a relabel and dialog-UX fix, not new scope.
+The top-bar tile and the Tools row are now both `Request signature` with the
+tooltip "Request a signature from a recipient", while the command stays
+`sign` (AppCommand::Sign), so existing row test citations still resolve. The
+Sign card gained a title-bar close, moved Close below `Tracked requests` and
+the verification readout, added visible `Recipient email`/`Subject`/`Message`
+labels, and explains PKCS#12/PFX and the container password on hover and in an
+always-visible line.
+Tests added or extended: shell::capabilities::tests::command_bar_sign_button_is_the_request_signature_action,
+shell::capabilities::tests::other_command_bar_features_keep_their_labels,
+shell::command_bar::tests::command_bar_names_the_signing_tile_request_signature,
+shell::signing::tests::sign_card_labels_request_fields_and_explains_pkcs12,
+shell::signing::tests::sign_card_keeps_close_out_of_the_sign_row,
+shell::signing::tests::sign_card_title_bar_and_bottom_close_both_close_the_card,
+shell::signing::tests::sign_card_explains_the_identity_and_request_fields_on_hover.
+Filtered runs: command_bar 13 passed, sign_card 4 passed. Pending: clippy, the
+full `cargo test -p pdfxi-app --features ui,pdfium`, `cargo xtask release
+T-0413` and the installed 0.1.11 check owned by T-0415.
+"""

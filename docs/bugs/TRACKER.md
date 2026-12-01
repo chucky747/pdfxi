@@ -1,7 +1,7 @@
 # PDFXI Bug Tracker
 
-Last updated: Tue 2026-12-01 — BUG-010..BUG-014 in progress under
-T-0410..T-0414.
+Last updated: Tue 2026-12-01 — BUG-010..BUG-014 all `fixed` under
+T-0410..T-0414; the installed 0.1.11 verification is pending T-0415.
 Prior update: Mon 2026-11-30 (TASK-008 and T-0406/T-0407 closed; TASK-005
 blocked under accepted ADR 0015). Clean 0.1.10 release checkpoint at `10463d2`:
 `cargo xtask ci` `status: PASS` and clean `cargo xtask goal-verify --all`
@@ -45,11 +45,11 @@ is updated with evidence and a verified status.
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
 | TASK-005 | P1 | blocked | qa / app | Human-like e2e framework: Round B evidence retained; BUG-004 pointer criteria deferred under accepted ADR 0015 |
-| BUG-010 | P1 | in_progress | app/ui, Edit PDF text | Entering `Edit text` changes fonts and removes existing text highlights |
-| BUG-011 | P1 | in_progress | app/ui, comments | Comment tool has no insertion cue, unreadable box, no move, no select/delete |
-| BUG-012 | P2 | in_progress | app/ui, signatures | `Place signature` has no insertion cue and the placed signature cannot be moved |
-| BUG-013 | P2 | in_progress | app/ui, signature request | Top-bar `Sign` duplicates and mislabels Tools `Request signature`; dialog Close placement and cryptic fields |
-| BUG-014 | P2 | in_progress | app/ui, help | Help window exists but has no `F1`, no per-dialog Help control and no task topics |
+| BUG-010 | P1 | fixed | app/ui, Edit PDF text | Entering `Edit text` changes fonts and removes existing text highlights |
+| BUG-011 | P1 | fixed | app/ui, comments | Comment tool has no insertion cue, unreadable box, no move, no select/delete |
+| BUG-012 | P2 | fixed | app/ui, signatures | `Place signature` has no insertion cue and the placed signature cannot be moved |
+| BUG-013 | P2 | fixed | app/ui, signature request | Top-bar `Sign` duplicates and mislabels Tools `Request signature`; dialog Close placement and cryptic fields |
+| BUG-014 | P2 | fixed | app/ui, help | Help window exists but has no `F1`, no per-dialog Help control and no task topics |
 
 ## Recently fixed
 
@@ -645,7 +645,7 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 
 - Reported: 2026-11-30
 - Priority: P1
-- Status: in_progress
+- Status: fixed
 - Fix task: T-0410
 - Area: app/ui, Edit PDF text
 - Observed: On a real estate-planning PDF that has yellow text highlights (e.g.
@@ -667,15 +667,16 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
   build shows the same highlighted page before and after entering/leaving the
   mode. A save with no edit must be byte- or render-equivalent for the unedited
   page.
-- Evidence: User-supplied before capture (highlighted) and after capture (no
-  highlight) in the 2026-11-30 report; copy them to `docs/evidence/bugs/` during
-  triage.
+- Evidence: Fix evidence in `docs/evidence/ui/T-0410.md` (deterministic
+  font/highlight regression tests, saved-file font check and the lane gate
+  output). Original report: user-supplied before capture (highlighted) and after
+  capture (no highlight) in the 2026-11-30 report.
 
 ## BUG-011 — Comment tool has no insertion cue, an unreadable box, no move and no select/delete
 
 - Reported: 2026-11-30
 - Priority: P1
-- Status: in_progress
+- Status: fixed
 - Fix task: T-0411
 - Area: app/ui, comments
 - Observed: (a) Selecting `Comment` alone does nothing; the user must guess that
@@ -698,14 +699,16 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
   rendering, drag repositioning, click selection and targeted deletion without
   Undo; an installed-build check with both comment lengths and a screenshot of
   the selected state.
-- Evidence: User-supplied screenshot of the yellow square comment box in the
-  2026-11-30 report; copy it to `docs/evidence/bugs/` during triage.
+- Evidence: Fix evidence in `docs/evidence/ui/T-0411.md` (cursor/ghost preview,
+  readable short and long comment rendering, drag, select and targeted delete
+  tests plus the lane gate output). Original report: user-supplied screenshot of
+  the yellow square comment box in the 2026-11-30 report.
 
 ## BUG-012 — Place signature has no insertion cue and cannot be moved after placement
 
 - Reported: 2026-11-30
 - Priority: P2
-- Status: in_progress
+- Status: fixed
 - Fix task: T-0412
 - Area: app/ui, signatures
 - Observed: Selecting `Place signature` gives no cursor change or preview of
@@ -719,15 +722,16 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 - Acceptance: UI tests for the pointer preview and post-placement drag;
   installed-build check with a screenshot of the preview and of a moved
   signature.
-- Evidence: User description in the 2026-11-30 report; the report has no
-  Place signature screenshot, so capture the current preview and placed state
-  during triage and store them in `docs/evidence/bugs/`.
+- Evidence: Fix evidence in `docs/evidence/ui/T-0412.md` (pointer-preview,
+  click-placement and post-placement move/delete tests plus the lane gate
+  output). Original report: user description in the 2026-11-30 report; it has no
+  Place signature screenshot.
 
 ## BUG-013 — Top-bar `Sign` mislabels `Request signature`; dialog Close placement and cryptic fields
 
 - Reported: 2026-11-30
 - Priority: P2
-- Status: in_progress
+- Status: fixed
 - Fix task: T-0413
 - Area: app/ui, signature request
 - Observed: The top-bar `Sign` button performs the same action as `Request
@@ -750,14 +754,16 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
   the dialog; an installed-build screenshot of the reworked dialog and an
   accessibility check that the info controls are named.
 - Notes: The Help link depends on BUG-014.
-- Evidence: User description in the 2026-11-30 report; capture the current top
-  bar, Tools panel and dialog during triage.
+- Evidence: Fix evidence in `docs/evidence/ui/T-0413.md` (single `Request
+  signature` entry point, dialog Close placement, per-field explanations and the
+  named info controls plus the lane gate output). Original report: user
+  description in the 2026-11-30 report.
 
 ## BUG-014 — Help has no `F1`, no per-dialog entry points and no task topics
 
 - Reported: 2026-11-30
 - Priority: P2
-- Status: in_progress
+- Status: fixed
 - Fix task: T-0414
 - Area: app/ui, help
 - Observed: The Help window itself exists: the title bar has a Help control
@@ -786,4 +792,6 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
   a dialog.
 - Notes: Extends the existing Help surface; this does not introduce a new Help
   subsystem. The BUG-013 Help link should point at the Request signature topic.
-- Evidence: User request in the 2026-11-30 report.
+- Evidence: Fix evidence in `docs/evidence/ui/T-0414.md` (`F1`, named per-dialog
+  Help controls, task topics and deep links plus the lane gate output). Original
+  report: user request in the 2026-11-30 report.

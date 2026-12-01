@@ -221,10 +221,15 @@ pub fn rail_items(capabilities: Capabilities) -> Vec<RailItem> {
 pub struct FeatureButton {
     /// Capability gate.
     pub capability: Capability,
-    /// Button label.
+    /// Button label, also the accessible name in both bar layouts.
     pub label: &'static str,
     /// Icon.
     pub icon: Icon,
+    /// Hover text shown in the labelled and the compact layout.
+    ///
+    /// `None` means the bar falls back to the label for the compact tooltip and
+    /// paints no tooltip on the labelled button.
+    pub hover_text: Option<&'static str>,
     /// Command emitted by the button.
     pub command: AppCommand,
 }
@@ -237,36 +242,48 @@ pub fn command_bar_features(capabilities: Capabilities) -> Vec<FeatureButton> {
             capability: Capability::Edit,
             label: "Edit",
             icon: Icon::Edit,
+            hover_text: None,
             command: AppCommand::EditDocument,
         },
         FeatureButton {
             capability: Capability::Comments,
             label: "Comment",
             icon: Icon::Comment,
+            hover_text: None,
             command: AppCommand::Comment,
         },
         FeatureButton {
             capability: Capability::Comments,
             label: "Highlight",
             icon: Icon::Highlight,
+            hover_text: None,
             command: AppCommand::Highlight,
         },
         FeatureButton {
             capability: Capability::Signing,
-            label: "Sign",
+            // BUG-013: the button opens the card that holds the signature
+            // request form, so it carries the same name as the Tools row
+            // instead of the old, ambiguous "Sign" tile. The command itself
+            // stays `AppCommand::Sign` (stable label "sign") because the same
+            // command also starts the certificate signing flow when the card
+            // is already open, and settings/deep links refer to it by label.
+            label: "Request signature",
             icon: Icon::Sign,
+            hover_text: Some("Request a signature from a recipient"),
             command: AppCommand::Sign,
         },
         FeatureButton {
             capability: Capability::Export,
             label: "Organize",
             icon: Icon::Organize,
+            hover_text: None,
             command: AppCommand::Organize,
         },
         FeatureButton {
             capability: Capability::Export,
             label: "Export",
             icon: Icon::Export,
+            hover_text: None,
             command: AppCommand::Export,
         },
         FeatureButton {
@@ -277,6 +294,7 @@ pub fn command_bar_features(capabilities: Capabilities) -> Vec<FeatureButton> {
             capability: Capability::AssistantConnect,
             label: "AI Assistant",
             icon: Icon::Sparkle,
+            hover_text: None,
             command: AppCommand::AiAssistant,
         },
     ]
@@ -392,4 +410,68 @@ pub fn tool_rows_for(capabilities: Capabilities, query: &str) -> Vec<ToolRow> {
         .filter(|row| capabilities.contains(row.capability))
         .filter(|row| needle.is_empty() || row.label.to_lowercase().contains(&needle))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// BUG-013: the top bar named the signature-request entry point "Sign",
+    /// which read as a certificate-signing action. The button now carries the
+    /// same name as the Tools row, a hover explanation, and still dispatches
+    /// the stable `sign` command.
+    #[test]
+    fn command_bar_sign_button_is_the_request_signature_action() {
+        let buttons = command_bar_features(Capabilities::none().with(Capability::Signing));
+        assert_eq!(
+            buttons.len(),
+            1,
+            "only the signing button is gated on Signing"
+        );
+        let button = &buttons[0];
+        assert_eq!(button.label, "Request signature");
+        assert_eq!(
+            button.hover_text,
+            Some("Request a signature from a recipient")
+        );
+        assert_eq!(button.command, AppCommand::Sign);
+        assert_eq!(button.command.label(), "sign");
+
+        // The old "Sign" tile must not come back in any capability set.
+        for capabilities in [Capabilities::none(), Capabilities::available()] {
+            assert!(
+                command_bar_features(capabilities)
+                    .iter()
+                    .all(|button| button.label != "Sign"),
+                "the ambiguous Sign tile must not be drawn"
+            );
+        }
+    }
+
+    /// The other feature buttons keep their labels and paint no new tooltip.
+    #[test]
+    fn other_command_bar_features_keep_their_labels() {
+        let labels: Vec<&str> = command_bar_features(Capabilities::available())
+            .iter()
+            .map(|button| button.label)
+            .collect();
+        assert_eq!(
+            labels,
+            vec![
+                "Edit",
+                "Comment",
+                "Highlight",
+                "Request signature",
+                "Organize",
+                "Export",
+                "AI Assistant",
+            ]
+        );
+        assert!(
+            command_bar_features(Capabilities::available())
+                .iter()
+                .filter(|button| button.label != "Request signature")
+                .all(|button| button.hover_text.is_none())
+        );
+    }
 }

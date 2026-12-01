@@ -56,7 +56,7 @@ and vector content remain outside the text/image scan
 | Open an encrypted PDF | Masked password modal; wrong password retries with a typed message; Cancel opens no tab | Decrypt through `pdfxi-document` and `pdfxi_security::open_encrypted` | `SEC-001`, [T-0222](../../evidence/ui/T-0222.md) |
 | Honour read-only rights | The tab is read-only when `/P` denies `MODIFY` | Permission mask decoded from the handler | `SEC-001`, [T-0222](../../evidence/ui/T-0222.md) |
 | Save an encrypted PDF | Refused with a typed message; the tab stays open | `SessionError::EncryptedSaveUnsupported` | [T-0222](../../evidence/ui/T-0222.md), [ADR 0010](../../decisions/0010-document-session-and-write-path.md) |
-| Sign and verify | **Live**: **Tools → Sign** card (also reachable from the command bar); `.pfx`/`.p12` import; typed bottom-right note with a visible overlay block; incremental signature; verification readout; green `✓ E-signed` chip when the badge predicate holds; encrypted documents refused | CMS/PKCS#7 over the byte range, independently verified | `SEC-005`, [T-0241](../../evidence/hardening/T-0241.md) — see [Signatures](security/signatures.md) |
+| Sign and verify | **Live**: **Tools → Request signature** card, also opened by the **Request signature** button in the command bar; `.pfx`/`.p12` import; typed bottom-right note with a visible overlay block; incremental signature; verification readout; green `✓ E-signed` chip when the badge predicate holds; encrypted documents refused | CMS/PKCS#7 over the byte range, independently verified | `SEC-005`, [T-0241](../../evidence/hardening/T-0241.md) — see [Signatures](security/signatures.md) |
 | Apply or remove password protection | **Protect PDF** reports that it is not available; T-0263 is pending | `protect_document` / `remove_protection`, PDFium reopen | `SEC-012`, [T-0238](../../evidence/hardening/T-0238.md), [T-0256](../../evidence/hardening/T-0256.md) |
 | Redaction marks | **Redact** / **Protect PDF** reports that it is not available; T-0263 is pending | Text, annotation/form/link and image-pixel removal plus a verifier | `EDIT-013`, [T-0237](../../evidence/hardening/T-0237.md) — see [Redaction](security/redaction.md) |
 | Sanitize hidden information | Not available; library-level until T-0257/T-0263 | Category-plan model over a real `Document` | `SEC-008`, `SEC-009` — see [Redaction](security/redaction.md) |
@@ -64,8 +64,8 @@ and vector content remain outside the text/image scan
 
 The "not available" messages for protection and redaction are the shell's
 honest placeholder (`crates/pdfxi-app/src/shell/commands.rs`); those commands
-report a status message instead of silently doing nothing. The **Sign** command
-is no longer one of them.
+report a status message instead of silently doing nothing. The **Request
+signature** command is no longer one of them.
 
 ## Passwords and encryption
 

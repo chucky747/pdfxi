@@ -98,6 +98,7 @@ pub mod library;
 pub use shell::capabilities::{Capabilities, Capability, RailItem, ToolRow};
 pub use shell::commands::{AppCommand, SplitChoice};
 pub use shell::comments::AnnotationEntry;
+pub use shell::help::HelpTopic;
 use shell::preferences::{self as shell_preferences, ShellPreferences};
 pub use shell::session::{CloseChoice, ClosePlan, plan_close, save_conflict_offers_save_as};
 use shell::widgets::shell_panel_frame;
@@ -671,6 +672,10 @@ pub struct PdfxiApp {
     storage_bytes: u64,
     /// Whether the help window is open.
     help_open: bool,
+    /// Task topic the open help window scrolls to and highlights.
+    help_topic: Option<shell::help::HelpTopic>,
+    /// Set when the help window must scroll to [`Self::help_topic`] once.
+    help_scroll_pending: bool,
     /// Editable display name in the identity popover.
     identity_name: String,
     /// Whether the identity popover is open.
@@ -1049,6 +1054,19 @@ impl PdfxiApp {
     #[must_use]
     pub fn help_open(&self) -> bool {
         self.help_open
+    }
+
+    /// The task topic the help window is highlighting, if any.
+    ///
+    /// Reports `None` while the window is closed, so dismissing Help can never
+    /// leave a stale topic selected for the next time it opens.
+    #[must_use]
+    pub fn help_topic(&self) -> Option<HelpTopic> {
+        if self.help_open {
+            self.help_topic
+        } else {
+            None
+        }
     }
 
     /// Whether `path` is starred.
@@ -1735,14 +1753,25 @@ impl PdfxiApp {
     }
 
     /// Select the interaction tool used on the canvas.
+    ///
+    /// A tool change disarms the comment tool and the Place signature card and
+    /// drops any comment drag or selection, so a crosshair cannot outlive the
+    /// Comment mode.
     pub fn select_tool(&mut self, tool: Toolset) {
         self.state.select_tool(tool);
+        self.clear_comment_interaction();
+        self.clear_signature_placement();
         self.status = format!("Tool: {}", tool.label());
     }
 
     /// Clear the current text selection (bound to Escape).
+    ///
+    /// Escape also disarms the comment tool and the Place signature card and
+    /// drops any comment drag or selection, including the thread popup.
     pub fn clear_selection(&mut self) {
         self.selection.clear();
+        self.clear_comment_interaction();
+        self.clear_signature_placement();
         self.status = "Selection cleared".to_string();
     }
 
@@ -1932,6 +1961,7 @@ impl PdfxiApp {
             redo,
             print,
             assistant_panel,
+            help,
         ) = ctx.input(|input| {
             let ctrl = input.modifiers.ctrl;
             let shift = input.modifiers.shift;
@@ -1993,6 +2023,7 @@ impl PdfxiApp {
                 ctrl && (input.key_pressed(Key::Y) || (shift && input.key_pressed(Key::Z))),
                 ctrl && input.key_pressed(Key::P),
                 ctrl && shift && input.key_pressed(Key::A),
+                !ctrl && !shift && input.key_pressed(Key::F1),
             )
         });
 
@@ -2028,6 +2059,11 @@ impl PdfxiApp {
         }
         if assistant_panel {
             self.dispatch(AppCommand::AiAssistant, Some(ctx));
+        }
+        // F1 is a global help key: text fields do not consume it, so a dialog
+        // with a focused field still opens Help instead of swallowing the key.
+        if help {
+            self.dispatch(AppCommand::OpenHelp, Some(ctx));
         }
         if let Some(command) = view_command {
             let command = match command {
@@ -3378,6 +3414,74 @@ mod tests {
         // Without the flag startup leaves the window closed.
         let plain = PdfxiApp::new();
         assert!(!plain.help_open());
+    }
+
+    /// Run one keyboard frame containing `key` with `modifiers` held.
+    fn keyboard_frame(app: &mut PdfxiApp, key: Key, modifiers: egui::Modifiers) {
+        let ctx = egui::Context::default();
+        let mut input = egui::RawInput {
+            modifiers,
+            ..Default::default()
+        };
+        input.events.push(egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers,
+        });
+        let _ = ctx.run(input, |ctx| app.handle_keyboard(ctx));
+    }
+
+    #[test]
+    fn f1_opens_the_help_window() {
+        let mut app = PdfxiApp::new();
+        assert!(!app.help_open());
+        keyboard_frame(&mut app, Key::F1, egui::Modifiers::NONE);
+        assert!(app.help_open(), "F1 opens the existing Help window");
+        assert_eq!(app.help_topic(), None, "F1 opens Help at the top");
+
+        // The shortcuts that carry Ctrl or Shift are not the help path.
+        for modifiers in [egui::Modifiers::CTRL, egui::Modifiers::SHIFT] {
+            let mut app = PdfxiApp::new();
+            keyboard_frame(&mut app, Key::F1, modifiers);
+            assert!(
+                !app.help_open(),
+                "{modifiers:?}+F1 must not open the help window"
+            );
+        }
+    }
+
+    #[test]
+    fn opening_and_closing_a_help_topic_through_the_shell_state() {
+        let mut app = PdfxiApp::new();
+        assert_eq!(app.help_topic(), None);
+        app.open_help_topic(HelpTopic::RequestSignature);
+        assert!(app.help_open(), "a topic opens the window");
+        assert_eq!(app.help_topic(), Some(HelpTopic::RequestSignature));
+
+        app.dispatch(AppCommand::CloseHelp, None);
+        assert!(!app.help_open());
+        assert_eq!(
+            app.help_topic(),
+            None,
+            "a closed Help window reports no selected topic"
+        );
+    }
+
+    #[test]
+    fn every_help_topic_has_a_unique_id_and_a_task_title() {
+        let mut ids = std::collections::BTreeSet::new();
+        for topic in HelpTopic::ALL {
+            assert!(ids.insert(topic.id()), "duplicate id {:?}", topic.id());
+            assert!(!topic.title().is_empty());
+            assert!(
+                topic.body().len() > 80,
+                "{:?} needs a real task paragraph",
+                topic.title()
+            );
+        }
+        assert_eq!(ids.len(), HelpTopic::ALL.len());
     }
 
     #[test]

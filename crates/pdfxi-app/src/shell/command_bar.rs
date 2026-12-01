@@ -165,7 +165,7 @@ fn bar_items(
             group: BarGroup::Features,
             glyph: feature.icon,
             label: feature.label,
-            hover_text: None,
+            hover_text: feature.hover_text,
             command: feature.command.clone(),
             active: false,
         });
@@ -617,7 +617,7 @@ mod tests {
         "Edit",
         "Comment",
         "Highlight",
-        "Sign",
+        "Request signature",
         "Organize",
         "Export",
         "AI Assistant",
@@ -686,10 +686,15 @@ mod tests {
     }
 
     /// The labelled bar is still the default when the window is wide enough.
+    ///
+    /// BUG-013 lengthened the signing button to `Request signature`, which needs
+    /// about 70 more UI points than the old `Sign` label, so the labelled
+    /// layout now starts around 1300 UI points. 1440 UI points is a real
+    /// 1920x1200 window at 1.5x DPI with room to spare.
     #[test]
     fn command_bar_keeps_full_labels_when_they_fit() {
-        let rects = bar_rects(1280.0, 48.0);
-        assert_no_overlap(1280.0, 48.0, &rects);
+        let rects = bar_rects(1440.0, 48.0);
+        assert_no_overlap(1440.0, 48.0, &rects);
         for label in ["Open", "Print", "Edit", "Tools"] {
             let (_, rect) = rects
                 .iter()
@@ -697,7 +702,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("missing {label} button"));
             assert!(
                 rect.width() > 32.5,
-                "{label} must keep its label at 1280, not collapse to a 32 pt icon: {rect:?}"
+                "{label} must keep its label at 1440, not collapse to a 32 pt icon: {rect:?}"
             );
         }
     }
@@ -731,7 +736,7 @@ mod tests {
             "Edit",
             "Comment",
             "Highlight",
-            "Sign",
+            "Request signature",
             "Organize",
             "Export",
             "AI Assistant",
@@ -753,6 +758,39 @@ mod tests {
         }
     }
 
+    /// BUG-013: the top-bar tile read "Sign" even though it opens the card that
+    /// holds the signature-request form. Both layouts must expose the
+    /// "Request signature" name and its explanation, and no control may still
+    /// be called "Sign".
+    #[test]
+    fn command_bar_names_the_signing_tile_request_signature() {
+        for width in [1066.0, 1440.0] {
+            let mut harness = Harness::builder()
+                .with_size(egui::vec2(width, 120.0))
+                .build_state(
+                    |ctx, app| {
+                        egui::CentralPanel::default().show(ctx, |ui| {
+                            let palette = Palette::for_mode(app.theme);
+                            app.document_bar_ui(ui, palette);
+                        });
+                    },
+                    app_with_zoom(1.0),
+                );
+            harness.run();
+
+            let tile =
+                harness.get_by_role_and_label(egui::accesskit::Role::Button, "Request signature");
+            assert!(
+                harness.query_by_label("Sign").is_none(),
+                "the old Sign tile must not be drawn at {width}"
+            );
+
+            tile.hover();
+            harness.run();
+            harness.get_by_label("Request a signature from a recipient");
+        }
+    }
+
     /// BUG-009 reviewer follow-up: Fit, Actual and the two rotate buttons live
     /// inside `add_enabled_ui(has_document)`, so in the labelled bar they must
     /// be disabled in the accessibility tree (and painted muted) without a
@@ -763,7 +801,7 @@ mod tests {
     fn labelled_toolbar_reports_real_disabled_state() {
         let render = |app: PdfxiApp| {
             let mut harness = Harness::builder()
-                .with_size(egui::vec2(1280.0, 48.0))
+                .with_size(egui::vec2(1440.0, 48.0))
                 .build_state(
                     |ctx, app| {
                         egui::CentralPanel::default().show(ctx, |ui| {
@@ -777,7 +815,7 @@ mod tests {
             harness
         };
 
-        // 1280 UI points keeps the full labels, so these are the labelled
+        // 1440 UI points keeps the full labels, so these are the labelled
         // buttons drawn by `shell_tool_button`, not the compact icons.
         let empty = render(PdfxiApp::new());
         for label in [
@@ -823,7 +861,7 @@ mod tests {
     #[test]
     fn command_bar_never_overlaps_across_the_transition() {
         let widths = [
-            1066.0, 1100.0, 1140.0, 1160.0, 1180.0, 1200.0, 1220.0, 1240.0, 1280.0,
+            1066.0, 1100.0, 1140.0, 1160.0, 1180.0, 1200.0, 1220.0, 1240.0, 1280.0, 1360.0, 1440.0,
         ];
         for width in widths {
             let rects = bar_rects(width, 48.0);
@@ -851,7 +889,7 @@ mod tests {
                 );
             }
         }
-        let wide = bar_rects(1280.0, 48.0);
+        let wide = bar_rects(1440.0, 48.0);
         for label in ["Open", "Print", "Edit", "Tools"] {
             let (_, rect) = wide
                 .iter()
@@ -859,7 +897,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("missing {label} button"));
             assert!(
                 rect.width() > 32.5,
-                "{label} must keep its label at 1280: {rect:?}"
+                "{label} must keep its label at 1440: {rect:?}"
             );
         }
     }

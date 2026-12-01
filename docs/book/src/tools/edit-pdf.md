@@ -25,10 +25,12 @@ route reach the same state.
   added, the page image remains selectable by an ordinary click so it can still
   be moved, resized or deleted; only the explicit Edit text action prefers the
   invisible text.
-- On an image-only page with no text layer, every ordinary click selects the page
-  image. An **Edit text** action there starts OCR automatically (see below)
-  instead of selecting the scan. This also works with nothing selected: the
-  current page's centre is used, so no canvas click is needed.
+- On a genuinely image-only page, every ordinary click selects the page image.
+  An **Edit text** action there starts OCR automatically (see below) instead of
+  selecting the scan. This also works with nothing selected: the current page's
+  centre is used, so no canvas click is needed. A page with existing content is
+  never treated as a scan: text pages edit in place, and other content is
+  refused with a status instead of being rewritten.
 - Click empty space to clear the selection (`Edit PDF: no object at that point`).
 - A selection rectangle with four corner handles is drawn over the page raster;
   an Edit text line hit adds the thin inset line outline inside it.
@@ -40,7 +42,7 @@ route reach the same state.
 | Move | Drag the selection | Object moves by the PDF-space delta |
 | Resize | Drag a corner handle | Text blocks reflow at the new width with the same font size; images scale about the lower-left origin |
 | Delete | Press Delete | Object removed; selection cleared |
-| Change words | Select text, choose **Edit text** (or double-click), edit the text, then **Apply text** | On a page with text the inline editor opens immediately. On an image-only page one editable OCR job runs first, with progress and **Cancel**, then the editor opens on the recognized (or nearest) line. The block extends toward the page edge so added words stay on the line; it wraps only at the page edge. The original font is reused when it can encode the new words |
+| Change words | Select text, choose **Edit text** (or double-click), edit the text, then **Apply text** | On a page with text the inline editor opens immediately. On a genuinely image-only page one editable OCR job runs first, with progress and **Cancel**, then the editor opens on the recognized (or nearest) line. A page that fails that content check keeps its content and reports `This page has content that OCR would replace. Use Make page editable to continue.` The block extends toward the page edge so added words stay on the line; it wraps only at the page edge. The original font is reused when it can encode the new words |
 | Add text | Type text, then place | New text box at a clamped 220x28 pt box |
 | Add image | Add image, pick PNG/JPEG, then click to place | Image at a 120x120 pt box |
 | Recognize text | Select the scanned page, choose **Recognize text**, then **Add searchable text** or **Make page editable** | OCR runs on the page at 300 DPI; searchable adds invisible text over the scan, editable replaces the scan with real text |
@@ -49,20 +51,31 @@ route reach the same state.
 
 A scanned page is a single image, so **Edit text** cannot target individual
 words until a text layer exists. Choosing **Edit text** (the button, a
-double-click or an armed click) on a page with no text layer therefore starts
-one bounded **editable** OCR job automatically. With no object selected it
-targets the active tab's current page at its measured centre, so the button is
-enough and no canvas click is required; a selected whole-page scan uses that
-selection's centre instead. The card shows
-`OCR page N: Rendering...` and then `Recognizing...` with a **Cancel** button;
-**Edit text** and **Recognize text** are disabled until the job ends. When the
-words arrive they are committed as one undoable edit and the inline editor
-opens on the recognized line closest to the click, prefilled with the whole
-text block. **Apply text** then replaces that block. Pages that already
-contain text (including a previous OCR layer) never start OCR: the editor
-opens immediately. With no selection, a text-capable page instead arms the
-next canvas click and reports `Edit PDF: click the text to edit`; no editor
+double-click or an armed click) on a genuinely image-only page therefore starts
+one bounded **editable** OCR job automatically. That gate is strict: the run
+model must have no text block, the renderer (PDFium) must extract no
+non-whitespace text, and the page content must paint only images — no
+text-showing, path-painting or shading operator. A page that fails the content
+check is left untouched and reports
+`This page has content that OCR would replace. Use Make page editable to continue.`
+Only the explicit **Recognize text** controls rewrite the page. With no object
+selected the job targets the active tab's current page at its measured centre,
+so the button is enough and no canvas click is required; a selected whole-page
+scan uses that selection's centre instead.
+The card shows `OCR page N: Rendering...` and then `Recognizing...` with a
+**Cancel** button; **Edit text** and **Recognize text** are disabled until the
+job ends. When the words arrive they are committed as one undoable edit and the
+inline editor opens on the recognized line closest to the click, prefilled with
+the whole text block. **Apply text** then replaces that block. Pages that
+already contain text (including a previous OCR layer) never start OCR: the
+editor opens immediately. With no selection, a text-capable page instead arms
+the next canvas click and reports `Edit PDF: click the text to edit`; no editor
 opens and no OCR job starts.
+
+The content check does not look inside a Form XObject, so a `Do` that paints a
+form is refused automatically even when the form only paints an image. A page
+whose content is a Form XObject therefore needs one explicit **Make page
+editable** click, even for a real scan wrapped in a form.
 
 **Recognize text** remains the explicit path for re-OCR or for a
 searchable-only layer that must not replace the scan:
@@ -129,11 +142,15 @@ Save to write the edits to disk ([Open, save, and print](../open-save-print.md))
   and follows the Windows OCR language profile. Editable mode substitutes the
   bundled font and approximates the original glyph positions; decorative or
   multi-column layouts may reflow.
-- Automatic OCR only runs when the page has no text layer. A click between
-  recognized lines opens the nearest line, not necessarily the one clicked.
-  Auto-OCR is editable only; use **Recognize text** first for a searchable layer.
-  If the page geometry is unavailable, **Edit text** falls back to arming the
-  next canvas click rather than guessing a target.
+- Automatic editable OCR only runs on a genuinely image-only page: no run-model
+  text block, no renderer-extracted text, and no text, path or shading operator
+  in the page content. Vector art refuses it, and a page whose content is a Form
+  XObject refuses it even when the form only paints an image; that page needs
+  one explicit **Make page editable** click. A click between recognized lines
+  opens the nearest line, not necessarily the one clicked. Auto-OCR is editable
+  only; use **Recognize text** first for a searchable layer. If the page
+  geometry is unavailable, **Edit text** falls back to arming the next canvas
+  click rather than guessing a target.
 
-[Evidence: T-0264](../../../evidence/ui/T-0264.md), [T-0388](../../../evidence/app/T-0388.md), [T-0399](../../../evidence/ui/T-0399.md) ·
+[Evidence: T-0264](../../../evidence/ui/T-0264.md), [T-0388](../../../evidence/app/T-0388.md), [T-0399](../../../evidence/ui/T-0399.md), [T-0410](../../../evidence/ui/T-0410.md) ·
 [Desktop viewer](../gui.md) · [Security](../security.md)

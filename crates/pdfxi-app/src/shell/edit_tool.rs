@@ -15,7 +15,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use pdfxi_core::Document;
+use pdfxi_core::{Dictionary, Document, Object};
 use pdfxi_edit::content_edit::{
     PageObject, TextAlign, add_image, add_text_box, delete_object, list_objects, move_object,
     replace_text_block_inline, resize_object, text_blocks,
@@ -25,7 +25,7 @@ use pdfxi_security::Permission;
 
 use super::commands::AppCommand;
 use super::ocr::{OcrError, OcrJob, OcrMode, OcrPhase, start_page_ocr};
-use crate::ui::{PdfxiApp, active_tab_status, screen_to_canvas};
+use crate::ui::{HelpTopic, PdfxiApp, active_tab_status, screen_to_canvas};
 use crate::{CanvasLayout, CanvasRect, TabId};
 
 /// One selected page object.
@@ -416,6 +416,64 @@ impl PdfxiApp {
         Ok(())
     }
 
+    /// Classify whether `page` may start an editable OCR job automatically.
+    ///
+    /// Automatic OCR is destructive: it replaces the page's `/Contents` with a
+    /// white fill and recognized text, so the original font is lost and any
+    /// content-drawn highlight or rule disappears. Merely choosing **Edit text**
+    /// must therefore never change the document (BUG-010).
+    ///
+    /// The page counts as genuinely image-only only when **all** of these hold:
+    ///
+    /// 1. the run model in [`page_has_text`] has no text block;
+    /// 2. the renderer extracts no non-whitespace text, which catches text in a
+    ///    Form XObject or behind a font the run model cannot load;
+    /// 3. [`page_content_paints_only_images`] finds no text, path or shading
+    ///    operator in the page content.
+    ///
+    /// A page with a text layer is [`AutoOcrGate::HasText`] so the normal
+    /// text-first path runs; anything else that fails a check is
+    /// [`AutoOcrGate::HasReplaceableContent`].
+    fn auto_ocr_gate(&self, document: &Document, page: usize) -> AutoOcrGate {
+        if page_has_text(document, page) || self.page_has_renderer_text(page) {
+            return AutoOcrGate::HasText;
+        }
+        if !page_content_paints_only_images(document, page) {
+            return AutoOcrGate::HasReplaceableContent;
+        }
+        AutoOcrGate::Allowed
+    }
+
+    /// Whether the renderer extracts any non-whitespace text from `page`.
+    ///
+    /// The run model only sees the page's own `/Contents`, so text inside a
+    /// Form XObject or drawn with a font whose metrics cannot be loaded is
+    /// invisible to it. The PDFium text layer covers both cases. A page already
+    /// extracted when the document opened is answered from the cache; otherwise
+    /// one page is extracted on demand, which is bounded work on the UI thread.
+    ///
+    /// Without the `pdfium` feature there is no renderer text; the run model and
+    /// the content-stream gate still apply.
+    fn page_has_renderer_text(&self, page: usize) -> bool {
+        #[cfg(feature = "pdfium")]
+        {
+            if let Some(text) = self
+                .text_pages
+                .iter()
+                .find(|text| text.page_number() == page)
+            {
+                return page_spans_have_text(text);
+            }
+            self.extract_text_page(page)
+                .is_some_and(|text| page_spans_have_text(&text))
+        }
+        #[cfg(not(feature = "pdfium"))]
+        {
+            let _ = page;
+            false
+        }
+    }
+
     /// Begin in-place editing of the text block under `(x, y)`.
     ///
     /// This is the single entry point for the three explicit Edit text actions
@@ -429,17 +487,26 @@ impl PdfxiApp {
     pub(crate) fn begin_text_edit_at(&mut self, page: usize, x: f32, y: f32) -> bool {
         // A page with no text layer cannot be edited yet. Start one bounded,
         // editable OCR job at the click point instead of selecting the scan and
-        // silently doing nothing. Text pages take the unchanged text-first path
-        // below and never pay for OCR.
-        if let Some(document) = self.edit_document()
-            && !page_has_text(&document, page)
-        {
-            if self.edit.ocr_job.is_some() {
-                self.status = "OCR is already running".to_owned();
-                return true;
+        // silently doing nothing — but only when the page is genuinely
+        // image-only. Editable OCR rewrites `/Contents`, so a text page, a Form
+        // XObject page or a page with vector art keeps the normal text-first
+        // path and never pays for a destructive rewrite (BUG-010).
+        if let Some(document) = self.edit_document() {
+            match self.auto_ocr_gate(&document, page) {
+                AutoOcrGate::Allowed => {
+                    if self.edit.ocr_job.is_some() {
+                        self.status = "OCR is already running".to_owned();
+                        return true;
+                    }
+                    self.start_ocr_job(page, OcrMode::Editable, Some((x, y)), true);
+                    return true;
+                }
+                AutoOcrGate::HasReplaceableContent => {
+                    self.status = AUTO_OCR_REFUSED_STATUS.to_owned();
+                    return true;
+                }
+                AutoOcrGate::HasText => {}
             }
-            self.start_ocr_job(page, OcrMode::Editable, Some((x, y)), true);
-            return true;
         }
         if !self.edit_hit_test_text_first(page, x, y) {
             self.edit.text_editing = false;
@@ -494,14 +561,15 @@ impl PdfxiApp {
         true
     }
 
-    /// Edit the selected text, or start OCR when the page has no text layer.
+    /// Edit the selected text, or start OCR when the page is a genuine scan.
     ///
     /// A selected text block is reopened through [`Self::begin_text_edit_at`],
     /// so the text-first line hit applies here too. A selected whole-page scan
     /// with no text layer is OCR-ed at its own centre. With **no selection** the
-    /// active page's centre is used directly when that page has no text: one
-    /// Edit text action is enough even on an installed build whose UIA harness
-    /// cannot synthesize a canvas click (blockers/T-0401.md). Text-capable pages
+    /// active page's centre is used directly when that page is genuinely
+    /// image-only: one Edit text action is enough even on an installed build
+    /// whose UIA harness cannot synthesize a canvas click
+    /// (blockers/T-0401.md). Text-capable pages, pages with replaceable content
     /// and pages whose geometry is unavailable keep the armed-click fallback.
     pub(crate) fn arm_text_edit(&mut self) {
         self.edit.placing_text = false;
@@ -523,33 +591,56 @@ impl PdfxiApp {
             } else if objects
                 .get(selection.object)
                 .is_some_and(|object| object.kind == ObjectKind::Image)
-                && !page_has_text(&document, selection.page)
             {
                 // The whole-page scan is selected and has no text layer: OCR it
-                // now and open the editor when the job completes.
-                if self.edit.ocr_job.is_none() {
-                    self.start_ocr_job(selection.page, OcrMode::Editable, Some((cx, cy)), true);
+                // now and open the editor when the job completes. Any page with
+                // text or replaceable content stays untouched.
+                match self.auto_ocr_gate(&document, selection.page) {
+                    AutoOcrGate::Allowed => {
+                        if self.edit.ocr_job.is_none() {
+                            self.start_ocr_job(
+                                selection.page,
+                                OcrMode::Editable,
+                                Some((cx, cy)),
+                                true,
+                            );
+                        }
+                        return;
+                    }
+                    AutoOcrGate::HasReplaceableContent => {
+                        self.status = AUTO_OCR_REFUSED_STATUS.to_owned();
+                        return;
+                    }
+                    AutoOcrGate::HasText => {}
                 }
-                return;
             }
         }
         // Nothing selected: a scan still needs no second user action. Use the
         // active tab's current page and its measured centre. A page that already
-        // has text (or an unmeasured page) must not start OCR here.
+        // has text, replaceable content, or an unmeasured page must not start
+        // OCR here.
         if self.edit.selection.is_none()
             && self.edit.ocr_job.is_none()
             && let Some(document) = self.edit_document()
             && let Some(page) = self.state.active_tab().map(|tab| tab.current_page())
-            && !page_has_text(&document, page)
             && let Ok((width, height)) = self.page_extent(page)
         {
-            self.start_ocr_job(
-                page,
-                OcrMode::Editable,
-                Some((width * 0.5, height * 0.5)),
-                true,
-            );
-            return;
+            match self.auto_ocr_gate(&document, page) {
+                AutoOcrGate::Allowed => {
+                    self.start_ocr_job(
+                        page,
+                        OcrMode::Editable,
+                        Some((width * 0.5, height * 0.5)),
+                        true,
+                    );
+                    return;
+                }
+                AutoOcrGate::HasReplaceableContent => {
+                    self.status = AUTO_OCR_REFUSED_STATUS.to_owned();
+                    return;
+                }
+                AutoOcrGate::HasText => {}
+            }
         }
         self.edit.edit_text_armed = true;
         self.status = "Edit PDF: click the text to edit".to_owned();
@@ -819,6 +910,7 @@ impl PdfxiApp {
         let mut add_text = false;
         let mut add_image_file = false;
         let mut apply_text = false;
+        let mut help = false;
         let mut toggle_ocr = false;
         let mut ocr_searchable = false;
         let mut ocr_editable = false;
@@ -958,6 +1050,9 @@ impl PdfxiApp {
                 if let Some(error) = &self.edit.error {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
+                if ui.button("Edit text help").clicked() {
+                    help = true;
+                }
             });
         if let Some(response) = response {
             self.edit.window_rect = Some(response.response.rect);
@@ -965,6 +1060,10 @@ impl PdfxiApp {
 
         if edit_text {
             self.arm_text_edit();
+        }
+        if help {
+            // Help opens above this card; the armed tool is unchanged.
+            self.open_help_topic(HelpTopic::EditText);
         }
         if add_text {
             self.arm_add_text();
@@ -1451,13 +1550,369 @@ fn selection_from(object: &PageObject, index: usize) -> EditSelection {
     }
 }
 
-/// Whether `page` already has an editable text layer.
+/// Whether `page` already has an editable text layer in its own `/Contents`.
 ///
 /// Uses the same text model as text-first hit testing, so a real text page and
-/// a page with a previous searchable/editable OCR layer both return `true`. An
-/// image-only scan returns `false` and is the only page kind that needs OCR.
+/// a page with a previous searchable/editable OCR layer both return `true`.
+///
+/// This is deliberately only the run model: text drawn by a Form XObject, or by
+/// a font whose metrics cannot be loaded, is invisible here. Automatic editable
+/// OCR therefore also consults the renderer's text layer and the content-stream
+/// gate in [`PdfxiApp::auto_ocr_gate`]; this function alone must never be used
+/// to decide that a page is a scan.
 pub(crate) fn page_has_text(document: &Document, page: usize) -> bool {
     text_blocks(document, page).is_ok_and(|model| !model.blocks.is_empty())
+}
+
+/// Whether an extracted page has any visible text.
+///
+/// Whitespace-only spans do not count: a scan can produce a single space or a
+/// stray glyph, and that must not make the page look editable.
+#[cfg(feature = "pdfium")]
+fn page_spans_have_text(page: &crate::OwnedTextPage) -> bool {
+    page.spans().iter().any(|span| !span.text.trim().is_empty())
+}
+
+/// Content-stream operators that mean the page paints something an editable OCR
+/// layer would discard.
+///
+/// `pdfxi_edit::content_edit::apply_ocr_text_layer` in
+/// [`pdfxi_edit::OcrLayerMode::Editable`] mode replaces the page's whole
+/// `/Contents` with a white background plus the recognized text, so any of
+/// these operators owns pixels that would be erased:
+///
+/// - `Tj`, `TJ`, `'`, `"` — text drawn by the original font;
+/// - `f`, `F`, `f*`, `S`, `s`, `B`, `B*`, `b`, `b*` — filled or stroked paths,
+///   such as a vector highlight, rule or table line;
+/// - `sh` — a shading pattern.
+const REPLACEABLE_CONTENT_OPERATORS: [&str; 14] = [
+    "Tj", "TJ", "'", "\"", "f", "F", "f*", "S", "s", "B", "B*", "b", "b*", "sh",
+];
+
+/// Status shown when automatic editable OCR is refused on a page that is not
+/// genuinely image-only.
+///
+/// The explicit **Recognize text** / **Make page editable** controls stay the
+/// only destructive path, so the user is told which one to use.
+pub(crate) const AUTO_OCR_REFUSED_STATUS: &str =
+    "This page has content that OCR would replace. Use Make page editable to continue.";
+
+/// Why automatic editable OCR is allowed or refused.
+///
+/// See [`PdfxiApp::auto_ocr_gate`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AutoOcrGate {
+    /// Every check says the page is genuinely image-only.
+    Allowed,
+    /// The page already has a text layer, so normal text editing applies.
+    HasText,
+    /// The page paints text, paths or shading that an editable OCR layer would
+    /// erase, so automatic OCR must not run.
+    HasReplaceableContent,
+}
+
+/// Whether `page` paints only image XObjects.
+///
+/// This is the non-destructive half of the automatic-OCR gate. The function
+/// decodes the page's `/Contents` through [`Document::page_content`] and walks
+/// the tokens, allowing only operators that leave no text or vector art behind:
+///
+/// - `Do` is allowed when it names an XObject whose `/Subtype` is `Image`.
+///   `Do` on a Form XObject, a missing XObject or a name that cannot be resolved
+///   is refused: a form can paint anything, including text.
+/// - Inline images (`BI … ID … EI`) are skipped, so their binary payload is
+///   never mistaken for operators.
+/// - [`REPLACEABLE_CONTENT_OPERATORS`] and any other non-image painting are
+///   refused.
+///
+/// A page whose content cannot be read or decoded returns `false`: the caller
+/// must not destroy content it could not inspect. An empty content stream has
+/// nothing to lose and returns `true`.
+pub(crate) fn page_content_paints_only_images(document: &Document, page: usize) -> bool {
+    let Ok(content) = document.page_content(page) else {
+        return false;
+    };
+    let resources = page_resource_dictionary(document, page);
+    content_draws_only_images(document, resources.as_ref(), &content)
+}
+
+/// The page's `/Resources` dictionary, resolving an indirect entry and falling
+/// back to the inherited reference recorded by the page tree.
+fn page_resource_dictionary(document: &Document, page: usize) -> Option<Dictionary> {
+    let page_metadata = document.page(page).ok()?;
+    let page_dictionary = document.object(page_metadata.id).ok()?;
+    let page_dictionary = page_dictionary.as_dictionary()?;
+    let resources = match page_dictionary.get("Resources") {
+        Some(Object::Reference(id)) => document.object(*id).ok()?,
+        Some(value) => value.clone(),
+        None => document.object(page_metadata.resources?).ok()?,
+    };
+    resources.as_dictionary().cloned()
+}
+
+/// Whether the `Do` operand `name` names an image XObject in `resources`.
+///
+/// A Form XObject, an unresolvable reference and a missing `/Subtype` all
+/// return `false`; the caller treats that as "not provably an image" and
+/// refuses automatic OCR.
+fn xobject_is_an_image(document: &Document, resources: &Dictionary, name: &str) -> bool {
+    let Some(xobjects) = resources.get("XObject") else {
+        return false;
+    };
+    let xobjects = match xobjects {
+        Object::Reference(id) => match document.object(*id) {
+            Ok(object) => object,
+            Err(_) => return false,
+        },
+        other => other.clone(),
+    };
+    let Some(xobjects) = xobjects.as_dictionary() else {
+        return false;
+    };
+    let Some(xobject) = xobjects.get(name) else {
+        return false;
+    };
+    let xobject = match xobject {
+        Object::Reference(id) => match document.object(*id) {
+            Ok(object) => object,
+            Err(_) => return false,
+        },
+        other => other.clone(),
+    };
+    xobject
+        .as_dictionary()
+        .and_then(|dictionary| dictionary.get("Subtype"))
+        .and_then(Object::as_name)
+        == Some("Image")
+}
+
+/// One lexical token from a page content stream.
+enum ContentToken {
+    /// A name operand without its leading slash.
+    Name(String),
+    /// A bare keyword; the caller decides whether it is an operator.
+    Keyword(String),
+    /// Any other operand: a string, a dictionary or an array delimiter.
+    Other,
+}
+
+/// Walk `content`, returning `false` as soon as it paints replaceable content.
+fn content_draws_only_images(
+    document: &Document,
+    resources: Option<&Dictionary>,
+    content: &[u8],
+) -> bool {
+    let mut cursor = 0usize;
+    let mut last_name: Option<String> = None;
+    while let Some(token) = next_content_token(content, &mut cursor) {
+        match token {
+            ContentToken::Name(name) => {
+                last_name = Some(name);
+            }
+            ContentToken::Keyword(keyword) => {
+                if REPLACEABLE_CONTENT_OPERATORS.contains(&keyword.as_str()) {
+                    return false;
+                }
+                match keyword.as_str() {
+                    "BI" => {
+                        skip_inline_image(content, &mut cursor);
+                        last_name = None;
+                    }
+                    "Do" => {
+                        let Some(name) = last_name.take() else {
+                            return false;
+                        };
+                        let Some(resources) = resources else {
+                            return false;
+                        };
+                        if !xobject_is_an_image(document, resources, &name) {
+                            return false;
+                        }
+                    }
+                    _ => last_name = None,
+                }
+            }
+            ContentToken::Other => last_name = None,
+        }
+    }
+    true
+}
+
+/// Read the next token from a content stream, or `None` at the end.
+fn next_content_token(content: &[u8], cursor: &mut usize) -> Option<ContentToken> {
+    while *cursor < content.len() {
+        let byte = content[*cursor];
+        match byte {
+            b'%' => skip_comment(content, cursor),
+            b'(' => {
+                skip_literal_string(content, cursor);
+                return Some(ContentToken::Other);
+            }
+            b'<' if content.get(*cursor + 1) == Some(&b'<') => {
+                skip_dictionary(content, cursor);
+                return Some(ContentToken::Other);
+            }
+            b'<' => {
+                *cursor += 1;
+                while *cursor < content.len() && content[*cursor] != b'>' {
+                    *cursor += 1;
+                }
+                *cursor = (*cursor + 1).min(content.len());
+                return Some(ContentToken::Other);
+            }
+            b'/' => return Some(ContentToken::Name(read_name(content, cursor))),
+            b'\'' => {
+                *cursor += 1;
+                return Some(ContentToken::Keyword("'".to_owned()));
+            }
+            b'"' => {
+                *cursor += 1;
+                return Some(ContentToken::Keyword("\"".to_owned()));
+            }
+            _ if is_content_whitespace(byte) => *cursor += 1,
+            _ => {
+                let start = *cursor;
+                while *cursor < content.len() && !is_content_delimiter(content[*cursor]) {
+                    *cursor += 1;
+                }
+                if *cursor == start {
+                    // An unexpected byte that is not a normal token; always
+                    // advance so the scan cannot loop forever.
+                    *cursor += 1;
+                    return Some(ContentToken::Other);
+                }
+                return Some(ContentToken::Keyword(
+                    String::from_utf8_lossy(&content[start..*cursor]).into_owned(),
+                ));
+            }
+        }
+    }
+    None
+}
+
+/// Advance past a `%` comment up to the end of its line.
+fn skip_comment(content: &[u8], cursor: &mut usize) {
+    while *cursor < content.len() && content[*cursor] != b'\r' && content[*cursor] != b'\n' {
+        *cursor += 1;
+    }
+}
+
+/// Advance past a literal `( … )` string, honouring escapes and nesting.
+fn skip_literal_string(content: &[u8], cursor: &mut usize) {
+    let mut depth = 0usize;
+    *cursor += 1;
+    while *cursor < content.len() {
+        let byte = content[*cursor];
+        *cursor += 1;
+        match byte {
+            b'\\' => {
+                if *cursor < content.len() {
+                    *cursor += 1;
+                }
+            }
+            b'(' => depth += 1,
+            b')' if depth == 0 => return,
+            b')' => depth -= 1,
+            _ => {}
+        }
+    }
+}
+
+/// Advance past a `<< … >>` dictionary, honouring literal strings.
+fn skip_dictionary(content: &[u8], cursor: &mut usize) {
+    let mut depth = 0usize;
+    while *cursor < content.len() {
+        match content[*cursor] {
+            b'<' if content.get(*cursor + 1) == Some(&b'<') => {
+                depth += 1;
+                *cursor += 2;
+            }
+            b'>' if content.get(*cursor + 1) == Some(&b'>') => {
+                *cursor += 2;
+                if depth <= 1 {
+                    return;
+                }
+                depth -= 1;
+            }
+            b'(' => skip_literal_string(content, cursor),
+            _ => *cursor += 1,
+        }
+    }
+}
+
+/// Read a `/Name` token, decoding `#xx` escapes.
+fn read_name(content: &[u8], cursor: &mut usize) -> String {
+    *cursor += 1;
+    let mut name = Vec::new();
+    while *cursor < content.len() && !is_content_delimiter(content[*cursor]) {
+        if content[*cursor] == b'#'
+            && let (Some(high), Some(low)) = (
+                content.get(*cursor + 1).copied().and_then(hex_digit),
+                content.get(*cursor + 2).copied().and_then(hex_digit),
+            )
+        {
+            name.push(high * 16 + low);
+            *cursor += 3;
+            continue;
+        }
+        name.push(content[*cursor]);
+        *cursor += 1;
+    }
+    String::from_utf8_lossy(&name).into_owned()
+}
+
+/// Advance past an inline image: its dictionary, the `ID` separator and the
+/// binary payload up to the white-space-delimited `EI`.
+fn skip_inline_image(content: &[u8], cursor: &mut usize) {
+    while let Some(token) = next_content_token(content, cursor) {
+        if let ContentToken::Keyword(keyword) = token
+            && keyword == "ID"
+        {
+            break;
+        }
+    }
+    // Exactly one white-space byte separates `ID` from the image data.
+    if *cursor < content.len() && is_content_whitespace(content[*cursor]) {
+        *cursor += 1;
+    }
+    let mut index = *cursor;
+    while index + 1 < content.len() {
+        let at_ei = content[index] == b'E' && content[index + 1] == b'I';
+        let left_bound = index == 0 || is_content_whitespace(content[index - 1]);
+        let right_bound = index + 2 >= content.len()
+            || is_content_whitespace(content[index + 2])
+            || is_content_delimiter(content[index + 2]);
+        if at_ei && left_bound && right_bound {
+            *cursor = index + 2;
+            return;
+        }
+        index += 1;
+    }
+    *cursor = content.len();
+}
+
+/// PDF white-space bytes (ISO 32000-1 table 1).
+fn is_content_whitespace(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t' | b'\r' | b'\n' | b'\x0c' | b'\x00')
+}
+
+/// PDF delimiters plus white space.
+fn is_content_delimiter(byte: u8) -> bool {
+    is_content_whitespace(byte)
+        || matches!(
+            byte,
+            b'(' | b')' | b'<' | b'>' | b'[' | b']' | b'{' | b'}' | b'/' | b'%' | b'\'' | b'"'
+        )
+}
+
+/// Value of one hexadecimal digit.
+fn hex_digit(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
 }
 
 /// A recognized text line under a click point.
@@ -1703,6 +2158,7 @@ pub(crate) fn load_image_file(path: &Path) -> Result<(Vec<u8>, ImageFormat), Str
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pdfxi_core::ObjectId;
     use pdfxi_edit::{OcrLayerMode, OcrWordPlacement, apply_ocr_text_layer};
     use std::path::PathBuf;
 
@@ -1773,6 +2229,197 @@ mod tests {
         add_image(&mut document, 0, rect, &solid_png(), ImageFormat::Png)
             .expect("place the scan image");
         document
+    }
+
+    /// Reparse `document` through its saved bytes so staged changes (including
+    /// a replaced page dictionary) are visible to `page_content`.
+    fn refreshed(document: &Document) -> Document {
+        Document::from_bytes(document.save().expect("save the synthetic page"))
+            .expect("reparse the synthetic page")
+    }
+
+    /// A bare content stream object owned by the synthetic page.
+    fn content_stream(content: &str) -> Object {
+        Object::Stream {
+            dictionary: Dictionary::new(),
+            data: content.as_bytes().to_vec(),
+        }
+    }
+
+    /// An `[x0 y0 x1 y1]` integer array object.
+    fn rectangle_object(x0: i64, y0: i64, x1: i64, y1: i64) -> Object {
+        Object::Array(vec![
+            Object::Integer(x0),
+            Object::Integer(y0),
+            Object::Integer(x1),
+            Object::Integer(y1),
+        ])
+    }
+
+    /// A page dictionary for the synthetic blank PDF (page object 3).
+    fn synthetic_page_dictionary(
+        xobject: Option<(&str, ObjectId)>,
+        annots: Option<ObjectId>,
+    ) -> Dictionary {
+        let mut page = Dictionary::new();
+        page.insert("Type".to_owned(), Object::Name("Page".to_owned()));
+        page.insert("Parent".to_owned(), Object::Reference(ObjectId::new(2, 0)));
+        page.insert("MediaBox".to_owned(), rectangle_object(0, 0, 612, 792));
+        let mut resources = Dictionary::new();
+        if let Some((name, id)) = xobject {
+            let mut xobjects = Dictionary::new();
+            xobjects.insert(name.to_owned(), Object::Reference(id));
+            resources.insert("XObject".to_owned(), Object::Dictionary(xobjects));
+        }
+        page.insert("Resources".to_owned(), Object::Dictionary(resources));
+        page.insert(
+            "Contents".to_owned(),
+            Object::Reference(ObjectId::new(4, 0)),
+        );
+        if let Some(id) = annots {
+            page.insert(
+                "Annots".to_owned(),
+                Object::Array(vec![Object::Reference(id)]),
+            );
+        }
+        page
+    }
+
+    /// A yellow `/Highlight` annotation dictionary.
+    fn highlight_annotation() -> Dictionary {
+        let mut annotation = Dictionary::new();
+        annotation.insert("Type".to_owned(), Object::Name("Annot".to_owned()));
+        annotation.insert("Subtype".to_owned(), Object::Name("Highlight".to_owned()));
+        annotation.insert("Rect".to_owned(), rectangle_object(72, 600, 372, 624));
+        annotation.insert(
+            "C".to_owned(),
+            Object::Array(vec![
+                Object::Real(1.0),
+                Object::Real(1.0),
+                Object::Real(0.0),
+            ]),
+        );
+        annotation.insert(
+            "QuadPoints".to_owned(),
+            Object::Array(vec![
+                Object::Real(72.0),
+                Object::Real(624.0),
+                Object::Real(372.0),
+                Object::Real(624.0),
+                Object::Real(72.0),
+                Object::Real(600.0),
+                Object::Real(372.0),
+                Object::Real(600.0),
+            ]),
+        );
+        annotation
+    }
+
+    /// A page whose only painting is a yellow filled rectangle: the vector
+    /// highlight from BUG-010 with no text block and no annotation.
+    fn vector_highlight_document() -> Document {
+        let mut document = Document::from_bytes(blank_pdf_bytes()).expect("blank page parses");
+        document
+            .set_object(
+                ObjectId::new(4, 0),
+                content_stream("q\n1 1 0 rg\n72 600 300 24 re\nf\nQ\n"),
+            )
+            .expect("write the vector highlight");
+        document
+            .set_object(
+                ObjectId::new(3, 0),
+                Object::Dictionary(synthetic_page_dictionary(None, None)),
+            )
+            .expect("replace the page dictionary");
+        document
+    }
+
+    /// A vector highlight page that also carries a real `/Highlight`
+    /// annotation, so entering Edit text can be checked against annotations.
+    fn vector_highlight_with_annotation_document() -> Document {
+        let mut document = vector_highlight_document();
+        document
+            .set_object(
+                ObjectId::new(6, 0),
+                Object::Dictionary(highlight_annotation()),
+            )
+            .expect("write the highlight annotation");
+        document
+            .set_object(
+                ObjectId::new(3, 0),
+                Object::Dictionary(synthetic_page_dictionary(None, Some(ObjectId::new(6, 0)))),
+            )
+            .expect("attach the annotation to the page");
+        document
+    }
+
+    /// A page whose only text is inside a Form XObject, plus a vector highlight.
+    ///
+    /// The run model never reads the form, which is exactly the BUG-010
+    /// misclassification: the page looks like a scan to `page_has_text`.
+    fn form_xobject_text_document() -> Document {
+        let mut document = Document::from_bytes(blank_pdf_bytes()).expect("blank page parses");
+        let mut font = Dictionary::new();
+        font.insert("Type".to_owned(), Object::Name("Font".to_owned()));
+        font.insert("Subtype".to_owned(), Object::Name("Type1".to_owned()));
+        font.insert("BaseFont".to_owned(), Object::Name("Helvetica".to_owned()));
+        let mut fonts = Dictionary::new();
+        fonts.insert("F1".to_owned(), Object::Dictionary(font));
+        let mut form_resources = Dictionary::new();
+        form_resources.insert("Font".to_owned(), Object::Dictionary(fonts));
+        let mut form = Dictionary::new();
+        form.insert("Type".to_owned(), Object::Name("XObject".to_owned()));
+        form.insert("Subtype".to_owned(), Object::Name("Form".to_owned()));
+        form.insert("BBox".to_owned(), rectangle_object(0, 0, 612, 792));
+        form.insert("Resources".to_owned(), Object::Dictionary(form_resources));
+        document
+            .set_object(
+                ObjectId::new(5, 0),
+                Object::Stream {
+                    dictionary: form,
+                    data: b"BT /F1 12 Tf 72 720 Td (Hidden form text) Tj ET".to_vec(),
+                },
+            )
+            .expect("write the form XObject");
+        document
+            .set_object(
+                ObjectId::new(4, 0),
+                content_stream("q\n1 1 0 rg\n72 600 300 24 re\nf\nQ\nq\n/Fm0 Do\nQ\n"),
+            )
+            .expect("write the page content");
+        document
+            .set_object(
+                ObjectId::new(3, 0),
+                Object::Dictionary(synthetic_page_dictionary(
+                    Some(("Fm0", ObjectId::new(5, 0))),
+                    None,
+                )),
+            )
+            .expect("replace the page dictionary");
+        document
+    }
+
+    /// A text page that also carries a vector highlight and a highlight
+    /// annotation: the combined BUG-010 report page.
+    fn text_and_vector_highlight_document() -> Document {
+        let mut document = vector_highlight_with_annotation_document();
+        add_text_box(
+            &mut document,
+            0,
+            Rect::new(72.0, 700.0, 400.0, 730.0).expect("the text rectangle"),
+            "Net value for discussion purposes only",
+            12.0,
+            TextAlign::Left,
+        )
+        .expect("add the body text");
+        document
+    }
+
+    /// The page's `/Annots` value, if any.
+    fn page_annots(document: &Document, page: usize) -> Option<Object> {
+        let metadata = document.page(page).ok()?;
+        let dictionary = document.object(metadata.id).ok()?;
+        dictionary.as_dictionary()?.get("Annots").cloned()
     }
 
     /// Two synthetic recognized lines, each with two words, in top-left origin.
@@ -2400,6 +3047,26 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::Instant;
 
+    /// BUG-014: the Edit PDF card carries a named Help control.
+    #[test]
+    fn edit_pdf_card_has_a_named_help_control_that_opens_the_edit_text_topic() {
+        let mut app = PdfxiApp::new();
+        app.edit.active = true;
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(900.0, 700.0))
+            .build_state(|ctx, app| app.edit_tool_ui(ctx), app);
+        harness.run();
+        harness.get_by_label("Edit text help").click();
+        harness.run();
+
+        assert!(harness.state().help_open());
+        assert_eq!(harness.state().help_topic(), Some(HelpTopic::EditText));
+        assert!(
+            harness.state().edit.active,
+            "opening Help must leave the Edit PDF card open"
+        );
+    }
+
     /// Clear injected OCR behavior; every test below owns its own thread-local
     /// job behavior so parallel tests cannot leak a completion into each other.
     fn reset_ocr() {
@@ -2514,6 +3181,254 @@ mod tests {
         let bytes = std::fs::read(path).expect("read the text fixture");
         let text = Document::from_bytes(bytes).expect("parse the text fixture");
         assert!(page_has_text(&text, 0));
+    }
+
+    // ---- T-0410 / BUG-010: non-destructive automatic-OCR gate --------------
+
+    #[test]
+    fn the_content_gate_accepts_only_image_painting() {
+        let image = refreshed(&image_only_document());
+        assert!(
+            page_content_paints_only_images(&image, 0),
+            "an image XObject is the one allowed painting operator"
+        );
+        let blank = Document::from_bytes(blank_pdf_bytes()).expect("blank page parses");
+        assert!(
+            page_content_paints_only_images(&blank, 0),
+            "an empty content stream has nothing to lose"
+        );
+        let vector = refreshed(&vector_highlight_document());
+        assert!(
+            !page_content_paints_only_images(&vector, 0),
+            "a filled rectangle is vector art the OCR layer would erase"
+        );
+        let form = refreshed(&form_xobject_text_document());
+        assert!(
+            !page_content_paints_only_images(&form, 0),
+            "Do on a Form XObject can paint text, so it is not provably an image"
+        );
+    }
+
+    #[test]
+    fn the_content_gate_ignores_operators_inside_strings_and_inline_images() {
+        let mut document = Document::from_bytes(blank_pdf_bytes()).expect("blank page parses");
+        document
+            .set_object(
+                ObjectId::new(4, 0),
+                content_stream(
+                    "% f S Tj in a comment\n\
+                     q\n\
+                     BI /W 2 /H 2 /BPC 8 /CS /G ID \x00f\x01S\x02Tj EI\n\
+                     /Im0 Do\n\
+                     Q\n",
+                ),
+            )
+            .expect("write the tricky content");
+        let mut images = Dictionary::new();
+        let mut image = Dictionary::new();
+        image.insert("Type".to_owned(), Object::Name("XObject".to_owned()));
+        image.insert("Subtype".to_owned(), Object::Name("Image".to_owned()));
+        images.insert("Im0".to_owned(), Object::Dictionary(image));
+        let mut resources = Dictionary::new();
+        resources.insert("XObject".to_owned(), Object::Dictionary(images));
+        let mut page = synthetic_page_dictionary(None, None);
+        page.insert("Resources".to_owned(), Object::Dictionary(resources));
+        document
+            .set_object(ObjectId::new(3, 0), Object::Dictionary(page))
+            .expect("replace the page dictionary");
+        let document = refreshed(&document);
+        assert!(
+            page_content_paints_only_images(&document, 0),
+            "comment text, inline image data and image Do must all be allowed"
+        );
+    }
+
+    #[test]
+    fn a_form_xobject_text_page_is_not_classified_as_image_only() {
+        reset_ocr();
+        super::super::ocr::test_support::set_pending(true);
+        let document = refreshed(&form_xobject_text_document());
+        assert!(
+            text_blocks(&document, 0)
+                .expect("run model")
+                .blocks
+                .is_empty(),
+            "the run model misses Form XObject text"
+        );
+        assert!(!page_has_text(&document, 0));
+        let app = app_from_document("form-xobject", &document);
+        assert_ne!(
+            app.auto_ocr_gate(&active_document(&app), 0),
+            AutoOcrGate::Allowed,
+            "Form XObject content must block the destructive editable OCR"
+        );
+    }
+
+    #[test]
+    fn renderer_text_detects_form_xobject_text_the_run_model_misses() {
+        let document = refreshed(&form_xobject_text_document());
+        let app = app_from_document("form-xobject-text", &document);
+        assert!(
+            app.page_has_renderer_text(0),
+            "PDFium must extract the Form XObject's text"
+        );
+        assert_eq!(
+            app.auto_ocr_gate(&active_document(&app), 0),
+            AutoOcrGate::HasText,
+            "renderer text means the page is a text page, not a scan"
+        );
+    }
+
+    #[test]
+    fn enter_edit_text_on_a_vector_highlight_page_starts_no_job_and_changes_nothing() {
+        reset_ocr();
+        super::super::ocr::test_support::set_pending(true);
+        let mut app = app_from_document(
+            "vector-highlight",
+            &vector_highlight_with_annotation_document(),
+        );
+        let id = app.state.active_tab_id().expect("an active tab");
+        let revision = app.sessions.get(&id).expect("a session").revision_count();
+        let bytes = app.sessions.get(&id).expect("a session").bytes().to_vec();
+        let generation = app.render_generation;
+        let annots = page_annots(&active_document(&app), 0);
+        let blocks = text_blocks(&active_document(&app), 0)
+            .expect("run model")
+            .blocks
+            .len();
+
+        app.arm_text_edit();
+
+        assert!(
+            app.edit.ocr_job.is_none(),
+            "vector content must not start editable OCR"
+        );
+        assert!(
+            app.status().contains("content that OCR would replace"),
+            "status must explain the refusal: {}",
+            app.status()
+        );
+        assert!(
+            !app.edit.edit_text_armed,
+            "the user is not sent to a click that cannot select text"
+        );
+        assert_eq!(
+            app.sessions.get(&id).expect("a session").revision_count(),
+            revision,
+            "entering Edit text must not create a revision"
+        );
+        assert_eq!(
+            app.sessions.get(&id).expect("a session").bytes(),
+            bytes.as_slice(),
+            "entering Edit text must not change the document bytes"
+        );
+        assert_eq!(
+            app.render_generation, generation,
+            "entering Edit text must not invalidate the render"
+        );
+        assert_eq!(page_annots(&active_document(&app), 0), annots);
+        assert_eq!(
+            text_blocks(&active_document(&app), 0)
+                .expect("run model")
+                .blocks
+                .len(),
+            blocks
+        );
+
+        // A late completion must not be applied either: there is no job.
+        app.poll_ocr();
+        assert_eq!(
+            app.sessions.get(&id).expect("a session").revision_count(),
+            revision
+        );
+    }
+
+    #[test]
+    fn enter_edit_text_on_a_form_xobject_page_starts_no_job_and_keeps_the_highlight() {
+        reset_ocr();
+        super::super::ocr::test_support::set_completion(Ok(synthetic_recognized_page()));
+        let mut app = app_from_document("form-xobject-no-ocr", &form_xobject_text_document());
+        let id = app.state.active_tab_id().expect("an active tab");
+        let revision = app.sessions.get(&id).expect("a session").revision_count();
+        let bytes = app.sessions.get(&id).expect("a session").bytes().to_vec();
+
+        app.arm_text_edit();
+
+        assert!(app.edit.ocr_job.is_none(), "the form page is not a scan");
+        app.poll_ocr();
+        assert_eq!(
+            app.sessions.get(&id).expect("a session").revision_count(),
+            revision,
+            "no OCR result may be committed for a rejected page"
+        );
+        assert_eq!(
+            app.sessions.get(&id).expect("a session").bytes(),
+            bytes.as_slice(),
+            "the vector highlight and original content survive"
+        );
+        assert!(
+            page_annots(&active_document(&app), 0).is_none(),
+            "no annotation was added or removed"
+        );
+    }
+
+    #[test]
+    fn the_image_only_fixture_is_still_allowed_through_the_gate() {
+        reset_ocr();
+        super::super::ocr::test_support::set_pending(true);
+        let app = ocr_image_app("gate-image");
+        assert_eq!(
+            app.auto_ocr_gate(&active_document(&app), 0),
+            AutoOcrGate::Allowed,
+            "BUG-003: a genuine scan must keep auto-running editable OCR"
+        );
+    }
+
+    #[test]
+    fn entering_and_leaving_edit_text_without_an_edit_keeps_the_document() {
+        reset_ocr();
+        let mut app =
+            app_from_document("text-and-highlight", &text_and_vector_highlight_document());
+        let id = app.state.active_tab_id().expect("an active tab");
+        let revision = app.sessions.get(&id).expect("a session").revision_count();
+        let bytes = app.sessions.get(&id).expect("a session").bytes().to_vec();
+        let generation = app.render_generation;
+        let before = text_blocks(&active_document(&app), 0).expect("run model");
+        assert!(!before.blocks.is_empty(), "the page has real body text");
+        let annots = page_annots(&active_document(&app), 0);
+
+        app.arm_text_edit();
+        assert!(
+            app.edit.ocr_job.is_none(),
+            "a text page must never start OCR"
+        );
+        assert!(app.edit.edit_text_armed, "the next click selects the text");
+        app.deactivate_edit_tool();
+
+        let after = text_blocks(&active_document(&app), 0).expect("run model");
+        assert_eq!(
+            after.blocks.len(),
+            before.blocks.len(),
+            "the block count is unchanged"
+        );
+        for (before_block, after_block) in before.blocks.iter().zip(&after.blocks) {
+            assert_eq!(before_block.rect, after_block.rect, "block rect changed");
+            assert_eq!(
+                before_block.runs.first().map(|run| run.font_size),
+                after_block.runs.first().map(|run| run.font_size),
+                "block font size changed"
+            );
+        }
+        assert_eq!(page_annots(&active_document(&app), 0), annots);
+        assert_eq!(
+            app.sessions.get(&id).expect("a session").revision_count(),
+            revision
+        );
+        assert_eq!(
+            app.sessions.get(&id).expect("a session").bytes(),
+            bytes.as_slice()
+        );
+        assert_eq!(app.render_generation, generation);
     }
 
     #[test]

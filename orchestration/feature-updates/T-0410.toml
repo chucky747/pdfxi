@@ -1,0 +1,48 @@
+# T-0410 - BUG-010: Edit text must not replace fonts or highlights
+#
+# Defect fix (BUG-010): automatic editable OCR from Edit text is gated on a
+# genuinely image-only page. No feature row changes status: this is a
+# correctness fix behind the existing Edit PDF tool (A-17/A-23, T-0264).
+
+task = "T-0410"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/ui/T-0410.md"
+docs = [
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "docs/evidence/ui/T-0410.md",
+]
+acceptance_items = ["BUG-010"]
+feature_rows = []
+promoted_rows = []
+notes = """
+No docs/features.toml row changes are expected. The Edit PDF rows already claim
+the tool; this fixes the automatic OCR entry point, it does not add scope.
+
+Automatic editable OCR now starts only when all three checks agree the page is
+image-only: the run model (page_has_text) has no text block; the PDFium text
+layer (page_has_renderer_text) extracts no non-whitespace text, which catches
+Form XObject text and unloadable-font text; and page_content_paints_only_images
+finds no Tj/TJ/'/" text operator, no f/F/f*/S/s/B/B*/b/b* path operator, no sh
+shading, and no Do except on an /Image XObject. A refused page keeps its
+content and reports "This page has content that OCR would replace. Use Make
+page editable to continue."; Recognize text / Make page editable remain the
+only destructive path. BUG-003 is preserved: a direct full-page Image XObject
+scan is still Allowed and auto-runs the editable job.
+
+Tests: crates/pdfxi-app/src/shell/edit_tool.rs
+the_content_gate_accepts_only_image_painting,
+the_content_gate_ignores_operators_inside_strings_and_inline_images,
+a_form_xobject_text_page_is_not_classified_as_image_only,
+renderer_text_detects_form_xobject_text_the_run_model_misses,
+enter_edit_text_on_a_vector_highlight_page_starts_no_job_and_changes_nothing,
+enter_edit_text_on_a_form_xobject_page_starts_no_job_and_keeps_the_highlight,
+the_image_only_fixture_is_still_allowed_through_the_gate,
+entering_and_leaving_edit_text_without_an_edit_keeps_the_document.
+
+Docs follow-up: docs/book/src/tools/edit-pdf.md and docs/ASSUMPTIONS.md item 14
+are outside the T-0410 owns list and the sandbox rejected the edits. The exact
+replacement text is in docs/evidence/ui/T-0410.md under "Documentation that
+could not be applied from this claim"; a docs owner or the integrator must
+apply it.
+"""

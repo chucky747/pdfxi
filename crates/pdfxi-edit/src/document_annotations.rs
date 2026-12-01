@@ -1574,6 +1574,156 @@ pub fn delete_annotation(
     Ok(())
 }
 
+/// Move the annotation `id` on `page_index` by `(dx, dy)` default user space
+/// points.
+///
+/// Every absolute geometry array on the annotation is translated with it:
+/// `/Rect`, the `/QuadPoints` of a text markup (each x/y pair), every point of
+/// every `/InkList` stroke, a polygon's `/Vertices`, a line's `/L`, and a
+/// callout's `/CL`. The annotation date (`/M`) is refreshed so the move is
+/// visible in review history.
+///
+/// Two pieces of geometry are deliberately left alone. The annotation
+/// appearance stream is mapped onto `/Rect` by the viewer, so it moves with the
+/// rectangle without being rewritten. `/RD` (rectangle difference) stores an
+/// inset relative to `/Rect`, not an absolute coordinate, so translating it
+/// would double the offset; it is preserved unchanged.
+///
+/// # Errors
+///
+/// Returns [`AnnotationEditError::Geometry`] with a
+/// [`GeometryError::NonFiniteCoordinate`] when `dx` or `dy` is not finite,
+/// [`AnnotationEditError::AnnotationNotFound`] when `id` is not on the page,
+/// [`AnnotationEditError::MalformedAnnotation`] when the annotation or one of
+/// its geometry arrays cannot be read, or a core error when the change cannot
+/// be staged.
+pub fn move_annotation(
+    document: &mut Document,
+    page_index: usize,
+    id: &str,
+    dx: f32,
+    dy: f32,
+) -> Result<AnnotationRef, AnnotationEditError> {
+    if !dx.is_finite() {
+        return Err(AnnotationEditError::Geometry(
+            GeometryError::NonFiniteCoordinate {
+                field: "dx",
+                value: dx,
+            },
+        ));
+    }
+    if !dy.is_finite() {
+        return Err(AnnotationEditError::Geometry(
+            GeometryError::NonFiniteCoordinate {
+                field: "dy",
+                value: dy,
+            },
+        ));
+    }
+    let current = effective_document(document)?;
+    let (_, object, mut dictionary) = find_annotation(&current, page_index, id)?;
+    let subtype = dictionary
+        .get("Subtype")
+        .and_then(Object::as_name)
+        .map(AnnotationSubtype::from_pdf_name)
+        .unwrap_or_else(|| AnnotationSubtype::Other(String::new()));
+    translate_annotation_geometry(&mut dictionary, object, f64::from(dx), f64::from(dy))?;
+    dictionary.insert("M".to_owned(), pdf_text(&now_pdf_date()));
+    document.set_object(object, Object::Dictionary(dictionary))?;
+    Ok(AnnotationRef {
+        id: id.to_owned(),
+        object,
+        page_index,
+        subtype,
+    })
+}
+
+/// Translate every absolute geometry array in an annotation dictionary.
+///
+/// The appearance stream and `/RD` are intentionally untouched: both are
+/// relative to `/Rect`, which carries the new position.
+fn translate_annotation_geometry(
+    dictionary: &mut Dictionary,
+    object: ObjectId,
+    dx: f64,
+    dy: f64,
+) -> Result<(), AnnotationEditError> {
+    let rect = dictionary
+        .get("Rect")
+        .and_then(Object::as_array)
+        .map(<[Object]>::to_vec)
+        .ok_or(AnnotationEditError::MalformedAnnotation(object))?;
+    if rect.len() != 4 {
+        return Err(AnnotationEditError::MalformedAnnotation(object));
+    }
+    let translated = translate_number_pairs(&rect, dx, dy)
+        .ok_or(AnnotationEditError::MalformedAnnotation(object))?;
+    dictionary.insert("Rect".to_owned(), Object::Array(translated));
+
+    if let Some(strokes) = dictionary
+        .get("InkList")
+        .and_then(Object::as_array)
+        .map(<[Object]>::to_vec)
+    {
+        let mut translated_strokes = Vec::with_capacity(strokes.len());
+        for stroke in &strokes {
+            let Some(points) = stroke.as_array() else {
+                return Err(AnnotationEditError::MalformedAnnotation(object));
+            };
+            let translated = translate_number_pairs(points, dx, dy)
+                .ok_or(AnnotationEditError::MalformedAnnotation(object))?;
+            translated_strokes.push(Object::Array(translated));
+        }
+        dictionary.insert("InkList".to_owned(), Object::Array(translated_strokes));
+    }
+    for key in ["QuadPoints", "Vertices", "L", "CL"] {
+        translate_flat_geometry(dictionary, key, object, dx, dy)?;
+    }
+    Ok(())
+}
+
+/// Translate one flat `x y` array when the annotation carries it.
+fn translate_flat_geometry(
+    dictionary: &mut Dictionary,
+    key: &str,
+    object: ObjectId,
+    dx: f64,
+    dy: f64,
+) -> Result<(), AnnotationEditError> {
+    let Some(items) = dictionary
+        .get(key)
+        .and_then(Object::as_array)
+        .map(<[Object]>::to_vec)
+    else {
+        return Ok(());
+    };
+    let translated = translate_number_pairs(&items, dx, dy)
+        .ok_or(AnnotationEditError::MalformedAnnotation(object))?;
+    dictionary.insert(key.to_owned(), Object::Array(translated));
+    Ok(())
+}
+
+/// Add `(dx, dy)` to alternating x/y numbers, rejecting malformed input.
+fn translate_number_pairs(items: &[Object], dx: f64, dy: f64) -> Option<Vec<Object>> {
+    if !items.len().is_multiple_of(2) {
+        return None;
+    }
+    let mut translated = Vec::with_capacity(items.len());
+    for (index, item) in items.iter().enumerate() {
+        let value = item.as_f64()?;
+        let shifted = if index.is_multiple_of(2) {
+            value + dx
+        } else {
+            value + dy
+        };
+        if !shifted.is_finite() {
+            return None;
+        }
+        translated.push(Object::Real(shifted));
+    }
+    Some(translated)
+}
+
 /// Export every annotation in the document as XFDF text.
 ///
 /// The output is a small, deterministic XFDF document whose `<annots>` block
