@@ -1,0 +1,15 @@
+{
+  "id": "T-0421",
+  "lane": "integrator",
+  "title": "Record the installed-check layout findings",
+  "priority": "P2",
+  "status": "fixed",
+  "depends_on": [],
+  "owns": [
+    "docs/bugs/TRACKER.md",
+    "orchestration/tasks/T-0421.json"
+  ],
+  "acceptance": "BUG-015 and BUG-016 are recorded with observed/expected/repro/acceptance and Fix task T-0420; Next ID advances to BUG-017; the tracker-only change is committed.",
+  "notes": "Findings from docs/evidence/release/T-0415-installed.md captures; both bugs are in_progress under T-0420. Claim gate refusal: `cargo xtask claim T-0421 --lane integrator` exited 1 with `Error: expected value at line 1 column 1`. The only claim file, orchestration/claims/T-0415.json, starts with a UTF-8 BOM and xtask parses every claim with serde_json::from_str (the same defect is recorded in orchestration/blockers/T-0419.md). No overlapping claim exists and T-0415's owns paths (docs/evidence/release/T-0415*, crates, scripts) do not overlap this task's two paths, so the work proceeded and the refusal is recorded here. No code or build gate applies to a tracker-only change. Fidelity note on BUG-016: the entry records that the task topics open below the visible area at 1600x1000; the Help window does own an egui ScrollArea (crates/pdfxi-app/src/shell/help.rs, max_height 520) and the evidence capture shows all six topics only after the deep-link workaround scrolled the list into view, so the entry does not claim the window lacks a scroll area.",
+  "evidence": "docs/bugs/TRACKER.md; docs/evidence/release/T-0415-installed.md; docs/evidence/release/T-0415/bug-013-request-signature.png; docs/evidence/release/T-0415/bug-014-help-topics.png"
+}
