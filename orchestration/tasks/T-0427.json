@@ -1,0 +1,15 @@
+{
+  "id": "T-0427",
+  "lane": "integrator",
+  "title": "Record the Opus 5.5 review findings before the fix lanes start",
+  "priority": "P1",
+  "status": "fixed",
+  "depends_on": [],
+  "owns": [
+    "docs/bugs/TRACKER.md",
+    "orchestration/tasks/T-0427.json"
+  ],
+  "acceptance": "All 24 findings of the Opus 5.5 installed-build review are recorded as BUG-017..BUG-027, TASK-028 and TASK-029 with Reported, Priority, Status in_progress, Area, Fix task, Observed, Expected, Acceptance and Evidence; the Open-items table has the 13 new rows; Next ID advances to BUG-030; the tracker-only change is committed with this task record.",
+  "notes": "Claim gate refusal: `cargo xtask claim T-0427 --lane integrator` exited 1 with `Error: task not found: ...orchestration/tasks/T-0427.json` because the orchestrator had queued T-0430..T-0435 but not this record. After the record was created the claim was retried and exited 1 again with `Error: claim conflict: T-0427 owns docs/bugs/TRACKER.md which overlaps docs/bugs/TRACKER.md owned by integrator (T-0415)`; the only claim file is the integrator's T-0415, the same lane and the same release flow. The dispatcher authorised this tracker-only append, so the work proceeded without a claim. Release: `cargo xtask release T-0427` prints `NO CLAIM T-0427`; no claim file was created. No build gate applies to a tracker-only change.",
+  "evidence": "docs/bugs/TRACKER.md; docs/evidence/release/T-0415-installed.md; the Opus 5.5 review of 2026-12-01 (24 findings: 11 defects, 1 tracker/features item, 12 minor corrections)"
+}

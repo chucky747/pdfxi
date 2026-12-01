@@ -1,6 +1,18 @@
 # PDFXI Bug Tracker
 
-Last updated: Tue 2026-12-01 — the two 0.1.11 layout defects are `fixed`. BUG-015
+Last updated: Tue 2026-12-01 — the Opus 5.5 review of the installed 0.1.11 build
+returned REVISE with 24 findings. All 24 are recorded here before work starts:
+BUG-017..BUG-027, TASK-028 and TASK-029 are `in_progress` under the queued fix
+tasks T-0430..T-0434. Two findings are blockers (BUG-017 the top-bar `Request
+signature` control dispatches `AppCommand::Sign`; BUG-018 canvas input ignores
+egui layer occlusion) and the rest are major: reply threading, annotation
+keying and click-vs-drag (BUG-019..BUG-023), the rotation/MediaBox mapping
+(BUG-024), the inline-image OCR gate (BUG-025), the 150% card-fit check
+(BUG-026), the installed BUG-010 fixture (BUG-027), stale tracker/features
+state (TASK-028) and the remaining minor corrections (TASK-029). Evidence: the
+Opus 5.5 review of 2026-12-01 and `docs/evidence/release/T-0415-installed.md`.
+
+Prior update (Tue 2026-12-01) — the two 0.1.11 layout defects are `fixed`. BUG-015
 (the Request signature card was about 1007 UI points tall and clipped the
 1600x1000 window) and BUG-016 (the Help task topics opened below the visible
 area) are fixed by T-0420: the card body scrolls with a pinned Close row and the
@@ -22,7 +34,7 @@ T-0410..T-0414. BUG-014 reworded to
 extend the shipped Help window and guide (title-bar Help exists; no `F1`, no
 per-dialog Help control, no task topics) and BUG-012 noted as having no report
 screenshot.
-Next ID: BUG-017
+Next ID: BUG-030
 
 This file is the durable record of user-reported defects and defect-driven
 tasks. It is required for acceptance: a bug is not accepted until its entry here
@@ -59,6 +71,19 @@ is updated with evidence and a verified status.
 | BUG-014 | P2 | fixed | app/ui, help | Help window exists but has no `F1`, no per-dialog Help control and no task topics |
 | BUG-015 | P1 | fixed | app/ui, signature request | `Request signature` card is about 1007 UI points tall and clips the window at 1600x1000 |
 | BUG-016 | P1 | fixed | app/ui, help | Help task topics open below the visible area at 1600x1000 |
+| BUG-017 | P0 | in_progress | app/ui, signing | Top-bar `Request signature` dispatches `AppCommand::Sign`, so a click can certificate-sign instead of requesting a signature |
+| BUG-018 | P0 | in_progress | app/ui, canvas input | Canvas raw pointer handling ignores egui layer occlusion, so clicks inside open cards place and drag page content |
+| BUG-019 | P1 | in_progress | app/ui, comments | Replies are independent notes: labels overlap, and hit-test, drag and Delete act on the reply instead of the thread |
+| BUG-020 | P1 | in_progress | app/ui, annotations | Annotations are keyed by `/NM`, so missing or duplicate names select, move and delete the wrong annotations |
+| BUG-021 | P1 | in_progress | app/ui, annotations | A click on a note writes a move revision because the drag threshold is 0.5 PDF pt |
+| BUG-022 | P1 | in_progress | app/ui, annotations | Locked, ReadOnly and Hidden/NoView annotations can be moved or deleted; the signing appearance note is unlocked |
+| BUG-023 | P1 | in_progress | app/ui, canvas input | A press on a comment also starts text selection and reaches a form widget underneath |
+| BUG-024 | P1 | in_progress | app/ui, page mapping | Comment and signature mapping assumes an unrotated page with the MediaBox at the origin |
+| BUG-025 | P1 | in_progress | core, auto-OCR gate | The auto-OCR content gate fails open on inline images, so later paint and `sh` operators can be hidden |
+| BUG-026 | P1 | in_progress | qa / release | The 150% card-fit check subtracts no title bar, tests 1600x1000 points and keeps an 8 px tolerance; the installed scroll check is a SKIP |
+| BUG-027 | P1 | in_progress | qa / release | The installed BUG-010 check cannot tell 0.1.11 from 0.1.10: its fixture has page text, so OCR never ran, and the card covers the highlights |
+| TASK-028 | P1 | in_progress | process, tracker / features | Feature fragments are unapplied, the header and BUG-015/016 evidence are stale, and the before-state captures are overwritten |
+| TASK-029 | P1 | in_progress | process, review corrections | Opus minor corrections 13-24: malformed-annotation gaps, preview/ghost input defects, help-state and labelling, tokenizer and threading cost, weak tests, evidence fidelity |
 
 ## Recently fixed
 
@@ -866,3 +891,323 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
   `docs/evidence/release/T-0415-installed.md` (the PASS rows for the six topics
   and the deep-link workaround, and the note that the task list opens below the
   scroll viewport) with `docs/evidence/release/T-0415/bug-014-help-topics.png`.
+
+## BUG-017 — Top-bar `Request signature` dispatches the certificate-signing command
+
+- Reported: 2026-12-01
+- Priority: blocker (P0)
+- Status: in_progress
+- Fix task: T-0430
+- Area: app/ui, signing
+- Observed: The top command bar's `Request signature` control dispatches
+  `AppCommand::Sign`, the certificate-signing command, so one click can
+  certificate-sign the document or open the PFX/passphrase prompt instead of
+  opening a signature request. It carries the same label as the Tools panel
+  `Request signature` row but performs a different action, so two controls with
+  one name do two different things.
+- Expected: The top-bar control dispatches `RequestSignature` only. `Sign`
+  stays the Sign card's own button, and no other control reaches certificate
+  signing.
+- Acceptance: A regression test with an identity loaded clicks the top-bar
+  control, asserts the dispatched command is `RequestSignature`, that
+  `start_signing`/certificate signing is not reached, and that the document
+  revision count and dirty flag are unchanged; the test fails without the fix.
+- Evidence: Opus 5.5 review item 1 of 24 (2026-12-01) against the installed
+  0.1.11 build; installed record `docs/evidence/release/T-0415-installed.md`.
+
+## BUG-018 — Canvas input ignores egui layer occlusion
+
+- Reported: 2026-12-01
+- Priority: blocker (P0)
+- Status: in_progress
+- Fix task: T-0430
+- Area: app/ui, canvas input
+- Observed: The canvas processes raw pointer presses, hovers and drags without
+  checking whether the canvas layer owns the pointer. A click or drag inside the
+  Help window, the Sign card or another card drawn over the page still places
+  signatures, selects and drags comments, and shows the crosshair and ghost
+  preview behind the card.
+- Expected: Every canvas input branch (hover preview, press, drag, selection,
+  placement) requires the canvas layer to own the pointer. When an overlay card
+  is on top, the card receives the input and the canvas does nothing.
+- Acceptance: A kittest with the Help window (and the Sign card) over the page:
+  press, release and drag at a page position inside the card create no
+  annotation, select nothing and show no crosshair or ghost; the same gesture
+  with the card closed still works. The test fails without the fix.
+- Evidence: Opus 5.5 review item 2 of 24 (2026-12-01) against the installed
+  0.1.11 build; installed record `docs/evidence/release/T-0415-installed.md`.
+
+## BUG-019 — Replies are independent notes instead of one thread
+
+- Reported: 2026-12-01
+- Priority: major (P1)
+- Status: in_progress
+- Fix task: T-0431
+- Area: app/ui, comments
+- Observed: Replies are rendered and hit-tested as independent notes. Their
+  labels overlap at the parent's rect (the installed capture shows the composite
+  label where root and reply draw on top of each other), hit-testing at a reply
+  returns the reply, dragging a reply moves it out of the thread and leaves the
+  root behind, and `Delete` removes only the reply.
+- Expected: The thread root is the only handle. A thread draws one label, a
+  reply hit-test returns the root, replies move with the root, and `Delete`
+  removes the whole thread (or is refused for a reply with a typed error) rather
+  than detaching it.
+- Acceptance: A root+reply test asserts one label per thread, that a hit-test
+  over the reply rect returns the root, that a drag moves root and reply
+  together by the same delta, and that delete removes the thread or is refused
+  without leaving an orphan reply; the test fails without the fix.
+- Evidence: Opus 5.5 review item 3 of 24 (2026-12-01) against the installed
+  0.1.11 build, including its installed capture of the composite label;
+  installed record `docs/evidence/release/T-0415-installed.md`.
+
+## BUG-020 — Annotations are keyed by `/NM`, which may be missing or duplicated
+
+- Reported: 2026-12-01
+- Priority: major (P1)
+- Status: in_progress
+- Fix task: T-0431
+- Area: app/ui, annotations
+- Observed: Annotations are keyed by the `/NM` name string. `/NM` is optional
+  and not unique in real files. Every marker without `/NM` collapses into one
+  key, so all of them select and move together; move and delete then return
+  `AnnotationNotFound`. With duplicate `/NM` values the topmost marker is hit
+  but the first one in the list is moved.
+- Expected: Key annotations by `AnnotationView::object` (`ObjectId`), which is
+  stable per object; `/NM` is used only as display text or for serialization
+  compatibility.
+- Acceptance: Tests for both cases: two `/NM`-less annotations get distinct keys
+  and move/delete independently without `AnnotationNotFound`; two annotations
+  with the same `/NM` move/delete the one that was hit. Both fail without the
+  fix.
+- Evidence: Opus 5.5 review item 4 of 24 (2026-12-01) against the installed
+  0.1.11 build; installed record `docs/evidence/release/T-0415-installed.md`.
+
+## BUG-021 — A click on a note writes a move revision
+
+- Reported: 2026-12-01
+- Priority: major (P1)
+- Status: in_progress
+- Fix task: T-0431
+- Area: app/ui, annotations, drag
+- Observed: The drag threshold is 0.5 PDF pt, about 0.75 px at 150% scale, so
+  ordinary pointer jitter during a click exceeds it. A normal click on a note
+  therefore appends a move revision and dirties the document, even though the
+  user only selected it.
+- Expected: Click versus drag is decided in screen space with egui's drag
+  tolerance (about 6 pt) or `Response::dragged`, not in page units. A click
+  selects only, writes no revision and leaves the document clean; a drag that
+  passes the tolerance moves once.
+- Acceptance: A test presses and releases with sub-tolerance travel and asserts
+  the revision count and dirty flag are unchanged, then travels beyond the
+  tolerance and asserts exactly one move revision; it fails without the fix.
+- Evidence: Opus 5.5 review item 5 of 24 (2026-12-01) against the installed
+  0.1.11 build; installed record `docs/evidence/release/T-0415-installed.md`.
+
+## BUG-022 — Locked, ReadOnly and hidden annotations can be moved or deleted
+
+- Reported: 2026-12-01
+- Priority: major (P1)
+- Status: in_progress
+- Fix task: T-0431
+- Area: app/ui, annotations, signatures
+- Observed: The `/F` Locked (128) and ReadOnly (64) flags are not consulted, and
+  Hidden/NoView annotations are still hit-tested. The certificate-signing
+  appearance, a `pdfxi-signature-N` Text note, can be dragged or deleted after
+  signing, which breaks the visible signed badge and no longer matches the
+  certificate.
+- Expected: Hidden and NoView annotations are skipped by hit-testing and
+  rendering; move and delete on Locked or ReadOnly annotations are refused with
+  a typed error; the signature appearance note is locked so it cannot be moved
+  or deleted.
+- Acceptance: A negative test on a signed fixture moves and deletes the
+  `pdfxi-signature-N` note and a Locked/ReadOnly annotation, asserts the typed
+  refusal and an unchanged saved file, and asserts a Hidden/NoView annotation is
+  not hit-tested; it fails without the fix.
+- Evidence: Opus 5.5 review item 6 of 24 (2026-12-01) against the installed
+  0.1.11 build; installed record `docs/evidence/release/T-0415-installed.md`.
+
+## BUG-023 — A press on a comment also starts text selection and reaches a form widget
+
+- Reported: 2026-12-01
+- Priority: major (P1)
+- Status: in_progress
+- Fix task: T-0431
+- Area: app/ui, canvas input, comments
+- Observed: A press on a comment also starts text selection on the text beneath
+  it and reaches the form widget under the comment, so a comment placed over a
+  form field can focus or toggle that field. `press_held` currently protects
+  only the signature card.
+- Expected: The comment hit-test owns the press: the comment consumes the
+  pointer, text selection does not start, and form widgets are suppressed until
+  the button is released.
+- Acceptance: A canvas-level kittest with a comment over a text run and a form
+  field: press, drag and release on the comment select or move only the comment,
+  the text selection range is unchanged, and the widget is neither focused nor
+  toggled; it fails without the fix.
+- Evidence: Opus 5.5 review item 7 of 24 (2026-12-01) against the installed
+  0.1.11 build; installed record `docs/evidence/release/T-0415-installed.md`.
+
+## BUG-024 — Comment and signature mapping assumes an unrotated page at the origin
+
+- Reported: 2026-12-01
+- Priority: major (P1)
+- Status: in_progress
+- Fix task: T-0432
+- Area: app/ui, page/canvas mapping
+- Observed: The annotation mapping uses `height - y_down`, clamps against
+  absolute MediaBox coordinates and uses `-rect.x0()`, which assumes an
+  unrotated page whose MediaBox starts at the origin. Tests cover only rotation
+  0, zoom 1 and a `[0 0 612 792]` page, so a rotated page or an offset MediaBox
+  places previews, ghosts and hit rects in the wrong place.
+- Expected: One shared inverse of `page_rect_to_canvas` accounts for the media
+  origin and `/Rotate`; previews, ghosts, clamps and hit-testing all use that
+  inverse so every surface agrees.
+- Acceptance: Tests at zoom other than 1, `/Rotate` 90 (and 180/270 if cheap)
+  and an offset MediaBox: page-to-canvas round-trips within tolerance, and the
+  drag preview, note ghost and clamp match the hit rect; the tests fail without
+  the fix.
+- Evidence: Opus 5.5 review item 8 of 24 (2026-12-01) against the installed
+  0.1.11 build; installed record `docs/evidence/release/T-0415-installed.md`.
+
+## BUG-025 — The auto-OCR content gate fails open on inline images
+
+- Reported: 2026-12-01
+- Priority: major (P1)
+- Status: in_progress
+- Fix task: T-0433
+- Area: core, auto-OCR content gate
+- Observed: `skip_inline_image` accepts `EI` only when it is preceded by
+  whitespace and jumps to the end of the stream when `ID`/`EI` is absent. Data
+  ending `~>EI` or `>EI`, or a `BI` without `ID`, therefore hides the operators
+  that follow it, including `re f` and `sh`. The gate then reports no
+  replaceable content and the auto-OCR step is skipped instead of run.
+- Expected: The scan computes the inline-image data length per the specification
+  and stops at the true `EI`, or treats an unterminated or ambiguous image as
+  `HasReplaceableContent` (fail closed). It never jumps to the end of the stream
+  in a way that swallows later operators.
+- Acceptance: Negative tests for a page whose inline-image data ends `~>EI` and
+  `>EI`, and for `BI` without `ID`, each followed by `re f` or `sh`, still
+  report replaceable content; a well-formed inline image alone still reports
+  none. The tests fail without the fix.
+- Evidence: Opus 5.5 review item 9 of 24 (2026-12-01) against the installed
+  0.1.11 build; installed record `docs/evidence/release/T-0415-installed.md`.
+
+## BUG-026 — The 150% card-fit check measures the wrong space and keeps a tolerance
+
+- Reported: 2026-12-01
+- Priority: major (P1)
+- Status: in_progress
+- Fix task: T-0434
+- Area: qa / release, layout checks
+- Observed: At 150% scale a 1600x1000 px window is about 1067x667 pt. The card
+  cap subtracts 48 pt but not the roughly 48 pt title bar, so the frame measures
+  1006 px in a 1000 px client and passes only inside the 8 px tolerance. The
+  kittests run at 1600x1000 points rather than the scaled size, and the scroll
+  test checks the screen rather than the clip rect. The installed scroll
+  execution is a SKIP, so no installed run exercises it.
+- Expected: The cap subtracts the window chrome, the test runs at about
+  1067x667 pt, the assertion is against the clip rect with no tolerance, and a
+  pre-fix red run is recorded next to the green one. The installed scroll check
+  executes rather than skipping, or the skip is justified with a named host
+  limitation.
+- Acceptance: A kittest at about 1067x667 pt asserts the card bottom is within
+  the clip rect exactly (tolerance removed) and `Close` is visible; the same
+  test fails on the pre-fix cap and the red output is pasted as evidence; the
+  installed record shows the scroll step executed or names the blocker.
+- Evidence: Opus 5.5 review item 10 of 24 (2026-12-01) against the installed
+  0.1.11 build; installed record `docs/evidence/release/T-0415-installed.md`
+  (the 1600x1000 rows and the scroll SKIP).
+
+## BUG-027 — The installed BUG-010 check cannot distinguish 0.1.11 from 0.1.10
+
+- Reported: 2026-12-01
+- Priority: major (P1)
+- Status: in_progress
+- Fix task: T-0434
+- Area: qa / release, installed verification
+- Observed: The installed BUG-010 check uses `annotated.pdf`, which already has
+  page text and annotation highlights. The old version's content gate therefore
+  never ran OCR, so the check would pass on both 0.1.11 and 0.1.10 and proves
+  nothing about the fix. In the capture the Edit card also covers the
+  highlights, so the visual comparison is inconclusive.
+- Expected: The installed run includes the Form XObject-text fixture and the
+  vector-highlight fixture, so the OCR gate is forced and version-specific, and
+  the capture is framed so the highlights are not hidden by the card.
+- Acceptance: The installed run executes both fixtures; 0.1.10 (or the pre-fix
+  build) shows the failing/old behavior and 0.1.11 passes, with both outputs
+  recorded; the captures show the highlights unobscured. A test asserts the
+  fixtures really exercise the gate.
+- Evidence: Opus 5.5 review item 11 of 24 (2026-12-01) against the installed
+  0.1.11 build; installed record `docs/evidence/release/T-0415-installed.md`
+  (the BUG-010 row and `bug-011-note-preview.png`).
+
+## TASK-028 — Tracker and feature-fragment cleanup for the installed re-check
+
+- Reported: 2026-12-01
+- Priority: major (P1), process
+- Status: in_progress
+- Fix task: T-0434
+- Area: process, tracker / features
+- Observed: The lane feature fragments are unapplied, so
+  `orchestration/feature-updates/` and `docs/features.toml` disagree. The
+  tracker header still says the installed re-check is pending. The BUG-015 and
+  BUG-016 evidence cites the resize and deep-link workarounds that T-0420
+  removed, and their Observed fields point at captures that have since been
+  overwritten, so a reader cannot reproduce the before-state.
+- Expected: Apply the fragments, correct the header, update the BUG-015/016
+  evidence citations, and either retain the before-state captures or describe
+  the before-state explicitly in the entry.
+- Acceptance: `cargo xtask features apply --clean` and `cargo xtask features
+  verify` pass with no unapplied fragment for a closed task; the header matches
+  the tracker it describes; every BUG-015/016 evidence path exists and supports
+  the claim, or the removed artifact is described. A reviewer can follow each
+  citation.
+- Evidence: Opus 5.5 review item 12 of 24 (2026-12-01) against the installed
+  0.1.11 build; installed record `docs/evidence/release/T-0415-installed.md`.
+
+## TASK-029 — Remaining Opus minor corrections (13-24)
+
+- Reported: 2026-12-01
+- Priority: major (P1), process
+- Status: in_progress
+- Fix task: T-0434
+- Area: process, review corrections
+- Observed: The Opus 5.5 review recorded these minor corrections, grouped as
+  reported:
+  - Indirect `/QuadPoints`, `/Vertices`, `/L` and `/CL` are silently skipped and
+    should be treated as malformed; there is no PDF 2.0 `/Path` or MediaBox
+    check and no malformed-input tests for them.
+  - The drag preview is unclamped and the note ghost is anchored top-left
+    instead of bottom-left, so it jumps at the page edge and on placement.
+  - `Delete` acts on a stale or off-screen selection, removing an annotation the
+    user can no longer see.
+  - Tooltips have no length bound or delay, and off-screen annotations are not
+    culled.
+  - Always-on labels cover body text at normal zoom.
+  - The default Type mode is unarmed, and image-mode annotations cannot be
+    dragged; neither is documented.
+  - The help topic survives `CloseHelp` and closing the presentation, so the
+    next open resumes an unexpected topic.
+  - The card is still titled `Sign`, and the labelled-bar threshold is 1300 pt.
+  - The refusal status names the hidden `Make page editable` control.
+  - The content tokenizer clones XObjects and runs extraction on the UI thread.
+  - Tests are weak: `Form Do` is never isolated, helpers assert constants only,
+    and the duplicate-topic-id test is duplicated.
+  - Evidence capture times are missing and 12 of 41 checks are non-behavior
+    passes; T-0411/T-0412 and the status bars contain absolute repository paths.
+- Expected: Each correction is fixed or explicitly deferred with a reason: fail
+  closed on malformed annotation geometry with tests; clamp previews and anchor
+  the ghost consistently; clear or scope `Delete` to a visible selection; bound
+  tooltips and cull off-screen annotations; make labels hover- or
+  selection-scoped; document and arm the Type mode and image-mode drag; reset
+  the help topic; retitle the card and justify the bar threshold; name a visible
+  control in refusal status; move tokenization off the UI thread and stop
+  cloning XObjects; strengthen the named tests; record capture timestamps and
+  replace non-behavior passes with behavioral ones; and remove absolute paths.
+- Acceptance: Each listed correction has a test or a documented deferral with a
+  reason; no non-behavior check remains counted as a pass; no absolute repository
+  path remains in evidence or status text; the full list is closed or carried
+  into a named follow-up task.
+- Evidence: Opus 5.5 review items 13-24 of 24 (2026-12-01) against the installed
+  0.1.11 build; installed record `docs/evidence/release/T-0415-installed.md`.
