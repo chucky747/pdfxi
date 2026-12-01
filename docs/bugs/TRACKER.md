@@ -1,6 +1,8 @@
 # PDFXI Bug Tracker
 
-Last updated: Mon 2026-11-30 (TASK-008 and T-0406/T-0407 closed; TASK-005
+Last updated: Tue 2026-12-01 — BUG-010..BUG-014 in progress under
+T-0410..T-0414.
+Prior update: Mon 2026-11-30 (TASK-008 and T-0406/T-0407 closed; TASK-005
 blocked under accepted ADR 0015). Clean 0.1.10 release checkpoint at `10463d2`:
 `cargo xtask ci` `status: PASS` and clean `cargo xtask goal-verify --all`
 `GOAL VERIFIED`, with the clipboard smoke group 33 PASS / 0 FAIL / 0 SKIP;
@@ -8,7 +10,8 @@ TASK-005 blocked pending an interactive pointer-capable host; three green smoke
 runs `e2e-smoke-20261129-215332`, `e2e-smoke-20261129-220323`,
 `e2e-smoke-20261129-220450`; all 15 capabilities mapped. The post-`df55e31`
 `goal-verify --all` gate is recorded in TASK-008 below. BUG-010 to BUG-014
-recorded from the 2026-11-30 user report; all pending. BUG-014 reworded to
+recorded from the 2026-11-30 user report and now in progress under
+T-0410..T-0414. BUG-014 reworded to
 extend the shipped Help window and guide (title-bar Help exists; no `F1`, no
 per-dialog Help control, no task topics) and BUG-012 noted as having no report
 screenshot.
@@ -42,11 +45,11 @@ is updated with evidence and a verified status.
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
 | TASK-005 | P1 | blocked | qa / app | Human-like e2e framework: Round B evidence retained; BUG-004 pointer criteria deferred under accepted ADR 0015 |
-| BUG-010 | P1 | pending | app/ui, Edit PDF text | Entering `Edit text` changes fonts and removes existing text highlights |
-| BUG-011 | P1 | pending | app/ui, comments | Comment tool has no insertion cue, unreadable box, no move, no select/delete |
-| BUG-012 | P2 | pending | app/ui, signatures | `Place signature` has no insertion cue and the placed signature cannot be moved |
-| BUG-013 | P2 | pending | app/ui, signature request | Top-bar `Sign` duplicates and mislabels Tools `Request signature`; dialog Close placement and cryptic fields |
-| BUG-014 | P2 | pending | app/ui, help | Help window exists but has no `F1`, no per-dialog Help control and no task topics |
+| BUG-010 | P1 | in_progress | app/ui, Edit PDF text | Entering `Edit text` changes fonts and removes existing text highlights |
+| BUG-011 | P1 | in_progress | app/ui, comments | Comment tool has no insertion cue, unreadable box, no move, no select/delete |
+| BUG-012 | P2 | in_progress | app/ui, signatures | `Place signature` has no insertion cue and the placed signature cannot be moved |
+| BUG-013 | P2 | in_progress | app/ui, signature request | Top-bar `Sign` duplicates and mislabels Tools `Request signature`; dialog Close placement and cryptic fields |
+| BUG-014 | P2 | in_progress | app/ui, help | Help window exists but has no `F1`, no per-dialog Help control and no task topics |
 
 ## Recently fixed
 
@@ -642,7 +645,8 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 
 - Reported: 2026-11-30
 - Priority: P1
-- Status: pending
+- Status: in_progress
+- Fix task: T-0410
 - Area: app/ui, Edit PDF text
 - Observed: On a real estate-planning PDF that has yellow text highlights (e.g.
   "Net value for discussion purposes only" and a highlighted value cell),
@@ -671,7 +675,8 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 
 - Reported: 2026-11-30
 - Priority: P1
-- Status: pending
+- Status: in_progress
+- Fix task: T-0411
 - Area: app/ui, comments
 - Observed: (a) Selecting `Comment` alone does nothing; the user must guess that
   a click on the page is required, and there is no cursor change or
@@ -700,7 +705,8 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 
 - Reported: 2026-11-30
 - Priority: P2
-- Status: pending
+- Status: in_progress
+- Fix task: T-0412
 - Area: app/ui, signatures
 - Observed: Selecting `Place signature` gives no cursor change or preview of
   where the signature will land, and once placed the signature cannot be moved on
@@ -721,7 +727,8 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 
 - Reported: 2026-11-30
 - Priority: P2
-- Status: pending
+- Status: in_progress
+- Fix task: T-0413
 - Area: app/ui, signature request
 - Observed: The top-bar `Sign` button performs the same action as `Request
   signature` in the Tools panel, so the label is wrong and duplicates the Tools
@@ -750,7 +757,8 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 
 - Reported: 2026-11-30
 - Priority: P2
-- Status: pending
+- Status: in_progress
+- Fix task: T-0414
 - Area: app/ui, help
 - Observed: The Help window itself exists: the title bar has a Help control
   (`crates/pdfxi-app/src/shell/title_bar.rs:216-221`) that opens the PDFXI help

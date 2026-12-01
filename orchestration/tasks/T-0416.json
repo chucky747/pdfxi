@@ -1,0 +1,12 @@
+{
+  "id": "T-0416",
+  "lane": "integrator",
+  "title": "Move the five new bugs to in_progress at dispatch",
+  "priority": "P2",
+  "status": "queued",
+  "depends_on": [],
+  "owns": ["docs/bugs/TRACKER.md", "orchestration/tasks/T-0416.json"],
+  "acceptance": "BUG-010..BUG-014 read in_progress in the open-items table and their detail Status lines, the fix tasks T-0410..T-0414 are recorded as the owners, and the tracker-only change is committed.",
+  "notes": "Dispatched T-0410..T-0414; tracker transition only.",
+  "evidence": "docs/bugs/TRACKER.md"
+}
