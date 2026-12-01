@@ -7,8 +7,12 @@ blocked under accepted ADR 0015). Clean 0.1.10 release checkpoint at `10463d2`:
 TASK-005 blocked pending an interactive pointer-capable host; three green smoke
 runs `e2e-smoke-20261129-215332`, `e2e-smoke-20261129-220323`,
 `e2e-smoke-20261129-220450`; all 15 capabilities mapped. The post-`df55e31`
-`goal-verify --all` gate is recorded in TASK-008 below.
-Next ID: BUG-010
+`goal-verify --all` gate is recorded in TASK-008 below. BUG-010 to BUG-014
+recorded from the 2026-11-30 user report; all pending. BUG-014 reworded to
+extend the shipped Help window and guide (title-bar Help exists; no `F1`, no
+per-dialog Help control, no task topics) and BUG-012 noted as having no report
+screenshot.
+Next ID: BUG-015
 
 This file is the durable record of user-reported defects and defect-driven
 tasks. It is required for acceptance: a bug is not accepted until its entry here
@@ -38,6 +42,11 @@ is updated with evidence and a verified status.
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
 | TASK-005 | P1 | blocked | qa / app | Human-like e2e framework: Round B evidence retained; BUG-004 pointer criteria deferred under accepted ADR 0015 |
+| BUG-010 | P1 | pending | app/ui, Edit PDF text | Entering `Edit text` changes fonts and removes existing text highlights |
+| BUG-011 | P1 | pending | app/ui, comments | Comment tool has no insertion cue, unreadable box, no move, no select/delete |
+| BUG-012 | P2 | pending | app/ui, signatures | `Place signature` has no insertion cue and the placed signature cannot be moved |
+| BUG-013 | P2 | pending | app/ui, signature request | Top-bar `Sign` duplicates and mislabels Tools `Request signature`; dialog Close placement and cryptic fields |
+| BUG-014 | P2 | pending | app/ui, help | Help window exists but has no `F1`, no per-dialog Help control and no task topics |
 
 ## Recently fixed
 
@@ -628,3 +637,145 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 - Installed check: 0.1.8 kept an appended `z` on one line (477.7 x 21.0 to
   490.3 x 21.0); a narrower drag reflowed to 251.4 x 71.2 on three lines, and
   widening restored 490.3 x 21.0 with the same font size.
+
+## BUG-010 — Entering Edit text changes fonts and removes existing text highlights
+
+- Reported: 2026-11-30
+- Priority: P1
+- Status: pending
+- Area: app/ui, Edit PDF text
+- Observed: On a real estate-planning PDF that has yellow text highlights (e.g.
+  "Net value for discussion purposes only" and a highlighted value cell),
+  selecting the `Edit text` tool changes the rendered fonts/letter spacing and
+  removes the highlights. The before capture shows the yellow highlights and the
+  original typeface; the after capture shows plain, differently set text with no
+  highlights.
+- Expected: Merely entering the edit mode must not modify the document.
+  Entering and leaving `Edit text` is non-destructive: existing
+  highlight annotations, fonts, weights, sizes, spacing and colours are preserved
+  until the user actually edits the text. Any re-render under the edit layer
+  preserves the original font and the annotation overlays.
+- Repro: Open the reported PDF, capture the page, select `Edit text`, capture
+  again; compare the highlight annotations and glyph metrics.
+- Acceptance: A deterministic test loads a fixture with a text highlight
+  annotation plus body text, enters and leaves `Edit text`, and asserts the
+  annotation set and rendered text metrics are unchanged; the installed 0.1.x
+  build shows the same highlighted page before and after entering/leaving the
+  mode. A save with no edit must be byte- or render-equivalent for the unedited
+  page.
+- Evidence: User-supplied before capture (highlighted) and after capture (no
+  highlight) in the 2026-11-30 report; copy them to `docs/evidence/bugs/` during
+  triage.
+
+## BUG-011 — Comment tool has no insertion cue, an unreadable box, no move and no select/delete
+
+- Reported: 2026-11-30
+- Priority: P1
+- Status: pending
+- Area: app/ui, comments
+- Observed: (a) Selecting `Comment` alone does nothing; the user must guess that
+  a click on the page is required, and there is no cursor change or
+  insertion-point preview. (b) Once inserted, the comment renders as a small
+  yellow square with unreadable glyph marks, not a preview of the comment text,
+  for short and long comments alike. (c) The comment cannot be dragged or moved
+  on the page. (d) It cannot be selected for deletion in any apparent way;
+  deletion seems possible only through Undo, which is unsafe when other edits
+  happened after the comment.
+- Expected: Selecting `Comment` shows a crosshair cursor and a ghost marker at
+  the pointer so the insertion point is obvious; the placed comment shows
+  readable text (or a legible preview/truncation with tooltip); the comment can
+  be dragged to a new position; clicking it selects it with visible handles and
+  `Delete` (plus a context-menu `Delete comment`) removes only that comment,
+  independent of the undo history.
+- Repro: Select `Comment`, observe no cue; click the page; type a short comment
+  and a long comment; try to drag and to select/delete them.
+- Acceptance: UI tests for cursor/ghost preview, readable short and long comment
+  rendering, drag repositioning, click selection and targeted deletion without
+  Undo; an installed-build check with both comment lengths and a screenshot of
+  the selected state.
+- Evidence: User-supplied screenshot of the yellow square comment box in the
+  2026-11-30 report; copy it to `docs/evidence/bugs/` during triage.
+
+## BUG-012 — Place signature has no insertion cue and cannot be moved after placement
+
+- Reported: 2026-11-30
+- Priority: P2
+- Status: pending
+- Area: app/ui, signatures
+- Observed: Selecting `Place signature` gives no cursor change or preview of
+  where the signature will land, and once placed the signature cannot be moved on
+  the page.
+- Expected: A stamp preview follows the cursor, clamped to the page, so the
+  insertion point is explicit; after placement the signature is selectable and
+  draggable (and deletable) like other page annotations.
+- Repro: Select `Place signature`, move over the page, click to place, then try
+  to drag the placed signature.
+- Acceptance: UI tests for the pointer preview and post-placement drag;
+  installed-build check with a screenshot of the preview and of a moved
+  signature.
+- Evidence: User description in the 2026-11-30 report; the report has no
+  Place signature screenshot, so capture the current preview and placed state
+  during triage and store them in `docs/evidence/bugs/`.
+
+## BUG-013 — Top-bar `Sign` mislabels `Request signature`; dialog Close placement and cryptic fields
+
+- Reported: 2026-11-30
+- Priority: P2
+- Status: pending
+- Area: app/ui, signature request
+- Observed: The top-bar `Sign` button performs the same action as `Request
+  signature` in the Tools panel, so the label is wrong and duplicates the Tools
+  entry. In the resulting dialog the `Close` button sits in the middle of the
+  dialog rather than at a conventional edge. The instructions are cryptic and
+  brief, and field labels/acronyms such as `PKCS#12` and `PFX` are unexplained,
+  so a first-time user cannot tell what to enter.
+- Expected: One consistent name and placement (rename the top-bar action to
+  `Request signature`, or make `Sign` a menu containing both `Place signature`
+  and `Request signature`); `Close` at the top-right and/or bottom; a
+  plain-language one-line purpose plus per-field help via an info affordance (i)
+  or a Help link that explains PKCS#12/PFX, when to use each, and gives an
+  example.
+- Repro: Open the Tools panel and compare its `Request signature` entry with the
+  top-bar `Sign` button; open the signature-request dialog and inspect the
+  `Close` placement and the field labels.
+- Acceptance: No duplicate action under two names; the dialog's Close control is
+  at the top-right or bottom; every field has a short explanation reachable from
+  the dialog; an installed-build screenshot of the reworked dialog and an
+  accessibility check that the info controls are named.
+- Notes: The Help link depends on BUG-014.
+- Evidence: User description in the 2026-11-30 report; capture the current top
+  bar, Tools panel and dialog during triage.
+
+## BUG-014 — Help has no `F1`, no per-dialog entry points and no task topics
+
+- Reported: 2026-11-30
+- Priority: P2
+- Status: pending
+- Area: app/ui, help
+- Observed: The Help window itself exists: the title bar has a Help control
+  (`crates/pdfxi-app/src/shell/title_bar.rs:216-221`) that opens the PDFXI help
+  window (`crates/pdfxi-app/src/shell/help.rs:24-56`) with Getting started,
+  Keyboard shortcuts, Themes and Privacy sections plus `Open user guide`, and
+  `docs/user-guide.html` covers Comments and review, Fill & Sign,
+  Protect/redact/sanitize, and Signatures and certificates. The gaps are
+  reachability and task focus: there is no `F1` shortcut, no Help control inside
+  the complex dialogs (Comment, Place signature, Request signature, Edit text),
+  and the Help window has no task-oriented topics or deep links for those
+  workflows. A user in the Request signature dialog cannot reach the
+  PKCS#12/PFX or certificate guidance without closing the dialog and browsing
+  the guide.
+- Expected: Keep the existing Help window and guide. Add `F1`; add a named
+  Help/`?` control in each complex dialog that opens the matching topic or guide
+  anchor; and add short task topics (or deep links) for comment placement, place
+  signature, request signature, Edit text, forms and redaction.
+- Repro: Launch pdfxi-ui and open the title-bar Help control; press `F1` and
+  observe that nothing happens; open Comment, Place signature, Request
+  signature and Edit text and look for a Help control or `?` that reaches the
+  matching topic.
+- Acceptance: `F1` opens the existing Help window; each listed dialog has a
+  named Help control that reaches its topic or guide anchor; the Help window
+  lists the task topics; an installed-build screenshot of one topic reached from
+  a dialog.
+- Notes: Extends the existing Help surface; this does not introduce a new Help
+  subsystem. The BUG-013 Help link should point at the Request signature topic.
+- Evidence: User request in the 2026-11-30 report.

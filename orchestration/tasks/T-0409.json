@@ -1,0 +1,15 @@
+{
+  "id": "T-0409",
+  "lane": "integrator",
+  "title": "Record the five 2026-11-30 user bug reports",
+  "priority": "P1",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "docs/bugs/TRACKER.md",
+    "orchestration/tasks/T-0409.json"
+  ],
+  "acceptance": "BUG-010 to BUG-014 are recorded with observed/expected/repro/acceptance fields, pending status and Next ID BUG-015; the entries are reviewed for fidelity (including BUG-014 scoped to the existing Help window and BUG-012 without a screenshot claim); the tracker-only change is committed on the clean tree.",
+  "notes": "Tracker entry step only; no code change and no build gate applies. Review verdict ACCEPT on the corrected entries.",
+  "evidence": "docs/bugs/TRACKER.md"
+}
