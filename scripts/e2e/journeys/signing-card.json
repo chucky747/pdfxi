@@ -1,6 +1,6 @@
 {
   "id": "signing-card",
-  "title": "Top-bar Sign opens the certificate signing card",
+  "title": "Top-bar Request signature button opens the certificate signing card",
   "suite": "smoke",
   "bug": "",
   "requires": "",
@@ -15,9 +15,9 @@
     },
     {
       "kind": "invoke",
-      "description": "Invoke the top-bar Sign button",
+      "description": "Invoke the top-bar Request signature button",
       "timeout_ms": 10000,
-      "name": "Sign",
+      "name": "Request signature",
       "type": "Button",
       "index": 0,
       "settle_ms": 900
