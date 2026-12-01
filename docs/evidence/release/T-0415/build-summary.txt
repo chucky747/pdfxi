@@ -1,0 +1,13 @@
+Environment: CARGO_TARGET_DIR=<repo>\target\integration; TEMP/TMP=<repo>\target\tmp; PDFIUM_PATH=%LOCALAPPDATA%\pdfxi\pdfium\bin\pdfium.dll
+
+cargo check --workspace -> exit 0 (log: target/release-0.1.11/01-cargo-check.log)
+cargo build --workspace --release -> exit 0, finished in 2m 13s (log: target/release-0.1.11/02-build-workspace-release.log)
+cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium -> exit 0, finished in 1m 03s (log: target/release-0.1.11/03-build-viewer-release.log)
+scripts/package.ps1 -SkipBuild -> exit 0 (log: target/release-0.1.11/04-package-sign.log)
+
+Built binaries in target/integration/release before signing:
+  pdfxi.exe  11303328 bytes  2026-12-01 16:57:42
+  pdfxi-ui.exe  13319584 bytes  2026-12-01 16:57:43
+  pdfium.dll  7846912 bytes  2026-11-16 12:34:08
+
+Known pre-existing warning: unused dependency serde_json in crates/pdfxi-app/Cargo.toml (manifest warning, build still exit 0).

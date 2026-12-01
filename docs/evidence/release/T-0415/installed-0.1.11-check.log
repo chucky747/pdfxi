@@ -1,0 +1,84 @@
+fixture <repo>\docs\evidence\release\T-0415\fixtures\annotated.pdf SHA-256 8544F96F3C1B19ED20618172E38C4A100C245CB0DB40380F9EF32676E9C38353
+PASS fixture annotated.pdf SHA-256 matches the recorded hash
+annotate list (before):
+note-1  Text  "Please review <this> & that."  by Alice  rect: 72 700 96 724
+pdfxi-highlight-47  Highlight  "Key result"  by Bob  rect: 72 600 300 630
+pdfxi-reply-45  Text  "Looking now."  by Carol  rect: 72 700 96 724
+annotations: 3
+
+PASS fixture lists the note, highlight and reply through the CLI
+STARTED pid=52900 hwnd=12192234 responding=True title='PDFXI'
+pid=52900 hwnd=12192234 class='Window Class' title='PDFXI' rect=(418,478,1600x1000) hung=False
+
+SHOT <repo>\docs\evidence\release\T-0415\bug-011-note-preview.png 1600x1000 printwindow=True colors=278 dominant=#FF1E1E1E share=0.436
+PASS captured the open document for the readable note label (bug-011-note-preview.png)
+SKIP BUG-011 note select, drag and Delete: pointer_input_unavailable (covered by comments.rs widget tests hit_test_selects_the_topmost_note_at_its_rect, dragging_a_note_persists_the_new_position_after_reopen, delete_removes_only_the_selected_note, overlay_labels_stay_short_for_short_and_long_notes)
+PASS command bar has a 'Request signature' button at (991,565)
+PASS no command-bar button is named exactly Sign
+  INVOKE 'Request signature' hits=2 idx=0 via=Invoke enabled=True
+PASS Request signature opens the Sign card
+PASS Sign card shows the Recipient email field label
+PASS Sign card shows the Subject field label
+PASS Sign card shows the Message field label
+PASS Sign card explains the PKCS#12 identity
+RESIZE window 1600x1690 to fit the Sign card
+SHOT <repo>\docs\evidence\release\T-0415\bug-013-request-signature.png 1600x1690 printwindow=True colors=293 dominant=#FF1E1E1E share=0.708
+PASS captured the Request signature card (bug-013-request-signature.png)
+PASS Sign card has a Close button and a Sign button
+PASS Sign card Close is below the Sign button, not in its row (close top=2015 >= sign bottom=1470)
+PASS Sign card closes from its Close button
+PASS bug-011/013 viewer closed on WM_CLOSE
+STARTED pid=41004 hwnd=19074940 responding=True title='PDFXI'
+pid=41004 hwnd=19074940 class='Window Class' title='PDFXI' rect=(38,98,1600x1000) hung=False
+
+  INVOKE 'Help' hits=1 idx=0 via=Invoke enabled=True
+PASS Help lists all six task topics
+SKIP BUG-014 F1 opens Help: keyboard_input_unavailable (covered by ui.rs widget test f1_opens_the_help_window)
+PASS Help closes from its window close button
+  INVOKE 'Request signature' hits=2 idx=0 via=Invoke enabled=True
+  INVOKE 'Signature request help' hits=1 idx=0 via=Invoke enabled=True
+PASS the Request signature help opens the request task topic
+  INVOKE 'Help' hits=1 idx=0 via=Invoke enabled=True
+PASS reopened Help shows all six task topics
+SHOT <repo>\docs\evidence\release\T-0415\bug-014-help-topics.png 1600x1000 printwindow=True colors=343 dominant=#FF1E1E1E share=0.648
+PASS captured the Help window with its task topics (bug-014-help-topics.png)
+PASS tools panel lists Place signature
+  INVOKE 'Place signature' hits=1 idx=0 via=Invoke enabled=True
+PASS Place signature card has a Signature placement help control
+  INVOKE 'Signature placement help' hits=1 idx=0 via=Invoke enabled=True
+PASS dialog Help opens the placement task text
+SHOT <repo>\docs\evidence\release\T-0415\bug-014-dialog-help.png 1600x1000 printwindow=True colors=351 dominant=#FF1E1E1E share=0.645
+PASS captured Help opened from the Place signature card (bug-014-dialog-help.png)
+PASS Place signature shows Place typed signature
+SHOT <repo>\docs\evidence\release\T-0415\bug-012-place-signature.png 1600x1000 printwindow=True colors=270 dominant=#FF1E1E1E share=0.536
+PASS captured the Place signature card (bug-012-place-signature.png)
+  INVOKE 'Draw' hits=1 idx=0 via=Invoke enabled=True
+PASS Place signature shows Place drawn signature in Draw mode
+  INVOKE 'Image' hits=1 idx=0 via=Invoke enabled=True
+PASS Place signature shows Place image signature in Image mode
+SKIP BUG-012 hover preview and click placement: pointer_input_unavailable (covered by signature_place.rs widget tests signature_preview_rect_clamps_at_all_four_edges, typed_and_drawn_click_placement_uses_the_pointer_rect_not_the_default, typed_click_placement_can_be_hit_tested_dragged_and_reopened)
+PASS bug-014/012 viewer closed on WM_CLOSE
+STARTED pid=40856 hwnd=11866200 responding=True title='PDFXI'
+pid=40856 hwnd=11866200 class='Window Class' title='PDFXI' rect=(152,212,1600x1000) hung=False
+
+SHOT <repo>\docs\evidence\release\T-0415\bug-010-before.png 1600x1000 printwindow=True colors=278 dominant=#FF1E1E1E share=0.436
+PASS captured the document before Edit text (bug-010-before.png)
+  INVOKE 'Edit' hits=1 idx=0 via=Invoke enabled=True
+PASS Edit PDF card offers Edit text
+  INVOKE 'Edit text' hits=1 idx=0 via=Invoke enabled=True
+  status: Edit PDF: click the text to edit
+PASS entering Edit text sets an instruction status, not an OCR job: 'Edit PDF: click the text to edit'
+PASS no OCR job status appears after entering Edit text
+  window title: 'PDFXI'
+PASS the window and tab show no unsaved-change marker
+SHOT <repo>\docs\evidence\release\T-0415\bug-010-after.png 1600x1000 printwindow=True colors=287 dominant=#FF1E1E1E share=0.464
+PASS captured the document after Edit text (bug-010-after.png)
+PASS bug-010 viewer closed on WM_CLOSE
+annotate list (after):
+note-1  Text  "Please review <this> & that."  by Alice  rect: 72 700 96 724
+pdfxi-highlight-47  Highlight  "Key result"  by Bob  rect: 72 600 300 630
+pdfxi-reply-45  Text  "Looking now."  by Carol  rect: 72 700 96 724
+annotations: 3
+
+PASS the annotation set is unchanged: entering Edit text did not save the document
+PASS the fixture bytes are unchanged after the viewer sessions

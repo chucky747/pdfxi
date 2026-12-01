@@ -1,0 +1,6 @@
+Shortcut: %USERPROFILE%\Desktop\PDFXI.lnk
+Exists: True
+TargetPath: %LOCALAPPDATA%\Programs\PDFXI\pdfxi-ui.exe
+Arguments:
+WorkingDirectory: %LOCALAPPDATA%\Programs\PDFXI
+IconLocation: ,0

@@ -1,0 +1,5 @@
+setup    dc5a609b9df56ee184bad56bdc98f61b79939b48d37e568af16cf71ec09d91ac  <repo>\target\package\pdfxi-setup-0.1.11-windows-x86_64.exe
+portable 1d48be8c27de2fbf29ecc7ec974db71f54638cf2e1250c96a595a722b352ac28  <repo>\target\package\pdfxi-portable-0.1.11-windows-x86_64.zip
+viewer   4b6ebfca32a5ef7eefbee004113cb17e75e3dd63ceb347ba6c49e37a7ad05d15  %LOCALAPPDATA%\Programs\PDFXI\pdfxi-ui.exe
+cli      5e5d1ab78d42714947ddef5e54e61665a6d3a74a64666989bc1b01193bec5407  %LOCALAPPDATA%\Programs\PDFXI\pdfxi.exe
+pdfium   31d249b8535dd5f351ae7f4b714dc4bb1d76b6069b321a309bc99271dd65f566  %LOCALAPPDATA%\Programs\PDFXI\pdfium.dll

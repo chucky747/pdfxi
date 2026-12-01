@@ -464,6 +464,202 @@ fn signing_dialog_exposes_identity_controls_without_a_document() {
     harness.get_by_label("Choose PFX...");
 }
 
+/// The screen rect of a harness built with [`Harness::builder().with_size`].
+fn harness_screen(width: f32, height: f32) -> egui::Rect {
+    egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height))
+}
+
+/// Assert a painted rect is fully visible on the screen, with `what` named.
+fn assert_visible(rect: egui::Rect, screen: egui::Rect, what: &str) {
+    assert!(
+        rect.top() >= screen.top() - 0.5
+            && rect.bottom() <= screen.bottom() + 0.5
+            && rect.left() >= screen.left() - 0.5
+            && rect.right() <= screen.right() + 0.5,
+        "{what} must be inside the visible screen {screen:?}, got {rect:?}"
+    );
+}
+
+/// BUG-015: at 1600x1000 the Sign card was about 1007 points tall, so its top
+/// instruction text and the bottom Close row fell outside the window and there
+/// was no scroll area. The body now scrolls inside a screen-bounded height and
+/// the Close row is pinned below the scroll area.
+#[test]
+fn sign_card_fits_inside_a_1600x1000_window() {
+    let mut app = PdfxiApp::new();
+    app.signing.open = true;
+
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1600.0, 1000.0))
+        .build_state(|ctx, app| app.signing_dialog_ui(ctx), app);
+    harness.run();
+    let screen = harness_screen(1600.0, 1000.0);
+
+    // The heading is outside the scroll area and always visible.
+    let heading = harness.get_by_label("Certificate signature").rect();
+    assert_visible(heading, screen, "the card's heading");
+
+    // The pinned Close row is outside the scroll area, so it is visible on
+    // open without scrolling to the bottom of the card.
+    let close = harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Close")
+        .rect();
+    assert_visible(close, screen, "the pinned Close row");
+    assert!(
+        close.bottom() <= screen.bottom() - 8.0,
+        "the pinned Close row must keep a margin under the screen bottom: {close:?}"
+    );
+
+    // The recorded frame proves the card itself is clamped, not only the
+    // individual widgets.
+    let window = harness
+        .state()
+        .signing
+        .window_rect
+        .expect("the drawn card records its frame");
+    assert!(
+        window.bottom() <= screen.bottom() - 8.0,
+        "the Sign card bottom must sit above the screen bottom minus a margin: {window:?}"
+    );
+    assert!(
+        window.top() >= screen.top() + 8.0,
+        "the Sign card top must sit below the screen top plus a margin: {window:?}"
+    );
+    assert!(
+        window.height() < screen.height(),
+        "the drawn Sign card must be shorter than the screen: {window:?}"
+    );
+}
+
+/// BUG-015: no field or button may be hidden by the bound. Every control has
+/// to remain in the tree and come into view by scrolling the body.
+#[test]
+fn sign_card_scroll_reaches_every_field_and_button() {
+    let mut app = PdfxiApp::new();
+    app.signing.open = true;
+    // A recipient enables Send request and gives the request form real values.
+    app.signing.request_recipient = "ada@example.com".to_owned();
+
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1600.0, 1000.0))
+        .build_state(|ctx, app| app.signing_dialog_ui(ctx), app);
+    harness.run();
+    let screen = harness_screen(1600.0, 1000.0);
+    let window = harness
+        .state()
+        .signing
+        .window_rect
+        .expect("the drawn card records its frame");
+
+    // Top to bottom, in the order the card lays them out.
+    let controls = [
+        "Identity",
+        "Choose PFX...",
+        "Signature options",
+        "Reason",
+        "Location",
+        "Page",
+        "Appearance",
+        "Request signature",
+        "Recipient email",
+        "Subject",
+        "Message",
+        "Send request",
+        "Signature request help",
+        "Tracked requests",
+    ];
+    // Every control is laid out, even the ones below the fold.
+    for label in controls {
+        harness.get_by_label(label);
+    }
+
+    // Scroll the body until each control has been visible in document order.
+    let mut next = 0;
+    let mut steps = 0;
+    while next < controls.len() && steps < 200 {
+        while next < controls.len() {
+            let rect = harness.get_by_label(controls[next]).rect();
+            if rect.top() >= screen.top() && rect.bottom() <= screen.bottom() {
+                next += 1;
+            } else {
+                break;
+            }
+        }
+        if next == controls.len() {
+            break;
+        }
+        harness.event(egui::Event::PointerMoved(window.center()));
+        harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, -2.0),
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+        steps += 1;
+    }
+    assert_eq!(
+        next,
+        controls.len(),
+        "controls never became visible by scrolling: {:?}",
+        &controls[next..]
+    );
+
+    // `Signature request help` is the last control inside the scroll body, so
+    // the previous step already proved the body scrolls to its end. The Close
+    // row stays pinned and visible the whole time.
+    let close = harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Close")
+        .rect();
+    assert_visible(close, screen, "the pinned Close row after scrolling");
+}
+
+/// BUG-016: at 1600x1000 Help opened with Getting started, Keyboard shortcuts,
+/// Themes and the long Privacy paragraph above the fold, so the six task
+/// topics were below the viewport. The topics now come first and the window
+/// scrolls inside the screen.
+#[test]
+fn help_window_shows_the_task_topics_on_open_at_1600x1000() {
+    let mut app = PdfxiApp::new();
+    app.help_open = true;
+
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1600.0, 1000.0))
+        .build_state(|ctx, app| app.help_window_ui(ctx), app);
+    harness.run();
+    let screen = harness_screen(1600.0, 1000.0);
+
+    // The first task topic is visible on open, without touching a scrollbar.
+    let edit_text = harness.get_by_label("Task: edit text").rect();
+    assert_visible(edit_text, screen, "`Task: edit text` on open");
+
+    // All six task topics are laid out and reachable.
+    for topic in HelpTopic::ALL {
+        harness.get_by_label(topic.title());
+    }
+    let topics = harness.get_by_label("Task topics").rect();
+    assert_visible(topics, screen, "the `Task topics` heading");
+
+    // The task list comes before the long privacy section.
+    let privacy = harness
+        .get_by_label("Privacy: what leaves this machine")
+        .rect();
+    assert!(
+        privacy.top() > topics.bottom(),
+        "the task topics must precede the privacy section: topics={topics:?} privacy={privacy:?}"
+    );
+
+    // The existing sections and controls stay, and the window bottom stays on
+    // screen (the frame scrolls rather than growing past the display).
+    harness.get_by_label("Getting started");
+    harness.get_by_label("Keyboard shortcuts");
+    harness.get_by_label_contains("F1 help");
+    let guide = harness.get_by_label("Open user guide").rect();
+    assert!(
+        guide.bottom() <= screen.bottom() - 8.0,
+        "the end of the help content must stay on screen: {guide:?}"
+    );
+}
+
 /// Ctrl+wheel is reported by egui as a zoom delta, not a scroll delta. The
 /// canvas must turn it into a document zoom (centred on the pointer) and keep a
 /// plain wheel scrolling.

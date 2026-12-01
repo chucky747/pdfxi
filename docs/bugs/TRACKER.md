@@ -1,12 +1,14 @@
 # PDFXI Bug Tracker
 
-Last updated: Tue 2026-12-01 — the installed 0.1.11 check
-(`docs/evidence/release/T-0415-installed.md`; 38 PASS, 0 FAIL, 3 SKIP) recorded
-two layout defects on the shipped build: BUG-015, the Request signature card is
-about 1007 UI points tall and overflows the 1600x1000 window with no vertical
-scroll, and BUG-016, the Help task topics open below the window's visible area.
-Both are `in_progress` under the fix task T-0420. BUG-010..BUG-014 stay `fixed`
-under T-0410..T-0414; installed-release acceptance stays with T-0415.
+Last updated: Tue 2026-12-01 — the two 0.1.11 layout defects are `fixed`. BUG-015
+(the Request signature card was about 1007 UI points tall and clipped the
+1600x1000 window) and BUG-016 (the Help task topics opened below the visible
+area) are fixed by T-0420: the card body scrolls with a pinned Close row and the
+Help topics open first with Privacy collapsed, both asserted by kittest layout
+tests. Evidence: `docs/evidence/ui/T-0420.md`. The installed re-check on the
+rebuilt 0.1.11 binary is pending T-0415, so the rows are `fixed`, not `verified`.
+BUG-010..BUG-014 stay `fixed` under T-0410..T-0414; installed-release acceptance
+stays with T-0415.
 Prior update: Mon 2026-11-30 (TASK-008 and T-0406/T-0407 closed; TASK-005
 blocked under accepted ADR 0015). Clean 0.1.10 release checkpoint at `10463d2`:
 `cargo xtask ci` `status: PASS` and clean `cargo xtask goal-verify --all`
@@ -55,8 +57,8 @@ is updated with evidence and a verified status.
 | BUG-012 | P2 | fixed | app/ui, signatures | `Place signature` has no insertion cue and the placed signature cannot be moved |
 | BUG-013 | P2 | fixed | app/ui, signature request | Top-bar `Sign` duplicates and mislabels Tools `Request signature`; dialog Close placement and cryptic fields |
 | BUG-014 | P2 | fixed | app/ui, help | Help window exists but has no `F1`, no per-dialog Help control and no task topics |
-| BUG-015 | P1 | in_progress | app/ui, signature request | `Request signature` card is about 1007 UI points tall and clips the window at 1600x1000 |
-| BUG-016 | P1 | in_progress | app/ui, help | Help task topics open below the visible area at 1600x1000 |
+| BUG-015 | P1 | fixed | app/ui, signature request | `Request signature` card is about 1007 UI points tall and clips the window at 1600x1000 |
+| BUG-016 | P1 | fixed | app/ui, help | Help task topics open below the visible area at 1600x1000 |
 
 ## Recently fixed
 
@@ -807,7 +809,7 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 
 - Reported: 2026-12-01
 - Priority: P1
-- Status: in_progress
+- Status: fixed
 - Fix task: T-0420
 - Area: app/ui, signature request
 - Observed: On the installed 0.1.11 build at 1600x1000 the Sign / Request
@@ -827,15 +829,17 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
   widget test asserts the card's computed height is clamped to the screen and
   the Close control stays in the accessibility tree; an installed capture at
   1600x1000 shows the whole reachable card.
-- Evidence: `docs/evidence/release/T-0415-installed.md` (the card label PASS rows
-  and the `RESIZE window 1600x1690 to fit the Sign card` note) and
-  `docs/evidence/release/T-0415/bug-013-request-signature.png`.
+- Evidence: `docs/evidence/ui/T-0420.md` (bounded scrolling card body, pinned
+  Close row, the kittest frame at 1600x1000 and the lane gate output) and the
+  installed-check record `docs/evidence/release/T-0415-installed.md` (the card
+  label PASS rows and the `RESIZE window 1600x1690 to fit the Sign card` note)
+  with `docs/evidence/release/T-0415/bug-013-request-signature.png`.
 
 ## BUG-016 — Help task topics are below the viewport
 
 - Reported: 2026-12-01
 - Priority: P1
-- Status: in_progress
+- Status: fixed
 - Fix task: T-0420
 - Area: app/ui, help
 - Observed: The Help window opens with Getting started, Keyboard shortcuts,
@@ -856,7 +860,9 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
   scrolls with a visible scrollbar; a widget test asserts the task-topic list is
   visible within the bounded window; an installed capture shows the topics
   without first resizing the window.
-- Evidence: `docs/evidence/release/T-0415-installed.md` (the PASS rows for the
-  six topics and the deep-link workaround, and the note that the task list opens
-  below the scroll viewport) and
-  `docs/evidence/release/T-0415/bug-014-help-topics.png`.
+- Evidence: `docs/evidence/ui/T-0420.md` (task topics moved above the fold,
+  Privacy collapsed, screen-derived scroll height, the kittest check at
+  1600x1000 and the lane gate output) and the installed-check record
+  `docs/evidence/release/T-0415-installed.md` (the PASS rows for the six topics
+  and the deep-link workaround, and the note that the task list opens below the
+  scroll viewport) with `docs/evidence/release/T-0415/bug-014-help-topics.png`.

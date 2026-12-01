@@ -1,0 +1,23 @@
+File: <repo>\target\package\pdfxi-setup-0.1.11-windows-x86_64.exe
+Status: Valid
+StatusMessage: Signature verified.
+Signer: CN=PDFXI Local Build, O=PDFXI
+Thumbprint: 95A135FA8A63BFCDBE7AB9E874BA5D743A4783C3
+NotAfter: 2029-11-24 13:02:43
+Timestamp: CN=DigiCert SHA256 RSA4096 Timestamp Responder 2026 1, O="DigiCert, Inc.", C=US
+
+File: %LOCALAPPDATA%\Programs\PDFXI\pdfxi-ui.exe
+Status: Valid
+StatusMessage: Signature verified.
+Signer: CN=PDFXI Local Build, O=PDFXI
+Thumbprint: 95A135FA8A63BFCDBE7AB9E874BA5D743A4783C3
+NotAfter: 2029-11-24 13:02:43
+Timestamp: CN=DigiCert SHA256 RSA4096 Timestamp Responder 2026 1, O="DigiCert, Inc.", C=US
+
+File: %LOCALAPPDATA%\Programs\PDFXI\pdfxi.exe
+Status: Valid
+StatusMessage: Signature verified.
+Signer: CN=PDFXI Local Build, O=PDFXI
+Thumbprint: 95A135FA8A63BFCDBE7AB9E874BA5D743A4783C3
+NotAfter: 2029-11-24 13:02:43
+Timestamp: CN=DigiCert SHA256 RSA4096 Timestamp Responder 2026 1, O="DigiCert, Inc.", C=US

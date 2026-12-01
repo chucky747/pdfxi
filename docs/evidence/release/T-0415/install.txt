@@ -1,0 +1,24 @@
+Recorded at: 2026-12-01 16:58:30 -05:00 (install completed at ~16:58:03, see file timestamps below)
+Setup: <repo>\target\package\pdfxi-setup-0.1.11-windows-x86_64.exe
+Command: pdfxi-setup-0.1.11-windows-x86_64.exe /VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER /NORESTART /TASKS=desktopicon
+TEMP: <repo>\target\tmp\setup-temp
+TMP:  <repo>\target\tmp\setup-temp
+Exit code: 0
+
+Install directory: %LOCALAPPDATA%\Programs\PDFXI
+Installed files:
+  docs  1  2026-12-01 16:58:03
+  pdfium-licenses  1  2026-12-01 16:58:03
+  deny.toml  1331  1980-01-02 00:00:00
+  install.ps1  6430  1980-01-02 00:00:00
+  LICENSE  1075  1980-01-02 00:00:00
+  manifest.json  32211  1980-01-02 00:00:00
+  NOTICE  1282  1980-01-02 00:00:00
+  pdfium.dll  7846912  1980-01-02 00:00:00
+  pdfxi-ui.exe  13319584  1980-01-02 00:00:00
+  pdfxi.exe  11303328  1980-01-02 00:00:00
+  README.md  5773  1980-01-02 00:00:00
+  THIRD_PARTY.md  5585  1980-01-02 00:00:00
+  unins000.dat  60692  2026-12-01 16:58:03
+  unins000.exe  4747010  2026-12-01 16:58:00
+  uninstall.ps1  3364  1980-01-02 00:00:00

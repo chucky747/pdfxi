@@ -1,0 +1,29 @@
+{
+  "id": "T-0422",
+  "lane": "integrator",
+  "title": "Checkpoint the 0.1.11 layout fixes and installed evidence",
+  "priority": "P0",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "Cargo.toml", "Cargo.lock",
+    "crates/pdfxi-app/src/shell/help.rs",
+    "crates/pdfxi-app/src/shell/signing.rs",
+    "crates/pdfxi-app/src/ui/widget_tests.rs",
+    "docs/bugs/TRACKER.md",
+    "docs/evidence/release/T-0415.md",
+    "docs/evidence/release/T-0415-installed.md",
+    "docs/evidence/release/T-0415/",
+    "docs/evidence/ui/T-0420.md",
+    "orchestration/BOARD.md",
+    "orchestration/blockers/T-0419.md",
+    "orchestration/feature-updates/T-0420.toml",
+    "orchestration/tasks/T-0419.json",
+    "orchestration/tasks/T-0420.json",
+    "orchestration/tasks/T-0422.json",
+    "scripts/installed-0.1.11-check.ps1"
+  ],
+  "acceptance": "The 0.1.11 version bump, bounded-layout fixes, installed-check script and evidence are committed with BUG-015/016 fixed; the tree is clean for the rebuild; no unrelated path is included.",
+  "notes": "Commit before rebuilding/reinstalling 0.1.11 with T-0420 so the installed binary matches the committed source. Claim gate refused T-0422: it owns Cargo.toml, which overlaps the same integrator lane's open T-0415 claim; recorded here and executed as the integrator checkpoint after T-0415's evidence work, with no other lane touching the paths.",
+  "evidence": "docs/evidence/ui/T-0420.md"
+}

@@ -177,6 +177,10 @@ impl PdfxiApp {
         // scroll area stays usable afterwards.
         let scroll_pending = std::mem::take(&mut self.help_scroll_pending);
         let mut scrolled = false;
+        // BUG-016: the window is bounded by the screen and scrolls, and the
+        // task topics come before the long privacy text, so opening Help at
+        // 1600x1000 shows the topics without hunting for a scrollbar.
+        let max_height = (ctx.content_rect().height() - 140.0).max(240.0);
         egui::Window::new("PDFXI help")
             .open(&mut open)
             .resizable(false)
@@ -184,21 +188,12 @@ impl PdfxiApp {
             .show(ctx, |ui| {
                 ui.set_min_width(380.0);
                 egui::ScrollArea::vertical()
-                    .max_height(520.0)
+                    .id_salt("help-body")
+                    .max_height(max_height)
                     .show(ui, |ui| {
                         let starting = HelpTopic::GettingStarted;
                         ui.label(egui::RichText::new(starting.title()).strong());
                         ui.label(starting.body());
-                        ui.add_space(6.0);
-                        for (title, body) in [
-                            ("Keyboard shortcuts", KEYBOARD_SHORTCUTS_TEXT),
-                            ("Themes and window controls", THEMES_TEXT),
-                            ("Privacy: what leaves this machine", PRIVACY_TEXT),
-                        ] {
-                            ui.label(egui::RichText::new(title).strong());
-                            ui.label(body);
-                            ui.add_space(6.0);
-                        }
 
                         ui.separator();
                         ui.label(egui::RichText::new("Task topics").strong());
@@ -226,6 +221,25 @@ impl PdfxiApp {
                                 scrolled = true;
                             }
                         }
+
+                        ui.separator();
+                        for (title, body) in [
+                            ("Keyboard shortcuts", KEYBOARD_SHORTCUTS_TEXT),
+                            ("Themes and window controls", THEMES_TEXT),
+                        ] {
+                            ui.label(egui::RichText::new(title).strong());
+                            ui.label(body);
+                            ui.add_space(6.0);
+                        }
+                        // The long privacy paragraph is reference material, not
+                        // a task, so it starts collapsed and cannot push the
+                        // task topics out of the opening view.
+                        egui::CollapsingHeader::new("Privacy: what leaves this machine")
+                            .id_salt("privacy")
+                            .default_open(false)
+                            .show(ui, |ui| {
+                                ui.label(PRIVACY_TEXT);
+                            });
 
                         ui.add_space(6.0);
                         if ui.button("Open user guide").clicked() {

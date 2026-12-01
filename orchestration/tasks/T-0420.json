@@ -1,0 +1,18 @@
+{
+  "id": "T-0420",
+  "lane": "app",
+  "title": "Keep the Request signature card and Help topics inside the window",
+  "priority": "P1",
+  "status": "fixed",
+  "depends_on": [],
+  "owns": [
+    "crates/pdfxi-app/src/shell/signing.rs",
+    "crates/pdfxi-app/src/shell/help.rs",
+    "crates/pdfxi-app/src/ui/widget_tests.rs",
+    "docs/evidence/ui/T-0420.md",
+    "orchestration/feature-updates/T-0420.toml"
+  ],
+  "acceptance": "At 1600x1000 the Request signature card fits or scrolls with its Close reachable, and the Help window shows the task topics without first scrolling past the long privacy text; widget tests assert the bounded layout and the visible task topic list.",
+  "notes": "Found by the installed 0.1.11 capture: card ~1007 points tall with top and bottom off-screen; Help task topics below the viewport.",
+  "evidence": "docs/evidence/release/T-0415-installed.md"
+}

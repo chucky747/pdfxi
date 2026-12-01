@@ -1,0 +1,25 @@
+﻿Version bump 0.1.10 -> 0.1.11
+
+Cargo.toml occurrences before: 13 (workspace.package version + 12 workspace.dependency version pins)
+Cargo.toml occurrences of 0.1.10 after: 0
+Cargo.toml occurrences of 0.1.11 after: 13
+crate manifests under crates/ pinning 0.1.10: 0
+
+Cargo.lock pdfxi crate versions after cargo check --workspace:
+  name = "pdfxi-accessibility" / version = "0.1.11"
+  name = "pdfxi-app" / version = "0.1.11"
+  name = "pdfxi-assistant" / version = "0.1.11"
+  name = "pdfxi-automation" / version = "0.1.11"
+  name = "pdfxi-cli" / version = "0.1.11"
+  name = "pdfxi-convert" / version = "0.1.11"
+  name = "pdfxi-core" / version = "0.1.11"
+  name = "pdfxi-document" / version = "0.1.11"
+  name = "pdfxi-edit" / version = "0.1.11"
+  name = "pdfxi-forms" / version = "0.1.11"
+  name = "pdfxi-render" / version = "0.1.11"
+  name = "pdfxi-security" / version = "0.1.11"
+  name = "pdfxi-standards" / version = "0.1.11"
+  name = "pdfxi-testkit" / version = "0.1.11"
+  name = "pdfxi-text" / version = "0.1.11"
+
+Remaining 0.1.10 in Cargo.lock: 1 entry (third-party ab_glyph_rasterizer 0.1.10), not a workspace crate.

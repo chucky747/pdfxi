@@ -1,0 +1,51 @@
+# T-0420 feature-matrix fragment.
+#
+# No `docs/features.toml` row changes. This task bounds two existing windows to
+# the screen and makes their content scroll: the Sign / Request signature card
+# (BUG-015) and the Help window's task topics (BUG-016). The controls and the
+# workflows already exist and already have rows, so there is no new document or
+# tool scope. `docs/features.toml` is integrator-owned, so this fragment is the
+# lane report.
+
+schema = 1
+task = "T-0420"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/ui/T-0420.md"
+docs = [
+    "crates/pdfxi-app/src/shell/signing.rs",
+    "crates/pdfxi-app/src/shell/help.rs",
+    "crates/pdfxi-app/src/ui/widget_tests.rs",
+    "docs/evidence/ui/T-0420.md",
+]
+feature_rows = []
+promoted_rows = []
+notes = """
+The matrix is unchanged: the layout of two windows was fixed, not the feature
+set. BUG-015: the Sign card's identity, signature options, request, tracked
+request and verification content now scroll inside a body whose height is
+derived from the available screen (max(screen - 200, 120)); the window is
+bounded by default_height/max_height (min(max(screen - 48, 320), body + 200)),
+the heading and the bottom Close row stay outside the scroll area, and the
+title-bar close is unchanged. BUG-016: the Help window lists the six task topics
+directly after Getting started, the long Privacy paragraph is a default-collapsed
+header, and the window content scrolls in a screen-derived max height. No label
+or hover text changed.
+Tests added: ui::widget_tests::sign_card_fits_inside_a_1600x1000_window,
+ui::widget_tests::sign_card_scroll_reaches_every_field_and_button,
+ui::shell::signing::tests::sign_card_body_height_tracks_the_window_with_a_floor,
+ui::widget_tests::help_window_shows_the_task_topics_on_open_at_1600x1000.
+Re-run regression coverage: ui::shell::signing::tests::sign_card_keeps_close_out_of_the_sign_row,
+ui::shell::signing::tests::sign_card_title_bar_and_bottom_close_both_close_the_card,
+ui::shell::signing::tests::sign_card_help_controls_open_the_request_signature_topic,
+ui::shell::signing::tests::sign_card_explains_the_identity_and_request_fields_on_hover,
+ui::shell::help::tests::help_window_lists_every_task_topic_and_the_f1_shortcut,
+ui::widget_tests::help_window_lists_getting_started_and_shortcuts.
+Gates run with CARGO_TARGET_DIR=target/lanes/app: cargo fmt -p pdfxi-app -- --check
+(clean), cargo test -p pdfxi-app --features ui,pdfium (750 passed, 5 ignored, 0
+failed in the lib target; 1 + 37 integration tests passed), and cargo clippy -p
+pdfxi-app --all-targets --features ui,pdfium -- -D warnings (clean). Residual
+risk: a display shorter than ~370 points cannot show the whole card with the
+pinned Close row; the card keeps its floor and the title-bar close. The
+installed 0.1.11 re-capture belongs to the T-0415 re-run, not this task.
+"""
