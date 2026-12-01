@@ -1,3 +1,4 @@
+Rebuild date: 2026-12-01 (part B rebuild)
 Shortcut: %USERPROFILE%\Desktop\PDFXI.lnk
 Exists: True
 TargetPath: %LOCALAPPDATA%\Programs\PDFXI\pdfxi-ui.exe

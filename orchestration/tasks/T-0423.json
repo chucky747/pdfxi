@@ -1,0 +1,17 @@
+{
+  "id": "T-0423",
+  "lane": "qa",
+  "title": "Re-run the installed 0.1.11 check after the layout fixes",
+  "priority": "P0",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "scripts/installed-0.1.11-check.ps1",
+    "docs/evidence/release/T-0415-installed.md",
+    "docs/evidence/release/T-0415/",
+    "orchestration/tasks/T-0423.json"
+  ],
+  "acceptance": "The reinstalled 0.1.11 passes the installed check with the Sign card fully reachable at 1600x1000 (no window resize) and the Help task topics visible on open; the transcript and fresh screenshots are recorded; pointer/keyboard interactions remain explicit SKIPs.",
+  "notes": "Rebuild includes T-0420. Update the script to assert the bounded layouts instead of resizing the window. Claim refused: T-0423 owns docs/evidence/release/T-0415/, which overlaps the integrator claim T-0415. Per instruction this refusal is recorded here and the run proceeded, writing only the T-0423 evidence artifacts (script, log, screenshots, T-0415-installed.md) in that folder; no integrator-owned tracked file was edited and the tracker was not flipped.",
+  "evidence": "docs/evidence/release/T-0415-installed.md"
+}

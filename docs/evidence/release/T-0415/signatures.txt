@@ -1,3 +1,5 @@
+Rebuild date: 2026-12-01 (part B rebuild)
+
 File: <repo>\target\package\pdfxi-setup-0.1.11-windows-x86_64.exe
 Status: Valid
 StatusMessage: Signature verified.
@@ -21,3 +23,6 @@ Signer: CN=PDFXI Local Build, O=PDFXI
 Thumbprint: 95A135FA8A63BFCDBE7AB9E874BA5D743A4783C3
 NotAfter: 2029-11-24 13:02:43
 Timestamp: CN=DigiCert SHA256 RSA4096 Timestamp Responder 2026 1, O="DigiCert, Inc.", C=US
+
+pdfium.dll is not Authenticode-signed (bundled third-party binary, pinned by
+SHA-256 31d249b8535dd5f351ae7f4b714dc4bb1d76b6069b321a309bc99271dd65f566).

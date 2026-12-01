@@ -1,3 +1,4 @@
+Rebuild date: 2026-12-01 (part B rebuild)
 File: %LOCALAPPDATA%\Programs\PDFXI\pdfxi-ui.exe
 FileVersion: 0.1.11
 ProductVersion: 0.1.11

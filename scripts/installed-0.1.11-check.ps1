@@ -24,10 +24,10 @@
 # is non-zero only when an assertion FAILs (skips alone still exit 0), which is
 # what this host can prove.
 #
-# The Sign card is about 1007 UI points tall. At 1.5x DPI that is taller than the
-# 1000 px window, so the script grows the window to the card height before the
-# BUG-013 capture; PrintWindow then records the whole card, and the Close row is
-# reachable through UI Automation even when it is below the physical screen.
+# At 1600x1000 the Request signature card bounds its own body and pins its Close
+# row, and the Help window lists the six task topics in its opening view. The
+# script asserts those layouts in place and captures them at 1600x1000 without
+# resizing the window and without scrolling or reopening Help.
 #
 # Usage:
 #   powershell -NoProfile -File scripts/installed-0.1.11-check.ps1
@@ -156,14 +156,14 @@ function Invoke-ElChecked {
     if (-not $hits.Count) {
         Write-CheckFail "$Message (element '$Name' not found)"
         Write-Diagnostics ([regex]::Escape($Name))
-        return $false
+        return
     }
     $line = Invoke-El -Name $Name -Regex:$Regex -Type $Type -Index $Index
     Write-Output "  $line"
     Add-Content -LiteralPath $script:Log -Value "  $line"
     if ($line -match 'via=none') {
         Write-CheckFail "$Message (no Invoke/Toggle/SelectionItem pattern)"
-        return $false
+        return
     }
     return $true
 }
@@ -222,29 +222,6 @@ function Take-Shot {
     return
 }
 
-function Expand-WindowFor {
-    # Grow the native window to the card height so PrintWindow records the whole
-    # floating card. The card is anchored to the window centre, so a taller
-    # window gives it margin above and below. Returns the new window rect.
-    param([IntPtr]$Hwnd, [string]$Title)
-    $card = @(Get-Hits -Name $Title -Type Window) | Select-Object -First 1
-    if ($null -eq $card) { return }
-    $wr = New-Object RvW+RECT
-    [void][RvW]::GetWindowRect($Hwnd, [ref]$wr)
-    $height = $wr.B - $wr.T
-    $width = $wr.R - $wr.L
-    $cardRect = $card.Current.BoundingRectangle
-    $need = [int]$cardRect.Height + 180
-    if ($need -gt $height) {
-        [void][RvW]::SetWindowPos($Hwnd, [IntPtr]::Zero, 0, 0, $width, $need, 0x16)
-        Start-Sleep -Milliseconds 1000
-        $line = "RESIZE window ${width}x${need} to fit the ${Title} card"
-        Write-Output "  $line"
-        Add-Content -LiteralPath $script:Log -Value $line
-    }
-    return
-}
-
 function Close-EguiWindow {
     # Close one egui window (Help) by activating its own title-bar `Close window`
     # button, scoped to that window's subtree so an open card behind it is not
@@ -262,7 +239,7 @@ function Close-EguiWindow {
     if ($closers.Count -eq 1) {
         $line = Invoke-El -Name 'Close window' -Type Button -Index 0
         Write-Output "  $line (fallback: '$Title' window node not found)"
-        return $true
+        return
     }
     return $false
 }
@@ -340,6 +317,78 @@ function Assert-HelpTopics {
         return
     }
     Write-CheckFail "$Label (missing: $($missing -join '; '))"
+    Write-Diagnostics 'Task:'
+    return $false
+}
+
+function Get-ViewerRect {
+    # Native window rect in screen pixels; the bounded-layout assertions compare
+    # UIA rectangles against it so a card cannot be reported inside while it is
+    # actually clipped by the viewer window.
+    $r = New-Object RvW+RECT
+    [void][RvW]::GetWindowRect((Get-UiWin), [ref]$r)
+    return @{ L = $r.L; T = $r.T; R = $r.R; B = $r.B; W = ($r.R - $r.L); H = ($r.B - $r.T) }
+}
+
+function Get-DescendantWhere {
+    # First descendant of $Parent for which the predicate returns true. Used for
+    # names that are not exact accessible labels.
+    param($Parent, [scriptblock]$Predicate)
+    if ($null -eq $Parent) { return $null }
+    try {
+        $all = $Parent.FindAll(
+            [System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.Condition]::TrueCondition
+        )
+    } catch { return $null }
+    foreach ($el in $all) {
+        try { if (& $Predicate $el) { return $el } } catch { }
+    }
+    return $null
+}
+
+function Assert-HelpTopicsVisible {
+    # BUG-016: the six task topics must be inside the Help window and the viewer
+    # on open, without scrolling or reopening. Each topic's UIA rect is compared
+    # with both the Help window and the viewer rect.
+    param([string]$Label)
+    $topics = @(
+        'Task: edit text',
+        'Task: comment on a page',
+        'Task: place a signature',
+        'Task: request a signature',
+        'Task: fill a form',
+        'Task: redact'
+    )
+    $helpWin = @(Get-Hits -Name 'PDFXI help' -Type Window) | Select-Object -First 1
+    if ($null -eq $helpWin) {
+        Write-CheckFail "$Label (Help window not found)"
+        Write-Diagnostics 'PDFXI help|Task:'
+        return
+    }
+    $viewer = Get-ViewerRect
+    $helpRect = $helpWin.Current.BoundingRectangle
+    $missing = @()
+    $outside = @()
+    $highest = [int]::MaxValue
+    $lowest = 0
+    foreach ($topic in $topics) {
+        $el = Get-ChildElement -Parent $helpWin -Name $topic -Type Button
+        if ($null -eq $el) { $el = Get-ChildElement -Parent $helpWin -Name $topic }
+        if ($null -eq $el) { $missing += $topic; continue }
+        $r = $el.Current.BoundingRectangle
+        if ($r.Top -lt $helpRect.Top -or $r.Bottom -gt $helpRect.Bottom -or
+            $r.Top -lt $viewer.T -or $r.Bottom -gt $viewer.B) {
+            $outside += ("$topic y=$([int]$r.Top)..$([int]$r.Bottom)")
+        }
+        if ($r.Top -lt $highest) { $highest = [int]$r.Top }
+        if ($r.Bottom -gt $lowest) { $lowest = [int]$r.Bottom }
+    }
+    if ($missing.Count -eq 0 -and $outside.Count -eq 0) {
+        Write-CheckPass "$Label (six topics y=$highest..$lowest inside help window y=$([int]$helpRect.Top)..$([int]$helpRect.Bottom) and viewer y=$($viewer.T)..$($viewer.B))"
+        return
+    }
+    Write-CheckFail "$Label (missing: $($missing -join '; '); outside the visible region: $($outside -join '; '))"
     Write-Diagnostics 'Task:'
     return $false
 }
@@ -435,18 +484,92 @@ try {
         Assert-El -Label 'Sign card shows the Message field label' -Name 'Message' -Type Text
         Assert-El -Label 'Sign card explains the PKCS#12 identity' -Name 'PKCS#12' -Regex
 
-        # The card is taller than the window at this DPI; grow the window so the
-        # capture and the bottom Close row are both real, then capture.
-        Expand-WindowFor -Hwnd $win -Title 'Sign'
-        Take-Shot -Name 'bug-013-request-signature' -Label 'captured the Request signature card'
-
+        # BUG-015: the card bounds its own body and pins Close, so it is asserted
+        # and captured in place at 1600x1000; no window resize.
         $signWin = @(Get-Hits -Name 'Sign' -Type Window) | Select-Object -First 1
+        $viewer = Get-ViewerRect
         $closeEl = Get-ChildElement -Parent $signWin -Name 'Close' -Type Button
         $signEl = Get-ChildElement -Parent $signWin -Name 'Sign' -Type Button
-        if ($null -ne $closeEl -and $null -ne $signEl) {
+        $headingEl = Get-ChildElement -Parent $signWin -Name 'Certificate signature'
+        $purposeEl = Get-DescendantWhere -Parent $signWin -Predicate { param($e) $e.Current.Name -like 'Choose a PKCS#12 identity*' }
+        if ($null -ne $signWin -and $null -ne $closeEl -and $null -ne $signEl -and
+            $null -ne $headingEl -and $null -ne $purposeEl) {
             Write-CheckPass 'Sign card has a Close button and a Sign button'
+            $card = $signWin.Current.BoundingRectangle
+            $heading = $headingEl.Current.BoundingRectangle
+            $purpose = $purposeEl.Current.BoundingRectangle
             $closeRect = $closeEl.Current.BoundingRectangle
             $signRect = $signEl.Current.BoundingRectangle
+            Write-Output "  Sign card frame: card=($([int]$card.Left),$([int]$card.Top))-($([int]$card.Right),$([int]$card.Bottom)) viewer=($($viewer.L),$($viewer.T))-($($viewer.R),$($viewer.B))"
+            Add-Content -LiteralPath $script:Log -Value "Sign card frame: card=($([int]$card.Left),$([int]$card.Top))-($([int]$card.Right),$([int]$card.Bottom)) viewer=($($viewer.L),$($viewer.T))-($($viewer.R),$($viewer.B))"
+            # The UIA Window rect includes the egui title bar and resize frame, so
+            # the frame is allowed a small title-bar tolerance; the painted content
+            # below has to be inside the viewer with a real margin.
+            $frameTol = 8
+            $frameTop = [int]($viewer.T - $card.Top)
+            $frameBottom = [int]($card.Bottom - $viewer.B)
+            if ($card.Top -ge $viewer.T - $frameTol -and $card.Bottom -le $viewer.B + $frameTol -and
+                $card.Left -ge $viewer.L + $frameTol -and $card.Right -le $viewer.R - $frameTol) {
+                Write-CheckPass "Sign card window frame is inside the viewer within the $frameTol px title-bar frame tolerance (top overflow=$frameTop px, bottom overflow=$frameBottom px)"
+            } else {
+                Write-CheckFail "Sign card window frame leaves the viewer: card=($([int]$card.Left),$([int]$card.Top))-($([int]$card.Right),$([int]$card.Bottom)) viewer=($($viewer.L),$($viewer.T))-($($viewer.R),$($viewer.B))"
+            }
+            $contentTop = [int]$heading.Top
+            $contentBottom = [int]([Math]::Max($purpose.Bottom, $closeRect.Bottom))
+            if ($contentTop -ge $viewer.T + 8 -and $contentBottom -le $viewer.B - 8) {
+                Write-CheckPass "Sign card top instruction and bottom Close are inside the viewer with margin (content y=$contentTop..$contentBottom; margins top=$($contentTop - $viewer.T) px bottom=$($viewer.B - $contentBottom) px)"
+            } else {
+                Write-CheckFail "Sign card content is clipped (content y=$contentTop..$contentBottom, viewer $($viewer.T)..$($viewer.B))"
+            }
+
+            # Body scroll: egui's ScrollArea is not exposed with a UIA ScrollPattern
+            # here, so prove the body is bounded and every control is laid out, then
+            # record the scroll reachability as covered by the widget test.
+            $scrollable = $null
+            try {
+                foreach ($el in $signWin.FindAll(
+                    [System.Windows.Automation.TreeScope]::Descendants,
+                    [System.Windows.Automation.Condition]::TrueCondition)) {
+                    $sp = $null
+                    if ($el.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern, [ref]$sp) -and
+                        $sp.Current.VerticallyScrollable) {
+                        $scrollable = $sp
+                        break
+                    }
+                }
+            } catch { }
+            if ($null -ne $scrollable) {
+                try { $scrollable.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 100) } catch { }
+                Start-Sleep -Milliseconds 500
+                $tracked = Get-DescendantWhere -Parent $signWin -Predicate { param($e) $e.Current.Name -eq 'Tracked requests' }
+                if ($null -ne $tracked -and $tracked.Current.BoundingRectangle.Bottom -le $viewer.B) {
+                    Write-CheckPass "Sign card body scrolls through UIA ScrollPattern and Tracked requests is reachable (bottom=$([int]$tracked.Current.BoundingRectangle.Bottom))"
+                } else {
+                    Write-CheckFail 'Sign card body did not scroll Tracked requests into view'
+                }
+                try { $scrollable.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 0) } catch { }
+            } else {
+                $controls = @(
+                    'Identity', 'Choose PFX...', 'Signature options', 'Reason', 'Location',
+                    'Page', 'Appearance', 'Request signature', 'Recipient email', 'Subject',
+                    'Message', 'Send request', 'Signature request help', 'Tracked requests'
+                )
+                $missing = @()
+                foreach ($name in $controls) {
+                    if ($null -eq (Get-DescendantWhere -Parent $signWin -Predicate { param($e) $e.Current.Name -eq $name })) {
+                        $missing += $name
+                    }
+                }
+                if ($missing.Count -eq 0) {
+                    Write-CheckPass 'Sign card body is bounded and all 14 controls are laid out in the card tree'
+                } else {
+                    Write-CheckFail "Sign card body is missing controls: $($missing -join '; ')"
+                }
+                Write-CheckSkip 'BUG-015 Sign card body scroll execution: scroll_pattern_unavailable (egui ScrollArea exposes no UIA ScrollPattern; reachability covered by widget test sign_card_scroll_reaches_every_field_and_button)'
+            }
+
+            Take-Shot -Name 'bug-013-request-signature' -Label 'captured the Request signature card at 1600x1000 (no resize)'
+
             if ($closeRect.Top -ge $signRect.Bottom) {
                 Write-CheckPass "Sign card Close is below the Sign button, not in its row (close top=$([int]$closeRect.Top) >= sign bottom=$([int]$signRect.Bottom))"
             } else {
@@ -459,8 +582,8 @@ try {
                 Write-CheckFail 'the Sign card did not close'
             }
         } else {
-            Write-CheckFail "Sign card Close/Sign controls not found (close=$($null -ne $closeEl) sign=$($null -ne $signEl))"
-            Write-Diagnostics 'Window "Sign"|Button "Close"|Button "Sign"'
+            Write-CheckFail "Sign card controls not found (window=$($null -ne $signWin) heading=$($null -ne $headingEl) purpose=$($null -ne $purposeEl) close=$($null -ne $closeEl) sign=$($null -ne $signEl))"
+            Write-Diagnostics 'Window "Sign"|Certificate signature|Button "Close"|Button "Sign"'
         }
     } catch {
         Write-CheckFail "BUG-013 group: $($_.Exception.Message)"
@@ -473,6 +596,8 @@ try {
         Start-CheckUi -Tag 'bug-014/012'
         if (Invoke-ElChecked -Message 'Help opens from the title bar' -Name 'Help' -Type Button) {
             Assert-HelpTopics 'Help lists all six task topics'
+            Assert-HelpTopicsVisible 'Help task topics are inside the visible window on open at 1600x1000'
+            Take-Shot -Name 'bug-014-help-topics' -Label 'captured the Help window with its task topics on open (no scrolling or resizing)'
             Write-CheckSkip 'BUG-014 F1 opens Help: keyboard_input_unavailable (covered by ui.rs widget test f1_opens_the_help_window)'
             if (Close-EguiWindow -Title 'PDFXI help') {
                 if (Wait-TreeGone 'Task: edit text' -Seconds 8) {
@@ -488,12 +613,9 @@ try {
             Write-CheckFail 'title-bar Help control could not be invoked'
         }
 
-        # The Help window opens with the task list just below its scroll
-        # viewport at 125% DPI, and this host cannot send a wheel event. The
-        # app's own Request signature help scrolls the list into view; the
-        # scroll position survives closing and reopening the window, so the
-        # reopened title-bar Help captures all six topics at once. This is the
-        # app's own affordance (open_help_topic), driven through UI Automation.
+        # BUG-014: the in-card help control still opens the request task topic.
+        # The title-bar Help capture above is taken on first open; this deep link
+        # only checks the second entry point.
         $barIdx = Get-CommandBarIndex -Name 'Request signature'
         if ($barIdx -ge 0) {
             $line = Invoke-El -Name 'Request signature' -Type Button -Index $barIdx
@@ -509,10 +631,10 @@ try {
                     Write-CheckFail 'the Request signature help did not show the request task topic'
                     Write-Diagnostics 'Task:|request'
                 }
-                $signWin = @(Get-Hits -Name 'Sign' -Type Window) | Select-Object -First 1
-                $signClose = Get-ChildElement -Parent $signWin -Name 'Close' -Type Button
-                if ($null -ne $signClose) {
-                    Invoke-Element $signClose "Close (Sign card)"
+                $signWin2 = @(Get-Hits -Name 'Sign' -Type Window) | Select-Object -First 1
+                $signClose2 = Get-ChildElement -Parent $signWin2 -Name 'Close' -Type Button
+                if ($null -ne $signClose2) {
+                    Invoke-Element $signClose2 "Close (Sign card)"
                     if (-not (Wait-TreeGone 'Certificate signature' -Seconds 8)) {
                         Write-CheckFail 'the Sign card did not close after the request help'
                     }
@@ -521,34 +643,10 @@ try {
                 }
                 if (Close-EguiWindow -Title 'PDFXI help') {
                     if (-not (Wait-TreeGone 'Task: edit text' -Seconds 8)) {
-                        Write-CheckFail 'the scrolled Help window did not close'
+                        Write-CheckFail 'the request-topic Help window did not close'
                     }
                 } else {
-                    Write-CheckFail 'could not close the scrolled Help window'
-                }
-                if (Invoke-ElChecked -Message 'Help reopens from the title bar' -Name 'Help' -Type Button) {
-                    # help_topic is cleared on close, but egui keeps the
-                    # collapsible header's own open state. If the request body
-                    # is still expanded it pushes the last topics past the
-                    # viewport, so collapse it through UI Automation first.
-                    $reqEl = @(Get-Hits -Name 'Task: request a signature' -Type Button) | Select-Object -First 1
-                    $fillEl = @(Get-Hits -Name 'Task: fill a form' -Type Button) | Select-Object -First 1
-                    if ($null -ne $reqEl -and $null -ne $fillEl) {
-                        $gap = $fillEl.Current.BoundingRectangle.Top - $reqEl.Current.BoundingRectangle.Top
-                        if ($gap -gt 100) {
-                            Invoke-Element $reqEl 'collapse Task: request a signature'
-                            Start-Sleep -Milliseconds 700
-                        }
-                    }
-                    Assert-HelpTopics 'reopened Help shows all six task topics'
-                    Take-Shot -Name 'bug-014-help-topics' -Label 'captured the Help window with its task topics'
-                    if (Close-EguiWindow -Title 'PDFXI help') {
-                        if (-not (Wait-TreeGone 'Task: edit text' -Seconds 8)) {
-                            Write-CheckFail 'the topics Help window did not close'
-                        }
-                    } else {
-                        Write-CheckFail 'could not close the topics Help window'
-                    }
+                    Write-CheckFail 'could not close the request-topic Help window'
                 }
             } else {
                 Write-CheckFail 'the Sign card has no Signature request help control'

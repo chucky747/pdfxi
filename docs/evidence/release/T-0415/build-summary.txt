@@ -1,13 +1,22 @@
+Rebuild date: 2026-12-01 (part B rebuild, 18:02:14 to 18:05:44 -05:00, HEAD 3f0c449)
 Environment: CARGO_TARGET_DIR=<repo>\target\integration; TEMP/TMP=<repo>\target\tmp; PDFIUM_PATH=%LOCALAPPDATA%\pdfxi\pdfium\bin\pdfium.dll
+Toolchain: cargo 1.100.0 (3acc79c0c 2026-11-05); rustc 1.100.0 (0ef1bc386 2026-11-09)
 
-cargo check --workspace -> exit 0 (log: target/release-0.1.11/01-cargo-check.log)
-cargo build --workspace --release -> exit 0, finished in 2m 13s (log: target/release-0.1.11/02-build-workspace-release.log)
-cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium -> exit 0, finished in 1m 03s (log: target/release-0.1.11/03-build-viewer-release.log)
+Part B rebuild (this build contains T-0420):
+cargo build --workspace --release -> exit 0, finished in 2m 22s (log: target/release-0.1.11/02-build-workspace-release.log)
+cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium -> exit 0, finished in 1m 04s (log: target/release-0.1.11/03-build-viewer-release.log)
 scripts/package.ps1 -SkipBuild -> exit 0 (log: target/release-0.1.11/04-package-sign.log)
 
 Built binaries in target/integration/release before signing:
-  pdfxi.exe  11303328 bytes  2026-12-01 16:57:42
-  pdfxi-ui.exe  13319584 bytes  2026-12-01 16:57:43
+  pdfxi.exe  11209216 bytes  2026-12-01 18:04:39
+  pdfxi-ui.exe  13322752 bytes  2026-12-01 18:05:44
   pdfium.dll  7846912 bytes  2026-11-16 12:34:08
+Signed in place by scripts/package.ps1 (Authenticode adds bytes; installed sizes are 11216800 / 13330336).
+
+Part A (superseded by this rebuild, kept for history):
+  cargo check --workspace -> exit 0 (log: target/release-0.1.11/01-cargo-check.log)
+  cargo build --workspace --release -> exit 0, 2m 13s
+  cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium -> exit 0, 1m 03s
+  pdfxi.exe 11303328 bytes  pdfxi-ui.exe 13319584 bytes (pre-sign)
 
 Known pre-existing warning: unused dependency serde_json in crates/pdfxi-app/Cargo.toml (manifest warning, build still exit 0).

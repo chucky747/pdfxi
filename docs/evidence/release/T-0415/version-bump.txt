@@ -1,4 +1,8 @@
-﻿Version bump 0.1.10 -> 0.1.11
+﻿Rebuild date: 2026-12-01 (part B rebuild). No further version bump: the part B
+rebuild reuses the committed 0.1.11 version strings recorded below and only
+rebuilds, repackages, reinstalls and re-verifies.
+
+Version bump 0.1.10 -> 0.1.11
 
 Cargo.toml occurrences before: 13 (workspace.package version + 12 workspace.dependency version pins)
 Cargo.toml occurrences of 0.1.10 after: 0

@@ -1,0 +1,19 @@
+{
+  "id": "T-0424",
+  "lane": "integrator",
+  "title": "Commit the reinstalled 0.1.11 evidence",
+  "priority": "P0",
+  "status": "queued",
+  "depends_on": [],
+  "owns": [
+    "docs/evidence/release/T-0415.md",
+    "docs/evidence/release/T-0415/",
+    "docs/evidence/release/T-0415-installed.md",
+    "scripts/installed-0.1.11-check.ps1",
+    "orchestration/tasks/T-0423.json",
+    "orchestration/tasks/T-0424.json"
+  ],
+  "acceptance": "The rebuilt 0.1.11 hashes, signed/installed verification and the 41 PASS / 0 FAIL / 4 SKIP installed check are committed; the tree is clean for the release gates.",
+  "notes": "Commit before cargo xtask ci and goal-verify. Claim refused: `cargo xtask claim T-0424 --lane integrator` returned `claim conflict: T-0424 owns docs/evidence/release/T-0415.md which overlaps docs/evidence/release/T-0415.md owned by integrator (T-0415)`. Per instruction the refusal is recorded here and the commit proceeded under the same integrator lane: T-0415's existing claim already covers the overlapping evidence paths, so this task touches only paths both tasks own.",
+  "evidence": "docs/evidence/release/T-0415-installed.md"
+}
