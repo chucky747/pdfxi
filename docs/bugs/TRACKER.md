@@ -1,6 +1,8 @@
 # PDFXI Bug Tracker
 
-Last updated: Wed 2026-12-02 — the final regression wave is committed. The Opus
+Last updated: Wed 2026-12-02 - TASK-038 hands-on check of installed 0.1.11 recorded; BUG-039..BUG-047 are new and pending.
+
+Prior update: Wed 2026-12-02 — the final regression wave is committed. The Opus
 confirmation review of the 0.1.11 install returned **REVISE**; its four shipped
 findings are fixed by T-0443..T-0446, the tracking correction is T-0447, and the
 remaining minors are closed by T-0448. The post-commit confirmation pass then
@@ -94,7 +96,7 @@ T-0410..T-0414. BUG-014 reworded to
 extend the shipped Help window and guide (title-bar Help exists; no `F1`, no
 per-dialog Help control, no task topics) and BUG-012 noted as having no report
 screenshot.
-Next ID: BUG-038
+Next ID: BUG-048
 
 This file is the durable record of user-reported defects and defect-driven
 tasks. It is required for acceptance: a bug is not accepted until its entry here
@@ -123,16 +125,26 @@ is updated with evidence and a verified status.
 
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
+| BUG-039 | P1 | pending | app/ui, comments | A comment window left open follows you into the next file you open |
+| BUG-040 | P1 | pending | app/ui, signatures | Ticking Resolved on a signature changes the signed file |
+| BUG-041 | P2 | pending | app/ui, signatures | Image signature refuses a PNG with transparency |
+| BUG-042 | P2 | pending | app/ui, signatures | Typed signature is sideways on a rotated page |
+| BUG-043 | P2 | pending | app/ui, find | Search highlight stays after Find is closed and shows in other files |
+| BUG-044 | P3 | pending | app/ui, signatures | Signature preview text is almost invisible |
+| BUG-045 | P3 | pending | app/ui, comments | Add comment box does not take the keyboard |
+| BUG-046 | P3 | pending | app/ui, signatures | Signed block looks broken |
+| BUG-047 | P3 | pending | app/ui, title bar | Many open tabs run over the window buttons |
 | TASK-005 | P1 | blocked | qa / app | Human-like e2e framework: Round B evidence retained; BUG-004 pointer criteria deferred under accepted ADR 0015 |
 
 ## Recently fixed
 
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
+| TASK-038 | P1 | verified | qa / release | Run the pointer and keyboard checklist on the installed 0.1.11 with real input; the owner accepts the agent run as the human check |
 | BUG-032 | P0 | fixed | app/ui, canvas input | Canvas input is not gated to the visible canvas: presses over the bottom bar, command bar and thumbnails land on a hidden page (fix T-0443; T-0453 removed the gate's unnamed canvas node; installed re-check pending T-0457) |
 | BUG-033 | P1 | fixed | app/ui, comments | Comments panel and thread popup still act by `/NM`, so missing or duplicate names delete or edit the wrong thread (fix T-0444; T-0454 scopes reply-row actions to the reply; installed re-check pending T-0457) |
 | BUG-034 | P1 | fixed | app/ui, page mapping | Mapping uses the MediaBox origin while the canvas page size is PDFium's CropBox, and the drag preview uses the raw delta (fix T-0445; T-0453 text-selection frame and T-0454 preview/unique names; installed re-check pending T-0457) |
-| BUG-035 | P1 | fixed | app/ui, signature request | `Request signature` opens with the request form below the fold and no visible scrollbar (fix T-0446; T-0454 refocuses an already-open card; installed re-check pending T-0457) |
+| BUG-035 | P1 | verified | app/ui, signature request | `Request signature` opens with the request form below the fold and no visible scrollbar (fix T-0446; T-0454 refocuses an already-open card; installed re-check pending T-0457) |
 | TASK-036 | P1 | fixed | process, tracker | BUG-017..027 were promoted to `verified` before reviewer sign-off, and pointer behaviours were verified inconsistently (T-0447 correction; reviewer verdict pending) |
 | TASK-037 | P1 | fixed | app/ui, review corrections | Confirmation minors 6-14: drag preview under tolerance, Continuous-view Delete, null `/Annots`, labels over body text, Form-XObject wording, post-decode size limit, old signature notes unlocked, reply press blocking selection, stale SKIP test names (T-0446/T-0448; T-0454 reply routing; installed re-check pending T-0457) |
 | TASK-008 | P1 | verified | qa / release | Release CI gate green on the clean 0.1.10 tree; TASK-005 pointer criteria deferred under accepted ADR 0015 |
@@ -147,20 +159,20 @@ is updated with evidence and a verified status.
 | TASK-002 | P1 | verified | skills / security | Security-audit then install the `taste-skill` skills |
 | TASK-007 | P1 | verified | tooling/skills | Ensure main agent and subagents can access project/global skills |
 | BUG-010 | P1 | verified | app/ui, Edit PDF text | Entering `Edit text` changes fonts and removes existing text highlights |
-| BUG-011 | P1 | fixed | app/ui, comments | Comment tool has no insertion cue, unreadable box, no move, no select/delete — installed static/overlay checks PASS, pointer interactions SKIP (scope note below) |
-| BUG-012 | P2 | fixed | app/ui, signatures | `Place signature` has no insertion cue and the placed signature cannot be moved — installed static checks PASS, hover/click placement SKIP (scope note below) |
+| BUG-011 | P1 | verified | app/ui, comments | Comment tool has no insertion cue, unreadable box, no move, no select/delete — installed static/overlay checks PASS, pointer interactions SKIP (scope note below) |
+| BUG-012 | P2 | verified | app/ui, signatures | `Place signature` has no insertion cue and the placed signature cannot be moved — installed static checks PASS, hover/click placement SKIP (scope note below) |
 | BUG-013 | P2 | verified | app/ui, signature request | Top-bar `Sign` duplicates and mislabels Tools `Request signature`; dialog Close placement and cryptic fields |
 | BUG-014 | P2 | verified | app/ui, help | Help window exists but has no `F1`, no per-dialog Help control and no task topics |
 | BUG-015 | P1 | verified | app/ui, signature request | `Request signature` card is about 1007 UI points tall and clips the window at 1600x1000 |
 | BUG-016 | P1 | verified | app/ui, help | Help task topics open below the visible area at 1600x1000 |
 | BUG-017 | P0 | verified | app/ui, signing | Top-bar `Request signature` dispatches `AppCommand::Sign`, so a click can certificate-sign instead of requesting a signature |
-| BUG-018 | P0 | fixed | app/ui, canvas input | Canvas raw pointer handling ignores egui layer occlusion, so clicks inside open cards place and drag page content — installed static PASS, pointer interactions SKIP (scope note below) |
-| BUG-019 | P1 | fixed | app/ui, comments | Replies are independent notes: labels overlap, and hit-test, drag and Delete act on the reply instead of the thread — installed static PASS, pointer interactions SKIP (scope note below) |
+| BUG-018 | P0 | verified | app/ui, canvas input | Canvas raw pointer handling ignores egui layer occlusion, so clicks inside open cards place and drag page content — installed static PASS, pointer interactions SKIP (scope note below) |
+| BUG-019 | P1 | verified | app/ui, comments | Replies are independent notes: labels overlap, and hit-test, drag and Delete act on the reply instead of the thread — installed static PASS, pointer interactions SKIP (scope note below) |
 | BUG-020 | P1 | fixed | app/ui, annotations | Annotations are keyed by `/NM`, so missing or duplicate names select, move and delete the wrong annotations — installed static PASS, pointer interactions SKIP (scope note below) |
-| BUG-021 | P1 | fixed | app/ui, annotations | A click on a note writes a move revision because the drag threshold is 0.5 PDF pt — installed static PASS, pointer interactions SKIP (scope note below) |
+| BUG-021 | P1 | verified | app/ui, annotations | A click on a note writes a move revision because the drag threshold is 0.5 PDF pt — installed static PASS, pointer interactions SKIP (scope note below) |
 | BUG-022 | P1 | fixed | app/ui, annotations | Locked, ReadOnly and Hidden/NoView annotations can be moved or deleted; the signing appearance note is unlocked — installed static PASS, pointer interactions SKIP, and only newly signed files are locked (scope note below) |
 | BUG-023 | P1 | fixed | app/ui, canvas input | A press on a comment also starts text selection and reaches a form widget underneath — installed static PASS, pointer interactions SKIP (scope note below) |
-| BUG-024 | P1 | fixed | app/ui, page mapping | Comment and signature mapping assumes an unrotated page with the MediaBox at the origin — installed static PASS, pointer interactions SKIP (scope note below) |
+| BUG-024 | P1 | verified | app/ui, page mapping | Comment and signature mapping assumes an unrotated page with the MediaBox at the origin — installed static PASS, pointer interactions SKIP (scope note below) |
 | BUG-025 | P1 | verified | core, auto-OCR gate | The auto-OCR content gate fails open on inline images, so later paint and `sh` operators can be hidden |
 | BUG-026 | P1 | verified | qa / release | The 150% card-fit check subtracts no title bar, tests 1600x1000 points and keeps an 8 px tolerance; the installed scroll check is a SKIP |
 | BUG-027 | P1 | verified | qa / release | The installed BUG-010 check cannot tell 0.1.11 from 0.1.10: its fixture has page text, so OCR never ran, and the card covers the highlights |
@@ -825,7 +837,8 @@ corrects.
 
 - Reported: 2026-11-30
 - Priority: P1
-- Status: fixed
+- Status: verified
+- Hands-on check: passed on installed 0.1.11 with real input on 2026-12-02, owner accepted the agent run as the human check; supersedes earlier pointer-SKIP scope notes (`docs/evidence/qa/TASK-038.md`).
 - Scope: `fixed`, not `verified`. The installed 0.1.11 run
   (`docs/evidence/release/T-0415-installed.md`) passed the readable-note-label
   capture and the static checks, but the note select, drag, hover and `Delete`
@@ -863,7 +876,8 @@ corrects.
 
 - Reported: 2026-11-30
 - Priority: P2
-- Status: fixed
+- Status: verified
+- Hands-on check: passed on installed 0.1.11 with real input on 2026-12-02, owner accepted the agent run as the human check; supersedes earlier pointer-SKIP scope notes (`docs/evidence/qa/TASK-038.md`).
 - Scope: `fixed`, not `verified`. The installed 0.1.11 run
   (`docs/evidence/release/T-0415-installed.md`) passed the Place-signature card
   and static checks, but the hover preview and click placement steps are SKIP
@@ -1058,7 +1072,8 @@ corrects.
 
 - Reported: 2026-12-01
 - Priority: blocker (P0)
-- Status: fixed
+- Status: verified
+- Hands-on check: passed on installed 0.1.11 with real input on 2026-12-02, owner accepted the agent run as the human check; supersedes earlier pointer-SKIP scope notes (`docs/evidence/qa/TASK-038.md`).
 - Fix task: T-0430
 - Fix evidence: `docs/evidence/ui/T-0430.md` (red/green regression tests, geometry or fixture tables and the lane gate output)
 - Scope: `fixed`, not `verified`. The installed 0.1.11 run
@@ -1087,7 +1102,8 @@ corrects.
 
 - Reported: 2026-12-01
 - Priority: major (P1)
-- Status: fixed
+- Status: verified
+- Hands-on check: passed on installed 0.1.11 with real input on 2026-12-02, owner accepted the agent run as the human check; supersedes earlier pointer-SKIP scope notes (`docs/evidence/qa/TASK-038.md`).
 - Fix task: T-0431
 - Fix evidence: `docs/evidence/ui/T-0431.md` (red/green regression tests, geometry or fixture tables and the lane gate output)
 - Scope: `fixed`, not `verified`. The installed run passed the one-label-per-
@@ -1149,7 +1165,8 @@ corrects.
 
 - Reported: 2026-12-01
 - Priority: major (P1)
-- Status: fixed
+- Status: verified
+- Hands-on check: passed on installed 0.1.11 with real input on 2026-12-02, owner accepted the agent run as the human check; supersedes earlier pointer-SKIP scope notes (`docs/evidence/qa/TASK-038.md`).
 - Fix task: T-0431
 - Fix evidence: `docs/evidence/ui/T-0431.md` (red/green regression tests, geometry or fixture tables and the lane gate output)
 - Scope: `fixed`, not `verified`. The click-versus-drag threshold is a pointer
@@ -1237,7 +1254,8 @@ corrects.
 
 - Reported: 2026-12-01
 - Priority: major (P1)
-- Status: fixed
+- Status: verified
+- Hands-on check: passed on installed 0.1.11 with real input on 2026-12-02, owner accepted the agent run as the human check; supersedes earlier pointer-SKIP scope notes (`docs/evidence/qa/TASK-038.md`).
 - Fix task: T-0432
 - Fix evidence: `docs/evidence/ui/T-0432.md` (red/green regression tests, geometry or fixture tables and the lane gate output)
 - Scope: `fixed`, not `verified`. The page mapping is exercised by deterministic
@@ -1592,7 +1610,8 @@ corrects.
 
 - Reported: 2026-12-01
 - Priority: major (P1)
-- Status: fixed
+- Status: verified
+- Hands-on check: passed on installed 0.1.11 with real input on 2026-12-02, owner accepted the agent run as the human check; supersedes earlier pointer-SKIP scope notes (`docs/evidence/qa/TASK-038.md`).
 - Fix task: T-0446
 - Area: app/ui, signature request
 - Observed: On the installed build `Request signature` opens the card with its
@@ -1691,3 +1710,122 @@ corrects.
   regression is claimed. T-0454 fixed the reply-row action routing (item 3) and
   the rotation-correct drag preview (item 2), not the press-block half of item
   13. Installed 0.1.11 re-check pending under T-0457.
+
+## TASK-038 - Hands-on check of installed 0.1.11
+
+- Reported: 2026-12-02
+- Priority: P1
+- Status: verified
+- Area: qa / release
+- Expected: Run the pointer and keyboard checklist in the open viewer; the owner counts the agent run as the human check.
+- Result: all listed items were run; failures are BUG-039..BUG-047. BUG-020, 022, 023, 032, 033 and 034 stay `fixed` (reasons in the evidence).
+- Note: real input works on this host, so ADR 0015 and TASK-005 need a fresh look.
+- Evidence: `docs/evidence/qa/TASK-038.md`.
+
+## BUG-039 - A comment window left open follows you into the next file you open
+
+- Reported: 2026-12-02
+- Priority: P1
+- Status: pending
+- Area: app/ui, comments
+- Source: TASK-038 hands-on check
+- Observed and repro: Open a comment from the Comments list, then open another file that has comments. The window stays, shows a comment of the new file, and blocks dragging notes until Escape.
+- Expected: Opening a file closes the comment window and clears the selection, like a tab switch.
+- Acceptance: a regression test that fails before the fix, plus the same steps passing by hand on the installed build.
+- Evidence: `docs/evidence/qa/TASK-038.md`.
+
+## BUG-040 - Ticking Resolved on a signature changes the signed file
+
+- Reported: 2026-12-02
+- Priority: P1
+- Status: pending
+- Area: app/ui, signatures
+- Source: TASK-038 hands-on check
+- Observed and repro: In the Comments list of a signed file, tick Resolved on "Digitally signed by". The app says "Comment resolved", marks the file unsaved and drops the E-signed badge. Drag and Delete are refused correctly.
+- Expected: Locked rows refuse Resolved, Reply and Edit, or hide those controls. The signature field is not listed as a comment.
+- Acceptance: a regression test that fails before the fix, plus the same steps passing by hand on the installed build.
+- Evidence: `docs/evidence/qa/TASK-038.md`.
+
+## BUG-041 - Image signature refuses a PNG with transparency
+
+- Reported: 2026-12-02
+- Priority: P2
+- Status: pending
+- Area: app/ui, signatures
+- Source: TASK-038 hands-on check
+- Observed and repro: Place signature, Image, choose a 32-bit PNG, click the page. Error: "unsupported PNG image: unsupported scanline filter 255". A 24-bit PNG works.
+- Expected: Transparent PNGs place correctly, or the message says what to do.
+- Acceptance: a regression test that fails before the fix, plus the same steps passing by hand on the installed build.
+- Evidence: `docs/evidence/qa/TASK-038.md`.
+
+## BUG-042 - Typed signature is sideways on a rotated page
+
+- Reported: 2026-12-02
+- Priority: P2
+- Status: pending
+- Area: app/ui, signatures
+- Source: TASK-038 hands-on check
+- Observed and repro: On a /Rotate 90 page the placed name reads sideways. The preview text is upright and spills outside its box.
+- Expected: The signature reads upright as the page is viewed and the preview matches.
+- Acceptance: a regression test that fails before the fix, plus the same steps passing by hand on the installed build.
+- Evidence: `docs/evidence/qa/TASK-038.md`.
+
+## BUG-043 - Search highlight stays after Find is closed and shows in other files
+
+- Reported: 2026-12-02
+- Priority: P2
+- Status: pending
+- Area: app/ui, find
+- Source: TASK-038 hands-on check
+- Observed and repro: Search a word, press Escape, open another file with that word: both keep the orange highlight. Opening Find again keeps the old word unselected, so typing adds to it ("orchestralantern").
+- Expected: Closing Find clears the highlight; results stay with their file; Ctrl+F selects the old word.
+- Acceptance: a regression test that fails before the fix, plus the same steps passing by hand on the installed build.
+- Evidence: `docs/evidence/qa/TASK-038.md`.
+
+## BUG-044 - Signature preview text is almost invisible
+
+- Reported: 2026-12-02
+- Priority: P3
+- Status: pending
+- Area: app/ui, signatures
+- Source: TASK-038 hands-on check
+- Observed and repro: In the dark theme the preview draws pale text or strokes on pale yellow.
+- Expected: The preview is easy to read in both themes.
+- Acceptance: a regression test that fails before the fix, plus the same steps passing by hand on the installed build.
+- Evidence: `docs/evidence/qa/TASK-038.md`.
+
+## BUG-045 - Add comment box does not take the keyboard
+
+- Reported: 2026-12-02
+- Priority: P3
+- Status: pending
+- Area: app/ui, comments
+- Source: TASK-038 hands-on check
+- Observed and repro: After clicking the page, typing does nothing until the text box is clicked.
+- Expected: The box is focused when it opens.
+- Acceptance: a regression test that fails before the fix, plus the same steps passing by hand on the installed build.
+- Evidence: `docs/evidence/qa/TASK-038.md`.
+
+## BUG-046 - Signed block looks broken
+
+- Reported: 2026-12-02
+- Priority: P3
+- Status: pending
+- Area: app/ui, signatures
+- Source: TASK-038 hands-on check
+- Observed and repro: The E-signed badge shows an empty square, and a note icon and label cover the signature block.
+- Expected: A real check mark shows and nothing covers the block.
+- Acceptance: a regression test that fails before the fix, plus the same steps passing by hand on the installed build.
+- Evidence: `docs/evidence/qa/TASK-038.md`.
+
+## BUG-047 - Many open tabs run over the window buttons
+
+- Reported: 2026-12-02
+- Priority: P3
+- Status: pending
+- Area: app/ui, title bar
+- Source: TASK-038 hands-on check
+- Observed and repro: With 11 tabs the last tab draws under the settings, theme and Help icons.
+- Expected: Tabs shrink or scroll before the buttons.
+- Acceptance: a regression test that fails before the fix, plus the same steps passing by hand on the installed build.
+- Evidence: `docs/evidence/qa/TASK-038.md`.
