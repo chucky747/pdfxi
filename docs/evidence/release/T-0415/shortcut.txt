@@ -1,4 +1,4 @@
-Rebuild date: 2026-12-02 (T-0450 rebuild)
+Rebuild date: 2026-12-02 (T-0456 rebuild)
 Shortcut: %USERPROFILE%\Desktop\PDFXI.lnk
 Exists: True
 TargetPath: %LOCALAPPDATA%\Programs\PDFXI\pdfxi-ui.exe
@@ -6,4 +6,4 @@ TargetExists: True
 Arguments:
 WorkingDirectory: %LOCALAPPDATA%\Programs\PDFXI
 IconLocation: ,0
-Start menu: %APPDATA%\Microsoft\Windows\Start Menu\Programs\PDFXI\ (folder)
+Start menu: %APPDATA%\Microsoft\Windows\Start Menu\Programs\PDFXI\ (folder: PDFXI CLI.lnk, PDFXI.lnk, Uninstall PDFXI.lnk)

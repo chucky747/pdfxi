@@ -1,21 +1,21 @@
-Rebuild date: 2026-12-02 (T-0450 rebuild, 01:13 to 01:15 -05:00, HEAD 055f5d0)
-Source: clean worktree at 055f5d0429aa7a7c616bcef156234a2d2374b067, which is
-checkpoint(0.1.11): fix the canvas, panel-identity, crop/rotation and
-request-focus findings [T-0443..T-0448]. Nothing uncommitted in the source tree
-(only the untracked orchestration/tasks/T-0450.json and T-0451.json).
+Rebuild date: 2026-12-02 (T-0456 rebuild, 03:41 to 03:43 -05:00, HEAD a02b780)
+Source: clean worktree at a02b780fdeb82cc0b607bbf0e4a93c68aea5e1eb, which is
+checkpoint(0.1.11): fix the selection, accessibility and confirmation
+regressions [T-0453 T-0454]. Nothing uncommitted in the source tree (git status
+--porcelain empty).
 Environment: CARGO_TARGET_DIR=<repo>\target\integration; TEMP/TMP=<repo>\target\tmp; PDFIUM_PATH=%LOCALAPPDATA%\pdfxi\pdfium\bin\pdfium.dll
 Toolchain: cargo 1.100.0 (3acc79c0c 2026-11-05); rustc 1.100.0 (0ef1bc386 2026-11-09)
 
-T-0450 rebuild (this build contains the T-0443..T-0448 fixes):
-cargo build --workspace --release -> exit 0, finished in 1m 22s (log: target/release-0.1.11/09-build-workspace-release.log)
-cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium -> exit 0, finished in 1m 10s (log: target/release-0.1.11/10-build-viewer-release.log)
-scripts/package.ps1 -SkipBuild -> exit 0, 15s (log: target/release-0.1.11/11-package-sign.log)
+T-0456 rebuild (this build contains the T-0453/T-0454 fixes):
+cargo build --workspace --release -> exit 0, finished in 1m 10s (log: target/release-0.1.11/12-build-workspace-release.log)
+cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium -> exit 0, finished in 1m 04s (log: target/release-0.1.11/13-build-viewer-release.log)
+scripts/package.ps1 -SkipBuild -> exit 0, 15s (log: target/release-0.1.11/14-package-sign.log)
 
 Built binaries in target/integration/release before signing:
-  pdfxi.exe  11209728 bytes  2026-12-02 01:14:39
-  pdfxi-ui.exe  13371904 bytes  2026-12-02 01:15:50   FileVersion 0.1.11
+  pdfxi.exe  11209728 bytes  2026-12-02 03:41:43
+  pdfxi-ui.exe  13376000 bytes  2026-12-02 03:42:51   FileVersion 0.1.11
   pdfium.dll  7846912 bytes  2026-11-16 12:34:08
-Signed in place by scripts/package.ps1 (Authenticode adds bytes; installed sizes are 11217312 / 13379488).
+Signed in place by scripts/package.ps1 (Authenticode adds bytes; installed sizes are 11217312 / 13383584).
 
 Signature status at package time:
   SIGNED ...\target\integration\release\pdfxi.exe     status=Valid
@@ -23,10 +23,10 @@ Signature status at package time:
   SIGNED ...\target\package\pdfxi-setup-0.1.11-windows-x86_64.exe status=Valid
 
 Package:
-  PACKAGE SHA256 16acad486956c4a9d09e164b3d864ff32ed27cc52e632a35efc6d6b629a4c716
-  INSTALLER SHA256 ca5597b79c97bbfd2ec3dcf9cce8214f481c9e770f9f0271b189dde5955721ff
+  PACKAGE SHA256 3668d6be22979050e23f436ca26837fa24d26e49b094b738273baa27abba1b3a
+  INSTALLER SHA256 967cc8110c51a9b06e3466f110ff340a589748767cc8164eb8d9d825d49e523d
 
 Known pre-existing warning: unused dependency serde_json in crates/pdfxi-app/Cargo.toml (manifest warning, build still exit 0).
 
-Earlier rebuilds (superseded): T-0440 (section 2.2 of T-0415.md), T-0436 (2.1),
-part B (2), part A (3).
+Earlier rebuilds (superseded): T-0450 (section 2.4 of T-0415.md), T-0440 (2.2),
+T-0436 (2.1), part B (2), part A (3).

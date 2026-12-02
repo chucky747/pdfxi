@@ -1,4 +1,4 @@
-Rebuild date: 2026-12-02 (T-0450 rebuild)
+Rebuild date: 2026-12-02 (T-0456 rebuild)
 Command: "%LOCALAPPDATA%\Programs\PDFXI\pdfxi.exe" --version
 Exit: 0
 Output: pdfxi 0.1.11

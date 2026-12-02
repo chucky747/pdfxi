@@ -1,34 +1,37 @@
-# T-0415 installed verification - final run on the T-0450 rebuild (T-0451)
+# T-0415 installed verification - final run on the T-0456 rebuild (T-0457)
 
 - Date: 2026-12-02
 - Lane: qa (installed-check run and measurement); release acceptance stays with
   T-0415
-- Task: T-0451 (re-check of the rebuilt 0.1.11 after the confirmation fixes)
+- Task: T-0457 (final installed verification after the T-0456 rebuild)
 - Covers: BUG-010, BUG-011, BUG-012, BUG-013, BUG-014, BUG-015, BUG-016,
   BUG-026, BUG-027 and the T-0438 footer assertion on the installed build; this
   file is also the final installed run recorded for the BUG-032..BUG-035
   re-check (scope below)
-- Installed build: PDFXI 0.1.11, T-0450 rebuild from clean HEAD `055f5d0`
+- Installed build: PDFXI 0.1.11, T-0456 rebuild from clean HEAD `a02b780`
+  (`checkpoint(0.1.11): fix the selection, accessibility and confirmation
+  regressions [T-0453 T-0454]`)
 - Result: **65 PASS, 0 FAIL, 4 SKIP**, script exit code **0**
-- Tracker: not changed by T-0451. BUG-032..BUG-035 remain `fixed`; promotion is
+- Tracker: not changed by T-0457. BUG-032..BUG-035 remain `fixed`; promotion is
   the orchestrator/reviewer's call, not this task's.
 
-The rebuilt binaries (T-0450, T-0443..T-0448 confirmation fixes) pass the same
-installed check as the T-0440 build. No assertion was removed, no tolerance was
-reintroduced, and no SKIP was converted to a PASS: the strict card-frame check at
-1600x1000 pixels still has no tolerance, the `Close is below Sign` row assertion
-is still measured at a true 1600x1000-point client, and the two BUG-027 fixture
-gates still run against the real viewer. The T-0448 Form-XObject wording fix
-changes the text of one status message; the assertion still matches the
-`^Edit PDF: ` text-page branch exactly (see the key lines).
+The rebuilt installed binaries (T-0456, carrying T-0453/T-0454) pass the same
+installed check as the T-0450 build, with the same assertions and no tolerance
+change. No assertion was removed, no tolerance was reintroduced, and no SKIP was
+converted to a PASS: the strict card-frame check at 1600x1000 pixels still has no
+tolerance, the `Close is below Sign` row assertion is still measured at a true
+1600x1000-point client, and the two BUG-027 fixture gates still run against the
+real viewer. The run produced no FAIL line of any kind, so there is no
+unnamed-control failure.
 
 ## Command
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\installed-0.1.11-check.ps1 -OutDir docs/evidence/release/T-0415
+$env:TEMP = '<repo>\target\tmp\T-0457\temp'; $env:TMP = '<repo>\target\tmp\T-0457\tmp'
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\installed-0.1.11-check.ps1 -OutDir docs\evidence\release\T-0415
 ```
 
-Run with `TEMP`/`TMP` under `target\tmp\T-0451`. The script drives the viewer
+Run with `TEMP`/`TMP` under `target\tmp\T-0457`. The script drives the viewer
 through UI Automation only (`InvokePattern`/`Toggle`/`SelectionItem`, `Tree`,
 `Wait-TreePattern`, `PrintWindow`), moves no pointer, sends no keyboard input and
 edits no application code. Exit code 0, summary line:
@@ -38,8 +41,8 @@ INSTALLED 0.1.11 CHECK PASSED: passes=65 failures=0 skips=4
 ```
 
 Log: `docs/evidence/release/T-0415/installed-0.1.11-check.log`
-(11895 bytes, SHA-256
-`843B6A0AF5F4C82D90CCA281E49964589F5DA98F5547C6D517683BCFA38003D8`).
+(11901 bytes, SHA-256
+`921CE5710EF405D7F0EEF743D115D112E8BC8F80F8D2C3154B4F6EED76BDCD41`).
 Absolute workspace prefixes in the log are normalized to `<repo>` so the evidence
 is portable; the assertion text and every result line are otherwise unchanged.
 Script SHA-256:
@@ -47,24 +50,24 @@ Script SHA-256:
 
 ## Build under test
 
-From `docs/evidence/release/T-0415/hashes.txt` (T-0450 rebuild; verified against
+From `docs/evidence/release/T-0415/hashes.txt` (T-0456 rebuild; verified against
 the installed files before this run):
 
 | Item | Value |
 | --- | --- |
-| Viewer | `%LOCALAPPDATA%\Programs\PDFXI\pdfxi-ui.exe` (0.1.11, 13379488 bytes) |
-| Viewer SHA-256 | `335625de305f13d8eaf8eddcfeeb9c09391798ac62d4613e4e6f9f659241051d` |
+| Viewer | `%LOCALAPPDATA%\Programs\PDFXI\pdfxi-ui.exe` (0.1.11, 13383584 bytes) |
+| Viewer SHA-256 | `a7078f29b0e03989e3fe2ff01b06ebd04de7e6c304206a378805f3529d041a9c` |
 | CLI | `%LOCALAPPDATA%\Programs\PDFXI\pdfxi.exe` (`pdfxi 0.1.11`, 11217312 bytes) |
-| CLI SHA-256 | `bd2892efa45cb8f171cfc82ed0e96643e803ad29f354047bc7407bf43827e3a6` |
+| CLI SHA-256 | `555226e36966d0a02dc60890932ebbadf369deb160536c147fab0b96f957c505` |
 | pdfium | `pdfium.dll`, 7846912 bytes, SHA-256 `31d249b8535dd5f351ae7f4b714dc4bb1d76b6069b321a309bc99271dd65f566` |
-| Setup | `pdfxi-setup-0.1.11-windows-x86_64.exe`, 12416064 bytes, SHA-256 `ca5597b79c97bbfd2ec3dcf9cce8214f481c9e770f9f0271b189dde5955721ff` |
-| Portable | `pdfxi-portable-0.1.11-windows-x86_64.zip`, 14600074 bytes, SHA-256 `16acad486956c4a9d09e164b3d864ff32ed27cc52e632a35efc6d6b629a4c716` |
+| Setup | `pdfxi-setup-0.1.11-windows-x86_64.exe`, 12417736 bytes, SHA-256 `967cc8110c51a9b06e3466f110ff340a589748767cc8164eb8d9d825d49e523d` |
+| Portable | `pdfxi-portable-0.1.11-windows-x86_64.zip`, 14601555 bytes, SHA-256 `3668d6be22979050e23f436ca26837fa24d26e49b094b738273baa27abba1b3a` |
 | Desktop shortcut | `Desktop\PDFXI.lnk` -> `%LOCALAPPDATA%\Programs\PDFXI\pdfxi-ui.exe` (no arguments, workdir `%LOCALAPPDATA%\Programs\PDFXI`) |
 
-The T-0450 rebuild is signed (`Authenticode: Valid`, "Signature verified.",
+The T-0456 rebuild is signed (`Authenticode: Valid`, "Signature verified.",
 `CN=PDFXI Local Build, O=PDFXI`) and the installed viewer/CLI match the staging
-binaries byte for byte, per `hashes.txt`. The T-0440 hashes it supersedes are
-retained in that file.
+binaries byte for byte, per `hashes.txt`. The hashes of the superseded T-0450,
+T-0440 and earlier rebuilds are retained in that file.
 
 ## Fixtures and their hashes
 
@@ -95,15 +98,15 @@ Measured in this run:
 
 | Size | Card frame | Client | Margins | Close top - Sign bottom |
 | --- | --- | --- | --- | --- |
-| 1600x1000 px (1067x667 pt) | `(683,272)-(1373,1184)` 690x912 px | `(228,228)-(1828,1228)` | 44 / 44 px | not asserted (Sign below the fold) |
-| 2400x1500 px (1600x1000 pt) | `(1197,386)-(1887,1798)` 690x1412 px | `(342,342)-(2742,1842)` | 44 / 44 px | **+576 px (+384.0 pt)** |
+| 1600x1000 px (1067x667 pt) | `(645,234)-(1335,1146)` 690x912 px | `(190,190)-(1790,1190)` | 44 / 44 px | not asserted (Sign below the fold) |
+| 2400x1500 px (1600x1000 pt) | `(1159,348)-(1849,1760)` 690x1412 px | `(304,304)-(2704,1804)` | 44 / 44 px | **+576 px (+384.0 pt)** |
 
-The card dimensions are identical to the T-0441 measurement (690x912 px and
-690x1412 px); only the window origin differs, because the captures ran at a
-different desktop placement. Inside the rebuilt card the `Sign` button sits
-higher than in T-0441 (bottom 774 px below the card top here, 902 px there),
-while the pinned `Close` footer is at the same offset (1350 px below the card
-top), so the measured clearance is larger. The assertion itself is unchanged:
+The card dimensions are identical to the T-0441 and T-0451 measurements
+(690x912 px and 690x1412 px); only the window origin differs, because the
+captures ran at a different desktop placement (38 px left and up from T-0451).
+The relative layout is unchanged: inside the card the `Sign` button bottom is
+774 px below the card top and the pinned `Close` footer is 1350 px below it, so
+the measured clearance is the same +576 px. The assertion itself is unchanged:
 `Close top >= Sign bottom`, with no tolerance at either size.
 
 ## Full assertion table (final run)
@@ -114,7 +117,7 @@ top), so the measured clearance is larger. The assertion itself is unchanged:
 | 2 | PASS | fixture lists the note, highlight and reply through the CLI |
 | 3 | PASS | captured the open document for the readable note label (bug-011-note-preview.png) |
 | 4 | SKIP | BUG-011 note select, drag and Delete: pointer_input_unavailable (covered by comments.rs widget tests hit_test_selects_the_topmost_note_at_its_rect, a_one_point_screen_wiggle_selects_without_moving, thread_root_owns_the_hit_test_label_drag_and_delete, dragging_a_note_persists_the_new_position_after_reopen, delete_removes_only_the_selected_note, overlay_labels_stay_short_for_short_and_long_notes) |
-| 5 | PASS | command bar has a 'Request signature' button at (801,315) |
+| 5 | PASS | command bar has a 'Request signature' button at (763,277) |
 | 6 | PASS | no command-bar button is named exactly Sign |
 | 7 | PASS | Request signature opens the Sign card |
 | 8 | PASS | Sign card shows the Recipient email field label |
@@ -122,18 +125,18 @@ top), so the measured clearance is larger. The assertion itself is unchanged:
 | 10 | PASS | Sign card shows the Message field label |
 | 11 | PASS | Sign card explains the PKCS#12 identity |
 | 12 | PASS | Sign card has a Close button and a Sign button |
-| 13 | PASS | Sign card window frame is inside the viewer client rect with no tolerance (card=(683,272)-(1373,1184) client=(228,228)-(1828,1228); margins top=44 px bottom=44 px) |
-| 14 | PASS | Sign card top instruction and bottom Close are inside the viewer client with margin (content y=369..1161; margins top=141 px bottom=67 px) |
+| 13 | PASS | Sign card window frame is inside the viewer client rect with no tolerance (card=(645,234)-(1335,1146) client=(190,190)-(1790,1190); margins top=44 px bottom=44 px) |
+| 14 | PASS | Sign card top instruction and bottom Close are inside the viewer client with margin (content y=331..1123; margins top=141 px bottom=67 px) |
 | 15 | PASS | Sign card body is bounded and all 14 controls are laid out in the card tree |
 | 16 | SKIP | BUG-015 Sign card body scroll execution: scroll_pattern_unavailable (egui ScrollArea exposes no UIA ScrollPattern; reachability covered by widget tests sign_card_scroll_reaches_every_field_and_button and request_signature_scrolls_to_and_focuses_the_recipient_field_at_150_percent) |
 | 17 | PASS | captured the Request signature card at 1600x1000 (no resize) (bug-013-request-signature.png) |
-| 18 | PASS | Sign card window frame is inside the viewer client rect with no tolerance at logical 1600x1000 (2400x1500 px) (card=(1197,386)-(1887,1798) client=(342,342)-(2742,1842); margins top=44 px bottom=44 px) |
-| 19 | PASS | Sign card Close is below the Sign button, not in its row at logical 1600x1000 (close top=1736 >= sign bottom=1160; clearance 576 px) |
+| 18 | PASS | Sign card window frame is inside the viewer client rect with no tolerance at logical 1600x1000 (2400x1500 px) (card=(1159,348)-(1849,1760) client=(304,304)-(2704,1804); margins top=44 px bottom=44 px) |
+| 19 | PASS | Sign card Close is below the Sign button, not in its row at logical 1600x1000 (close top=1698 >= sign bottom=1122; clearance 576 px) |
 | 20 | PASS | captured the Request signature card at logical 1600x1000 (2400x1500 px at 150%) (bug-013-request-signature-logical.png) |
 | 21 | PASS | Sign card closes from its Close button |
 | 22 | PASS | bug-011/013 viewer closed on WM_CLOSE |
 | 23 | PASS | Help lists all six task topics |
-| 24 | PASS | Help task topics are inside the visible window on open at 1600x1000 (six topics y=918..1217 inside help window y=633..1382 and viewer y=456..1456) |
+| 24 | PASS | Help task topics are inside the visible window on open at 1600x1000 (six topics y=880..1179 inside help window y=595..1344 and viewer y=418..1418) |
 | 25 | PASS | captured the Help window with its task topics on open (no scrolling or resizing) (bug-014-help-topics.png) |
 | 26 | SKIP | BUG-014 F1 opens Help: keyboard_input_unavailable (covered by ui.rs widget test f1_opens_the_help_window and the Help click gate tests a_click_inside_the_help_window_does_not_start_a_comment_behind_it and a_click_inside_the_help_window_does_not_place_a_signature_behind_it) |
 | 27 | PASS | Help closes from its window close button |
@@ -181,13 +184,12 @@ top), so the measured clearance is larger. The assertion itself is unchanged:
 | 69 | PASS | the fixture bytes are unchanged after the viewer sessions |
 
 Totals: **65 PASS, 0 FAIL, 4 SKIP** (69 assertions; exit code 0).
-
 ## Key lines (pasted from the run)
 
 ```text
-PASS Sign card window frame is inside the viewer client rect with no tolerance (card=(683,272)-(1373,1184) client=(228,228)-(1828,1228); margins top=44 px bottom=44 px)
-PASS Sign card window frame is inside the viewer client rect with no tolerance at logical 1600x1000 (2400x1500 px) (card=(1197,386)-(1887,1798) client=(342,342)-(2742,1842); margins top=44 px bottom=44 px)
-PASS Sign card Close is below the Sign button, not in its row at logical 1600x1000 (close top=1736 >= sign bottom=1160; clearance 576 px)
+PASS Sign card window frame is inside the viewer client rect with no tolerance (card=(645,234)-(1335,1146) client=(190,190)-(1790,1190); margins top=44 px bottom=44 px)
+PASS Sign card window frame is inside the viewer client rect with no tolerance at logical 1600x1000 (2400x1500 px) (card=(1159,348)-(1849,1760) client=(304,304)-(2704,1804); margins top=44 px bottom=44 px)
+PASS Sign card Close is below the Sign button, not in its row at logical 1600x1000 (close top=1698 >= sign bottom=1122; clearance 576 px)
 PASS captured the Request signature card at logical 1600x1000 (2400x1500 px at 150%) (bug-013-request-signature-logical.png)
 PASS vector-highlight : the vector-highlight page reports content OCR would replace 'This page has text or vector content that OCR would replace. Expand Recognize text and choose Make page editable (this replaces the page content).'
 PASS vector-highlight : the yellow highlight is still visible after Edit text (9231 sampled pixels, before 9231)
@@ -195,6 +197,14 @@ PASS form-xobject : the Form XObject page is a text page, so no OCR runs 'Edit P
 PASS form-xobject : the yellow highlight is still visible after Edit text (9199 sampled pixels, before 9199)
 PASS Sign card closes from its Close button
 INSTALLED 0.1.11 CHECK PASSED: passes=65 failures=0 skips=4
+```
+
+Fixture lines (verbatim):
+
+```text
+  fixture <repo>\fixtures\e2e\bug010\vector-highlight.pdf SHA-256 325670A6FA0AC0B2018AA545E391E95CFA7EA36BBEB4D721B72EB7F01EE4F2FB
+  fixture <repo>\fixtures\e2e\bug010\form-xobject-text.pdf SHA-256 869AABB2373FEFF76BE9DFA525057AC64AE97642924C4649C61E08C1FBAA7081
+fixture <repo>\docs\evidence\release\T-0415\fixtures\annotated.pdf SHA-256 8544F96F3C1B19ED20618172E38C4A100C245CB0DB40380F9EF32676E9C38353
 ```
 
 SKIP lines (all four, verbatim):
@@ -205,20 +215,21 @@ SKIP BUG-015 Sign card body scroll execution: scroll_pattern_unavailable (egui S
 SKIP BUG-014 F1 opens Help: keyboard_input_unavailable (covered by ui.rs widget test f1_opens_the_help_window and the Help click gate tests a_click_inside_the_help_window_does_not_start_a_comment_behind_it and a_click_inside_the_help_window_does_not_place_a_signature_behind_it)
 SKIP BUG-012 hover preview and click placement: pointer_input_unavailable (covered by signature_place.rs tests signature_preview_rect_clamps_at_all_four_edges, typed_and_drawn_click_placement_uses_the_pointer_rect_not_the_default, typed_click_placement_can_be_hit_tested_dragged_and_reopened, a_canvas_click_maps_through_the_crop_box_on_an_intrinsic_rotate_90_page, and the crop/rotation mapping tests page_mapping_uses_the_inset_crop_box_origin, page_mapping_unrotates_the_intrinsic_page_rotation and shell_pointer_on_a_cropped_rotated_page_uses_the_crop_origin)
 ```
+
 ## Screenshots
 
 | Capture | Size | Bytes | SHA-256 |
 | --- | --- | --- | --- |
-| `bug-010-after.png` | 1600x1000 | 143708 | `985F7FEDFF1A6D8D43C0DF5538037306135B5B39E0CEBBD6F7BFF6E6152F2DD9` |
-| `bug-010-before.png` | 1600x1000 | 136628 | `58E43AB287D490494A143D54E1B76CBB3F79D31B2F2385D787EC72F3E6E0E2DB` |
+| `bug-010-after.png` | 1600x1000 | 145336 | `3307EA8280227BB79E5F072FC2EF88B9EA6E19ADEF3EAF4639C301B6B3BF178A` |
+| `bug-010-before.png` | 1600x1000 | 138501 | `1252D7D142D93902B43ADCD70C82E660AD332238FBCF5DFA4E20823934EE3CDB` |
 | `bug-010-form-xobject-after.png` | 1600x1000 | 122201 | `8981BCE0D72FE7ADA144E0B711002B1EE2336084C07A9C760AEC2FDD754FCEC6` |
 | `bug-010-form-xobject-before.png` | 1600x1000 | 123691 | `3C3F950940EC998BB4FDFABBB40F18E6627F8E65DBA6B27B41D7500998587AD9` |
 | `bug-010-vector-highlight-after.png` | 1600x1000 | 116025 | `CD9570B702347497B6816C423E5104DD64D5D0EC667B7A78D9B02A186D08AABE` |
 | `bug-010-vector-highlight-before.png` | 1600x1000 | 117621 | `C1B83B039DD4DD92D0DD0CF7EB5E9B96EDDF2A4E43C98AB2F7C5B8EC149F347F` |
-| `bug-011-note-preview.png` | 1600x1000 | 136628 | `58E43AB287D490494A143D54E1B76CBB3F79D31B2F2385D787EC72F3E6E0E2DB` |
+| `bug-011-note-preview.png` | 1600x1000 | 138501 | `1252D7D142D93902B43ADCD70C82E660AD332238FBCF5DFA4E20823934EE3CDB` |
 | `bug-012-place-signature.png` | 1600x1000 | 146978 | `A948D29D6CE62A57F163A2B49505A68F2BE307A5C03BC3DDCE5899BE5E5AEBFB` |
 | `bug-013-request-signature.png` | 1600x1000 | 161607 | `01237D24D7E91B95B98145F97788E8032ACAE1BF2E49CB45F218EA33E8EABF0C` |
-| `bug-013-request-signature-logical.png` | 2400x1500 | 243126 | `44569673B38737295117D703B4C4473E234FC66E5A2F6CE587AD93A8D4DC2DC1` |
+| `bug-013-request-signature-logical.png` | 2400x1500 | 243854 | `D041511A410F1426291FB39AA96DD2A9FD390DCFFC206E046B034297B9B707AB` |
 | `bug-014-dialog-help.png` | 1600x1000 | 217304 | `A943DAB41D08E9C1E4798B3C85690CB4B1135FB39171B7B176DF292867C647A1` |
 | `bug-014-help-topics.png` | 1600x1000 | 188459 | `47BA586A61B239BF7512433EDA392236B5B3AB2566BB64ED44F178A275A66FC7` |
 
@@ -228,27 +239,28 @@ separate 2400x1500-pixel viewer (1600x1000 points at 150%) that measures the
 Close/Sign row, before that card and viewer were closed.
 
 `bug-011-note-preview.png` is byte-identical to `bug-010-before.png`: both show
-the same annotated document, with no note selected in either. The BUG-013
-captures and the two annotated-document captures changed from the T-0441 run
-because the rebuilt shell paints/focuses the request card differently; the
-BUG-027 fixture captures (both before and after) are byte-identical to the
-previous run, which is consistent with the fixtures reporting their unchanged
-pixel counts. Both viewers were closed with `WM_CLOSE`; no viewer process was
-left running, and no `scripts/ui-stdout.txt` / `scripts/ui-stderr.txt` was left
+the same annotated document, with no note selected in either. Four captures
+changed from the T-0451 run (`bug-010-before.png`, `bug-010-after.png`, their
+twin `bug-011-note-preview.png`, and `bug-013-request-signature-logical.png`);
+this run placed the viewer 38 px left and up on the desktop. The
+BUG-027 fixture captures (both before and after) and the BUG-012/BUG-013/BUG-014
+captures are byte-identical to T-0451, which is consistent with the fixtures
+reporting their unchanged pixel counts. Both viewers were closed with `WM_CLOSE`;
+no viewer process was left running, and no `scripts/ui-stdout.txt` /
+`scripts/ui-stderr.txt` (or `docs/evidence/release/T-0415/ui-*.txt`) was left
 behind.
 
 ## Installed re-check scope for BUG-032..BUG-035
 
 This is the final installed run recorded for the T-0415 re-check those four
-blocking findings were waiting on, on the rebuilt T-0450 binaries:
+blocking findings were waiting on, on the rebuilt T-0456 binaries:
 
 - **BUG-035** (request form below the fold): the run opens the card through
   `Request signature`, asserts its frame and that the Recipient email field and
-  all 14 controls are laid out, and the updated BUG-015 SKIP line now names
-  `request_signature_scrolls_to_and_focuses_the_recipient_field_at_150_percent`
-  rather than the stale test name.
-- **BUG-034** (CropBox/rotation mapping): the updated BUG-012 SKIP line names
-  the crop/rotation mapping tests (`a_canvas_click_maps_through_the_crop_box_on_an_intrinsic_rotate_90_page`,
+  all 14 controls are laid out; the BUG-015 SKIP line names
+  `request_signature_scrolls_to_and_focuses_the_recipient_field_at_150_percent`.
+- **BUG-034** (CropBox/rotation mapping): the BUG-012 SKIP line names the
+  crop/rotation mapping tests (`a_canvas_click_maps_through_the_crop_box_on_an_intrinsic_rotate_90_page`,
   `page_mapping_uses_the_inset_crop_box_origin`,
   `page_mapping_unrotates_the_intrinsic_page_rotation`,
   `shell_pointer_on_a_cropped_rotated_page_uses_the_crop_origin`).
@@ -262,24 +274,23 @@ blocking findings were waiting on, on the rebuilt T-0450 binaries:
   comments `panel_*` tests). This run must not be read as an installed pointer
   pass for those two behaviours.
 
-The tracker is not updated by T-0451: the promotion, the reviewer verdict and
+The tracker is not updated by T-0457: the promotion, the reviewer verdict and
 the residual `/UserUnit` note stay with the orchestrator.
 
 ## History
 
-The T-0440 rebuild produced **62 PASS, 1 FAIL, 4 SKIP** with
-
-```text
-FAIL Sign card Close shares the Sign row (close top=1008 < sign bottom=1060)
-```
-
-T-0441 proved that line was a measurement artifact at the 1067x667-point client
-and moved the row assertion to a true 1600x1000-point client, re-asserting the
-frame there with no tolerance; that run passed 65/0/4 with +448 px clearance. The
-T-0450 rebuild fixed the confirmation findings (T-0443..T-0448) and T-0451 reruns
-the identical script on it: 65/0/4, exit 0, +576 px clearance, the same card
-dimensions and the same no-tolerance frame check. No product code changed for
-this task.
+- T-0440 rebuild: **62 PASS, 1 FAIL, 4 SKIP**,
+  `FAIL Sign card Close shares the Sign row (close top=1008 < sign bottom=1060)`.
+- T-0441 moved the row assertion to a true 1600x1000-point client and
+  re-asserted the frame there with no tolerance; that run passed 65/0/4 with
+  +448 px clearance.
+- T-0450 rebuild fixed the T-0443..T-0448 confirmation findings and T-0451
+  reran the identical script on it: 65/0/4, exit 0, +576 px clearance, the same
+  card dimensions and the same no-tolerance frame check.
+- T-0456 rebuilt at `a02b780` with the T-0453/T-0454 regression fixes; T-0457
+  reruns the identical script on that installed build: 65/0/4, exit 0, +576 px
+  clearance, the same relative card geometry and the same no-tolerance frame
+  check. No product code changed for this task.
 
 ## Limitations (host and scope)
 

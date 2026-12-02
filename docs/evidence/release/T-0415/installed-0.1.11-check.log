@@ -9,13 +9,13 @@ pdfxi-reply-45  Text  "Looking now."  by Carol  rect: 72 700 96 724
 annotations: 3
 
 PASS fixture lists the note, highlight and reply through the CLI
-STARTED pid=5728 hwnd=4392592 responding=True title='PDFXI'
-pid=5728 hwnd=4392592 class='Window Class' title='PDFXI' rect=(228,228,1600x1000) hung=False
+STARTED pid=15296 hwnd=8455308 responding=True title='PDFXI'
+pid=15296 hwnd=8455308 class='Window Class' title='PDFXI' rect=(190,190,1600x1000) hung=False
 
-SHOT <repo>\docs\evidence\release\T-0415\bug-011-note-preview.png 1600x1000 printwindow=True colors=276 dominant=#FF1E1E1E share=0.436
+SHOT <repo>\docs\evidence\release\T-0415\bug-011-note-preview.png 1600x1000 printwindow=True colors=289 dominant=#FF1E1E1E share=0.436
 PASS captured the open document for the readable note label (bug-011-note-preview.png)
 SKIP BUG-011 note select, drag and Delete: pointer_input_unavailable (covered by comments.rs widget tests hit_test_selects_the_topmost_note_at_its_rect, a_one_point_screen_wiggle_selects_without_moving, thread_root_owns_the_hit_test_label_drag_and_delete, dragging_a_note_persists_the_new_position_after_reopen, delete_removes_only_the_selected_note, overlay_labels_stay_short_for_short_and_long_notes)
-PASS command bar has a 'Request signature' button at (801,315)
+PASS command bar has a 'Request signature' button at (763,277)
 PASS no command-bar button is named exactly Sign
   INVOKE 'Request signature' hits=2 idx=0 via=Invoke enabled=True
 PASS Request signature opens the Sign card
@@ -24,31 +24,31 @@ PASS Sign card shows the Subject field label
 PASS Sign card shows the Message field label
 PASS Sign card explains the PKCS#12 identity
 PASS Sign card has a Close button and a Sign button
-Sign card frame: card=(683,272)-(1373,1184) viewer=(228,228)-(1828,1228)
-viewer client: (228,228)-(1828,1228) (1600x1000 px)
-PASS Sign card window frame is inside the viewer client rect with no tolerance (card=(683,272)-(1373,1184) client=(228,228)-(1828,1228); margins top=44 px bottom=44 px)
-PASS Sign card top instruction and bottom Close are inside the viewer client with margin (content y=369..1161; margins top=141 px bottom=67 px)
+Sign card frame: card=(645,234)-(1335,1146) viewer=(190,190)-(1790,1190)
+viewer client: (190,190)-(1790,1190) (1600x1000 px)
+PASS Sign card window frame is inside the viewer client rect with no tolerance (card=(645,234)-(1335,1146) client=(190,190)-(1790,1190); margins top=44 px bottom=44 px)
+PASS Sign card top instruction and bottom Close are inside the viewer client with margin (content y=331..1123; margins top=141 px bottom=67 px)
 PASS Sign card body is bounded and all 14 controls are laid out in the card tree
 SKIP BUG-015 Sign card body scroll execution: scroll_pattern_unavailable (egui ScrollArea exposes no UIA ScrollPattern; reachability covered by widget tests sign_card_scroll_reaches_every_field_and_button and request_signature_scrolls_to_and_focuses_the_recipient_field_at_150_percent)
 SHOT <repo>\docs\evidence\release\T-0415\bug-013-request-signature.png 1600x1000 printwindow=True colors=282 dominant=#FF1E1E1E share=0.664
 PASS captured the Request signature card at 1600x1000 (no resize) (bug-013-request-signature.png)
-STARTED pid=56516 hwnd=33491380 responding=True title='PDFXI'
-pid=56516 hwnd=33491380 class='Window Class' title='PDFXI' rect=(342,342,2400x1500) hung=False
+STARTED pid=44704 hwnd=14552466 responding=True title='PDFXI'
+pid=44704 hwnd=14552466 class='Window Class' title='PDFXI' rect=(304,304,2400x1500) hung=False
 
   INVOKE 'Request signature' hits=2 idx=0 via=Invoke enabled=True
-logical 1600x1000 card: card=(1197,386)-(1887,1798) client=(342,342)-(2742,1842) (2400x1500 px)
-PASS Sign card window frame is inside the viewer client rect with no tolerance at logical 1600x1000 (2400x1500 px) (card=(1197,386)-(1887,1798) client=(342,342)-(2742,1842); margins top=44 px bottom=44 px)
-PASS Sign card Close is below the Sign button, not in its row at logical 1600x1000 (close top=1736 >= sign bottom=1160; clearance 576 px)
-SHOT <repo>\docs\evidence\release\T-0415\bug-013-request-signature-logical.png 2400x1500 printwindow=True colors=288 dominant=#FF1E1E1E share=0.502
+logical 1600x1000 card: card=(1159,348)-(1849,1760) client=(304,304)-(2704,1804) (2400x1500 px)
+PASS Sign card window frame is inside the viewer client rect with no tolerance at logical 1600x1000 (2400x1500 px) (card=(1159,348)-(1849,1760) client=(304,304)-(2704,1804); margins top=44 px bottom=44 px)
+PASS Sign card Close is below the Sign button, not in its row at logical 1600x1000 (close top=1698 >= sign bottom=1122; clearance 576 px)
+SHOT <repo>\docs\evidence\release\T-0415\bug-013-request-signature-logical.png 2400x1500 printwindow=True colors=290 dominant=#FF1E1E1E share=0.502
 PASS captured the Request signature card at logical 1600x1000 (2400x1500 px at 150%) (bug-013-request-signature-logical.png)
 PASS Sign card closes from its Close button
 PASS bug-011/013 viewer closed on WM_CLOSE
-STARTED pid=44504 hwnd=1050270 responding=True title='PDFXI'
-pid=44504 hwnd=1050270 class='Window Class' title='PDFXI' rect=(456,456,1600x1000) hung=False
+STARTED pid=40656 hwnd=16516770 responding=True title='PDFXI'
+pid=40656 hwnd=16516770 class='Window Class' title='PDFXI' rect=(418,418,1600x1000) hung=False
 
   INVOKE 'Help' hits=1 idx=0 via=Invoke enabled=True
 PASS Help lists all six task topics
-PASS Help task topics are inside the visible window on open at 1600x1000 (six topics y=918..1217 inside help window y=633..1382 and viewer y=456..1456)
+PASS Help task topics are inside the visible window on open at 1600x1000 (six topics y=880..1179 inside help window y=595..1344 and viewer y=418..1418)
 SHOT <repo>\docs\evidence\release\T-0415\bug-014-help-topics.png 1600x1000 printwindow=True colors=353 dominant=#FF1E1E1E share=0.655
 PASS captured the Help window with its task topics on open (no scrolling or resizing) (bug-014-help-topics.png)
 SKIP BUG-014 F1 opens Help: keyboard_input_unavailable (covered by ui.rs widget test f1_opens_the_help_window and the Help click gate tests a_click_inside_the_help_window_does_not_start_a_comment_behind_it and a_click_inside_the_help_window_does_not_place_a_signature_behind_it)
@@ -72,10 +72,10 @@ PASS Place signature shows Place drawn signature in Draw mode
 PASS Place signature shows Place image signature in Image mode
 SKIP BUG-012 hover preview and click placement: pointer_input_unavailable (covered by signature_place.rs tests signature_preview_rect_clamps_at_all_four_edges, typed_and_drawn_click_placement_uses_the_pointer_rect_not_the_default, typed_click_placement_can_be_hit_tested_dragged_and_reopened, a_canvas_click_maps_through_the_crop_box_on_an_intrinsic_rotate_90_page, and the crop/rotation mapping tests page_mapping_uses_the_inset_crop_box_origin, page_mapping_unrotates_the_intrinsic_page_rotation and shell_pointer_on_a_cropped_rotated_page_uses_the_crop_origin)
 PASS bug-014/012 viewer closed on WM_CLOSE
-STARTED pid=19264 hwnd=33622452 responding=True title='PDFXI'
-pid=19264 hwnd=33622452 class='Window Class' title='PDFXI' rect=(38,38,1600x1000) hung=False
+STARTED pid=52596 hwnd=40896948 responding=True title='PDFXI'
+pid=52596 hwnd=40896948 class='Window Class' title='PDFXI' rect=(38,38,1600x1000) hung=False
 
-SHOT <repo>\docs\evidence\release\T-0415\bug-010-before.png 1600x1000 printwindow=True colors=276 dominant=#FF1E1E1E share=0.436
+SHOT <repo>\docs\evidence\release\T-0415\bug-010-before.png 1600x1000 printwindow=True colors=289 dominant=#FF1E1E1E share=0.436
 PASS captured the document before Edit text (bug-010-before.png)
   INVOKE 'Edit' hits=1 idx=0 via=Invoke enabled=True
 PASS Edit PDF card offers Edit text
@@ -85,11 +85,11 @@ PASS entering Edit text sets an instruction status, not an OCR job: 'Edit PDF: c
 PASS no OCR job status appears after entering Edit text
   window title: 'PDFXI'
 PASS the window and tab show no unsaved-change marker
-SHOT <repo>\docs\evidence\release\T-0415\bug-010-after.png 1600x1000 printwindow=True colors=292 dominant=#FF1E1E1E share=0.464
+SHOT <repo>\docs\evidence\release\T-0415\bug-010-after.png 1600x1000 printwindow=True colors=299 dominant=#FF1E1E1E share=0.464
 PASS captured the document after Edit text (bug-010-after.png)
 PASS bug-010 viewer closed on WM_CLOSE
-STARTED pid=4004 hwnd=8651500 responding=True title='PDFXI'
-pid=4004 hwnd=8651500 class='Window Class' title='PDFXI' rect=(152,152,1600x1000) hung=False
+STARTED pid=1636 hwnd=29491996 responding=True title='PDFXI'
+pid=1636 hwnd=29491996 class='Window Class' title='PDFXI' rect=(152,152,1600x1000) hung=False
 
 SHOT <repo>\docs\evidence\release\T-0415\bug-010-vector-highlight-before.png 1600x1000 printwindow=True colors=234 dominant=#FF1E1E1E share=0.448
 PASS captured vector-highlight.pdf before Edit text (card dismissed) (bug-010-vector-highlight-before.png)
@@ -108,8 +108,8 @@ PASS captured vector-highlight.pdf after Edit text (card dismissed) (bug-010-vec
 PASS vector-highlight : the yellow highlight is still visible after Edit text (9231 sampled pixels, before 9231)
 PASS vector-highlight : the fixture bytes are unchanged after entering Edit text
 PASS bug-010-vector viewer closed on WM_CLOSE
-STARTED pid=33192 hwnd=4720272 responding=True title='PDFXI'
-pid=33192 hwnd=4720272 class='Window Class' title='PDFXI' rect=(266,266,1600x1000) hung=False
+STARTED pid=12596 hwnd=8848524 responding=True title='PDFXI'
+pid=12596 hwnd=8848524 class='Window Class' title='PDFXI' rect=(266,266,1600x1000) hung=False
 
 SHOT <repo>\docs\evidence\release\T-0415\bug-010-form-xobject-before.png 1600x1000 printwindow=True colors=286 dominant=#FF1E1E1E share=0.447
 PASS captured form-xobject-text.pdf before Edit text (card dismissed) (bug-010-form-xobject-before.png)
