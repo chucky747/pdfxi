@@ -254,6 +254,39 @@ impl PdfxiApp {
         if marks.is_empty() {
             return Err("Select text to redact".to_owned());
         }
+        // A mark list with no words to verify cannot prove anything: the
+        // verifier would report a meaningless "clean" result even when the
+        // marks were placed somewhere else entirely. Refuse instead.
+        if secrets.iter().all(|secret| secret.trim().is_empty()) {
+            return Err(
+                "The selected words could not be read from the page, so the redaction \
+                 cannot be verified. No file was written."
+                    .to_owned(),
+            );
+        }
+        // Every mark has to land on the visible page. A mark from a raw PDF
+        // rectangle treated as page-local (the pre-T-0453 mapping) falls off a
+        // cropped page, and removing nothing while reporting success would be
+        // a false clean result.
+        for mark in &marks {
+            let Some(crop) = self.page_crop_rect(mark.page) else {
+                return Err(format!(
+                    "Page {} has no readable page box, so the selected words cannot be \
+                     located. No file was written.",
+                    mark.page + 1
+                ));
+            };
+            if crop
+                .intersection(&mark.rect)
+                .is_none_or(|overlap| overlap.is_empty())
+            {
+                return Err(format!(
+                    "The selected words could not be located on page {} (the mark lies \
+                     outside the visible page). No file was written.",
+                    mark.page + 1
+                ));
+            }
+        }
         let Some(id) = self.state.active_tab_id() else {
             return Err("Open a document to redact".to_owned());
         };
@@ -562,6 +595,129 @@ mod tests {
         let info = reopened.info().expect("Info read").unwrap_or_default();
         assert_eq!(info.title, None, "the Title survived sanitization");
         assert_eq!(info.author, None, "the Author survived sanitization");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    /// A minimal one-page PDF whose visible CropBox is inset from its MediaBox
+    /// and whose font carries `/Widths`.
+    ///
+    /// The committed `authoring-page-boxes.pdf` proves absolute PDF user space,
+    /// but it declares no `/Widths`; `pdfxi_edit`'s glyph analysis then advances
+    /// zero points per glyph, so no mark can intersect a text run and the
+    /// redaction library cannot remove that page's words. This fixture keeps the
+    /// same CropBox geometry and adds widths so the app's mapping is what the
+    /// test measures.
+    fn cropped_probe_bytes() -> Vec<u8> {
+        let content = "BT /F1 18 Tf 72 720 Td (All five page boxes) Tj ET";
+        let widths = vec!["600"; 95].join(" ");
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+             /CropBox [10 10 602 782] /Resources << /Font << /F1 5 0 R >> >> \
+             /Contents 4 0 R >>"
+                .to_owned(),
+            format!(
+                "<< /Length {} >>\nstream\n{content}\nendstream",
+                content.len()
+            ),
+            format!(
+                "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica \
+                 /FirstChar 32 /LastChar 126 /Widths [{widths}] >>"
+            ),
+        ];
+        let mut out = String::from("%PDF-1.4\n%PDFXI cropped redaction probe\n");
+        let mut offsets = Vec::new();
+        for (index, body) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.push_str(&format!("{} 0 obj\n{}\nendobj\n", index + 1, body));
+        }
+        let xref = out.len();
+        out.push_str(&format!("xref\n0 {}\n", objects.len() + 1));
+        out.push_str("0000000000 65535 f \n");
+        for offset in offsets {
+            out.push_str(&format!("{offset:010} 00000 n \n"));
+        }
+        out.push_str(&format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        ));
+        out.into_bytes()
+    }
+
+    /// T-0453 item 3: on a cropped page the selection must be converted with the
+    /// CropBox frame before it becomes a redaction mark. The pre-fix code treated
+    /// a page-local span as a PDF rectangle, which on a page with `/CropBox
+    /// [10 10 602 782]` marks the bottom of the page instead of the drawn line.
+    /// The correct conversion removes the words; the wrong one must never write
+    /// a "clean" file.
+    #[test]
+    fn cropped_page_selection_redacts_the_drawn_words_not_a_raw_rectangle() {
+        let dir = temp_dir("cropped");
+        let source = dir.join("cropped-source.pdf");
+        std::fs::write(&source, cropped_probe_bytes()).expect("write the cropped fixture");
+        let mut app = PdfxiApp::new();
+        app.open_document(&source);
+        assert_eq!(app.text_pages.len(), 1, "the fixture text extracts");
+        let chars: usize = app.text_pages[0]
+            .spans()
+            .iter()
+            .map(|span| span.text.chars().count())
+            .sum();
+        assert!(chars > 0, "the fixture has text");
+        app.selection.drag(
+            crate::TextAnchor::new(0, 0),
+            crate::TextAnchor::new(0, chars),
+        );
+        let secret = app.selected_text();
+        assert!(
+            secret.contains("page boxes"),
+            "unexpected selection: {secret:?}"
+        );
+
+        let quads = app.selection_quads();
+        assert_eq!(quads.len(), 1, "one page of quads");
+        let correct = quads[0].1[0];
+        assert!(
+            correct.y0() > 700.0,
+            "the converted mark must sit on the drawn line near PDF y=720: {correct:?}"
+        );
+
+        // The raw mapping the old code produced: page-local values used as PDF.
+        let span = app.text_pages[0]
+            .spans()
+            .first()
+            .expect("the fixture has a span");
+        let raw = Rect::new(span.x, span.y, span.x + span.width, span.y + span.height)
+            .expect("a raw rect");
+        assert!(
+            (raw.y1() - correct.y0()).abs() > 500.0,
+            "the raw mapping must land far from the drawn line: raw={raw:?} correct={correct:?}"
+        );
+
+        let bad = dir.join("bad-redacted.pdf");
+        let error = app
+            .redact_quads_to_path(&[(0, vec![raw])], &[secret.as_str()], &bad)
+            .expect_err("a wrong mapping must not report a clean redaction");
+        assert!(!bad.exists(), "a refused redaction must write nothing");
+        assert!(
+            error.contains("No file was written") || error.contains("could not be located"),
+            "unexpected error: {error}"
+        );
+
+        // Run the correct conversion last: `redact_quads_to_path` opens the
+        // redacted copy as the active tab, so a later check must not inherit it.
+        let good = dir.join("good-redacted.pdf");
+        app.redact_quads_to_path(&quads, &[secret.as_str()], &good)
+            .expect("the correct conversion redacts the words");
+        let reopened = Document::from_bytes(std::fs::read(&good).expect("read the redacted file"))
+            .expect("reopen the redacted file");
+        assert!(
+            !reopened
+                .page_text(0)
+                .expect("redacted page text")
+                .contains("page boxes"),
+            "the selected words must be gone"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

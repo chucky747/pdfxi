@@ -130,13 +130,21 @@ function Test-UiAlive {
     @(Get-UiProc).Count -gt 0
 }
 
+function Get-TreeHits {
+    # `Tree` always appends its "TREE nodes=N" summary, even when a -Match
+    # filter is set. Counting raw lines therefore made every Wait-TreePattern
+    # succeed on the summary alone (T-0453), hiding a missing status line.
+    param([string]$Pattern)
+    @(Tree -Match $Pattern | Where-Object { $_ -notmatch '^TREE nodes=' })
+}
+
 function Wait-TreePattern {
     param([string]$Pattern, [int]$Seconds = 12)
     $deadline = (Get-Date).AddSeconds($Seconds)
     while ((Get-Date) -lt $deadline) {
         if (-not (Test-UiAlive)) { return $false }
         try {
-            if (@(Tree -Match $Pattern).Count -gt 0) { return $true }
+            if ((Get-TreeHits -Pattern $Pattern).Count -gt 0) { return $true }
         } catch { }
         Start-Sleep -Milliseconds 250
     }
@@ -147,7 +155,7 @@ function Assert-TreePattern {
     param([string]$Label, [string]$Pattern, [int]$Seconds = 12)
     if (Wait-TreePattern -Pattern $Pattern -Seconds $Seconds) {
         Write-SmokePass $Label
-        $hit = @(Tree -Match $Pattern | Select-Object -First 1)
+        $hit = @(Get-TreeHits -Pattern $Pattern | Select-Object -First 1)
         Add-Content -LiteralPath $script:Log -Value ("  {0}" -f $hit)
         return $true
     }
@@ -579,8 +587,10 @@ try {
                 # The selection assertion stays strict on the drag path: only
                 # the keyboard half may be skipped on a focus-denied host.
                 if (Assert-TreePattern -Label 'page drag selects text without a tool switch' -Pattern 'Selected [1-9][0-9]* characters') {
-                    $hit = @(Tree -Match 'Selected (\d+) characters' | Select-Object -First 1)
-                    $selectedChars = if ($hit.Count -and $hit[0] -match 'Selected (\d+) characters') { [int]$Matches[1] } else { -1 }
+                    # Read the count from the named status label itself. A raw
+                    # tree search could also match Tree's own summary line.
+                    $statusHit = @(Find-El -Name '^Selected [1-9][0-9]* characters$' -Regex | Select-Object -First 1)
+                    $selectedChars = if ($statusHit.Count -and $statusHit[0].Current.Name -match 'Selected (\d+) characters') { [int]$Matches[1] } else { -1 }
                     # Capture the chord's status: piping it to Out-Null used to
                     # hide REALCHORD ABORTED and turn a host focus limit into a
                     # false clipboard failure.
@@ -594,20 +604,19 @@ try {
                         $clip = [System.Windows.Forms.Clipboard]::GetText()
                         $clipLines = @(($clip -replace "`r`n", "`n") -split "`n")
                         Add-Content -LiteralPath $script:Log -Value ("CLIPBOARD len={0} lines={1} first='{2}' last='{3}'" -f $clip.Length, $clipLines.Count, $clipLines[0], $clipLines[$clipLines.Count - 1])
-                        # Require the whole selection that the app itself reports:
-                        # first marker, fully covered line 11, a final line, and
-                        # the exact UIA character count. egui stops one glyph
-                        # before the fixture's last '2' (UIA also reports 230),
-                        # so the literal "selection line 12" is not reachable
-                        # without an app change; the count equality is strict.
+                        # Require the whole selection the app reports: the marker
+                        # line, twelve non-empty lines, the complete final line,
+                        # and a UIA count equal to the clipboard length. The drag
+                        # ends past the right edge of the last line so the app's
+                        # endpoint rounding includes its final glyph.
                         $lastLine = $clipLines[$clipLines.Count - 1]
-                        if ($clip -match 'B1SELECTIONPROBE' -and
-                            $clip -match 'selection line 11' -and
-                            $lastLine -match '^selection line 1[0-9]?$' -and
+                        if ($clipLines.Count -eq 12 -and
+                            $clipLines[0] -eq 'B1SELECTIONPROBE alpha' -and
+                            $lastLine -eq 'selection line 12' -and
                             $clip.Length -eq $selectedChars) {
-                            Write-SmokePass "Ctrl+C copied $($clip.Length) selected characters to the clipboard (UIA Selected $selectedChars; B1SELECTIONPROBE -> $lastLine)"
+                            Write-SmokePass "Ctrl+C copied $($clip.Length) selected characters to the clipboard (UIA Selected $selectedChars; B1SELECTIONPROBE alpha -> selection line 12)"
                         } else {
-                            Write-SmokeFail "clipboard did not receive the whole selection (length $($clip.Length), UIA selected $selectedChars, last='$lastLine'; expected B1SELECTIONPROBE and selection line 11)"
+                            Write-SmokeFail "clipboard did not receive the whole selection (length $($clip.Length), UIA selected $selectedChars, lines $($clipLines.Count), first='$($clipLines[0])', last='$lastLine'; expected B1SELECTIONPROBE alpha through selection line 12)"
                         }
                     }
                 }

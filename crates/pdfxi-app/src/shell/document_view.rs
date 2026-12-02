@@ -83,14 +83,19 @@ pub(crate) fn canvas_owns_canvas_pointer(ui: &egui::Ui, pointer: Option<egui::Po
     pointer.is_none_or(|pos| canvas_owns_pointer_at(ui, Some(pos)) && ui.clip_rect().contains(pos))
 }
 
-/// The canvas interaction region for one document pane.
+/// The visible canvas region for one document pane.
 ///
-/// [`Self::new`] reserves the pane's visible document area as a real `egui`
-/// interaction region and remembers it, so every canvas gesture can require
-/// both the background layer and this rectangle ([`Self::owns`]). The shell
-/// draws its bars and side panels before the central panel, so the central
-/// panel's clip rectangle never includes them; in a split view each pane's
-/// scope clips to its own half.
+/// [`Self::new`] records the pane's visible document area, so every canvas
+/// gesture can require both the background layer and this rectangle
+/// ([`Self::owns`]). The shell draws its bars and side panels before the
+/// central panel, so the central panel's clip rectangle never includes them; in
+/// a split view each pane's scope clips to its own half.
+///
+/// The region is deliberately **not** reserved with `egui::Ui::interact`:
+/// that created a `Custom` widget with no accessible name, which UI Automation
+/// reported as an unnamed invokable control in every document and forms shell
+/// (T-0453). Layer plus rectangle containment is enough to exclude the shell
+/// bars and panels, and the canvas itself exposes no interactive node.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct CanvasGate {
     /// The visible canvas rectangle in screen points.
@@ -98,22 +103,16 @@ pub(crate) struct CanvasGate {
 }
 
 impl CanvasGate {
-    /// Reserve the pane's visible area as the canvas interaction region.
+    /// Record the pane's visible area as the canvas region.
     ///
     /// The region is the pane's clip rectangle intersected with its allocated
     /// area, never the whole screen: the shell bars and panels are separate
-    /// `egui` panels and lie outside it (BUG-032). Reserving it as a widget
-    /// makes the canvas a real `egui` interaction target instead of relying on
-    /// the background layer alone.
-    pub(crate) fn new(ui: &mut egui::Ui) -> Self {
+    /// `egui` panels and lie outside it (BUG-032). Call it on the pane's own
+    /// `Ui` before any inner-margin frame: `Frame::show` keeps the parent clip,
+    /// so building the gate inside the frame would drop the 18-point paint
+    /// margin while the page raster and the preview still reach it (T-0454).
+    pub(crate) fn new(ui: &egui::Ui) -> Self {
         let rect = ui.clip_rect().intersect(ui.max_rect());
-        if rect.is_positive() {
-            let _ = ui.interact(
-                rect,
-                ui.id().with("pdfxi-canvas"),
-                egui::Sense::click_and_drag(),
-            );
-        }
         Self { rect }
     }
 
@@ -313,6 +312,14 @@ impl PdfxiApp {
     /// Render one canvas pane, or the empty Home state with no document.
     pub(crate) fn canvas_content_ui(&mut self, ui: &mut egui::Ui) {
         let palette = Palette::for_mode(self.theme);
+        // T-0454: the interaction gate is the whole visible pane, not the
+        // frame's inner content rect. The 18-point inner margin is only paint
+        // padding: `Frame::show` keeps the parent clip, so the page raster, the
+        // comment preview and the placement cue all reach into that strip while
+        // `clip_rect ∩ max_rect` inside the frame stopped one margin short.
+        // Building the gate before the frame makes the gate, the clip and the
+        // preview agree, so a click six points inside the pane edge still maps.
+        let canvas = CanvasGate::new(ui);
         egui::Frame::new()
             .fill(palette.canvas)
             .inner_margin(egui::Margin::same(18))
@@ -444,10 +451,11 @@ impl PdfxiApp {
                 // whether a press belongs to the page: a click over a bar or a
                 // thumbnail would map onto a hidden part of the page (placing
                 // an armed signature, selecting or deleting a hidden note).
-                // Reserve the visible document area as the canvas interaction
+                // Reserve the visible document pane as the canvas interaction
                 // region and require every gesture to land inside it as well as
-                // on the canvas layer.
-                let canvas = CanvasGate::new(ui);
+                // on the canvas layer. The gate is built before the frame, so it
+                // covers the pane's full visible area including the paint margin
+                // (T-0454).
                 let pointer_owned = canvas.owns(ui, hover);
 
                 // Signature placement: while the Place signature card is armed,
@@ -504,41 +512,65 @@ impl PdfxiApp {
                 }
 
                 // Text drag: anchor on press, advance the head while dragging.
-                // Real page text is not wired yet, so the slice is empty.
-
-                if text_tool
-                    && pointer_owned
-                    && !signature_press_owned
-                    && !comment_press_owned
-                    && !card_owns_pointer
-                    && let Some(pos) = hover
+                // The press must land on the gated canvas, but once the drag is
+                // active the release is honored even when the pointer has moved
+                // over a shell bar or outside the pane clip: the gesture began
+                // on the page, so ignoring the release would leave the last
+                // frame's head and status stale (T-0453).
+                if text_tool && !signature_press_owned && !comment_press_owned && !card_owns_pointer
                 {
-                    let point = screen_to_canvas(pos, origin, self.scroll_x - pad_x, self.scroll_y);
-                    if pressed {
-                        self.selection.begin_at(point, &layout, &self.text_pages);
-                    } else if dragging {
+                    let dragging_selection = self.selection.is_active();
+                    let point = hover.map(|pos| {
+                        screen_to_canvas(pos, origin, self.scroll_x - pad_x, self.scroll_y)
+                    });
+                    if pressed && pointer_owned {
+                        if let Some(point) = point {
+                            self.selection.begin_at(point, &layout, &self.text_pages);
+                        }
+                    } else if dragging
+                        && (pointer_owned || dragging_selection)
+                        && let Some(point) = point
+                    {
                         self.selection.update_to(point, &layout, &self.text_pages);
                     }
-                    if released {
+                    if released && (pointer_owned || dragging_selection) {
+                        // Record the final head position when it still maps to
+                        // the page; a release below the last line then reaches
+                        // the end of the text instead of stopping short.
+                        if let Some(point) = point {
+                            self.selection.update_to(point, &layout, &self.text_pages);
+                        }
                         let selected = self.selected_text();
                         if !selected.is_empty() {
                             self.status =
                                 format!("Selected {} characters", selected.chars().count());
+                            // The status line is drawn before the canvas, so the
+                            // new text appears on the next frame. Without this
+                            // request UI Automation never sees the selection.
+                            ui.ctx().request_repaint();
                         }
                     }
                 }
 
                 // Edit PDF tool: hit-test, move, resize and place text. The
                 // tool owns the pointer only while it is active and the canvas
-                // owns the pointer position.
-                if self.edit.active && pointer_owned && !signature_press_owned && !card_owns_pointer
+                // owns the pointer position. A release is always delivered, so
+                // a drag that began on the page finishes even when the pointer
+                // is over a panel or outside the pane clip (T-0454); the last
+                // page-mapped position is the one committed, because a pointer
+                // the canvas does not own is not mapped onto a hidden page
+                // point behind a bar.
+                if self.edit.active
+                    && (pointer_owned || released)
+                    && !signature_press_owned
+                    && !card_owns_pointer
                 {
                     self.edit_tool_pointer(
                         &layout,
                         origin,
                         pad_x,
                         super::edit_tool::CanvasPointer {
-                            hover,
+                            hover: if pointer_owned { hover } else { None },
                             pressed,
                             released,
                             double_clicked,

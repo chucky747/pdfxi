@@ -1,12 +1,13 @@
 # PDFXI Bug Tracker
 
-Last updated: Wed 2026-12-02 — the confirmation fix wave is committed. The Opus
+Last updated: Wed 2026-12-02 — the final regression wave is committed. The Opus
 confirmation review of the 0.1.11 install returned **REVISE**; its four shipped
 findings are fixed by T-0443..T-0446, the tracking correction is T-0447, and the
-remaining minors are closed by T-0448. BUG-032..BUG-035 and TASK-036/TASK-037 are
-`fixed`, not `verified`: the code, red/green tests and lane evidence are in place
-(`docs/evidence/ui/T-0443.md`..`T-0448.md`), and the installed 0.1.11 re-check
-stays with T-0415. The installed run is unchanged: **65 PASS / 0 FAIL / 4 SKIP**,
+remaining minors are closed by T-0448. The post-commit confirmation pass then
+found the last regressions, now closed by T-0453 and T-0454. BUG-032..BUG-035 and
+TASK-036/TASK-037 are `fixed`, not `verified`: the code, red/green tests and lane
+evidence are in place (`docs/evidence/ui/T-0443.md`..`T-0454.md`), and the final
+installed 0.1.11 re-check is pending under T-0457 after the T-0456 rebuild. The installed run is unchanged: **65 PASS / 0 FAIL / 4 SKIP**,
 exit 0 (`docs/evidence/release/T-0415-installed.md`). The confirmation had found
 four shipped behaviours the run does not cover and had found that the tracker
 promoted pointer behaviours the run never exercised, so BUG-018..BUG-024 were
@@ -30,7 +31,11 @@ locks files signed by the new build, so a `pdfxi-signature-N` note written by an
 older build stays movable. BUG-011 and BUG-012 keep the same `fixed` scope note.
 BUG-032..BUG-035 are `fixed` with evidence in `docs/evidence/ui/T-0443.md`..
 `T-0446.md`; TASK-036 is `fixed` by the T-0447 tracker correction and TASK-037 by
-T-0446/T-0448. All six keep the installed re-check pending under T-0415.
+T-0446/T-0448. The T-0453/T-0454 regression wave then tightened them: T-0453
+removed the unnamed canvas control and routed text selection and redaction through
+the shared CropBox/rotation frame, and T-0454 fixed the reply-row routing, the
+rotation-correct drag preview, unique note names after reopen and the Request
+signature refocus. All six keep the installed re-check pending under T-0457.
 TASK-005 stays `blocked` under ADR 0015; the 0.1.10 entries BUG-001..BUG-016 are
 unchanged.
 
@@ -124,12 +129,12 @@ is updated with evidence and a verified status.
 
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
-| BUG-032 | P0 | fixed | app/ui, canvas input | Canvas input is not gated to the visible canvas: presses over the bottom bar, command bar and thumbnails land on a hidden page (fix T-0443; installed re-check pending) |
-| BUG-033 | P1 | fixed | app/ui, comments | Comments panel and thread popup still act by `/NM`, so missing or duplicate names delete or edit the wrong thread (fix T-0444; installed re-check pending) |
-| BUG-034 | P1 | fixed | app/ui, page mapping | Mapping uses the MediaBox origin while the canvas page size is PDFium's CropBox, and the drag preview uses the raw delta (fix T-0445; installed re-check pending) |
-| BUG-035 | P1 | fixed | app/ui, signature request | `Request signature` opens with the request form below the fold and no visible scrollbar (fix T-0446; installed re-check pending) |
+| BUG-032 | P0 | fixed | app/ui, canvas input | Canvas input is not gated to the visible canvas: presses over the bottom bar, command bar and thumbnails land on a hidden page (fix T-0443; T-0453 removed the gate's unnamed canvas node; installed re-check pending T-0457) |
+| BUG-033 | P1 | fixed | app/ui, comments | Comments panel and thread popup still act by `/NM`, so missing or duplicate names delete or edit the wrong thread (fix T-0444; T-0454 scopes reply-row actions to the reply; installed re-check pending T-0457) |
+| BUG-034 | P1 | fixed | app/ui, page mapping | Mapping uses the MediaBox origin while the canvas page size is PDFium's CropBox, and the drag preview uses the raw delta (fix T-0445; T-0453 text-selection frame and T-0454 preview/unique names; installed re-check pending T-0457) |
+| BUG-035 | P1 | fixed | app/ui, signature request | `Request signature` opens with the request form below the fold and no visible scrollbar (fix T-0446; T-0454 refocuses an already-open card; installed re-check pending T-0457) |
 | TASK-036 | P1 | fixed | process, tracker | BUG-017..027 were promoted to `verified` before reviewer sign-off, and pointer behaviours were verified inconsistently (T-0447 correction; reviewer verdict pending) |
-| TASK-037 | P1 | fixed | app/ui, review corrections | Confirmation minors 6-14: drag preview under tolerance, Continuous-view Delete, null `/Annots`, labels over body text, Form-XObject wording, post-decode size limit, old signature notes unlocked, reply press blocking selection, stale SKIP test names (T-0446/T-0448; installed re-check pending) |
+| TASK-037 | P1 | fixed | app/ui, review corrections | Confirmation minors 6-14: drag preview under tolerance, Continuous-view Delete, null `/Annots`, labels over body text, Form-XObject wording, post-decode size limit, old signature notes unlocked, reply press blocking selection, stale SKIP test names (T-0446/T-0448; T-0454 reply routing; installed re-check pending T-0457) |
 | TASK-008 | P1 | verified | qa / release | Release CI gate green on the clean 0.1.10 tree; TASK-005 pointer criteria deferred under accepted ADR 0015 |
 | BUG-001 | P1 | verified | app/ui, Home/Recent | Recent documents render as oversized vertical tile boxes |
 | BUG-003 | P1 | verified | app/ui, Edit PDF | `Edit text` requires a separate `Recognize text` step |
@@ -1505,8 +1510,10 @@ corrects.
 - Evidence: Opus confirmation review of the installed 0.1.11 build (2026-12-01,
   REVISE) and `docs/evidence/release/T-0415-installed.md`; the failed assumption
   is in `docs/evidence/ui/T-0430.md` (Residual risk, "Panels are not `egui`
-  areas"). Fix and red/green tests: `docs/evidence/ui/T-0443.md`; installed
-  0.1.11 re-check pending under T-0415.
+  areas"). Fix and red/green tests: `docs/evidence/ui/T-0443.md`. Follow-up
+  regression: T-0453 removed the unnamed `Custom` canvas node that the first gate
+  added and kept the clip-and-layer containment (`docs/evidence/ui/T-0453.md`).
+  Installed 0.1.11 re-check pending under T-0457.
 
 ## BUG-033 — Comments panel and thread popup still act by `/NM`
 
@@ -1534,8 +1541,10 @@ corrects.
   change.
 - Evidence: Opus confirmation review of the installed 0.1.11 build (2026-12-01,
   REVISE) and `docs/evidence/release/T-0415-installed.md`. Fix and red/green
-  tests: `docs/evidence/ui/T-0444.md`; installed 0.1.11 re-check pending under
-  T-0415.
+  tests: `docs/evidence/ui/T-0444.md`. Follow-up regression: T-0454 scopes the
+  reply-row `Delete`/`Resolved` actions to the reply object instead of the thread
+  root (`docs/evidence/ui/T-0454.md`). Installed 0.1.11 re-check pending under
+  T-0457.
 
 ## BUG-034 — Mapping uses the MediaBox origin while the page size is the CropBox
 
@@ -1564,7 +1573,11 @@ corrects.
 - Evidence: Opus confirmation review of the installed 0.1.11 build (2026-12-01,
   REVISE) and `docs/evidence/release/T-0415-installed.md`; the MediaBox-only
   mapping is `docs/evidence/ui/T-0432.md`. Fix and red/green tests:
-  `docs/evidence/ui/T-0445.md`; installed 0.1.11 re-check pending under T-0415.
+  `docs/evidence/ui/T-0445.md`. Follow-up regressions: T-0453 routes text
+  selection and redaction through the same CropBox/rotation frame
+  (`docs/evidence/ui/T-0453.md`), and T-0454 moves the drag preview's PDF
+  rectangle before mapping and gives reopened notes unique `/NM` names
+  (`docs/evidence/ui/T-0454.md`). Installed 0.1.11 re-check pending under T-0457.
 - Residual (documented, not fixed by T-0445):
   - A page `/UserUnit` other than 1 may scale PDFium's reported points; the
     mapping uses the reported point size and does not multiply by `/UserUnit`.
@@ -1596,8 +1609,10 @@ corrects.
   focus is on it; the test fails without the change.
 - Evidence: Opus confirmation review of the installed 0.1.11 build (2026-12-01,
   REVISE) and `docs/evidence/release/T-0415-installed.md`. Fix and red/green
-  tests: `docs/evidence/ui/T-0446.md`; installed 0.1.11 re-check pending under
-  T-0415.
+  tests: `docs/evidence/ui/T-0446.md`. Follow-up regression: T-0454 re-arms the
+  one-shot scroll and focus when `Request signature` is chosen with the card
+  already open, so `Recipient email` is focused (`docs/evidence/ui/T-0454.md`).
+  Installed 0.1.11 re-check pending under T-0457.
 
 ## TASK-036 — Premature `verified` promotion and inconsistent pointer verification
 
@@ -1625,7 +1640,9 @@ corrects.
   REVISE) and `docs/evidence/release/T-0415-installed.md` (the four SKIP rows).
   Correction: T-0447 and this tracker's `Last updated` header, `Open items`,
   `Recently fixed` and BUG-018..BUG-024 scope notes; the reviewer verdict on the
-  corrected statuses is still pending.
+  corrected statuses is still pending. T-0453 and T-0454 add the deterministic
+  regression tests for the pointer behaviours this host cannot exercise
+  (`docs/evidence/ui/T-0453.md`, `docs/evidence/ui/T-0454.md`).
 
 ## TASK-037 — Confirmation minor corrections 6-14
 
@@ -1671,4 +1688,6 @@ corrects.
   selection for the whole drag) is a documented deferral: the current
   `comment_hit_test_object` path resolves a reply to its thread root, so the
   root drag still holds the press; it needs a follow-up task, and no installed
-  regression is claimed. Installed 0.1.11 re-check pending under T-0415.
+  regression is claimed. T-0454 fixed the reply-row action routing (item 3) and
+  the rotation-correct drag preview (item 2), not the press-block half of item
+  13. Installed 0.1.11 re-check pending under T-0457.

@@ -2000,3 +2000,512 @@ fn a_note_below_the_viewport_is_not_selected_by_a_bottom_bar_click() {
         "the bottom-bar press must not delete the hidden note"
     );
 }
+
+/// Build the B1 selection fixture: a marker line followed by eleven numbered
+/// lines, exactly like `scripts/ui-smoke.ps1`'s `New-SelectionPdf`.
+fn selection_fixture_bytes() -> Vec<u8> {
+    let mut lines = vec!["B1SELECTIONPROBE alpha".to_owned()];
+    for line in 2..=12 {
+        lines.push(format!("selection line {line:02}"));
+    }
+    let mut content = String::from("BT /F1 18 Tf 60 740 Td 18 TL ");
+    for line in &lines {
+        content.push('(');
+        content.push_str(line);
+        content.push_str(") Tj T* ");
+    }
+    content.push_str("ET");
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources \
+         << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>"
+            .to_owned(),
+        format!(
+            "<< /Length {} >>\nstream\n{}\nendstream",
+            content.len(),
+            content
+        ),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+    ];
+    let mut out = String::from("%PDF-1.4\n%PDFXI B1 selection probe\n");
+    let mut offsets = Vec::new();
+    for (index, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.push_str(&format!("{} 0 obj\n{}\nendobj\n", index + 1, body));
+    }
+    let xref = out.len();
+    out.push_str(&format!("xref\n0 {}\n", objects.len() + 1));
+    out.push_str("0000000000 65535 f \n");
+    for offset in offsets {
+        out.push_str(&format!("{offset:010} 00000 n \n"));
+    }
+    out.push_str(&format!(
+        "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+        objects.len() + 1
+    ));
+    out.into_bytes()
+}
+
+/// Press at `from`, drag through eight steps to `to`, then release.
+fn drag_primary(harness: &mut Harness<'_, PdfxiApp>, from: egui::Pos2, to: egui::Pos2) {
+    harness.event(egui::Event::PointerMoved(from));
+    harness.step();
+    harness.event(egui::Event::PointerButton {
+        pos: from,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.step();
+    for step in 1..=8 {
+        let t = step as f32 / 8.0;
+        harness.event(egui::Event::PointerMoved(egui::pos2(
+            from.x + (to.x - from.x) * t,
+            from.y + (to.y - from.y) * t,
+        )));
+        harness.step();
+    }
+    harness.event(egui::Event::PointerButton {
+        pos: to,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.step();
+}
+
+/// T-0453 item 2: text spans are stored in the page-local displayed frame, so a
+/// cropped page's text lands at its real position instead of being treated as a
+/// raw PDF coordinate. The fixture's only line is drawn at PDF `(72, 720)` on a
+/// page with `/CropBox [10 10 602 782]`.
+#[test]
+fn text_spans_use_the_page_local_crop_frame() {
+    let mut app = PdfxiApp::new();
+    let outcome = app.open_document(&fixture(
+        "../../fixtures/authoring/authoring-page-boxes.pdf",
+    ));
+    assert!(matches!(outcome, OpenOutcome::Opened { .. }), "{outcome:?}");
+    let page = app.extract_text_page(0).expect("page text extracts");
+    let span = page.spans().first().expect("the fixture has text");
+    // PDFium splits a line into several spans; the extracted words are what
+    // matters, not the first span's boundary.
+    let text: String = page.spans().iter().map(|span| span.text.as_str()).collect();
+    assert!(
+        text.contains("All five page boxes"),
+        "unexpected extracted text: {text:?}"
+    );
+    // Local frame: x = PDF x - CropBox.x0, y measured down from CropBox.y1.
+    assert!(
+        (span.x - 62.0).abs() < 8.0,
+        "local x must subtract the CropBox origin: {span:?}"
+    );
+    assert!(
+        span.y < 100.0,
+        "local y must be near the page top, not a raw PDF y: {span:?}"
+    );
+    let pdf = app
+        .page_local_rect_to_pdf(0, CanvasRect::new(span.x, span.y, span.width, span.height))
+        .expect("the span maps back to PDF");
+    assert!(
+        (pdf.x0() - 72.0).abs() < 8.0 && pdf.y0() > 700.0 && pdf.y1() < 745.0,
+        "the round-trip must recover the drawn PDF box (72, ~720): {pdf:?}"
+    );
+    // The pre-T-0453 code stored the PDF y as if it were page-local. Prove the
+    // two frames differ enough that the wrong one would highlight the bottom
+    // of the page.
+    assert!(
+        (span.y - pdf.y1()).abs() > 500.0,
+        "the local and PDF frames must not coincide on a cropped page: local={span:?} pdf={pdf:?}"
+    );
+}
+
+/// T-0453 item 4: a top-to-bottom drag on the B1 fixture copies the marker and
+/// the final line in document order. The pre-fix span frame put every selection
+/// box on the wrong part of the page, so the endpoints mapped inversely and the
+/// clipboard ended near the first line.
+#[test]
+fn shell_text_drag_selects_the_marker_and_last_line_in_order() {
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/tmp/t0453-selection");
+    std::fs::create_dir_all(&dir).expect("create the selection fixture directory");
+    let path = dir.join("selection-content.pdf");
+    std::fs::write(&path, selection_fixture_bytes()).expect("write the selection fixture");
+
+    let mut app = PdfxiApp::new();
+    let outcome = app.open_document(&path);
+    assert!(matches!(outcome, OpenOutcome::Opened { .. }), "{outcome:?}");
+    assert_eq!(app.text_pages.len(), 1, "the page text extracts eagerly");
+    // Fit the whole page in the harness canvas so the drag can reach the first
+    // and last line; the selection path is the same at any zoom.
+    app.state
+        .set_zoom(Zoom::custom(0.75))
+        .expect("the tab accepts a zoom");
+
+    let mut harness = shell_harness(app);
+    harness.run_steps(2);
+    let (canvas, ..) = shell_canvas(&harness);
+    let page = shell_page_rect(&harness);
+    let visible = page.intersect(canvas);
+    assert!(
+        visible.width() > 40.0 && visible.height() > 40.0,
+        "the fixture page must be visible: {visible:?}"
+    );
+    let from = visible.min + egui::vec2(12.0, 12.0);
+    let to = visible.max - egui::vec2(12.0, 12.0);
+    drag_primary(&mut harness, from, to);
+    harness.run_steps(2);
+
+    let app = harness.state();
+    let selected = app.selected_text();
+    assert!(
+        selected.contains("B1SELECTIONPROBE"),
+        "the drag must include the marker: {selected:?}"
+    );
+    let lines: Vec<&str> = selected.lines().collect();
+    assert_eq!(
+        lines.len(),
+        12,
+        "the drag must copy the marker and all eleven numbered lines: {selected:?}"
+    );
+    assert_eq!(lines[0], "B1SELECTIONPROBE alpha", "{selected:?}");
+    let last = lines.last().copied().unwrap_or_default();
+    assert_eq!(
+        last, "selection line 12",
+        "the last line must be complete, not one glyph short: {selected:?}"
+    );
+    let marker = selected.find("B1SELECTIONPROBE").expect("marker present");
+    let tail = selected
+        .rfind("selection line 1")
+        .expect("a numbered line is present");
+    assert!(
+        marker < tail,
+        "the selection must be in document order: {selected:?}"
+    );
+    assert!(
+        app.status().starts_with("Selected ") && app.status().ends_with(" characters"),
+        "the release must report the selection for UI Automation: {:?}",
+        app.status()
+    );
+    assert!(
+        app.status().contains(&selected.chars().count().to_string()),
+        "the reported count must match the copied text: {:?} vs {}",
+        app.status(),
+        selected.chars().count()
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+/// T-0453 item 1: a text-selection drag that ends over a shell bar still
+/// finalizes. The press began on the page; requiring the release frame to own
+/// the pointer as well left the head and the status unset, so UI Automation
+/// could not read a selection count even though the drag had selected text.
+#[test]
+fn releasing_a_text_selection_outside_the_canvas_still_reports_it() {
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/tmp/t0453-selection-release");
+    std::fs::create_dir_all(&dir).expect("create the selection fixture directory");
+    let path = dir.join("selection-content.pdf");
+    std::fs::write(&path, selection_fixture_bytes()).expect("write the selection fixture");
+
+    let mut app = PdfxiApp::new();
+    let outcome = app.open_document(&path);
+    assert!(matches!(outcome, OpenOutcome::Opened { .. }), "{outcome:?}");
+    app.state
+        .set_zoom(Zoom::custom(0.75))
+        .expect("the tab accepts a zoom");
+
+    let mut harness = shell_harness(app);
+    harness.run_steps(2);
+    let (canvas, ..) = shell_canvas(&harness);
+    let page = shell_page_rect(&harness);
+    let visible = page.intersect(canvas);
+    assert!(
+        visible.width() > 40.0 && visible.height() > 40.0,
+        "the fixture page must be visible: {visible:?}"
+    );
+    let from = visible.min + egui::vec2(12.0, 12.0);
+    // Release below the canvas gate's rectangle, over the status/bottom bars.
+    let to = egui::pos2(canvas.center().x, canvas.bottom() + 8.0);
+    assert!(
+        !canvas.contains(to),
+        "the release point must be outside the gated canvas: {to:?} in {canvas:?}"
+    );
+    drag_primary(&mut harness, from, to);
+    harness.run_steps(2);
+
+    let app = harness.state();
+    let selected = app.selected_text();
+    assert!(
+        selected.contains("B1SELECTIONPROBE"),
+        "the drag must keep the page selection: {selected:?}"
+    );
+    assert!(
+        app.status().starts_with("Selected ") && app.status().ends_with(" characters"),
+        "a release outside the canvas must still report the selection: {:?}",
+        app.status()
+    );
+    assert!(
+        app.status().contains(&selected.chars().count().to_string()),
+        "the reported count must match the selection: {:?} vs {}",
+        app.status(),
+        selected.chars().count()
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+/// T-0454 item 1: an Edit PDF drag that begins on the page must finish even
+/// when the button is released over a shell bar. Before, the release frame was
+/// dropped because the canvas no longer owned the pointer, so the drag stayed
+/// active and the move was lost.
+#[test]
+fn an_edit_drag_released_over_the_command_bar_still_moves_the_object() {
+    use pdfxi_edit::ObjectKind;
+    use pdfxi_edit::content_edit::list_objects;
+
+    let mut app = PdfxiApp::new();
+    let outcome = app.open_document(&fixture("../../fixtures/text-hello.pdf"));
+    assert!(
+        matches!(outcome, OpenOutcome::Opened { .. }),
+        "the text fixture must open: {outcome:?}"
+    );
+    app.state
+        .set_zoom(Zoom::custom(1.0))
+        .expect("the tab accepts a zoom");
+    app.edit.active = true;
+    let id = app.state.active_tab_id().expect("one active tab");
+    let document = app
+        .sessions
+        .get(&id)
+        .expect("an open session")
+        .document()
+        .clone();
+    let objects = list_objects(&document, 0).expect("list the page objects");
+    let object = objects
+        .iter()
+        .find(|object| object.kind == ObjectKind::TextBlock)
+        .expect("the fixture has a text block");
+    let center = pdfxi_edit::Point::new(
+        (object.rect.x0() + object.rect.x1()) * 0.5,
+        (object.rect.y0() + object.rect.y1()) * 0.5,
+    );
+
+    let mut harness = shell_harness(app);
+    harness.run_steps(1);
+    let (canvas, origin, layout, pad_x) = shell_canvas(&harness);
+    let (local_x, local_y) = harness
+        .state()
+        .page_pdf_to_local(0, center)
+        .expect("the object centre maps to the page");
+    let mapped = layout
+        .page_rect_to_canvas(0, CanvasRect::new(local_x, local_y, 0.0, 0.0))
+        .expect("the page is laid out");
+    // Park the object at the middle of the pane so the drag starts on bare page.
+    // The vertical scroll can clamp when the page fits the viewport, so read the
+    // real screen position back below instead of assuming the target holds.
+    let target = canvas.center();
+    harness.state_mut().scroll_x = origin.x + mapped.x + pad_x - target.x;
+    harness.state_mut().scroll_y = origin.y + mapped.y - target.y;
+    harness.run_steps(1);
+
+    let (canvas, origin, layout, pad_x) = shell_canvas(&harness);
+    let (local_x, local_y) = harness
+        .state()
+        .page_pdf_to_local(0, center)
+        .expect("the object centre maps to the page");
+    let mapped = layout
+        .page_rect_to_canvas(0, CanvasRect::new(local_x, local_y, 0.0, 0.0))
+        .expect("the page is laid out");
+    let start = egui::pos2(
+        origin.x + mapped.x + pad_x - harness.state().scroll_x,
+        origin.y + mapped.y - harness.state().scroll_y,
+    );
+    assert!(
+        canvas.contains(start),
+        "the object centre {start:?} must be inside the visible canvas {canvas:?}"
+    );
+    let bar = harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Find")
+        .rect()
+        .center();
+    assert!(
+        !canvas.contains(bar),
+        "the command bar must lie outside the visible canvas"
+    );
+
+    harness.event(egui::Event::PointerMoved(start));
+    harness.step();
+    harness.event(egui::Event::PointerButton {
+        pos: start,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.step();
+    let pressed = harness
+        .state()
+        .edit
+        .selection
+        .clone()
+        .expect("the press selects the text block");
+    assert!(
+        harness.state().edit.drag.is_some(),
+        "the press anchors a move drag"
+    );
+
+    // Move on the page, then keep the button down and leave the canvas for the
+    // command bar before releasing there.
+    harness.event(egui::Event::PointerMoved(start + egui::vec2(48.0, 40.0)));
+    harness.step();
+    harness.event(egui::Event::PointerMoved(bar));
+    harness.step();
+    harness.event(egui::Event::PointerButton {
+        pos: bar,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.step();
+    harness.run_steps(2);
+
+    let app = harness.state();
+    assert!(
+        app.edit.drag.is_none(),
+        "the release over the command bar must end the drag"
+    );
+    let after = app
+        .edit
+        .selection
+        .as_ref()
+        .expect("the object stays selected")
+        .rect;
+    assert!(
+        (after[0] - pressed.rect[0]).abs() > 1.0 || (after[1] - pressed.rect[1]).abs() > 1.0,
+        "the object must move once: before {:?} after {after:?}",
+        pressed.rect
+    );
+    assert_eq!(
+        app.status(),
+        "Edit PDF: moved the object",
+        "one move is committed on the release"
+    );
+}
+
+/// T-0454 item 7: the gate used the frame's inner content rect, so the 18-point
+/// paint margin showed the page and the preview but ignored clicks. A click six
+/// points inside the pane edge must still open the note draft.
+#[test]
+fn a_click_six_points_inside_the_pane_edge_places_a_note() {
+    let mut app = app_under_shell_bars();
+    app.dispatch(AppCommand::Comment, None);
+    assert!(app.note_tool_active(), "the note tool is armed");
+
+    let mut harness = shell_harness(app);
+    harness.run_steps(2);
+    park_page_under_bars(&mut harness);
+
+    let pane = harness.ctx.available_rect();
+    let point = egui::pos2(pane.left() + 6.0, pane.center().y);
+    assert!(
+        !pane.shrink(OVERLAY_CANVAS_INSET).contains(point),
+        "the click must land in the paint margin, not the old inner rect: {point:?} in {pane:?}"
+    );
+    // The scrolled page really does lie under the click, so a passing test is
+    // not passing for the wrong reason.
+    let _ = shell_pdf_point(&harness, point);
+
+    click_at(&mut harness, point);
+    harness.run_steps(2);
+
+    let app = harness.state();
+    assert!(
+        app.note_draft_open(),
+        "a click six points inside the pane edge must open the note draft"
+    );
+    assert!(
+        !app.note_tool_active(),
+        "the draft takes the note tool out of placement mode"
+    );
+}
+
+/// T-0454 item 9: `Request signature` clicked while the Sign card is already
+/// open only rewrote the status line. It must repeat the one-shot scroll and
+/// focus so `Recipient email` is the focused field.
+#[test]
+fn request_signature_focuses_the_recipient_when_the_card_is_already_open() {
+    const WIDTH: f32 = 1067.0;
+    const HEIGHT: f32 = 667.0;
+    let mut app = PdfxiApp::new();
+    app.open_document(&fixture("../../fixtures/minimal.pdf"));
+    app.open_sign_dialog();
+    assert!(app.sign_dialog_open(), "the Sign card opens");
+    assert!(
+        !app.signing.focus_request,
+        "opening the card is not a request"
+    );
+
+    let mut harness = styled_card_harness(egui::vec2(WIDTH, HEIGHT), app, |app, ctx| {
+        app.signing_dialog_ui(ctx)
+    });
+    harness.run();
+
+    harness
+        .state_mut()
+        .dispatch(AppCommand::RequestSignature, None);
+    assert!(
+        harness.state().signing.focus_request,
+        "the open-card branch must request the scroll and focus"
+    );
+
+    harness.run();
+    assert!(
+        !harness.state().signing.focus_request,
+        "the one-shot focus request is cleared after the frame"
+    );
+    let clip = harness
+        .state()
+        .signing
+        .scroll_clip_rect
+        .expect("the drawn card records its scroll viewport");
+    let label = harness
+        .get_by_role_and_label(egui::accesskit::Role::Label, "Recipient email")
+        .rect();
+    assert!(
+        clip.contains_rect(label),
+        "the Recipient email label {label:?} must be scrolled into the body clip {clip:?}"
+    );
+    let focused = harness
+        .query_all_by_role(egui::accesskit::Role::TextInput)
+        .find(|node| node.is_focused())
+        .expect("a text field is focused after the request");
+    assert!(
+        clip.contains_rect(focused.rect()),
+        "the focused field {:?} must be inside the body clip {clip:?}",
+        focused.rect()
+    );
+    assert!(
+        focused.rect().top() >= label.bottom() - 1.0,
+        "the focused field {:?} must be the recipient editor below {label:?}",
+        focused.rect()
+    );
+    assert!(
+        harness.state().signing.request_recipient.is_empty(),
+        "the focused field is the empty recipient editor"
+    );
+}
+
+/// Ctrl+F must focus the query field so typed characters reach the search.
+/// Without focus the smoke's keyboard find path silently searched nothing and
+/// a broken harness summary hid the miss (T-0453).
+#[test]
+fn opening_find_focuses_the_query_field() {
+    let mut harness = shell_harness(PdfxiApp::new());
+    harness.run_steps(1);
+    harness.state_mut().open_find();
+    harness.run_steps(2);
+    assert!(harness.state().is_find_open(), "Ctrl+F opens the find bar");
+    assert!(
+        harness.ctx.wants_keyboard_input(),
+        "the find query field must take keyboard focus when the bar opens"
+    );
+}

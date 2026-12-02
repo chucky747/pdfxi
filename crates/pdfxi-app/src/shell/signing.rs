@@ -174,6 +174,11 @@ impl PdfxiApp {
     /// navigation command.
     pub(crate) fn handle_request_signature_command(&mut self) {
         if self.signing.open {
+            // T-0454: the card can already be open (for example after the Sign
+            // action or a previous request) while the request form is below the
+            // fold and unfocused. Repeat the one-shot scroll-and-focus request
+            // so the command always points at Recipient email.
+            self.signing.focus_request = true;
             self.status = "Signature request: type the recipient, then Send request".to_owned();
         } else {
             self.open_sign_dialog();

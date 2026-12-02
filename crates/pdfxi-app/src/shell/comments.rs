@@ -403,12 +403,15 @@ const COMMENT_LABEL_GAP: f32 = 2.0;
 /// text-bearing area of the page. The preferred positions are, in order,
 /// directly above the icon, directly below it, to its right and to its left.
 ///
-/// A candidate is used only when it lies wholly inside `page`; among those, the
-/// one with the smallest overlap with `text` (already-mapped span rectangles)
-/// wins, and the fixed order above breaks ties. When none fits whole, the
-/// preferred above/below side is clamped into the page, so a small page still
-/// shows a readable label; that clamped chip can cover body text and is the
-/// documented trade-off.
+/// Each candidate is first slid horizontally inside `page` (T-0454), so a note
+/// near the left edge still gets a whole-chip candidate above or below instead
+/// of rejecting both and falling back onto the body text. A candidate is used
+/// only when the slid rect lies wholly inside the page and does not cover the
+/// icon; among those, the one with the smallest overlap with `text`
+/// (already-mapped span rectangles) wins, and the fixed order above breaks
+/// ties. When no side fits whole, the preferred above/below side is clamped
+/// into the page, so a small page still shows a readable label; that clamped
+/// chip can cover body text and is the documented trade-off.
 fn place_comment_label(
     icon: egui::Rect,
     label: egui::Vec2,
@@ -419,7 +422,7 @@ fn place_comment_label(
     let height = label.y.max(0.0);
     let extent = egui::vec2(width, height);
     let centered_x = icon.center().x - width / 2.0;
-    let candidates = [
+    let raw_candidates = [
         egui::Rect::from_min_size(
             egui::pos2(centered_x, icon.top() - COMMENT_LABEL_GAP - height),
             extent,
@@ -437,6 +440,16 @@ fn place_comment_label(
             extent,
         ),
     ];
+    // Slide horizontally inside the page before choosing a side. Only `x` moves:
+    // the side still has to fit vertically, and a label too wide for the page
+    // cannot be made to fit by sliding.
+    let max_x = (page.right() - width).max(page.left());
+    let candidates = raw_candidates.map(|rect| {
+        egui::Rect::from_min_size(
+            egui::pos2(rect.left().clamp(page.left(), max_x), rect.top()),
+            extent,
+        )
+    });
     let inside = |rect: egui::Rect| {
         rect.left() >= page.left()
             && rect.right() <= page.right()
@@ -453,7 +466,7 @@ fn place_comment_label(
     // spans places the label exactly where it did before.
     let mut best: Option<(egui::Rect, f32)> = None;
     for candidate in candidates {
-        if !inside(candidate) {
+        if !inside(candidate) || candidate.intersects(icon) {
             continue;
         }
         let score = overlap(candidate);
@@ -471,7 +484,6 @@ fn place_comment_label(
     } else {
         candidates[1]
     };
-    let max_x = (page.right() - width).max(page.left());
     let max_y = (page.bottom() - height).max(page.top());
     let clamped = egui::Rect::from_min_size(
         egui::pos2(
@@ -497,6 +509,30 @@ fn place_comment_label(
         }
     }
     clamped
+}
+
+/// The page-local rectangle of an in-flight drag preview.
+///
+/// The drag delta is in PDF user space (`x` right, `y` up), so it is applied to
+/// the stored PDF rectangle and the *moved* rectangle is mapped through the
+/// page's [`PageDisplayFrame`]. Adding the delta to a page-local rectangle
+/// instead would be wrong on a page with an intrinsic `/Rotate` (T-0454): a
+/// quarter turn swaps the axes, so the outline would travel across the page
+/// while the commit travelled along it.
+fn comment_drag_preview_local(
+    frame: PageDisplayFrame,
+    rect: Rect,
+    dx: f32,
+    dy: f32,
+) -> Option<CanvasRect> {
+    let moved = Rect::new(
+        rect.x0() + dx,
+        rect.y0() + dy,
+        rect.x1() + dx,
+        rect.y1() + dy,
+    )
+    .ok()?;
+    frame.pdf_rect_to_local(moved)
 }
 
 /// The cursor to show for the comment tool.
@@ -1070,7 +1106,11 @@ impl PdfxiApp {
         }
     }
 
-    /// Resolve or reopen the thread that owns the annotation handle.
+    /// Resolve or reopen the annotation that owns the handle.
+    ///
+    /// The view is addressed by object, not `/NM`, so a reply row toggles that
+    /// reply's own `/State` instead of its thread root's (T-0454). A root row
+    /// still sets the root's state; the review badge follows the root.
     pub(crate) fn set_annotation_resolved(&mut self, page: usize, handle: &str, resolved: bool) {
         let state = if resolved {
             AnnotationState::Accepted
@@ -1081,10 +1121,9 @@ impl PdfxiApp {
             self.comments.error = Some("The comment is no longer in the document".to_owned());
             return;
         };
-        let root = self.thread_root_object(page, object);
         let result = (|| -> Result<(), String> {
             let (tab, mut candidate) = self.annotation_target()?;
-            set_state_object(&mut candidate, root, state)?;
+            set_state_object(&mut candidate, object, state)?;
             self.commit_annotation(tab, candidate, ())
         })();
         match result {
@@ -1122,27 +1161,28 @@ impl PdfxiApp {
         }
     }
 
-    /// Delete the thread that owns the annotation handle.
+    /// Delete the annotation that owns the handle.
     ///
-    /// The handle is resolved to the annotation object (and then to its thread
-    /// root) first; `/NM` is never used to choose the target. The library
-    /// removes the root object and every `/IRT` reply in one edit. A locked or
-    /// read-only root refuses with a status and appends no revision.
+    /// The handle is resolved to the annotation object, never to `/NM`. The
+    /// library removes the addressed object and every `/IRT` reply below it in
+    /// one edit, so a root row deletes the whole thread while a reply row
+    /// deletes only that reply (and its `/Popup`) and leaves the root and the
+    /// other replies intact (T-0454). A locked or read-only target refuses with
+    /// a status and appends no revision.
     pub(crate) fn delete_annotation(&mut self, page: usize, handle: &str) {
         let Some(object) = self.annotation_object(page, handle) else {
             self.comments.error = Some("The comment is no longer in the document".to_owned());
             return;
         };
-        let root = self.thread_root_object(page, object);
         if self
-            .entry_by_object(page, root)
+            .entry_by_object(page, object)
             .is_some_and(|entry| entry.view.is_immutable())
         {
             self.comments.error = Some("This comment is locked and cannot be deleted.".to_owned());
             self.status = "Locked comments cannot be deleted".to_owned();
             return;
         }
-        let result = self.delete_comment_object(page, root);
+        let result = self.delete_comment_object(page, object);
         match result {
             Ok(()) => {
                 self.comments.error = None;
@@ -1178,7 +1218,7 @@ impl PdfxiApp {
         }
         let rect = entry.view.rect;
         let author = self.settings.display_name.clone();
-        let note_id = self.next_annotation_id("reply");
+        let note_id = self.next_annotation_id(page, "reply");
         let (tab, mut candidate) = self.annotation_target()?;
         let created = add_text_note(
             &mut candidate,
@@ -1617,9 +1657,28 @@ impl PdfxiApp {
         }
     }
 
-    fn next_annotation_id(&mut self, prefix: &str) -> String {
-        self.comments.next_id = self.comments.next_id.wrapping_add(1);
-        format!("pdfxi-{prefix}-{}", self.comments.next_id)
+    /// Allocate the next unused `pdfxi-<prefix>-N` name on `page`.
+    ///
+    /// The counter is only a hint: a reopened document may already contain the
+    /// names a fresh counter would produce, and the library refuses a duplicate
+    /// `/NM` on the page. Every existing annotation name on the page is skipped,
+    /// so adding a note or a reply after a save/reopen always gets a free name
+    /// (T-0454). The search is bounded by the page's annotation count.
+    fn next_annotation_id(&mut self, page: usize, prefix: &str) -> String {
+        let mut index = self.comments.next_id.max(1);
+        loop {
+            let candidate = format!("pdfxi-{prefix}-{index}");
+            let in_use = self
+                .comments
+                .entries
+                .iter()
+                .any(|entry| entry.page == page && entry.view.id == candidate);
+            if !in_use {
+                self.comments.next_id = index;
+                return candidate;
+            }
+            index = index.wrapping_add(1).max(1);
+        }
     }
 
     pub(crate) fn add_note(
@@ -1630,7 +1689,7 @@ impl PdfxiApp {
         contents: &str,
     ) -> Result<(), String> {
         let author = self.settings.display_name.clone();
-        let note_id = self.next_annotation_id("note");
+        let note_id = self.next_annotation_id(page, "note");
         let (id, mut candidate) = self.annotation_target()?;
         add_text_note(
             &mut candidate,
@@ -1982,17 +2041,16 @@ impl PdfxiApp {
             let frame = *frames
                 .entry(entry.page)
                 .or_insert_with(|| self.page_display_frame(entry.page));
-            let Some(local) = frame.and_then(|frame| frame.pdf_rect_to_local(rect)) else {
+            // T-0454: move the PDF rectangle first and map the result through
+            // the page's display frame. Adding the delta to an already
+            // page-local rectangle is only right for `/Rotate 0`: on a quarter
+            // turn the PDF axes are swapped, so the outline used to move across
+            // the page while the commit moved along it.
+            let Some(local) =
+                frame.and_then(|frame| comment_drag_preview_local(frame, rect, offset_x, offset_y))
+            else {
                 continue;
             };
-            // A drag delta is in PDF points: `x` moves right, `y` moves up, and
-            // the page-local `y` axis points down.
-            let local = CanvasRect::new(
-                local.x + offset_x,
-                local.y - offset_y,
-                local.width,
-                local.height,
-            );
             let Some(icon) = self.page_local_screen_rect(layout, origin, pad_x, entry.page, local)
             else {
                 continue;
@@ -2520,6 +2578,87 @@ mod tests {
         assert!((moved.y1() - 732.0).abs() < 0.02, "{moved:?}");
     }
 
+    /// T-0454 item 2: the drag preview moves the PDF rectangle first and maps
+    /// the moved rectangle through the page's own `/Rotate`. Adding the delta to
+    /// a page-local rectangle was only correct for `/Rotate 0`, so on a quarter
+    /// turn the outline moved across the page while the commit moved along it.
+    /// A rightward screen drag must move the preview right for 90, 180 and 270.
+    #[test]
+    fn comment_drag_preview_follows_the_intrinsic_rotation() {
+        use crate::ui::shell::session::test_support;
+        let viewport = crate::CanvasSize::new(900.0, 700.0);
+        for degrees in [90_i32, 180, 270] {
+            let (mut app, _id) = test_support::app_with_boxes(
+                [0, 0, 612, 792],
+                None,
+                degrees,
+                crate::Zoom::custom(1.0),
+                crate::Rotation::Deg0,
+            );
+            app.dispatch(
+                AppCommand::AddNote {
+                    page: 0,
+                    x: 300.0,
+                    y: 400.0,
+                    contents: format!("Rotate {degrees}"),
+                },
+                None,
+            );
+            assert_eq!(
+                app.annotation_count(),
+                1,
+                "{degrees}: {:?}",
+                app.comments_error()
+            );
+            let entry = app.annotations()[0].clone();
+            let frame = app.page_display_frame(0).expect("the page frame");
+            let local = frame
+                .pdf_rect_to_local(entry.view.rect)
+                .expect("the note maps to the displayed page");
+            let layout = crate::ui::layout_for_state(&app.state, viewport, &app.page_sizes)
+                .expect("the page lays out");
+            let origin = egui::pos2(18.0, 18.0);
+            let pad_x = crate::ui::canvas_pad_x(&layout, viewport);
+            let icon = app
+                .page_local_screen_rect(&layout, origin, pad_x, 0, local)
+                .expect("the icon maps on screen");
+
+            // A rightward drag on screen is +40 in the displayed frame. Convert
+            // the two endpoints back to PDF so the test drives the same
+            // PDF-space update the pointer path produces.
+            let (cx, cy) = (local.x + local.width * 0.5, local.y + local.height * 0.5);
+            let start = app
+                .page_local_to_pdf(0, cx, cy)
+                .expect("the icon centre maps to PDF");
+            let end = app
+                .page_local_to_pdf(0, cx + 40.0, cy)
+                .expect("the dragged point maps to PDF");
+            let preview_local = comment_drag_preview_local(
+                frame,
+                entry.view.rect,
+                end.x - start.x,
+                end.y - start.y,
+            )
+            .expect("the preview maps back");
+            assert!(
+                (preview_local.x - (local.x + 40.0)).abs() < 0.02,
+                "{degrees}: a rightward drag must move the preview right in the displayed \
+                 frame: {} vs {}",
+                preview_local.x,
+                local.x + 40.0
+            );
+            let preview = app
+                .page_local_screen_rect(&layout, origin, pad_x, 0, preview_local)
+                .expect("the preview maps on screen");
+            assert!(
+                preview.center().x > icon.center().x + 1.0,
+                "{degrees}: the preview {:?} must be right of the icon {:?}",
+                preview,
+                icon
+            );
+        }
+    }
+
     #[test]
     fn pdf_dates_format_humanly_and_keep_unparsable_text() {
         // No timezone: keep the recorded wall time.
@@ -2734,6 +2873,42 @@ mod tests {
             short_page.contains_rect(right),
             "{right:?} escaped {short_page:?}"
         );
+    }
+
+    /// T-0454 item 8: a left-edge note used to reject the above/below
+    /// candidates because they spilled off the left edge, then fall back to a
+    /// clamped chip over the body text. The label now slides horizontally inside
+    /// the page first, so the free side below the icon is chosen instead.
+    #[test]
+    fn a_left_edge_note_label_slides_inside_the_page_before_covering_text() {
+        let page = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(150.0, 260.0));
+        let icon = egui::Rect::from_min_size(egui::pos2(0.0, 100.0), egui::vec2(24.0, 24.0));
+        let label = egui::vec2(130.0, 20.0);
+        // Body text exactly where the old clamped fallback landed.
+        let text = [egui::Rect::from_min_size(
+            egui::pos2(0.0, 78.0),
+            egui::vec2(150.0, 20.0),
+        )];
+
+        let placed = place_comment_label(icon, label, page, &text);
+        assert!(
+            page.contains_rect(placed),
+            "the label {placed:?} must stay inside the page {page:?}"
+        );
+        assert!(
+            !placed.intersects(icon),
+            "the label {placed:?} must not cover the icon {icon:?}"
+        );
+        assert!(
+            placed.top() >= icon.bottom(),
+            "the slid-below candidate must win: {placed:?} vs {icon:?}"
+        );
+        for span in &text {
+            assert!(
+                !placed.intersects(*span),
+                "the label {placed:?} must not cover the body text {span:?}"
+            );
+        }
     }
 
     /// T-0430/T-0434/T-0448: Delete refuses a selection that is truly
@@ -3117,6 +3292,213 @@ mod integration_tests {
 
         app.dispatch(AppCommand::DeleteAnnotation { page: 0, id: root }, None);
         assert_eq!(app.annotation_count(), 0, "delete removes the thread");
+    }
+
+    /// T-0454 item 3: the panel lists a reply as its own row, but Delete and
+    /// Resolved used to resolve the row to the thread root, so deleting a reply
+    /// removed the whole thread and resolving it changed the parent. Each reply
+    /// action now addresses that reply object only.
+    #[test]
+    fn deleting_or_resolving_a_reply_acts_only_on_that_reply() {
+        let mut app = open_excel();
+        app.dispatch(
+            AppCommand::AddNote {
+                page: 0,
+                x: 72.0,
+                y: 500.0,
+                contents: "Root comment".to_owned(),
+            },
+            None,
+        );
+        let root = app.annotations()[0].clone();
+        for contents in ["First reply", "Second reply"] {
+            app.dispatch(
+                AppCommand::ReplyToAnnotation {
+                    page: 0,
+                    id: root.view.id.clone(),
+                    contents: contents.to_owned(),
+                },
+                None,
+            );
+        }
+        assert_eq!(app.annotation_count(), 3);
+        let replies: Vec<_> = app
+            .annotations()
+            .iter()
+            .filter(|entry| entry.view.parent_object == Some(root.object))
+            .cloned()
+            .collect();
+        assert_eq!(replies.len(), 2, "two replies on the root");
+
+        // Resolve the second reply: only its /State changes.
+        app.dispatch(
+            AppCommand::SetAnnotationResolved {
+                page: 0,
+                id: annotation_handle(0, replies[1].object),
+                resolved: true,
+            },
+            None,
+        );
+        assert!(app.comments_error().is_none(), "{:?}", app.comments_error());
+        let root_after = app
+            .annotations()
+            .iter()
+            .find(|entry| entry.object == root.object)
+            .expect("the root survives");
+        assert_eq!(
+            root_after.view.state, root.view.state,
+            "resolving a reply must not change the parent's state"
+        );
+        let reply_after = app
+            .annotations()
+            .iter()
+            .find(|entry| entry.object == replies[1].object)
+            .expect("the resolved reply survives");
+        assert_eq!(reply_after.view.state.as_deref(), Some("Accepted"));
+        assert_eq!(
+            app.annotations()
+                .iter()
+                .find(|entry| entry.object == replies[0].object)
+                .expect("the other reply survives")
+                .view
+                .state,
+            None,
+            "the other reply keeps its own state"
+        );
+
+        // Delete the first reply: the root and the second reply stay.
+        app.dispatch(
+            AppCommand::DeleteAnnotation {
+                page: 0,
+                id: annotation_handle(0, replies[0].object),
+            },
+            None,
+        );
+        assert!(app.comments_error().is_none(), "{:?}", app.comments_error());
+        assert_eq!(app.annotation_count(), 2);
+        assert!(
+            app.annotations()
+                .iter()
+                .any(|entry| entry.object == root.object),
+            "deleting a reply must not remove the root"
+        );
+        assert!(
+            app.annotations()
+                .iter()
+                .any(|entry| entry.object == replies[1].object),
+            "deleting a reply must not remove the other reply"
+        );
+        assert!(
+            !app.annotations()
+                .iter()
+                .any(|entry| entry.object == replies[0].object),
+            "the deleted reply is gone"
+        );
+    }
+
+    /// T-0454 item 5: a reopened document already contains the names a fresh
+    /// counter would allocate, so adding a note or a reply failed with a
+    /// duplicate `/NM`. Each new name now skips every name already on the page.
+    #[test]
+    fn note_and_reply_names_stay_unique_after_two_reopens() {
+        let dir = temp_dir("unique-names");
+        let first = dir.join("first.pdf");
+        let second = dir.join("second.pdf");
+        let third = dir.join("third.pdf");
+
+        let mut app = open_excel();
+        app.dispatch(
+            AppCommand::AddNote {
+                page: 0,
+                x: 72.0,
+                y: 600.0,
+                contents: "First session".to_owned(),
+            },
+            None,
+        );
+        assert!(app.comments_error().is_none(), "{:?}", app.comments_error());
+        let root = app.annotations()[0].clone();
+        app.save_active_as(&first).expect("save the first session");
+
+        let mut app = PdfxiApp::new();
+        assert!(matches!(
+            app.open_document(&first),
+            crate::OpenOutcome::Opened { .. }
+        ));
+        app.dispatch(
+            AppCommand::ReplyToAnnotation {
+                page: 0,
+                id: root.view.id.clone(),
+                contents: "Reply from the second session".to_owned(),
+            },
+            None,
+        );
+        assert!(app.comments_error().is_none(), "{:?}", app.comments_error());
+        app.save_active_as(&second)
+            .expect("save the second session");
+
+        let mut app = PdfxiApp::new();
+        assert!(matches!(
+            app.open_document(&second),
+            crate::OpenOutcome::Opened { .. }
+        ));
+        app.dispatch(
+            AppCommand::AddNote {
+                page: 0,
+                x: 140.0,
+                y: 600.0,
+                contents: "Second note".to_owned(),
+            },
+            None,
+        );
+        assert!(
+            app.comments_error().is_none(),
+            "a note after a reopen must not reuse an existing name: {:?}",
+            app.comments_error()
+        );
+        app.dispatch(
+            AppCommand::ReplyToAnnotation {
+                page: 0,
+                id: root.view.id.clone(),
+                contents: "Second reply".to_owned(),
+            },
+            None,
+        );
+        assert!(
+            app.comments_error().is_none(),
+            "a reply after a reopen must not reuse an existing name: {:?}",
+            app.comments_error()
+        );
+
+        assert_eq!(app.annotation_count(), 4);
+        let mut names: Vec<&str> = app
+            .annotations()
+            .iter()
+            .map(|entry| entry.view.id.as_str())
+            .collect();
+        assert!(
+            names
+                .iter()
+                .all(|name| name.starts_with("pdfxi-note-") || name.starts_with("pdfxi-reply-")),
+            "{names:?}"
+        );
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), 4, "every annotation name must be unique");
+
+        let reply = app
+            .annotations()
+            .iter()
+            .find(|entry| entry.view.contents == "Second reply")
+            .expect("the new reply is listed");
+        assert!(
+            reply.view.id.starts_with("pdfxi-reply-"),
+            "{:?}",
+            reply.view.id
+        );
+        app.save_active_as(&third)
+            .expect("the document with the new names saves");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

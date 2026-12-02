@@ -12,6 +12,11 @@ impl PdfxiApp {
         ui.horizontal(|ui| {
             ui.label("Find:");
             let response = ui.text_edit_singleline(&mut self.find_query);
+            // Ctrl+F opens the bar on a keyboard path: the query field must
+            // own the keyboard immediately, or typed characters go nowhere.
+            if std::mem::take(&mut self.find_focus) {
+                response.request_focus();
+            }
             if response.changed() {
                 let query = self.find_query.clone();
                 self.dispatch(AppCommand::SetFindQuery(query), Some(ui.ctx()));

@@ -330,7 +330,13 @@ fn anchor_at<P: SelectableTextPage>(
     nearest_anchor(page, x_pt, y_pt)
 }
 
-/// Find the character whose interpolated box center is closest to `(x_pt, y_pt)`.
+/// Find the character or character boundary closest to `(x_pt, y_pt)`.
+///
+/// Character boxes are hit by their interpolated centers. Each span's two ends
+/// are candidates too, so a drag that finishes past the right edge of the last
+/// line lands on the end offset and includes every glyph. Without the right-end
+/// candidate the nearest glyph was the last character itself, and the exclusive
+/// end offset stopped one character short of the visible selection (T-0453).
 fn nearest_anchor<P: SelectableTextPage>(page: &P, x_pt: f32, y_pt: f32) -> Option<TextAnchor> {
     let spans = page.spans();
     let mut best: Option<(usize, f64)> = None;
@@ -347,17 +353,49 @@ fn nearest_anchor<P: SelectableTextPage>(page: &P, x_pt: f32, y_pt: f32) -> Opti
         let center_y = span.y + span.height * 0.5;
         for index in 0..count {
             let center_x = span.x + (index as f32 + 0.5) * char_width;
-            let dx = f64::from(center_x - x_pt);
-            let dy = f64::from(center_y - y_pt);
-            let distance = dx * dx + dy * dy;
-            if best.is_none_or(|(_, best_distance)| distance < best_distance) {
-                best = Some((cumulative + index, distance));
-            }
+            consider_anchor(
+                &mut best,
+                cumulative + index,
+                center_x,
+                center_y,
+                x_pt,
+                y_pt,
+            );
+        }
+        if count > 0 {
+            consider_anchor(&mut best, cumulative, span.x, center_y, x_pt, y_pt);
+            consider_anchor(
+                &mut best,
+                cumulative + count,
+                span.x + span.width,
+                center_y,
+                x_pt,
+                y_pt,
+            );
         }
         cumulative = cumulative.saturating_add(count);
     }
 
     best.map(|(offset, _)| TextAnchor::new(page.page_number(), offset))
+}
+
+/// Keep the closest candidate offset, preferring the later offset on a tie.
+fn consider_anchor(
+    best: &mut Option<(usize, f64)>,
+    offset: usize,
+    x: f32,
+    y: f32,
+    x_pt: f32,
+    y_pt: f32,
+) {
+    let dx = f64::from(x - x_pt);
+    let dy = f64::from(y - y_pt);
+    let distance = dx * dx + dy * dy;
+    if best.is_none_or(|(best_offset, best_distance)| {
+        distance < best_distance || (distance == best_distance && offset > best_offset)
+    }) {
+        *best = Some((offset, distance));
+    }
 }
 
 /// Concatenate all span characters of a page into one vector.
@@ -510,6 +548,58 @@ mod tests {
         let before = model.head();
         model.update_to(CanvasPoint::new(-20.0, -20.0), &layout, &pages);
         assert_eq!(model.head(), before);
+    }
+
+    #[test]
+    fn dragging_past_the_right_edge_includes_the_last_character() {
+        let layout = single_page_layout();
+        let pages = [page_zero()]; // "Hello" at x=0..50
+        let rect = layout.page(0).expect("page 0").rect;
+        let mut model = SelectionModel::new();
+        // Start just inside the page left of the first glyph center (offset 0),
+        // then drag well past the span's right edge.
+        model.begin_at(
+            CanvasPoint::new(rect.x + 1.0, rect.y + 5.0),
+            &layout,
+            &pages,
+        );
+        model.update_to(
+            CanvasPoint::new(rect.x + 120.0, rect.y + 5.0),
+            &layout,
+            &pages,
+        );
+        assert_eq!(model.head(), Some(TextAnchor::new(0, 5)));
+        assert_eq!(model.selected_text(&pages), "Hello");
+    }
+
+    #[test]
+    fn a_drag_below_the_last_line_reaches_the_end_of_the_text() {
+        // Two lines, each its own span: "ab" then "cd" at y=20.
+        let page = OwnedTextPage::new(
+            0,
+            vec![
+                OwnedSpan::new("ab", 0.0, 0.0, 20.0, 10.0),
+                OwnedSpan::new("cd", 0.0, 20.0, 20.0, 10.0),
+            ],
+        );
+        let layout = single_page_layout();
+        let pages = [page];
+        let rect = layout.page(0).expect("page 0").rect;
+        let mut model = SelectionModel::new();
+        model.begin_at(
+            CanvasPoint::new(rect.x + 2.0, rect.y + 5.0),
+            &layout,
+            &pages,
+        );
+        // Below and to the right of every span: the nearest line is the last
+        // one, and its right end is the end boundary of the page text.
+        model.update_to(
+            CanvasPoint::new(rect.x + 180.0, rect.y + 80.0),
+            &layout,
+            &pages,
+        );
+        assert_eq!(model.head(), Some(TextAnchor::new(0, 4)));
+        assert_eq!(model.selected_text(&pages), "abcd");
     }
 
     #[test]

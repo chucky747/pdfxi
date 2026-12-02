@@ -1,0 +1,53 @@
+# T-0453 - canvas accessibility node and text-selection mapping
+#
+# Removes the unnamed Custom canvas control, routes selection/redaction through
+# the page CropBox+rotation frame, finalizes a page-started drag on release even
+# outside the canvas, includes the last glyph via endpoint rounding, and makes
+# the installed UI smoke assert the real UIA count and the complete last line.
+# VIEW-017 is the affected row; no status change is proposed here.
+
+task = "T-0453"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/ui/T-0453.md"
+feature_rows = ["VIEW-017"]
+promoted_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/document_view.rs",
+    "crates/pdfxi-app/src/shell/find_bar.rs",
+    "crates/pdfxi-app/src/selection.rs",
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "crates/pdfxi-app/src/shell/redact_card.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/ui/widget_tests.rs",
+    "scripts/ui-smoke.ps1",
+    "docs/evidence/ui/T-0453.md",
+]
+tests = [
+    "ui::widget_tests::text_spans_use_the_page_local_crop_frame",
+    "ui::widget_tests::shell_text_drag_selects_the_marker_and_last_line_in_order",
+    "ui::widget_tests::releasing_a_text_selection_outside_the_canvas_still_reports_it",
+    "ui::widget_tests::opening_find_focuses_the_query_field",
+    "ui::shell::redact_card::tests::cropped_page_selection_redacts_the_drawn_words_not_a_raw_rectangle",
+    "selection::tests::dragging_past_the_right_edge_includes_the_last_character",
+    "selection::tests::a_drag_below_the_last_line_reaches_the_end_of_the_text",
+]
+notes = """
+The canvas pane no longer calls Ui::interact, so no unnamed Custom node is
+reported by UI Automation in the shell, document or forms tree. Text spans are
+mapped through the shared CropBox + intrinsic-/Rotate display frame, and a
+selection drag that began on the page finalizes on release even when the pointer
+is over a shell bar or outside the pane clip; the status line is repainted so
+UIA can read the count. Endpoint rounding now treats each span's right end as a
+candidate, so a drag past the last line includes its final glyph instead of
+stopping one character short. Ctrl+F focuses the find query field, restoring the
+keyboard path that an honest smoke harness proved was missing.
+
+Verification: cargo fmt --check exit 0; cargo test -p pdfxi-app --features
+ui,pdfium -> 823 lib + 1 + 37 integration passed, 0 failed; cargo clippy with
+-D warnings exit 0. scripts/ui-smoke.ps1 against the lane viewer: UI SMOKE PASS
+passes=33 failures=0 skips=0, UIA Selected 231 equal to CLIPBOARD len=231,
+lines=12, last='selection line 12'. The smoke harness also stopped counting
+Tree's own TREE nodes summary as a match. No commit was made; see
+docs/evidence/ui/T-0453.md for pasted output.
+"""

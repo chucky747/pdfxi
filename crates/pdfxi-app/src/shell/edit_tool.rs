@@ -403,10 +403,9 @@ impl PdfxiApp {
         let (width, height) = self.page_extent(page)?;
         let box_height = 28.0_f32.min(height).max(1.0);
         let box_width = 220.0_f32.min(width).max(1.0);
-        let x0 = x.clamp(0.0, (width - box_width).max(0.0));
-        let y0 = y.clamp(0.0, (height - box_height).max(0.0));
-        let rect = Rect::new(x0, y0, x0 + box_width, y0 + box_height)
-            .map_err(|error| error.to_string())?;
+        let rect = self
+            .clamp_pdf_box(page, x, y, box_width, box_height)
+            .ok_or_else(|| format!("Page {} is not part of the document", page + 1))?;
         let (id, mut candidate) = self.active_edit_target()?;
         add_text_box(&mut candidate, page, rect, &text, 12.0, TextAlign::Left)
             .map_err(|error| error.to_string())?;
@@ -712,9 +711,9 @@ impl PdfxiApp {
     ) -> Result<(), String> {
         let (width, height) = self.page_extent(page)?;
         let size = 120.0_f32.min(width).min(height).max(2.0);
-        let x0 = (x - size * 0.5).clamp(0.0, (width - size).max(0.0));
-        let y0 = (y - size * 0.5).clamp(0.0, (height - size).max(0.0));
-        let rect = Rect::new(x0, y0, x0 + size, y0 + size).map_err(|error| error.to_string())?;
+        let rect = self
+            .clamp_centered_pdf_box(page, x, y, size, size)
+            .ok_or_else(|| format!("Page {} is not part of the document", page + 1))?;
         let (id, mut candidate) = self.active_edit_target()?;
         add_image(&mut candidate, page, rect, &bytes, format).map_err(|error| error.to_string())?;
         self.commit_edit(id, candidate)?;
@@ -772,7 +771,8 @@ impl PdfxiApp {
         let pointer = hover.and_then(|pos| {
             let canvas = screen_to_canvas(pos, origin, self.scroll_x - pad_x, self.scroll_y);
             let (page, x, y_down) = layout.page_point(canvas)?;
-            Some((page, self.page_point_to_pdf(page, x, y_down)))
+            let point = self.page_point_to_pdf(page, x, y_down)?;
+            Some((page, point))
         });
 
         if double_clicked {
@@ -1513,16 +1513,11 @@ impl PdfxiApp {
         origin: egui::Pos2,
         pad_x: f32,
     ) -> Option<egui::Rect> {
-        let page_height = self
-            .page_sizes
-            .get(page)
-            .map_or(792.0, |size| size.height_pt);
-        let local = CanvasRect::new(
-            rect.x0(),
-            page_height - rect.y1(),
-            rect.width(),
-            rect.height(),
-        );
+        // The object rect is in PDF user space; the canvas lays pages out in
+        // page-local top-left coordinates. Go through the same CropBox and
+        // intrinsic-`/Rotate` frame as comments and signatures instead of
+        // subtracting a raw page height.
+        let local = self.page_pdf_rect_to_local(page, *rect)?;
         let mapped = layout.page_rect_to_canvas(page, local)?;
         Some(egui::Rect::from_min_size(
             egui::pos2(
@@ -1534,12 +1529,58 @@ impl PdfxiApp {
     }
 
     /// Convert a top-left-origin page point into PDF coordinates (y up).
-    fn page_point_to_pdf(&self, page: usize, x: f32, y_down: f32) -> Point {
-        let height = self
-            .page_sizes
-            .get(page)
-            .map_or(792.0, |size| size.height_pt);
-        Point::new(x, height - y_down)
+    fn page_point_to_pdf(&self, page: usize, x: f32, y_down: f32) -> Option<Point> {
+        self.page_local_to_pdf(page, x, y_down)
+    }
+
+    /// Clamp a `width` x `height` PDF box anchored at `(x, y)` to the visible
+    /// page.
+    ///
+    /// The clamp runs in the page-local frame (CropBox origin and intrinsic
+    /// `/Rotate` included), so a click near the edge of a cropped page still
+    /// places content inside the visible area instead of at a raw `0..height`
+    /// edge that may lie outside the CropBox.
+    fn clamp_pdf_box(&self, page: usize, x: f32, y: f32, width: f32, height: f32) -> Option<Rect> {
+        let (local_x, local_y) = self.page_pdf_to_local(page, Point::new(x, y))?;
+        self.clamp_local_box(page, local_x, local_y, width, height)
+    }
+
+    /// Clamp a `width` x `height` PDF box centred on `(x, y)` to the visible
+    /// page, preserving the centre in the page-local frame.
+    fn clamp_centered_pdf_box(
+        &self,
+        page: usize,
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+    ) -> Option<Rect> {
+        let (local_x, local_y) = self.page_pdf_to_local(page, Point::new(x, y))?;
+        self.clamp_local_box(
+            page,
+            local_x - width * 0.5,
+            local_y - height * 0.5,
+            width,
+            height,
+        )
+    }
+
+    /// Clamp a page-local box whose lower-left corner is `(local_x, local_y)`.
+    fn clamp_local_box(
+        &self,
+        page: usize,
+        local_x: f32,
+        local_y: f32,
+        width: f32,
+        height: f32,
+    ) -> Option<Rect> {
+        let frame = self.page_display_frame(page)?;
+        let (local_width, local_height) = self.page_extent(page).ok()?;
+        let width = width.clamp(0.0, local_width);
+        let height = height.clamp(0.0, local_height);
+        let x0 = local_x.clamp(0.0, (local_width - width).max(0.0));
+        let y0 = local_y.clamp(0.0, (local_height - height).max(0.0));
+        frame.local_rect_to_pdf(CanvasRect::new(x0, y0, width, height))
     }
 
     /// Intrinsic page width and height in points.

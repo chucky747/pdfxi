@@ -754,6 +754,8 @@ pub struct PdfxiApp {
     find_word: bool,
     /// Whether the find bar is visible.
     find_open: bool,
+    /// Set when the query field must take keyboard focus on its next frame.
+    find_focus: bool,
     /// Set when navigation should scroll to the current match next frame.
     pending_scroll: bool,
     /// Set when a thumbnail click should scroll the canvas next frame.
@@ -1790,12 +1792,14 @@ impl PdfxiApp {
     /// Show the find bar (bound to Ctrl+F).
     pub fn open_find(&mut self) {
         self.find_open = true;
+        self.find_focus = true;
         self.status = "Find".to_string();
     }
 
     /// Hide the find bar (bound to Escape while it is open).
     pub fn close_find(&mut self) {
         self.find_open = false;
+        self.find_focus = false;
     }
 
     /// Whether the find bar is currently visible.
@@ -2503,24 +2507,32 @@ impl PdfxiApp {
         let extracted = renderer
             .extract_page(page, &cancellation, &mut |_| {})
             .ok()?;
-        // `pdfxi_text` reports a baseline in PDF user space (origin bottom-left).
-        // The shell's `OwnedSpan` is top-down, so convert through the real page
-        // height here; find overlays and highlight quads share this frame.
-        let page_height = renderer
-            .page_size(PageIndex::new(page))
-            .map(|size| size.height_pt)
-            .unwrap_or(792.0);
+        // `pdfxi_text` reports every box in PDF user space (origin bottom-left,
+        // y up). The shell's `OwnedSpan` is page-local with a top-left origin,
+        // so map through the same CropBox-∩-MediaBox plus intrinsic `/Rotate`
+        // frame comments, signatures and redaction use. Treating the raw PDF
+        // rectangle as page-local is BUG-034's class of error and puts every
+        // selection box off by the CropBox origin on a cropped page.
+        let frame = self.page_display_frame(page)?;
         let spans = extracted
             .spans()
             .iter()
-            .map(|span| {
-                OwnedSpan::new(
-                    span.text.clone(),
+            .filter_map(|span| {
+                let pdf = pdfxi_edit::Rect::new(
                     span.x,
-                    page_height - (span.y + span.height),
-                    span.width,
-                    span.height,
+                    span.y,
+                    span.x + span.width,
+                    span.y + span.height,
                 )
+                .ok()?;
+                let local = frame.pdf_rect_to_local(pdf)?;
+                Some(OwnedSpan::new(
+                    span.text.clone(),
+                    local.x,
+                    local.y,
+                    local.width,
+                    local.height,
+                ))
             })
             .collect();
         Some(OwnedTextPage::new(page, spans))
