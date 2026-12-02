@@ -1,0 +1,57 @@
+# T-0433 - BUG-025: the auto-OCR content gate must not fail open on inline images
+#
+# Defect fix (BUG-025): any inline image refuses the automatic-OCR content gate,
+# and the token walk is bounded. No feature row changes status: this is a
+# correctness fix behind the existing Edit PDF tool (A-17/A-23, T-0264).
+
+task = "T-0433"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/ui/T-0433.md"
+docs = [
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "docs/evidence/ui/T-0433.md",
+]
+acceptance_items = ["BUG-025"]
+feature_rows = []
+promoted_rows = []
+notes = """
+No docs/features.toml row changes are expected. The Edit PDF rows already claim
+the tool; this closes a hole in the automatic OCR entry point.
+
+`content_draws_only_images` now returns false as soon as it sees the `BI`
+operator, without trying to skip the inline-image data. The old
+`skip_inline_image` accepted `EI` only after white space and jumped to the end
+of the stream when `ID`/`EI` was missing; a payload ending `~>EI` (ASCII85) or
+`>EI` (AHx), or a `BI` without `ID`, therefore hid later `re f`, `sh` or text
+operators and let the destructive automatic OCR run. A page whose only paint is
+`Do` on an /Image XObject still passes, so the BUG-003 scan fixture auto-runs.
+Inline-image pages now need one explicit Make page editable click.
+
+The walk is bounded and fails closed: content longer than
+MAX_CONTENT_SCAN_BYTES (64 MiB) or more than MAX_CONTENT_SCAN_TOKENS
+(1,000,000) tokens refuses automatic OCR, so a hostile stream cannot stall the
+UI thread. A refused page keeps its content and reports "This page has content
+that OCR would replace. Use Make page editable to continue."; Recognize text /
+Make page editable remain the only destructive path.
+
+Tests: crates/pdfxi-app/src/shell/edit_tool.rs
+the_content_gate_refuses_ascii85_inline_image_hiding_a_vector_fill,
+the_content_gate_refuses_ahx_inline_image_hiding_a_shading,
+the_content_gate_refuses_an_inline_image_without_id,
+the_content_gate_refuses_a_well_formed_inline_image,
+the_content_gate_fails_closed_when_the_token_budget_is_exceeded,
+the_content_gate_ignores_operators_inside_comments_and_strings,
+the_content_gate_accepts_only_image_painting.
+
+Red/green: the five refusal/budget tests were run against a temporary pre-fix
+build and failed 0 passed / 5 failed; the fixed build passes 50/50 edit_tool
+tests (full app suite 755 passed, 5 ignored, 0 failed; clippy -D warnings clean).
+
+Docs follow-up: docs/book/src/tools/edit-pdf.md is outside the T-0433 owns list;
+the exact paragraph is in docs/evidence/ui/T-0433.md under "Documentation that
+could not be applied from this claim". docs/bugs/TRACKER.md is integrator-owned:
+BUG-025's acceptance clause "a well-formed inline image alone still reports
+none" is superseded by the conservative rule (any BI refuses) and should be
+reworded when the task is marked fixed.
+"""

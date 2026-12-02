@@ -718,7 +718,7 @@ impl crate::ui::PdfxiApp {
             AppCommand::AddPage => self.handle_add_page_command(),
             AppCommand::PageMenu => self.handle_page_menu_command(),
             AppCommand::OpenHelp => self.help_open = true,
-            AppCommand::CloseHelp => self.help_open = false,
+            AppCommand::CloseHelp => self.close_help(),
             AppCommand::ToggleNotifications => self.toggle_notifications(),
             AppCommand::SetDisplayName(name) => self.set_display_name(name),
             AppCommand::ToggleStar(path) => {

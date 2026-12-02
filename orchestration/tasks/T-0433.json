@@ -1,0 +1,18 @@
+{
+    "id":  "T-0433",
+    "lane":  "app",
+    "title":  "Close the inline-image auto-OCR gate hole and bound the scan",
+    "priority":  "P1",
+    "status":  "verified",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "crates/pdfxi-app/src/shell/edit_tool.rs",
+                 "docs/evidence/ui/T-0433.md",
+                 "orchestration/feature-updates/T-0433.toml"
+             ],
+    "acceptance":  "The Opus finding is fixed with a regression test that fails without the change, documented, evidenced, and lane-green (fmt, tests, clippy).",
+    "notes":  "BUG-025 (Opus major): unterminated BI/ID/EI must fail closed; parse inline data length or treat unparseable as HasReplaceableContent; token budget; negative tests.",
+    "evidence":  "docs/evidence/ui/T-0433.md"
+}

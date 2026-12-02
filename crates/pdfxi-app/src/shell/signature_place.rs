@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use pdfxi_edit::{ImageFormat, Point, Rect};
 
 use super::capabilities::Capability;
+use super::document_view::canvas_owns_pointer;
 use crate::design::Palette;
 use crate::ui::{AppCommand, HelpTopic, PdfxiApp};
 use crate::{CanvasLayout, CanvasRect, TabId};
@@ -143,6 +144,11 @@ impl PdfxiApp {
     }
 
     /// Open the Place signature card for the active writable document.
+    ///
+    /// The pre-selected Type mode is armed immediately, so the on-page ghost
+    /// previews the default placement before any extra click and a page click
+    /// places straight away. The card's own buttons remain the alternative and
+    /// still work while the page is armed.
     pub(crate) fn open_place_signature_dialog(&mut self) {
         if !self.capabilities.contains(Capability::Signing) {
             self.status = "Signature placement is not enabled in this build".to_owned();
@@ -162,7 +168,10 @@ impl PdfxiApp {
         self.signature_place.error = None;
         self.signature_place.draw_points.clear();
         self.signature_place.image_path = None;
-        self.signature_place.armed = false;
+        // Arm the pre-selected Type mode at once: the preview is available on
+        // the first frame, and a click still places. Choosing another mode
+        // re-arms it through `mode_chosen` below.
+        self.signature_place.armed = true;
         self.signature_place.window_rect = None;
         self.signature_place.press_held = false;
         // One placement ghost at a time: opening this card disarms the comment
@@ -171,7 +180,7 @@ impl PdfxiApp {
         if self.signature_place.typed.trim().is_empty() {
             self.signature_place.typed = self.settings.display_name.clone();
         }
-        self.status = "Place signature: choose Type, Draw or Image".to_owned();
+        self.status = "Place signature: click the page, or choose Draw or Image".to_owned();
     }
 
     /// Close the card without changing the document.
@@ -242,24 +251,6 @@ impl PdfxiApp {
         Ok((id, page, rect, document))
     }
 
-    /// The media box of one page, in PDF points, for the ghost preview.
-    fn page_media_rect(&self, page: usize) -> Option<Rect> {
-        let id = self.state.active_tab_id()?;
-        let media_box = self
-            .sessions
-            .get(&id)?
-            .document()
-            .page(page)
-            .ok()?
-            .media_box;
-        Some(Rect::saturating(
-            media_box.left as f32,
-            media_box.bottom as f32,
-            media_box.right as f32,
-            media_box.top as f32,
-        ))
-    }
-
     /// Map a page-local point (top-left origin) into screen coordinates.
     ///
     /// Uses the same rotation-aware transform as [`Self::page_local_screen_rect`]
@@ -283,7 +274,9 @@ impl PdfxiApp {
     /// The page and PDF rectangle a pointer at `pos` would place a signature at.
     ///
     /// Maps the screen position through the same page mapping the raster and
-    /// comment overlays use, then clamps with [`signature_preview_rect`].
+    /// comment overlays use, then clamps with [`signature_preview_rect`]. The
+    /// pointer is converted through [`PdfxiApp::page_local_to_pdf`], so an
+    /// offset MediaBox and page rotation land the rectangle under the pointer.
     /// Returns `None` when the pointer is not over a laid-out page.
     fn signature_target_at(
         &self,
@@ -293,15 +286,12 @@ impl PdfxiApp {
         pos: egui::Pos2,
     ) -> Option<(usize, Rect)> {
         let point = crate::ui::screen_to_canvas(pos, origin, self.scroll_x - pad_x, self.scroll_y);
-        let (page, x, y_down) = layout.page_point(point)?;
-        let height = self
-            .page_sizes
-            .get(page)
-            .map_or(792.0, |size| size.height_pt);
+        let (page, x_down, y_down) = layout.page_point(point)?;
         let media = self.page_media_rect(page)?;
+        let pointer = self.page_local_to_pdf(page, x_down, y_down)?;
         Some((
             page,
-            signature_preview_rect(media, Point::new(x, height - y_down), SIGNATURE_SIZE_PT),
+            signature_preview_rect(media, pointer, SIGNATURE_SIZE_PT),
         ))
     }
 
@@ -384,6 +374,12 @@ impl PdfxiApp {
         }) else {
             return;
         };
+        // BUG-018: the ghost and its crosshair are canvas cues, so a position
+        // an overlay window owns (Help, a card) gets neither even when a page
+        // lies behind the window.
+        if !canvas_owns_pointer(ui.ctx().layer_id_at(pos), ui.layer_id()) {
+            return;
+        }
         let inside_window = self
             .signature_place
             .window_rect
@@ -395,11 +391,9 @@ impl PdfxiApp {
             return;
         };
         ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
-        let height = self
-            .page_sizes
-            .get(page)
-            .map_or(792.0, |size| size.height_pt);
-        let local = CanvasRect::new(rect.x0(), height - rect.y1(), rect.width(), rect.height());
+        let Some(local) = self.page_pdf_rect_to_local(page, rect) else {
+            return;
+        };
         let Some(ghost) = self.page_local_screen_rect(layout, origin, pad_x, page, local) else {
             return;
         };
@@ -431,7 +425,7 @@ impl PdfxiApp {
             PlaceMode::Drawn => {
                 // Map every pad point through the page transform so the ghost
                 // stroke matches the committed ink on a rotated page too.
-                let local_top = height - rect.y1();
+                let local_top = local.y;
                 let points: Vec<egui::Pos2> = self
                     .signature_place
                     .draw_points
@@ -681,6 +675,12 @@ impl PdfxiApp {
                         .clicked();
                 });
                 ui.separator();
+                ui.label(
+                    egui::RichText::new(
+                        "Image signatures are placed as page content and cannot be dragged.",
+                    )
+                    .small(),
+                );
                 match self.signature_place.mode {
                     PlaceMode::Typed => {
                         ui.label("Signature name");
@@ -892,6 +892,78 @@ mod tests {
         assert!(!signature_placement_owns_press(false, false));
     }
 
+    /// Opening the card arms the pre-selected Type mode, so the ghost is live
+    /// before another click and a first page click already places.
+    #[test]
+    fn opening_the_card_arms_type_and_a_first_page_click_places() {
+        let (mut app, id) = app_with_card();
+        assert_eq!(app.signature_place.mode, PlaceMode::Typed);
+        assert!(
+            app.signature_placement_armed(),
+            "the pre-selected Type mode is armed on open"
+        );
+        app.signature_place.typed = "Ada Lovelace".to_owned();
+        let layout = crate::CanvasLayout::standard(
+            crate::ViewMode::SinglePage,
+            crate::Zoom::Custom(1.0),
+            crate::CanvasSize::new(800.0, 900.0),
+            &[crate::PageSize::new(612.0, 792.0)],
+        );
+        let page = layout.pages()[0].rect;
+        let pos = egui::pos2(page.x + page.width / 2.0, page.y + page.height / 2.0);
+        app.signature_place.window_rect = Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(10.0, 10.0),
+        ));
+        assert!(
+            app.signature_place_press(&layout, egui::Pos2::ZERO, 0.0, Some(pos)),
+            "no extra mode click is needed before the first placement"
+        );
+        let views = list_annotations(app.sessions.get(&id).expect("session").document(), 0)
+            .expect("annotations read");
+        assert_eq!(
+            first_of_kind(&views, AnnotationKind::Stamp).contents,
+            "Ada Lovelace"
+        );
+    }
+
+    /// The open card shows the image limitation in its own text.
+    #[test]
+    fn the_open_card_states_the_image_placement_limit() {
+        let (app, _id) = app_with_card();
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(900.0, 700.0))
+            .build_state(|ctx, app| app.place_signature_dialog_ui(ctx), app);
+        harness.run();
+        harness.get_by_label_contains(
+            "Image signatures are placed as page content and cannot be dragged.",
+        );
+        assert!(harness.state().signature_place.armed);
+    }
+
+    /// A press suppresses form widgets; an open card on its own does not.
+    #[test]
+    fn form_widgets_are_suppressed_by_a_press_not_by_the_card_lifetime() {
+        let (mut app, _id) = app_with_card();
+        assert!(
+            app.canvas_form_widgets_active(),
+            "an armed open card must leave the page's fields usable"
+        );
+        app.signature_place.press_held = true;
+        assert!(
+            !app.canvas_form_widgets_active(),
+            "a held press hides fields"
+        );
+        app.signature_place.press_held = false;
+        app.comments.press_held = true;
+        assert!(
+            !app.canvas_form_widgets_active(),
+            "a comment press hides fields"
+        );
+        app.comments.press_held = false;
+        assert!(app.canvas_form_widgets_active());
+    }
+
     #[test]
     fn the_card_window_owns_pointer_gestures_over_it() {
         let (mut app, _id) = app_with_card();
@@ -942,7 +1014,12 @@ mod tests {
 
         app.signature_place.armed = true;
         app.open_place_signature_dialog();
-        assert!(!app.signature_place.armed, "reopening starts unarmed");
+        assert!(
+            app.signature_place.armed,
+            "opening arms the pre-selected Type mode so the preview is immediate"
+        );
+        assert_eq!(app.signature_place.mode, PlaceMode::Typed);
+        assert!(app.signature_placement_armed());
         assert!(app.signature_place.window_rect.is_none());
 
         app.signature_place.armed = true;
@@ -956,6 +1033,191 @@ mod tests {
         app.close_place_signature_dialog();
         assert!(!app.signature_place.armed, "closing disarms the page");
         assert!(app.signature_place.window_rect.is_none());
+    }
+
+    #[test]
+    fn a_canvas_click_places_the_typed_signature_under_the_rotated_offset_pointer() {
+        use crate::ui::shell::session::test_support;
+        let viewport = crate::CanvasSize::new(1200.0, 900.0);
+        let origin = egui::Pos2::ZERO;
+        let media = test_support::media_rect(test_support::OFFSET_MEDIA);
+        let default = default_placement_rect(media).expect("default rect");
+        for (zoom, rotation) in [
+            (1.0_f32, crate::Rotation::Deg0),
+            (1.75, crate::Rotation::Deg0),
+            (1.0, crate::Rotation::Deg90),
+            (1.75, crate::Rotation::Deg90),
+        ] {
+            let (mut app, id) = test_support::app_with_media(
+                test_support::OFFSET_MEDIA,
+                crate::Zoom::custom(zoom),
+                rotation,
+            );
+            app.open_place_signature_dialog();
+            app.signature_place.typed = "Ada Lovelace".to_owned();
+            app.signature_place.armed = true;
+            app.signature_place.window_rect = None;
+
+            let layout = crate::ui::layout_for_state(app.state(), viewport, &app.page_sizes)
+                .expect("the page lays out");
+            let pad_x = crate::ui::canvas_pad_x(&layout, viewport);
+            let geometry = layout.page(0).expect("page 0");
+            let local = (300.0_f32, 400.0_f32);
+            let (dx, dy) = crate::canvas::rotate_point(
+                local.0,
+                local.1,
+                geometry.width_pt,
+                geometry.height_pt,
+                geometry.rotation,
+            );
+            let screen = egui::pos2(
+                origin.x + geometry.rect.x + dx * geometry.scale - app.scroll_x + pad_x,
+                origin.y + geometry.rect.y + dy * geometry.scale - app.scroll_y,
+            );
+
+            let (page, ghost) = app
+                .signature_target_at(&layout, origin, pad_x, screen)
+                .expect("the pointer is over the page");
+            let expected =
+                signature_preview_rect(media, Point::new(320.0, 422.0), SIGNATURE_SIZE_PT);
+            assert!(
+                near(ghost.x0(), expected.x0())
+                    && near(ghost.y0(), expected.y0())
+                    && near(ghost.x1(), expected.x1())
+                    && near(ghost.y1(), expected.y1()),
+                "ghost {ghost:?} != expected {expected:?} at {zoom} {rotation:?}"
+            );
+            assert_ne!(
+                (ghost.x0(), ghost.y0()),
+                (default.x0(), default.y0()),
+                "the click path must not fall back to the fixed corner"
+            );
+
+            assert!(
+                app.signature_place_press(&layout, origin, pad_x, Some(screen)),
+                "the canvas press places the signature"
+            );
+            let views = list_annotations(app.sessions.get(&id).expect("session").document(), 0)
+                .expect("annotations read");
+            let stamp = first_of_kind(&views, AnnotationKind::Stamp);
+            assert!(
+                near(stamp.rect.x0(), ghost.x0())
+                    && near(stamp.rect.y0(), ghost.y0())
+                    && near(stamp.rect.x1(), ghost.x1())
+                    && near(stamp.rect.y1(), ghost.y1()),
+                "committed {:?} != ghost {:?} at {zoom} {rotation:?}",
+                stamp.rect,
+                ghost
+            );
+
+            // The overlay maps the committed rect back under the pointer, so a
+            // /Rotate 90 page lands where the user clicked.
+            let local_rect = app
+                .page_pdf_rect_to_local(page, stamp.rect)
+                .expect("the stamp maps back");
+            let mapped = layout
+                .page_rect_to_canvas(page, local_rect)
+                .expect("the stamp maps to the canvas");
+            let pointer =
+                crate::ui::screen_to_canvas(screen, origin, app.scroll_x - pad_x, app.scroll_y);
+            assert!(
+                (mapped.x + mapped.width * 0.5 - pointer.x).abs() < 1.0
+                    && (mapped.y + mapped.height * 0.5 - pointer.y).abs() < 1.0,
+                "the placed rect must land under the pointer at {zoom} {rotation:?}: \
+                 mapped centre {:?} vs pointer {:?}",
+                (
+                    mapped.x + mapped.width * 0.5,
+                    mapped.y + mapped.height * 0.5
+                ),
+                (pointer.x, pointer.y)
+            );
+        }
+    }
+
+    #[test]
+    fn a_drawn_click_ghost_matches_the_committed_ink_rect() {
+        use crate::ui::shell::session::test_support;
+        let viewport = crate::CanvasSize::new(1200.0, 900.0);
+        let origin = egui::Pos2::ZERO;
+        for rotation in [crate::Rotation::Deg0, crate::Rotation::Deg90] {
+            let (mut app, id) = test_support::app_with_media(
+                test_support::OFFSET_MEDIA,
+                crate::Zoom::custom(1.0),
+                rotation,
+            );
+            app.open_place_signature_dialog();
+            app.signature_place.mode = PlaceMode::Drawn;
+            app.signature_place.draw_points = vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+            app.signature_place.armed = true;
+            app.signature_place.window_rect = None;
+
+            let layout = crate::ui::layout_for_state(app.state(), viewport, &app.page_sizes)
+                .expect("the page lays out");
+            let pad_x = crate::ui::canvas_pad_x(&layout, viewport);
+            let geometry = layout.page(0).expect("page 0");
+            let (dx, dy) = crate::canvas::rotate_point(
+                300.0,
+                400.0,
+                geometry.width_pt,
+                geometry.height_pt,
+                geometry.rotation,
+            );
+            let screen = egui::pos2(
+                origin.x + geometry.rect.x + dx * geometry.scale - app.scroll_x + pad_x,
+                origin.y + geometry.rect.y + dy * geometry.scale - app.scroll_y,
+            );
+            let (_, ghost) = app
+                .signature_target_at(&layout, origin, pad_x, screen)
+                .expect("the pointer is over the page");
+            assert!(app.signature_place_press(&layout, origin, pad_x, Some(screen)));
+
+            let views = list_annotations(app.sessions.get(&id).expect("session").document(), 0)
+                .expect("annotations read");
+            let ink = first_of_kind(&views, AnnotationKind::Pencil);
+            assert!(
+                (ink.rect.x0() - ghost.x0()).abs() < 2.0
+                    && (ink.rect.y0() - ghost.y0()).abs() < 2.0
+                    && (ink.rect.x1() - ghost.x1()).abs() < 2.0
+                    && (ink.rect.y1() - ghost.y1()).abs() < 2.0,
+                "drawn ink {:?} != ghost {ghost:?} at {rotation:?}",
+                ink.rect
+            );
+        }
+    }
+
+    #[test]
+    fn signature_preview_clamps_at_the_offset_media_edges() {
+        use crate::ui::shell::session::test_support;
+        let viewport = crate::CanvasSize::new(1200.0, 900.0);
+        let origin = egui::Pos2::ZERO;
+        let media = test_support::media_rect(test_support::OFFSET_MEDIA);
+        let (app, _id) = test_support::app_with_media(
+            test_support::OFFSET_MEDIA,
+            crate::Zoom::custom(1.0),
+            crate::Rotation::Deg0,
+        );
+        let layout = crate::ui::layout_for_state(app.state(), viewport, &app.page_sizes)
+            .expect("the page lays out");
+        let pad_x = crate::ui::canvas_pad_x(&layout, viewport);
+        let geometry = layout.page(0).expect("page 0");
+        let screen_at = |x: f32, y: f32| {
+            egui::pos2(
+                origin.x + geometry.rect.x + x * geometry.scale - app.scroll_x + pad_x,
+                origin.y + geometry.rect.y + y * geometry.scale - app.scroll_y,
+            )
+        };
+
+        let (_, bottom_left) = app
+            .signature_target_at(&layout, origin, pad_x, screen_at(0.0, 790.0))
+            .expect("bottom-left press");
+        assert!(near(bottom_left.x0(), media.x0()));
+        assert!(near(bottom_left.y0(), media.y0()));
+
+        let (_, top_right) = app
+            .signature_target_at(&layout, origin, pad_x, screen_at(610.0, 2.0))
+            .expect("top-right press");
+        assert!(near(top_right.x1(), media.x1()));
+        assert!(near(top_right.y1(), media.y1()));
     }
 
     #[test]

@@ -38,6 +38,7 @@
 //!
 //! [`DocumentSession`]: https://docs.rs/pdfxi-document
 
+use std::collections::BTreeSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use pdfxi_core::{
@@ -258,6 +259,9 @@ pub struct AnnotationView {
     /// The indirect object holding the annotation dictionary.
     pub object: ObjectId,
     /// The `/NM` identifier, or an empty string when the file omits it.
+    ///
+    /// `/NM` is not a unique key: a producer may omit it or repeat it. Use
+    /// [`Self::object`] for selection, movement and deletion.
     pub id: String,
     /// The annotation subtype.
     pub subtype: AnnotationSubtype,
@@ -295,7 +299,50 @@ pub struct AnnotationView {
     pub vertices: Vec<Point>,
     /// The `/Name` of a `/Stamp` annotation, when present.
     pub stamp_name: Option<String>,
+    /// The indirect object referenced by `/IRT`, when this annotation is a
+    /// thread reply.
+    ///
+    /// Threads are grouped by object reference, not by `/NM`, so a missing or
+    /// duplicated identifier cannot merge unrelated replies.
+    pub parent_object: Option<ObjectId>,
+    /// The raw `/F` annotation flags.
+    pub flags: u32,
 }
+
+impl AnnotationView {
+    /// Whether the `/F` flags hide the annotation from drawing and hit tests.
+    ///
+    /// Hidden (bit 2) and NoView (bit 6) both suppress the annotation, so the
+    /// shell treats them as one visibility decision.
+    #[must_use]
+    pub const fn is_visible(&self) -> bool {
+        self.flags & (ANNOT_FLAG_HIDDEN | ANNOT_FLAG_NO_VIEW) == 0
+    }
+
+    /// Whether the `/F` flags forbid moving and deleting the annotation.
+    ///
+    /// ReadOnly (bit 7) and Locked (bit 8) are both honoured; the certificate
+    /// signature note sets Locked so an edit cannot append a revision after the
+    /// signature.
+    #[must_use]
+    pub const fn is_immutable(&self) -> bool {
+        self.flags & (ANNOT_FLAG_READ_ONLY | ANNOT_FLAG_LOCKED) != 0
+    }
+}
+
+/// `/F` bit 2: the annotation is hidden and is neither drawn nor hit-tested.
+const ANNOT_FLAG_HIDDEN: u32 = 1 << 1;
+/// `/F` bit 3: the annotation is printed.
+const ANNOT_FLAG_PRINT: u32 = 1 << 2;
+/// `/F` bit 6: the annotation is not displayed or printed.
+const ANNOT_FLAG_NO_VIEW: u32 = 1 << 5;
+/// `/F` bit 7: the annotation's contents may not be edited.
+const ANNOT_FLAG_READ_ONLY: u32 = 1 << 6;
+/// `/F` bit 8: the annotation is locked against movement and deletion.
+const ANNOT_FLAG_LOCKED: u32 = 1 << 7;
+
+/// Identifier prefix the signing flow uses for its typed appearance note.
+const SIGNATURE_NOTE_PREFIX: &str = "pdfxi-signature-";
 
 /// Typed errors returned by the annotation library.
 #[derive(Debug, Error)]
@@ -476,6 +523,22 @@ pub enum AnnotationEditError {
     /// An XFDF annotation used a subtype this module does not create.
     #[error("unsupported XFDF annotation subtype '{0}'")]
     UnsupportedSubtype(String),
+    /// The requested annotation object is not in the page `/Annots` array.
+    #[error("annotation object {object} was not found on page {page}")]
+    AnnotationObjectNotFound {
+        /// The object that was searched for.
+        object: ObjectId,
+        /// The zero-based page index.
+        page: usize,
+    },
+    /// The annotation's `/F` flags mark it locked or read-only.
+    #[error("annotation '{id}' on page {page} is locked or read-only")]
+    ImmutableAnnotation {
+        /// The annotation identifier, or its object when `/NM` is empty.
+        id: String,
+        /// The zero-based page index.
+        page: usize,
+    },
 }
 
 // ---------------------------------------------------------------------------
@@ -1561,15 +1624,58 @@ pub fn delete_annotation(
     id: &str,
 ) -> Result<(), AnnotationEditError> {
     let current = effective_document(document)?;
-    let (index, object, dictionary) = find_annotation(&current, page_index, id)?;
-    let mut page = read_page_state(&current, page_index)?;
-    if index < page.annots.items().len() {
-        page.annots.items_mut().remove(index);
+    let (_, object, _) = find_annotation(&current, page_index, id)?;
+    delete_annotation_object(document, page_index, object)
+}
+
+/// Remove the annotation object `object` and its whole thread from `page_index`.
+///
+/// The object is removed from `/Annots`; its dictionary, its `/AP /N`
+/// appearance stream and any `/Popup` dictionary are overwritten with `null`.
+/// Replies linked through `/IRT` are removed in the same call, so deleting a
+/// thread root never leaves an orphan reply that could still be selected.
+///
+/// This is the object-addressed form of [`delete_annotation`]; use it whenever
+/// the annotation came from the page itself, because `/NM` may be missing or
+/// duplicated.
+///
+/// # Errors
+///
+/// Returns [`AnnotationEditError::AnnotationObjectNotFound`] when `object` is
+/// not on the page, [`AnnotationEditError::ImmutableAnnotation`] when the root
+/// or a reply is locked or read-only, or a core error when the change cannot be
+/// staged.
+pub fn delete_annotation_object(
+    document: &mut Document,
+    page_index: usize,
+    object: ObjectId,
+) -> Result<(), AnnotationEditError> {
+    let current = effective_document(document)?;
+    let targets = thread_objects(&current, page_index, object)?;
+    let mut popups = Vec::new();
+    for target in &targets {
+        let (_, dictionary) = find_annotation_object(&current, page_index, *target)?;
+        if annotation_is_immutable(&dictionary) {
+            return Err(immutable_annotation_error(page_index, &dictionary, *target));
+        }
+        if let Some(popup) = dictionary.get("Popup").and_then(Object::as_reference) {
+            popups.push(popup);
+        }
     }
+    let mut page = read_page_state(&current, page_index)?;
+    page.annots
+        .items_mut()
+        .retain(|item| item.as_reference().is_none_or(|id| !targets.contains(&id)));
     stage_page_state(document, page)?;
-    document.set_object(object, Object::Null)?;
-    if let Some(appearance) = appearance_object(&dictionary) {
-        document.set_object(appearance, Object::Null)?;
+    for target in &targets {
+        let (_, dictionary) = find_annotation_object(&current, page_index, *target)?;
+        document.set_object(*target, Object::Null)?;
+        if let Some(appearance) = appearance_object(&dictionary) {
+            document.set_object(appearance, Object::Null)?;
+        }
+    }
+    for popup in popups {
+        document.set_object(popup, Object::Null)?;
     }
     Ok(())
 }
@@ -1604,6 +1710,52 @@ pub fn move_annotation(
     dx: f32,
     dy: f32,
 ) -> Result<AnnotationRef, AnnotationEditError> {
+    let current = effective_document(document)?;
+    let (_, object, _) = find_annotation(&current, page_index, id)?;
+    let mut moved = move_annotation_object(document, page_index, object, dx, dy)?;
+    moved.id = id.to_owned();
+    Ok(moved)
+}
+
+/// Move the annotation object `object` on `page_index` by `(dx, dy)` points.
+///
+/// This is the object-addressed form of [`move_annotation`] and does not rely
+/// on `/NM`, which a PDF may omit or repeat. When `object` is a thread root,
+/// every reply linked through `/IRT` is translated by the same delta in the
+/// same call, and each annotation's `/Popup` dictionary moves with it, so a
+/// thread never splits apart and one drag stays one revision. A reply linked to
+/// a root on another page is left alone; threads do not cross page boundaries.
+///
+/// Indirect geometry is resolved through the current document and written as its
+/// own object: a `/QuadPoints`, `/Vertices`, `/L` or `/CL` entry that is a
+/// reference to an array is translated in place and the annotation keeps the
+/// reference. An array shared by two annotations in one move is translated once,
+/// so it is not shifted twice. A reference that cannot be resolved, or that
+/// resolves to a value other than an array, fails with
+/// [`AnnotationEditError::MalformedAnnotation`] before any object is written.
+///
+/// PDF 2.0 `/Path` supports only the flat `x y` form here: a flat numeric array
+/// is translated, while the segmented path form is preserved unchanged.
+///
+/// The move does not clamp geometry to the page `/MediaBox`. The shell clamps
+/// dragged geometry itself; a programmatic move may place an annotation partly
+/// or wholly off the page, which PDF permits and viewers clip.
+///
+/// # Errors
+///
+/// Returns [`AnnotationEditError::AnnotationObjectNotFound`] when `object` is
+/// not on the page, [`AnnotationEditError::ImmutableAnnotation`] when the root
+/// or a reply is locked or read-only, [`AnnotationEditError::Geometry`] for a
+/// non-finite delta, [`AnnotationEditError::MalformedAnnotation`] when the
+/// annotation or one of its geometry arrays cannot be read, or a core error when
+/// the change cannot be staged.
+pub fn move_annotation_object(
+    document: &mut Document,
+    page_index: usize,
+    object: ObjectId,
+    dx: f32,
+    dy: f32,
+) -> Result<AnnotationRef, AnnotationEditError> {
     if !dx.is_finite() {
         return Err(AnnotationEditError::Geometry(
             GeometryError::NonFiniteCoordinate {
@@ -1621,17 +1773,66 @@ pub fn move_annotation(
         ));
     }
     let current = effective_document(document)?;
-    let (_, object, mut dictionary) = find_annotation(&current, page_index, id)?;
-    let subtype = dictionary
+    let (_, root) = find_annotation_object(&current, page_index, object)?;
+    let targets = thread_objects(&current, page_index, object)?;
+    // Every dictionary and every translated indirect geometry object is prepared
+    // before the first write, so a malformed annotation or reference leaves the
+    // document untouched.
+    let mut prepared: Vec<(ObjectId, Dictionary)> = Vec::with_capacity(targets.len() + 1);
+    let mut pending_geometry: Vec<(ObjectId, Object)> = Vec::new();
+    let mut translated: BTreeSet<ObjectId> = BTreeSet::new();
+    for target in &targets {
+        let (_, mut dictionary) = find_annotation_object(&current, page_index, *target)?;
+        if annotation_is_immutable(&dictionary) {
+            return Err(immutable_annotation_error(page_index, &dictionary, *target));
+        }
+        translate_annotation_geometry(
+            &current,
+            &mut dictionary,
+            *target,
+            f64::from(dx),
+            f64::from(dy),
+            &mut pending_geometry,
+            &mut translated,
+        )?;
+        dictionary.insert("M".to_owned(), pdf_text(&now_pdf_date()));
+        // A popup is a separate annotation dictionary. When it is not itself a
+        // thread target, it moves by the same delta so it stays anchored to its
+        // parent.
+        if let Some(popup_id) = dictionary.get("Popup").and_then(Object::as_reference)
+            && !targets.contains(&popup_id)
+            && let Some(popup_dictionary) = current
+                .object(popup_id)
+                .ok()
+                .and_then(|value| value.as_dictionary().cloned())
+        {
+            let mut popup_dictionary = popup_dictionary;
+            translate_annotation_geometry(
+                &current,
+                &mut popup_dictionary,
+                popup_id,
+                f64::from(dx),
+                f64::from(dy),
+                &mut pending_geometry,
+                &mut translated,
+            )?;
+            prepared.push((popup_id, popup_dictionary));
+        }
+        prepared.push((*target, dictionary));
+    }
+    for (id, geometry) in pending_geometry {
+        document.set_object(id, geometry)?;
+    }
+    for (id, dictionary) in prepared {
+        document.set_object(id, Object::Dictionary(dictionary))?;
+    }
+    let subtype = root
         .get("Subtype")
         .and_then(Object::as_name)
         .map(AnnotationSubtype::from_pdf_name)
         .unwrap_or_else(|| AnnotationSubtype::Other(String::new()));
-    translate_annotation_geometry(&mut dictionary, object, f64::from(dx), f64::from(dy))?;
-    dictionary.insert("M".to_owned(), pdf_text(&now_pdf_date()));
-    document.set_object(object, Object::Dictionary(dictionary))?;
     Ok(AnnotationRef {
-        id: id.to_owned(),
+        id: string_from_dictionary(&root, "NM").unwrap_or_default(),
         object,
         page_index,
         subtype,
@@ -1640,13 +1841,37 @@ pub fn move_annotation(
 
 /// Translate every absolute geometry array in an annotation dictionary.
 ///
+/// `/Rect` and `/InkList` are direct arrays written by this crate, so they are
+/// translated in place. `/QuadPoints`, `/Vertices`, `/L` and `/CL` may instead be
+/// indirect references: a reference is resolved through `view`, translated, and
+/// appended to `pending` for the caller to write with
+/// [`Document::set_object`], while the annotation keeps the reference.
+/// `translated` records the object numbers already shifted in this move so an
+/// array shared by several annotations is not translated twice.
+///
+/// An indirect entry that cannot be resolved, or that resolves to a value other
+/// than an array, returns [`AnnotationEditError::MalformedAnnotation`]. A
+/// resolved `/Null` counts as malformed too: a direct `/Null` means the key is
+/// absent, but an indirect geometry entry that dereferences to null is a broken
+/// producer, and skipping it would move `/Rect` away from its geometry.
+///
+/// PDF 2.0 `/Path` is translated only in its flat `x y` form; the segmented path
+/// form (`[[x y] [x y] ...]`) is preserved unchanged, which is a documented
+/// limitation of this move. A direct `/Path` that is neither an array nor null
+/// is malformed.
+///
 /// The appearance stream and `/RD` are intentionally untouched: both are
-/// relative to `/Rect`, which carries the new position.
+/// relative to `/Rect`, which carries the new position. This function never
+/// writes to the document, so [`move_annotation_object`] can prepare every
+/// object first and keep its fail-before-mutation property.
 fn translate_annotation_geometry(
+    view: &Document,
     dictionary: &mut Dictionary,
     object: ObjectId,
     dx: f64,
     dy: f64,
+    pending: &mut Vec<(ObjectId, Object)>,
+    translated: &mut BTreeSet<ObjectId>,
 ) -> Result<(), AnnotationEditError> {
     let rect = dictionary
         .get("Rect")
@@ -1656,9 +1881,9 @@ fn translate_annotation_geometry(
     if rect.len() != 4 {
         return Err(AnnotationEditError::MalformedAnnotation(object));
     }
-    let translated = translate_number_pairs(&rect, dx, dy)
+    let shifted = translate_number_pairs(&rect, dx, dy)
         .ok_or(AnnotationEditError::MalformedAnnotation(object))?;
-    dictionary.insert("Rect".to_owned(), Object::Array(translated));
+    dictionary.insert("Rect".to_owned(), Object::Array(shifted));
 
     if let Some(strokes) = dictionary
         .get("InkList")
@@ -1670,37 +1895,121 @@ fn translate_annotation_geometry(
             let Some(points) = stroke.as_array() else {
                 return Err(AnnotationEditError::MalformedAnnotation(object));
             };
-            let translated = translate_number_pairs(points, dx, dy)
+            let shifted = translate_number_pairs(points, dx, dy)
                 .ok_or(AnnotationEditError::MalformedAnnotation(object))?;
-            translated_strokes.push(Object::Array(translated));
+            translated_strokes.push(Object::Array(shifted));
         }
         dictionary.insert("InkList".to_owned(), Object::Array(translated_strokes));
     }
     for key in ["QuadPoints", "Vertices", "L", "CL"] {
-        translate_flat_geometry(dictionary, key, object, dx, dy)?;
+        translate_flat_geometry(view, dictionary, key, object, dx, dy, pending, translated)?;
     }
+    translate_path_geometry(view, dictionary, object, dx, dy, pending, translated)?;
     Ok(())
 }
 
 /// Translate one flat `x y` array when the annotation carries it.
+///
+/// A direct array is translated in place. A reference is resolved through
+/// `view`, translated, and staged in `pending`; `translated` dedupes a shared
+/// array. See [`translate_annotation_geometry`] for the failure rules.
+#[allow(clippy::too_many_arguments)]
 fn translate_flat_geometry(
+    view: &Document,
     dictionary: &mut Dictionary,
     key: &str,
     object: ObjectId,
     dx: f64,
     dy: f64,
+    pending: &mut Vec<(ObjectId, Object)>,
+    translated: &mut BTreeSet<ObjectId>,
 ) -> Result<(), AnnotationEditError> {
-    let Some(items) = dictionary
-        .get(key)
-        .and_then(Object::as_array)
-        .map(<[Object]>::to_vec)
-    else {
-        return Ok(());
-    };
-    let translated = translate_number_pairs(&items, dx, dy)
-        .ok_or(AnnotationEditError::MalformedAnnotation(object))?;
-    dictionary.insert(key.to_owned(), Object::Array(translated));
-    Ok(())
+    match dictionary.get(key).cloned() {
+        None | Some(Object::Null) => Ok(()),
+        Some(Object::Array(items)) => {
+            let shifted = translate_number_pairs(&items, dx, dy)
+                .ok_or(AnnotationEditError::MalformedAnnotation(object))?;
+            dictionary.insert(key.to_owned(), Object::Array(shifted));
+            Ok(())
+        }
+        Some(Object::Reference(reference)) => {
+            if translated.contains(&reference) {
+                return Ok(());
+            }
+            let items = resolve_geometry_array(view, reference, object)?;
+            let shifted = translate_number_pairs(&items, dx, dy)
+                .ok_or(AnnotationEditError::MalformedAnnotation(object))?;
+            translated.insert(reference);
+            pending.push((reference, Object::Array(shifted)));
+            Ok(())
+        }
+        Some(_) => Err(AnnotationEditError::MalformedAnnotation(object)),
+    }
+}
+
+/// Translate a PDF 2.0 `/Path` entry when it uses the flat `x y` form.
+///
+/// The segmented form is an array of segment arrays; this crate does not model
+/// its segment operators, so it is preserved unchanged rather than rewritten.
+/// An indirect reference is resolved and deduped like the other geometry keys,
+/// and an empty array is a flat path with nothing to translate.
+fn translate_path_geometry(
+    view: &Document,
+    dictionary: &mut Dictionary,
+    object: ObjectId,
+    dx: f64,
+    dy: f64,
+    pending: &mut Vec<(ObjectId, Object)>,
+    translated: &mut BTreeSet<ObjectId>,
+) -> Result<(), AnnotationEditError> {
+    match dictionary.get("Path").cloned() {
+        None | Some(Object::Null) => Ok(()),
+        Some(Object::Array(items)) => {
+            if !is_flat_path(&items) {
+                return Ok(());
+            }
+            let shifted = translate_number_pairs(&items, dx, dy)
+                .ok_or(AnnotationEditError::MalformedAnnotation(object))?;
+            dictionary.insert("Path".to_owned(), Object::Array(shifted));
+            Ok(())
+        }
+        Some(Object::Reference(reference)) => {
+            if translated.contains(&reference) {
+                return Ok(());
+            }
+            let items = resolve_geometry_array(view, reference, object)?;
+            translated.insert(reference);
+            if !is_flat_path(&items) {
+                return Ok(());
+            }
+            let shifted = translate_number_pairs(&items, dx, dy)
+                .ok_or(AnnotationEditError::MalformedAnnotation(object))?;
+            pending.push((reference, Object::Array(shifted)));
+            Ok(())
+        }
+        Some(_) => Err(AnnotationEditError::MalformedAnnotation(object)),
+    }
+}
+
+/// Whether a `/Path` array is the flat `x y` form rather than segment arrays.
+fn is_flat_path(items: &[Object]) -> bool {
+    items.iter().all(|item| item.as_f64().is_some())
+}
+
+/// Resolve an indirect geometry array, failing closed on a broken reference.
+///
+/// Any load error and any non-array value, including a resolved `/Null`, maps to
+/// [`AnnotationEditError::MalformedAnnotation`] for the annotation: the geometry
+/// cannot be translated, and skipping it would move `/Rect` away from it.
+fn resolve_geometry_array(
+    view: &Document,
+    reference: ObjectId,
+    object: ObjectId,
+) -> Result<Vec<Object>, AnnotationEditError> {
+    match view.object(reference) {
+        Ok(Object::Array(items)) => Ok(items),
+        _ => Err(AnnotationEditError::MalformedAnnotation(object)),
+    }
 }
 
 /// Add `(dx, dy)` to alternating x/y numbers, rejecting malformed input.
@@ -2990,7 +3299,14 @@ fn build_note_annotation(spec: &NoteSpec<'_>, appearance_id: ObjectId) -> Dictio
     dictionary.insert("M".to_owned(), pdf_text(spec.date));
     dictionary.insert("C".to_owned(), color_array(NOTE_COLOR));
     dictionary.insert("CA".to_owned(), Object::Real(1.0));
-    dictionary.insert("F".to_owned(), Object::Integer(4));
+    // A typed certificate-signing appearance is locked at creation. Moving or
+    // deleting it would append a revision after the signature and invalidate
+    // the whole-file badge, so the annotation itself refuses both edits.
+    let mut flags = ANNOT_FLAG_PRINT;
+    if spec.id.starts_with(SIGNATURE_NOTE_PREFIX) {
+        flags |= ANNOT_FLAG_LOCKED;
+    }
+    dictionary.insert("F".to_owned(), Object::Integer(i64::from(flags)));
     dictionary.insert("AP".to_owned(), appearance_dictionary(appearance_id));
     if let Some(parent) = spec.parent {
         dictionary.insert("IRT".to_owned(), Object::Reference(parent));
@@ -3470,17 +3786,20 @@ fn view_from_dictionary(
         .and_then(Object::as_name)
         .map(AnnotationSubtype::from_pdf_name)
         .unwrap_or_else(|| AnnotationSubtype::Other(String::new()));
-    let parent_id = dictionary
-        .get("IRT")
-        .and_then(Object::as_reference)
-        .map(|parent| {
-            document
-                .object(parent)
-                .ok()
-                .and_then(|value| value.as_dictionary().cloned())
-                .and_then(|dictionary| string_from_dictionary(&dictionary, "NM"))
-                .unwrap_or_else(|| format!("{} {} R", parent.number, parent.generation))
-        });
+    let parent_object = dictionary.get("IRT").and_then(Object::as_reference);
+    let parent_id = parent_object.map(|parent| {
+        document
+            .object(parent)
+            .ok()
+            .and_then(|value| value.as_dictionary().cloned())
+            .and_then(|dictionary| string_from_dictionary(&dictionary, "NM"))
+            .unwrap_or_else(|| format!("{} {} R", parent.number, parent.generation))
+    });
+    let flags = dictionary
+        .get("F")
+        .and_then(Object::as_i64)
+        .and_then(|value| u32::try_from(value).ok())
+        .unwrap_or(0);
     AnnotationView {
         object,
         id: string_from_dictionary(dictionary, "NM").unwrap_or_default(),
@@ -3505,6 +3824,8 @@ fn view_from_dictionary(
             .get("Name")
             .and_then(Object::as_name)
             .map(str::to_owned),
+        parent_object,
+        flags,
     }
 }
 
@@ -3641,6 +3962,84 @@ fn find_annotation(
         id: id.to_owned(),
         page: page_index,
     })
+}
+
+/// Find the annotation dictionary addressed by its indirect object.
+fn find_annotation_object(
+    document: &Document,
+    page_index: usize,
+    object: ObjectId,
+) -> Result<(usize, Dictionary), AnnotationEditError> {
+    let page = read_page_state(document, page_index)?;
+    for (index, item) in page.annots.items().iter().enumerate() {
+        if item.as_reference() != Some(object) {
+            continue;
+        }
+        return match document.object(object)? {
+            Object::Dictionary(dictionary) => Ok((index, dictionary.clone())),
+            _ => Err(AnnotationEditError::MalformedAnnotation(object)),
+        };
+    }
+    Err(AnnotationEditError::AnnotationObjectNotFound {
+        object,
+        page: page_index,
+    })
+}
+
+/// Whether `/F` marks the annotation as locked or read-only.
+fn annotation_is_immutable(dictionary: &Dictionary) -> bool {
+    let flags = dictionary
+        .get("F")
+        .and_then(Object::as_i64)
+        .and_then(|value| u32::try_from(value).ok())
+        .unwrap_or(0);
+    flags & (ANNOT_FLAG_READ_ONLY | ANNOT_FLAG_LOCKED) != 0
+}
+
+/// Build the typed error for an annotation that refuses an edit.
+fn immutable_annotation_error(
+    page: usize,
+    dictionary: &Dictionary,
+    object: ObjectId,
+) -> AnnotationEditError {
+    AnnotationEditError::ImmutableAnnotation {
+        id: string_from_dictionary(dictionary, "NM")
+            .filter(|id| !id.is_empty())
+            .unwrap_or_else(|| object.to_string()),
+        page,
+    }
+}
+
+/// Every annotation object in the thread rooted at `object`, root first.
+///
+/// A reply is linked by `/IRT` to an indirect object, so the walk is
+/// independent of `/NM`. The list is bounded by the page's annotation count.
+fn thread_objects(
+    document: &Document,
+    page_index: usize,
+    object: ObjectId,
+) -> Result<Vec<ObjectId>, AnnotationEditError> {
+    let page = read_page_state(document, page_index)?;
+    let mut objects = vec![object];
+    let mut frontier = vec![object];
+    while let Some(parent) = frontier.pop() {
+        for item in page.annots.items() {
+            let Some(candidate) = item.as_reference() else {
+                continue;
+            };
+            if objects.contains(&candidate) {
+                continue;
+            }
+            let Ok(Object::Dictionary(dictionary)) = document.object(candidate) else {
+                continue;
+            };
+            if dictionary.get("IRT").and_then(Object::as_reference) == Some(parent) {
+                objects.push(candidate);
+                frontier.push(candidate);
+            }
+        }
+    }
+    Ok(objects)
 }
 
 fn annotation_id_exists(

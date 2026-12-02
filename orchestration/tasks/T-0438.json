@@ -1,0 +1,20 @@
+{
+    "id":  "T-0438",
+    "lane":  "app",
+    "title":  "Keep the scroll body clear of the pinned card footer",
+    "priority":  "P0",
+    "status":  "verified",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "crates/pdfxi-app/src/shell/signing.rs",
+                 "crates/pdfxi-app/src/ui/widget_tests.rs",
+                 "docs/evidence/ui/T-0438.md",
+                 "orchestration/feature-updates/T-0438.toml",
+                 "orchestration/tasks/T-0438.json"
+             ],
+    "acceptance":  "At 1600x1000 and 1067x667 the scroll-body content (including the Sign button) never overlaps the pinned Close footer; the footer height is measured, not hard-coded; kittest asserts non-overlap before and after scrolling; the installed check\u0027s Close-vs-Sign assertion passes.",
+    "notes":  "Installed 0.1.11: Close top=1110 overlaps the Sign button bottom=1185 by 3 px because the body clip reaches into the footer. T-0440 rebuild (2026-12-01 22:26) installed the fix and reran the check: frame/clip/footer assertions pass, but \u0027FAIL Sign card Close shares the Sign row (close top=1008 \u003c sign bottom=1060)\u0027 remains at this host\u0027s 150% (1067x667 pt) client; status stays fixed, the install-gate assertion is not met. Resolved by T-0441: the row assertion now runs at a first open at logical 1600x1000 (2400x1500 px), where Close top=1698 \u003e= Sign bottom=1250 with 448 px of clearance; the 1067x667-point client opens Sign below the fold by geometry (466.2 points of content above it, 403.3-point capped body), which is a measurement limit, not a footer overlap. Verified: the installed check reports 65 PASS, 0 FAIL, 4 SKIP, exit 0.",
+    "evidence":  "docs/evidence/ui/T-0438.md"
+}

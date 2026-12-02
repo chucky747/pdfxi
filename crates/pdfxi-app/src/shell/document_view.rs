@@ -45,6 +45,31 @@ fn paint_rotated_image(
     painter.add(mesh);
 }
 
+/// Whether the canvas layer owns the pointer at a position that an `egui` area
+/// could be covering.
+///
+/// BUG-018: the canvas paints on the central panel's layer, while the Sign
+/// card, the Place signature card, the Help window and every other card are
+/// `egui` areas painted above it. [`egui::Context::layer_id_at`] reports the
+/// topmost *interactable* area under a position, so a position covered by one
+/// of them does not belong to the canvas: pressing, dragging, deleting,
+/// placing and the placement cues all have to skip it. `layer_at == None`
+/// means no area covers the position (or the pointer is outside the window),
+/// and the canvas keeps the gesture exactly as before.
+#[must_use]
+pub(crate) fn canvas_owns_pointer(layer_at: Option<egui::LayerId>, canvas: egui::LayerId) -> bool {
+    layer_at.is_none_or(|layer| layer == canvas)
+}
+
+/// [`canvas_owns_pointer`] resolved through `ui` for `pointer`.
+///
+/// `None` (no pointer in this frame) counts as owned: only an overlay drawn
+/// over the pointer takes the gesture away, never the absence of a pointer.
+#[must_use]
+pub(crate) fn canvas_owns_pointer_at(ui: &egui::Ui, pointer: Option<egui::Pos2>) -> bool {
+    pointer.is_none_or(|pos| canvas_owns_pointer(ui.ctx().layer_id_at(pos), ui.layer_id()))
+}
+
 impl PdfxiApp {
     /// Rasterize the pages visible in `layout` into the cache (PDFium build only).
     ///
@@ -153,6 +178,17 @@ impl PdfxiApp {
             }
         }
         self.textures.get(&page).map(|live| live.handle.clone())
+    }
+
+    /// Whether the canvas may draw interactive form widgets this frame.
+    ///
+    /// Widgets are suppressed only while a placement or comment press is held,
+    /// so one press cannot both place/select and toggle a field. An open Place
+    /// signature card on its own changes nothing: the user keeps typing in the
+    /// card, and the page's fields stay usable between gestures.
+    #[must_use]
+    pub(crate) fn canvas_form_widgets_active(&self) -> bool {
+        !self.signature_place.press_held && !self.comments.press_held
     }
 
     /// Render the document canvas, or the empty Home state with no document.
@@ -340,6 +376,14 @@ impl PdfxiApp {
                 // scrolling alone.
                 let _ = self.sync_active_page_from_canvas(&layout);
 
+                // BUG-018: the canvas acts on the pointer only when its own
+                // layer owns that position. The Sign card, the Place signature
+                // card, the Help window and the other cards are `egui` areas
+                // drawn over the page, so a press, drag or hover inside one
+                // must not place, select, drag, delete or paint a placement cue
+                // behind it.
+                let pointer_owned = canvas_owns_pointer_at(ui, hover);
+
                 // Signature placement: while the Place signature card is armed,
                 // a canvas press places the signature at the pointer and owns
                 // the press, so no text selection or comment lands under it.
@@ -350,14 +394,49 @@ impl PdfxiApp {
                     self.signature_place.press_held = true;
                 }
                 let signature_press_owned = pressed
+                    && pointer_owned
                     && self.signature_placement_armed()
                     && self.signature_place_press(&layout, origin, pad_x, hover);
+
+                // Resolve the pointer once and decide whether a comment owns the
+                // press before text selection or a form widget can see it. A
+                // comment label drawn over a form field must not also toggle or
+                // type the widget, and a press on a note must not start a text
+                // selection underneath it.
+                let pointer_pdf = hover.and_then(|pos| {
+                    let point = screen_to_canvas(pos, origin, self.scroll_x - pad_x, self.scroll_y);
+                    let (page, x_down, y_down) = layout.page_point(point)?;
+                    self.page_local_to_pdf(page, x_down, y_down)
+                        .map(|pdf| (page, pdf.x, pdf.y))
+                });
+                let comment_press_target = if pressed
+                    && pointer_owned
+                    && !self.edit.active
+                    && !signature_press_owned
+                    && !card_owns_pointer
+                    && !self.note_tool_active()
+                    && !self.note_draft_open()
+                    && !self.comments.popup_open
+                {
+                    pointer_pdf.and_then(|(page, x, y)| {
+                        self.comment_hit_test_object(page, x, y)
+                            .map(|object| (page, object, x, y))
+                    })
+                } else {
+                    None
+                };
+                let comment_press_owned = comment_press_target.is_some();
+                if pressed {
+                    self.comments.press_held = comment_press_owned;
+                }
 
                 // Text drag: anchor on press, advance the head while dragging.
                 // Real page text is not wired yet, so the slice is empty.
 
                 if text_tool
+                    && pointer_owned
                     && !signature_press_owned
+                    && !comment_press_owned
                     && !card_owns_pointer
                     && let Some(pos) = hover
                 {
@@ -377,8 +456,10 @@ impl PdfxiApp {
                 }
 
                 // Edit PDF tool: hit-test, move, resize and place text. The
-                // tool owns the pointer only while it is active.
-                if self.edit.active && !signature_press_owned && !card_owns_pointer {
+                // tool owns the pointer only while it is active and the canvas
+                // owns the pointer position.
+                if self.edit.active && pointer_owned && !signature_press_owned && !card_owns_pointer
+                {
                     self.edit_tool_pointer(
                         &layout,
                         origin,
@@ -397,6 +478,7 @@ impl PdfxiApp {
 
                 // Comment tool: one click places a note and opens its draft.
                 if !self.edit.active
+                    && pointer_owned
                     && !signature_press_owned
                     && !card_owns_pointer
                     && self.note_tool_active()
@@ -406,12 +488,7 @@ impl PdfxiApp {
                 {
                     let point = screen_to_canvas(pos, origin, self.scroll_x - pad_x, self.scroll_y);
                     if let Some((page, x, y_down)) = layout.page_point(point) {
-                        let height = self
-                            .page_sizes
-                            .get(page)
-                            .map_or(792.0, |size| size.height_pt);
-                        let note = super::comments::note_point(height, x, y_down);
-                        self.begin_note_draft_at(page, note.x, note.y);
+                        self.begin_note_draft_at_pointer(page, x, y_down);
                     }
                 }
 
@@ -419,48 +496,41 @@ impl PdfxiApp {
                 // annotation selects the topmost one and anchors a drag; the
                 // release commits the net move as one undoable session edit. The
                 // armed note tool and an open thread popup own the pointer
-                // instead.
+                // instead. The canvas layer has to own the position for a press
+                // or drag step to count (BUG-018); a release still lands so a
+                // drag that began on the page finishes when it ends over an
+                // overlay.
                 if !self.edit.active
+                    && (pointer_owned || released)
                     && !signature_press_owned
                     && !card_owns_pointer
                     && !self.note_tool_active()
                     && !self.note_draft_open()
                     && !self.comments.popup_open
                 {
-                    let pointer = hover.and_then(|pos| {
-                        let point =
-                            screen_to_canvas(pos, origin, self.scroll_x - pad_x, self.scroll_y);
-                        layout.page_point(point).map(|(page, x, y_down)| {
-                            let height = self
-                                .page_sizes
-                                .get(page)
-                                .map_or(792.0, |size| size.height_pt);
-                            (page, x, height - y_down)
-                        })
-                    });
-                    if pressed && let Some((page, x, y)) = pointer {
-                        match self.comment_hit_test(page, x, y) {
-                            Some(id) => {
-                                self.begin_comment_drag(page, &id, x, y);
-                            }
-                            None => self.clear_comment_selection(),
+                    if pressed {
+                        if let Some((page, object, x, y)) = comment_press_target {
+                            self.begin_comment_drag_object_at_screen(page, object, x, y, hover);
+                        } else {
+                            self.clear_comment_selection();
                         }
-                    } else if dragging && let Some((_, x, y)) = pointer {
-                        self.update_comment_drag(x, y);
+                    } else if dragging && let Some((_, x, y)) = pointer_pdf {
+                        self.update_comment_drag_at_screen(x, y, hover);
                     }
                     if released && self.comment_drag_active() {
-                        let (x, y) = pointer.map_or_else(
+                        let (x, y) = pointer_pdf.map_or_else(
                             || self.comment_drag_pointer().unwrap_or_default(),
                             |(_, x, y)| (x, y),
                         );
-                        self.finish_comment_drag(x, y);
+                        self.finish_comment_drag_at_screen(x, y, hover);
                     }
                 }
 
                 // Delete removes only the selected comment, independent of the
                 // Undo history, while no document edit tool or text field owns
-                // the key.
+                // the key and no overlay covers the pointer.
                 if delete_pressed
+                    && pointer_owned
                     && !self.edit.active
                     && !self.note_tool_active()
                     && !ui.ctx().wants_keyboard_input()
@@ -563,10 +633,11 @@ impl PdfxiApp {
                 // Form field widgets from the real AcroForm, drawn at their
                 // page rectangles with the same mapping as the find and
                 // annotation overlays. Text fields take focus and typing;
-                // checkboxes toggle on click. A press the signature card owns
-                // suppresses them until release, so one click cannot also
-                // toggle a field under the pointer.
-                if !self.signature_place.press_held {
+                // checkboxes toggle on click. A press that the signature card or
+                // a comment owns suppresses them until release, so one click
+                // cannot also toggle a field under the pointer; an open card by
+                // itself leaves the fields usable.
+                if self.canvas_form_widgets_active() {
                     self.form_widgets_ui(ui, &layout, origin, pad_x);
                 }
 
@@ -591,6 +662,7 @@ impl PdfxiApp {
                 // (focus loss) keeps them hidden only until the next button-up.
                 if !pressed && !dragging {
                     self.signature_place.press_held = false;
+                    self.comments.press_held = false;
                 }
 
                 // Persist the active tab's final scroll position so a later tab

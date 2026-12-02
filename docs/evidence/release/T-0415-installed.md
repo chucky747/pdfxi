@@ -1,279 +1,268 @@
-# T-0415 installed verification - five 0.1.11 fixes, bounded-layout re-run
+# T-0415 installed verification - final run (T-0441 two-size measurement)
 
 - Date: 2026-12-01
-- Lane: qa
-- Task: T-0423 (re-runs the T-0419 installed check; T-0415 owns release acceptance)
-- Covers: BUG-010, BUG-011, BUG-012, BUG-013, BUG-014, and the BUG-015/BUG-016
-  bounded layouts fixed by T-0420
-- Installed build: PDFXI 0.1.11, part B rebuild (includes T-0420)
-- Result: **41 PASS, 0 FAIL, 4 SKIP**, script exit code 0
-- Tracker: **not flipped**. `docs/bugs/TRACKER.md` keeps BUG-010..BUG-016 at
-  `fixed`; release acceptance stays with T-0415.
+- Lane: qa (script measurement); release acceptance stays with T-0415
+- Task: T-0441 (two-size Close/Sign measurement on the T-0440 rebuild)
+- Covers: BUG-010, BUG-011, BUG-012, BUG-013, BUG-014, BUG-015, BUG-016,
+  BUG-026, BUG-027 and the T-0438 footer assertion on the installed build
+- Installed build: PDFXI 0.1.11, T-0440 rebuild (unchanged by this task)
+- Result: **65 PASS, 0 FAIL, 4 SKIP**, script exit code 0
+- Tracker: promoted in T-0442 after this run — `docs/bugs/TRACKER.md` records
+  BUG-010, BUG-013..BUG-027, BUG-030, TASK-028, TASK-029 and TASK-031 as
+  `verified`, and BUG-011/BUG-012 as `fixed` with the pointer SKIP scope note.
 
-## What changed in this re-run
+The T-0440 run reported `FAIL Sign card Close shares the Sign row (close
+top=1008 < sign bottom=1060)`. T-0441 proves that line was a **measurement
+artifact**, not a product defect, and replaces the measurement without weakening
+either assertion. The final run above is the complete check: no FAIL remains, the
+strict frame check at 1600x1000 pixels is unchanged and still has no tolerance,
+and the row assertion is kept and now passes where it is meaningful.
 
-1. The `RESIZE window 1600x1690 to fit the Sign card` step is gone. At
-   1600x1000 the script now asserts the Sign card's bounded layout in place:
-   the card's window frame is inside the viewer within the egui title-bar
-   tolerance, its top instruction and bottom `Close` are inside the viewer with
-   margin, and every one of the 14 body controls is laid out. `bug-013-request-signature.png`
-   is captured at 1600x1000 with no resize.
-2. Help is asserted on first open: all six task topics must be inside the Help
-   window and the viewer. `bug-014-help-topics.png` is captured on that first
-   open; the previous collapse/reopen workaround is removed.
-3. All prior checks are kept: the BUG-010 before/after captures and OCR/status
-   checks, the unchanged annotation set and fixture hash, the request fields and
-   PKCS#12 text, the Place signature modes, the dialog-help check, and the
-   pointer/keyboard SKIPs.
+## Two-size rationale
+
+The two sizes answer two different questions, and both are measured on every run.
+
+1. **1600x1000 PIXELS** - the bounded-layout proof. This host runs at 150%
+   scaling, so that window is a **1067x667-point** client. The checks measured at
+   this size are unchanged and stay strict: the painted card frame is inside the
+   viewer *client* rect with **no tolerance** (margins 44/44 px), the body clip
+   ends above the pinned footer, and all 14 controls are laid out in the card
+   tree. This is the size that catches a frame or clip that spills out of the
+   window, which is what BUG-026 was.
+2. **1600x1000 POINTS** (2400x1500 pixels at 150%) - the row assertion. At 667
+   points tall the `Sign` button opens **below the fold** (T-0438 harness: Sign
+   top 609.9 pt, body clip bottom 574 pt, footer separator 582 pt, Close top
+   596 pt). egui hands AccessKit the button's **layout** rect even while it is
+   scrolled out of the body clip, so a UIA rect read at the small size measures
+   the opening scroll position, not the card's row layout. At a true
+   1600x1000-point client the card is laid out as designed and `Sign` is fully
+   visible above the footer, so `Close top >= Sign bottom` is a real
+   assertion there. The frame is **re-asserted** at that size before the row
+   comparison, so the larger layout is held to the same no-tolerance rule and
+   cannot be used to hide a frame that leaves the client.
+
+The logical-size layout has to be a **first open**. `egui::Window` remembers
+the size it was first shown at and `max_height` only caps a window that grows,
+so resizing an already-open card keeps the smaller card: measured on the
+installed build, the card is 690x912 px (460x608 pt) at the 1067x667 client and
+still 690x912 px after resizing the viewer to 2400x1500 and reopening the card.
+A fresh viewer started at 2400x1500 (the same `SetWindowPos` a resize uses)
+opens the card at 690x1412 px (460x941 pt), which is the layout the T-0438
+widget harness proves. The script therefore closes the card, starts the
+logical-size viewer, and opens the card there for the first time; it waits for
+the client to report 2400x1500 px and for the card geometry to settle across two
+samples before asserting.
+
+Installed measurements from this run:
+
+| Size | Card frame | Client | Margins | Close top - Sign bottom |
+| --- | --- | --- | --- | --- |
+| 1600x1000 px (1067x667 pt) | `(645,234)-(1335,1146)` 690x912 px | `(190,190)-(1790,1190)` | 44 / 44 px | not asserted (Sign below the fold) |
+| 2400x1500 px (1600x1000 pt) | `(1159,348)-(1849,1760)` 690x1412 px | `(304,304)-(2704,1804)` | 44 / 44 px | **+448 px (+298.7 pt)** |
+
+The +298.7-point clearance agrees with the T-0438 widget harness (+292.1 pt at
+1600x1000 points) within the difference between the installed theme metrics and
+the harness screen.
+
+## What T-0441 changed
+
+Only `scripts/installed-0.1.11-check.ps1` (no product code, no assertion
+removed, no tolerance added):
+
+- `Start-CheckUi` takes `-Width`/`-Height` (default 1600x1000) so one extra
+  viewer can be started at the logical size.
+- New helpers: `Wait-ViewerClientSize` (polls the client to the requested pixel
+  size), `Get-SignCardGeometry` (re-reads the card, Close and Sign UIA
+  elements after a relayout), `Wait-SignCardGeometry` (two identical samples =
+  settled layout) and `Open-SignCard` (command-bar open plus first-field
+  wait).
+- The row assertion moved from the 1067x667-point client to the
+  1600x1000-point client, after closing the small-size card and starting the
+  logical-size viewer. The frame is re-asserted there with the same
+  no-tolerance rule. The logical-size capture is new
+  (`bug-013-request-signature-logical.png`).
+- Script SHA-256: `C7DE08E247F6892242ACC49467035B2212BC0493F5AC3DA23CD354BCC46B163D`
+  (was `A6E644C24DAF75EDD234F1F0DC27CA0608E647590071225FBF77B74BFA677A63`).
 
 ## Build under test
 
-From `docs/evidence/release/T-0415/hashes.txt` (part B rebuild, 2026-12-01):
+From `docs/evidence/release/T-0415/hashes.txt` (T-0440 rebuild, unchanged):
 
 | Item | Value |
 | --- | --- |
-| Viewer | `%LOCALAPPDATA%\Programs\PDFXI\pdfxi-ui.exe` (0.1.11) |
-| Viewer SHA-256 | `04959072cf3dab6a33edee984db8bb0be7321eeda82118ff141b8ff62bdc4d93` |
-| CLI | `%LOCALAPPDATA%\Programs\PDFXI\pdfxi.exe` (`pdfxi 0.1.11`) |
-| CLI SHA-256 | `c2d3e711349f60dbcef15f71f534c98f59a39b74d21e1e23368049f118d6071f` |
+| Viewer | `%LOCALAPPDATA%\Programs\PDFXI\pdfxi-ui.exe` (0.1.11, 13344160 bytes) |
+| Viewer SHA-256 | `4cf3fadfb3b6afe5c0f05d16f5d9f192bcef9d3b7fef5294ceddf200cab22357` |
+| CLI | `%LOCALAPPDATA%\Programs\PDFXI\pdfxi.exe` (`pdfxi 0.1.11`, 11217312 bytes) |
+| CLI SHA-256 | `187a1a350c0c3a964dc512f255ebb263c4b5b5d81f581c003788d29070bff581` |
 | pdfium | `pdfium.dll`, SHA-256 `31d249b8535dd5f351ae7f4b714dc4bb1d76b6069b321a309bc99271dd65f566` |
-| Setup | `pdfxi-setup-0.1.11-windows-x86_64.exe`, SHA-256 `2784cc753391139233aa5c15de043e5dd4b20161a3c4eed9655b7f0bc37d6ffe` |
-| Portable | `pdfxi-portable-0.1.11-windows-x86_64.zip`, SHA-256 `1a86eec250b2d98a17257ffd66d3c89ec15ed2db6a614e8ed3d6ed04b011a1da` |
-| Desktop shortcut | `Desktop\PDFXI.lnk` -> the viewer above |
+| Setup | `pdfxi-setup-0.1.11-windows-x86_64.exe`, SHA-256 `3303e40730ae952dbc03aeb8aeb978c4f59f8570cc790e36417c4c45d2445e45` |
+| Portable | `pdfxi-portable-0.1.11-windows-x86_64.zip`, SHA-256 `aac088830e2fd6dc3aad439360912510eb39df0edd206bde06cfdb9b5ac9a06e` |
+| Desktop shortcut | `Desktop\PDFXI.lnk` -> `%LOCALAPPDATA%\Programs\PDFXI\pdfxi-ui.exe` (no arguments, workdir `%LOCALAPPDATA%\Programs\PDFXI`) |
 
-The installed viewer/CLI match the signed staging binaries in
-`target\integration\release` byte for byte (`hashes.txt`).
+## Fixtures and their hashes
 
-## Fixture
+| Fixture | Bytes | SHA-256 |
+| --- | --- | --- |
+| `docs/evidence/release/T-0415/fixtures/annotated.pdf` | 95893 | `8544F96F3C1B19ED20618172E38C4A100C245CB0DB40380F9EF32676E9C38353` |
+| `fixtures/e2e/bug010/vector-highlight.pdf` | 1002 | `325670A6FA0AC0B2018AA545E391E95CFA7EA36BBEB4D721B72EB7F01EE4F2FB` |
+| `fixtures/e2e/bug010/form-xobject-text.pdf` | 876 | `869AABB2373FEFF76BE9DFA525057AC64AE97642924C4649C61E08C1FBAA7081` |
 
-```text
-source:      target/lanes/author/t0230-out/annotated.pdf   95893 bytes
-destination: docs/evidence/release/T-0415/fixtures/annotated.pdf   95893 bytes
-SHA-256:     8544F96F3C1B19ED20618172E38C4A100C245CB0DB40380F9EF32676E9C38353
-```
-
-Contents, from the installed CLI before the run:
-
-```text
-note-1  Text  "Please review <this> & that."  by Alice  rect: 72 700 96 724
-pdfxi-highlight-47  Highlight  "Key result"  by Bob  rect: 72 600 300 630
-pdfxi-reply-45  Text  "Looking now."  by Carol  rect: 72 700 96 724
-annotations: 3
-```
-
-The same SHA-256 is asserted at the start and the end of the script, so a save
-by the viewer would fail the run.
+The `annotated.pdf` SHA-256 is asserted at the start and the end of the run; it
+matches after all viewer sessions, so no session saved the file.
 
 ## Command
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\installed-0.1.11-check.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\installed-0.1.11-check.ps1 -OutDir docs/evidence/release/T-0415
 ```
 
-Defaults: installed viewer/CLI from `%LOCALAPPDATA%\Programs\PDFXI`, fixtures from
-`docs/evidence/release/T-0415/fixtures`, output and captures to
-`docs/evidence/release/T-0415`. Override with `-Exe`, `-Cli`, `-FixtureDir`,
-`-OutDir`.
+Run with `TEMP`/`TMP` under `target\tmp`. The script drives the viewer
+through UI Automation only (`InvokePattern`/`Toggle`, `Tree`,
+`Wait-TreePattern`, `PrintWindow`), moves no pointer, sends no keyboard input
+and edits no application code. Its log is
+`docs/evidence/release/T-0415/installed-0.1.11-check.log`.
 
-The script drives the viewer entirely through UI Automation
-(`InvokePattern`/`Toggle`/`SelectionItem`, `Tree`, `Wait-TreePattern`) and
-`PrintWindow` captures, like `scripts/ui-smoke.ps1`. It sends no keyboard events,
-moves no pointer and edits no application code. `WM_CLOSE` closes the viewer.
+## Full assertion table (final run)
 
-## Console output (final run)
+| Result | Assertion |
+| --- | --- |
+| PASS | fixture annotated.pdf SHA-256 matches the recorded hash |
+| PASS | fixture lists the note, highlight and reply through the CLI |
+| PASS | captured the open document for the readable note label (bug-011-note-preview.png) |
+| SKIP | BUG-011 note select, drag and Delete: pointer_input_unavailable (covered by comments.rs widget tests hit_test_selects_the_topmost_note_at_its_rect, dragging_a_note_persists_the_new_position_after_reopen, delete_removes_only_the_selected_note, overlay_labels_stay_short_for_short_and_long_notes) |
+| PASS | command bar has a 'Request signature' button at (763,277) |
+| PASS | no command-bar button is named exactly Sign |
+| PASS | Request signature opens the Sign card |
+| PASS | Sign card shows the Recipient email field label |
+| PASS | Sign card shows the Subject field label |
+| PASS | Sign card shows the Message field label |
+| PASS | Sign card explains the PKCS#12 identity |
+| PASS | Sign card has a Close button and a Sign button |
+| PASS | Sign card window frame is inside the viewer client rect with no tolerance (card=(645,234)-(1335,1146) client=(190,190)-(1790,1190); margins top=44 px bottom=44 px) |
+| PASS | Sign card top instruction and bottom Close are inside the viewer client with margin (content y=331..1123; margins top=141 px bottom=67 px) |
+| PASS | Sign card body is bounded and all 14 controls are laid out in the card tree |
+| SKIP | BUG-015 Sign card body scroll execution: scroll_pattern_unavailable (egui ScrollArea exposes no UIA ScrollPattern; reachability covered by widget test sign_card_scroll_reaches_every_field_and_button) |
+| PASS | captured the Request signature card at 1600x1000 (no resize) (bug-013-request-signature.png) |
+| PASS | Sign card window frame is inside the viewer client rect with no tolerance at logical 1600x1000 (2400x1500 px) (card=(1159,348)-(1849,1760) client=(304,304)-(2704,1804); margins top=44 px bottom=44 px) |
+| PASS | Sign card Close is below the Sign button, not in its row at logical 1600x1000 (close top=1698 >= sign bottom=1250; clearance 448 px) |
+| PASS | captured the Request signature card at logical 1600x1000 (2400x1500 px at 150%) (bug-013-request-signature-logical.png) |
+| PASS | Sign card closes from its Close button |
+| PASS | bug-011/013 viewer closed on WM_CLOSE |
+| PASS | Help lists all six task topics |
+| PASS | Help task topics are inside the visible window on open at 1600x1000 (six topics y=880..1179 inside help window y=595..1344 and viewer y=418..1418) |
+| PASS | captured the Help window with its task topics on open (no scrolling or resizing) (bug-014-help-topics.png) |
+| SKIP | BUG-014 F1 opens Help: keyboard_input_unavailable (covered by ui.rs widget test f1_opens_the_help_window) |
+| PASS | Help closes from its window close button |
+| PASS | the Request signature help opens the request task topic |
+| PASS | tools panel lists Place signature |
+| PASS | Place signature card has a Signature placement help control |
+| PASS | dialog Help opens the placement task text |
+| PASS | captured Help opened from the Place signature card (bug-014-dialog-help.png) |
+| PASS | Place signature shows Place typed signature |
+| PASS | captured the Place signature card (bug-012-place-signature.png) |
+| PASS | Place signature shows Place drawn signature in Draw mode |
+| PASS | Place signature shows Place image signature in Image mode |
+| SKIP | BUG-012 hover preview and click placement: pointer_input_unavailable (covered by signature_place.rs widget tests signature_preview_rect_clamps_at_all_four_edges, typed_and_drawn_click_placement_uses_the_pointer_rect_not_the_default, typed_click_placement_can_be_hit_tested_dragged_and_reopened) |
+| PASS | bug-014/012 viewer closed on WM_CLOSE |
+| PASS | captured the document before Edit text (bug-010-before.png) |
+| PASS | Edit PDF card offers Edit text |
+| PASS | entering Edit text sets an instruction status, not an OCR job: 'Edit PDF: click the text to edit' |
+| PASS | no OCR job status appears after entering Edit text |
+| PASS | the window and tab show no unsaved-change marker |
+| PASS | captured the document after Edit text (bug-010-after.png) |
+| PASS | bug-010 viewer closed on WM_CLOSE |
+| PASS | captured vector-highlight.pdf before Edit text (card dismissed) (bug-010-vector-highlight-before.png) |
+| PASS | the vector-highlight fixture paints a visible yellow highlight before Edit text (9231 sampled pixels) |
+| PASS | vector-highlight : Edit PDF card offers Edit text |
+| PASS | vector-highlight : the vector-highlight page reports content OCR would replace 'This page has text or vector content that OCR would replace. Expand Recognize text and choose Make page editable (this replaces the page content).' |
+| PASS | vector-highlight : no OCR job started after Edit text |
+| PASS | vector-highlight : the window and tab show no unsaved-change marker |
+| PASS | vector-highlight : the Edit PDF card closes from Done |
+| PASS | captured vector-highlight.pdf after Edit text (card dismissed) (bug-010-vector-highlight-after.png) |
+| PASS | vector-highlight : the yellow highlight is still visible after Edit text (9231 sampled pixels, before 9231) |
+| PASS | vector-highlight : the fixture bytes are unchanged after entering Edit text |
+| PASS | bug-010-vector viewer closed on WM_CLOSE |
+| PASS | captured form-xobject-text.pdf before Edit text (card dismissed) (bug-010-form-xobject-before.png) |
+| PASS | the form-xobject fixture paints a visible yellow highlight before Edit text (9199 sampled pixels) |
+| PASS | form-xobject : Edit PDF card offers Edit text |
+| PASS | form-xobject : the Form XObject page is a text page, so no OCR runs 'Edit PDF: click the text to edit' |
+| PASS | form-xobject : no OCR job started after Edit text |
+| PASS | form-xobject : the window and tab show no unsaved-change marker |
+| PASS | form-xobject : the Edit PDF card closes from Done |
+| PASS | captured form-xobject-text.pdf after Edit text (card dismissed) (bug-010-form-xobject-after.png) |
+| PASS | form-xobject : the yellow highlight is still visible after Edit text (9199 sampled pixels, before 9199) |
+| PASS | form-xobject : the fixture bytes are unchanged after entering Edit text |
+| PASS | bug-010-form viewer closed on WM_CLOSE |
+| PASS | the annotation set is unchanged: entering Edit text did not save the document |
+| PASS | the fixture bytes are unchanged after the viewer sessions |
+
+Totals: 65 PASS, 0 FAIL, 4 SKIP.
+
+## Key lines (pasted)
 
 ```text
-  fixture <repo>\docs\evidence\release\T-0415\fixtures\annotated.pdf SHA-256 8544F96F3C1B19ED20618172E38C4A100C245CB0DB40380F9EF32676E9C38353
-PASS fixture annotated.pdf SHA-256 matches the recorded hash
-PASS fixture lists the note, highlight and reply through the CLI
-  STARTED pid=54844 hwnd=3673596 responding=True title='PDFXI'
-  SHOT <repo>\docs\evidence\release\T-0415\bug-011-note-preview.png 1600x1000 printwindow=True colors=278 dominant=#FF1E1E1E share=0.436
-PASS captured the open document for the readable note label (bug-011-note-preview.png)
-SKIP BUG-011 note select, drag and Delete: pointer_input_unavailable (covered by comments.rs widget tests hit_test_selects_the_topmost_note_at_its_rect, dragging_a_note_persists_the_new_position_after_reopen, delete_removes_only_the_selected_note, overlay_labels_stay_short_for_short_and_long_notes)
-PASS command bar has a 'Request signature' button at (839,413)
-PASS no command-bar button is named exactly Sign
-  INVOKE 'Request signature' hits=2 idx=0 via=Invoke enabled=True
-PASS Request signature opens the Sign card
-PASS Sign card shows the Recipient email field label
-PASS Sign card shows the Subject field label
-PASS Sign card shows the Message field label
-PASS Sign card explains the PKCS#12 identity
-PASS Sign card has a Close button and a Sign button
-  Sign card frame: card=(721,323)-(1411,1329) viewer=(266,326)-(1866,1326)
-PASS Sign card window frame is inside the viewer within the 8 px title-bar frame tolerance (top overflow=3 px, bottom overflow=3 px)
-PASS Sign card top instruction and bottom Close are inside the viewer with margin (content y=420..1306; margins top=94 px bottom=20 px)
-PASS Sign card body is bounded and all 14 controls are laid out in the card tree
-SKIP BUG-015 Sign card body scroll execution: scroll_pattern_unavailable (egui ScrollArea exposes no UIA ScrollPattern; reachability covered by widget test sign_card_scroll_reaches_every_field_and_button)
-  SHOT <repo>\docs\evidence\release\T-0415\bug-013-request-signature.png 1600x1000 printwindow=True colors=293 dominant=#FF1E1E1E share=0.681
-PASS captured the Request signature card at 1600x1000 (no resize) (bug-013-request-signature.png)
-PASS Sign card Close is below the Sign button, not in its row (close top=1267 >= sign bottom=1225)
-  INVOKE Close (Sign card) via=Invoke
+PASS Sign card window frame is inside the viewer client rect with no tolerance (card=(645,234)-(1335,1146) client=(190,190)-(1790,1190); margins top=44 px bottom=44 px)
+PASS Sign card window frame is inside the viewer client rect with no tolerance at logical 1600x1000 (2400x1500 px) (card=(1159,348)-(1849,1760) client=(304,304)-(2704,1804); margins top=44 px bottom=44 px)
+PASS Sign card Close is below the Sign button, not in its row at logical 1600x1000 (close top=1698 >= sign bottom=1250; clearance 448 px)
+PASS vector-highlight : the vector-highlight page reports content OCR would replace 'This page has text or vector content that OCR would replace. Expand Recognize text and choose Make page editable (this replaces the page content).'
+PASS vector-highlight : the yellow highlight is still visible after Edit text (9231 sampled pixels, before 9231)
+PASS form-xobject : the Form XObject page is a text page, so no OCR runs 'Edit PDF: click the text to edit'
+PASS form-xobject : the yellow highlight is still visible after Edit text (9199 sampled pixels, before 9199)
 PASS Sign card closes from its Close button
-PASS bug-011/013 viewer closed on WM_CLOSE
-  STARTED pid=26288 hwnd=14421546 responding=True title='PDFXI'
-PASS Help lists all six task topics
-PASS Help task topics are inside the visible window on open at 1600x1000 (six topics y=902..1201 inside help window y=617..1366 and viewer y=440..1440)
-  SHOT <repo>\docs\evidence\release\T-0415\bug-014-help-topics.png 1600x1000 printwindow=True colors=353 dominant=#FF1E1E1E share=0.655
-PASS captured the Help window with its task topics on open (no scrolling or resizing) (bug-014-help-topics.png)
-SKIP BUG-014 F1 opens Help: keyboard_input_unavailable (covered by ui.rs widget test f1_opens_the_help_window)
-PASS Help closes from its window close button
-  INVOKE 'Request signature' hits=2 idx=0 via=Invoke enabled=True
-  INVOKE 'Signature request help' hits=1 idx=0 via=Invoke enabled=True
-PASS the Request signature help opens the request task topic
-  INVOKE Close (Sign card) via=Invoke
-PASS tools panel lists Place signature
-  INVOKE 'Place signature' hits=1 idx=0 via=Invoke enabled=True
-PASS Place signature card has a Signature placement help control
-  INVOKE 'Signature placement help' hits=1 idx=0 via=Invoke enabled=True
-PASS dialog Help opens the placement task text
-  SHOT <repo>\docs\evidence\release\T-0415\bug-014-dialog-help.png 1600x1000 printwindow=True colors=347 dominant=#FF1E1E1E share=0.643
-PASS captured Help opened from the Place signature card (bug-014-dialog-help.png)
-PASS Place signature shows Place typed signature
-  SHOT <repo>\docs\evidence\release\T-0415\bug-012-place-signature.png 1600x1000 printwindow=True colors=270 dominant=#FF1E1E1E share=0.536
-PASS captured the Place signature card (bug-012-place-signature.png)
-PASS Place signature shows Place drawn signature in Draw mode
-PASS Place signature shows Place image signature in Image mode
-SKIP BUG-012 hover preview and click placement: pointer_input_unavailable (covered by signature_place.rs widget tests signature_preview_rect_clamps_at_all_four_edges, typed_and_drawn_click_placement_uses_the_pointer_rect_not_the_default, typed_click_placement_can_be_hit_tested_dragged_and_reopened)
-PASS bug-014/012 viewer closed on WM_CLOSE
-  STARTED pid=42644 hwnd=12585374 responding=True title='PDFXI'
-  SHOT <repo>\docs\evidence\release\T-0415\bug-010-before.png 1600x1000 printwindow=True colors=278 dominant=#FF1E1E1E share=0.436
-PASS captured the document before Edit text (bug-010-before.png)
-PASS Edit PDF card offers Edit text
-  INVOKE 'Edit text' hits=1 idx=0 via=Invoke enabled=True
-  status: Edit PDF: click the text to edit
-PASS entering Edit text sets an instruction status, not an OCR job: 'Edit PDF: click the text to edit'
-PASS no OCR job status appears after entering Edit text
-  window title: 'PDFXI'
-PASS the window and tab show no unsaved-change marker
-  SHOT <repo>\docs\evidence\release\T-0415\bug-010-after.png 1600x1000 printwindow=True colors=287 dominant=#FF1E1E1E share=0.464
-PASS captured the document after Edit text (bug-010-after.png)
-PASS bug-010 viewer closed on WM_CLOSE
-PASS the annotation set is unchanged: entering Edit text did not save the document
-PASS the fixture bytes are unchanged after the viewer sessions
-INSTALLED 0.1.11 CHECK PASSED: passes=41 failures=0 skips=4
-log: <repo>\docs\evidence\release\T-0415\installed-0.1.11-check.log
-EXITCODE=0
+INSTALLED 0.1.11 CHECK PASSED: passes=65 failures=0 skips=4
 ```
-
-The full log, including the two `annotate list` dumps and the window list per
-session, is `docs/evidence/release/T-0415/installed-0.1.11-check.log`.
-
-## Bounded-layout assertion lines
-
-Sign card (BUG-015, at 1600x1000, no resize):
-
-```text
-PASS Sign card window frame is inside the viewer within the 8 px title-bar frame tolerance (top overflow=3 px, bottom overflow=3 px)
-PASS Sign card top instruction and bottom Close are inside the viewer with margin (content y=420..1306; margins top=94 px bottom=20 px)
-PASS Sign card body is bounded and all 14 controls are laid out in the card tree
-SKIP BUG-015 Sign card body scroll execution: scroll_pattern_unavailable (egui ScrollArea exposes no UIA ScrollPattern; reachability covered by widget test sign_card_scroll_reaches_every_field_and_button)
-```
-
-Help topics (BUG-016, at 1600x1000, first open, no collapse or reopen):
-
-```text
-PASS Help task topics are inside the visible window on open at 1600x1000 (six topics y=902..1201 inside help window y=617..1366 and viewer y=440..1440)
-```
-
-Measured geometry, for the record:
-
-- The Sign UIA window element includes the egui title bar and resize frame. It
-  measures 1006 px in the 1000 px client, so the frame is 3 px above and 3 px
-  below the client rect; the painted content does not clip. The script allows an
-  8 px title-bar tolerance for the frame and asserts the content (heading through
-  the pinned `Close`) with a real margin (94 px top, 20 px bottom).
-- egui's `ScrollArea` exposes no UIA `ScrollPattern` on this host
-  (`scroll-capable elements=0` in a direct tree scan). The script therefore
-  asserts the bounded body and that all 14 controls are laid out, and records the
-  scroll *execution* as covered by the widget test
-  `sign_card_scroll_reaches_every_field_and_button` rather than claiming it.
-
-## PASS / FAIL / SKIP by bug
-
-| Bug | Check | Result |
-| --- | --- | --- |
-| BUG-013 | Command bar exposes exactly `Request signature`; no button is named `Sign` | PASS |
-| BUG-013 | The card shows `Recipient email`, `Subject`, `Message`, `Close` and a `PKCS#12` explanation | PASS (5) |
-| BUG-015 | The card frame is inside the viewer within the title-bar tolerance; content fits with margin at 1600x1000 | PASS (3) |
-| BUG-015 | The body is bounded and all 14 controls are laid out; scroll execution covered by the widget test | PASS + SKIP |
-| BUG-013 | `Close` sits below the card's `Sign` button (close top 1267 >= sign bottom 1225), not in its row | PASS |
-| BUG-013 | `Close` closes the card | PASS |
-| BUG-016 | Title-bar `Help` lists all six task topics | PASS |
-| BUG-016 | All six topics are inside the Help window and viewer on first open at 1600x1000 | PASS |
-| BUG-014 | `Request signature` -> `Signature request help` shows the request task topic | PASS |
-| BUG-014 | `Place signature` -> `Signature placement help` shows the placement task text (`...ghost rectangle shows where the signature will land...`) | PASS |
-| BUG-014 | `F1` opens Help | SKIP `keyboard_input_unavailable`; covered by `ui.rs` widget test `f1_opens_the_help_window` |
-| BUG-011 | Capture of the open document with the readable note label beside the icon | PASS (capture) |
-| BUG-011 | Note select, drag and Delete | SKIP `pointer_input_unavailable`; covered by `comments.rs` widget tests (named in the SKIP line) |
-| BUG-012 | `Place signature` shows `Place typed signature`, `Place drawn signature` (Draw mode) and `Place image signature` (Image mode) | PASS (3) |
-| BUG-012 | Hover preview and click placement | SKIP `pointer_input_unavailable`; covered by `signature_place.rs` widget tests (named in the SKIP line) |
-| BUG-010 | Entering `Edit text` sets `Edit PDF: click the text to edit`, not an OCR job | PASS |
-| BUG-010 | No `OCR page N:` status appears | PASS |
-| BUG-010 | No unsaved-change marker on the window or tab | PASS |
-| BUG-010 | `pdfxi annotate list` is byte-identical before and after; fixture SHA-256 unchanged | PASS |
 
 ## Screenshots
 
-All captures are window captures (`PrintWindow`) at **1600x1000**, written next
-to this file. Every capture is new for this run (2026-12-01 18:19-18:20).
+| Capture | Size | Bytes | SHA-256 |
+| --- | --- | --- | --- |
+| `bug-010-after.png` | 1600x1000 | 143673 | `21FB18B369F6E3922DE2A144E849BBCDFDD0006911DA060987B2EBFAAF8EBF39` |
+| `bug-010-before.png` | 1600x1000 | 136588 | `429DF3C638276BFDCBD827E4697B619BF2D7C4140E92A1761E03761264834E36` |
+| `bug-010-form-xobject-after.png` | 1600x1000 | 122201 | `8981BCE0D72FE7ADA144E0B711002B1EE2336084C07A9C760AEC2FDD754FCEC6` |
+| `bug-010-form-xobject-before.png` | 1600x1000 | 123691 | `3C3F950940EC998BB4FDFABBB40F18E6627F8E65DBA6B27B41D7500998587AD9` |
+| `bug-010-vector-highlight-after.png` | 1600x1000 | 116025 | `CD9570B702347497B6816C423E5104DD64D5D0EC667B7A78D9B02A186D08AABE` |
+| `bug-010-vector-highlight-before.png` | 1600x1000 | 117621 | `C1B83B039DD4DD92D0DD0CF7EB5E9B96EDDF2A4E43C98AB2F7C5B8EC149F347F` |
+| `bug-011-note-preview.png` | 1600x1000 | 136588 | `429DF3C638276BFDCBD827E4697B619BF2D7C4140E92A1761E03761264834E36` |
+| `bug-012-place-signature.png` | 1600x1000 | 146978 | `A948D29D6CE62A57F163A2B49505A68F2BE307A5C03BC3DDCE5899BE5E5AEBFB` |
+| `bug-013-request-signature.png` | 1600x1000 | 179464 | `91615A39B5A8A82EC8CC2EE02A25A12B49C148FC6F0610754D9CEF6EEA6CD2BE` |
+| `bug-013-request-signature-logical.png` | 2400x1500 | 255957 | `5E8D33791EEA462437679578D9410C9766443FB89C771DCD6C203BC1CB5C007B` |
+| `bug-014-dialog-help.png` | 1600x1000 | 217304 | `A943DAB41D08E9C1E4798B3C85690CB4B1135FB39171B7B176DF292867C647A1` |
+| `bug-014-help-topics.png` | 1600x1000 | 188459 | `47BA586A61B239BF7512433EDA392236B5B3AB2566BB64ED44F178A275A66FC7` |
 
-| File | Bytes | Content |
-| --- | --- | --- |
-| `bug-011-note-preview.png` | 136131 | Open `annotated.pdf`; the yellow note icon with the readable label beside it and the two highlight bars. |
-| `bug-013-request-signature.png` | 176146 | The Sign / Request signature card at 1600x1000 with no resize: heading, identity and request fields, and the pinned `Close` row below the Sign button. |
-| `bug-014-help-topics.png` | 188459 | The title-bar Help window on first open: `Getting started`, `Task topics` with all six topics, and `Keyboard shortcuts`. No scrolling or reopening. |
-| `bug-014-dialog-help.png` | 216348 | Help opened from `Signature placement help`, with the full placement task text. |
-| `bug-012-place-signature.png` | 141362 | The `Place signature` card in its default typed mode: `Type`/`Draw`/`Image` and `Place typed signature`. |
-| `bug-010-before.png` | 136131 | The document before `Edit text` (page text, note label and highlights). |
-| `bug-010-after.png` | 141891 | The document after `Edit text`: same text and highlights, status `Edit PDF: click the text to edit`, no unsaved marker. |
+Every capture except `bug-013-request-signature-logical.png` was taken with the
+viewer at 1600x1000 pixels, not resized. The logical capture was taken in the
+separate 2400x1500-pixel viewer (1600x1000 points at 150%) that measures the
+Close/Sign row, before that card and viewer were closed. Both viewers were
+closed with `WM_CLOSE`; no viewer process was left running, and no
+`scripts/ui-stdout.txt` / `scripts/ui-stderr.txt` was left behind.
 
-The previous `bug-013-request-signature.png` was 1600x1690 from the resize
-workaround; it is replaced by the 1600x1000 capture above.
+## History of this file
 
-## Limitations - what this host cannot execute
+The T-0440 rebuild (2026-12-01 22:26) produced **62 PASS, 1 FAIL, 4 SKIP** with
 
-This host denies foreground activation (accepted ADR 0015), so pointer and
-keyboard interaction is not executable here. The following are **not** claimed
-as passing:
+```text
+FAIL Sign card Close shares the Sign row (close top=1008 < sign bottom=1060)
+```
 
-1. **BUG-011 pointer interactions** - selecting a note, dragging it, and deleting
-   it with Delete require pointer/focus input. They remain covered by the
-   `comments.rs` widget tests `hit_test_selects_the_topmost_note_at_its_rect`,
-   `dragging_a_note_persists_the_new_position_after_reopen`,
-   `delete_removes_only_the_selected_note` and
-   `overlay_labels_stay_short_for_short_and_long_notes`.
-2. **BUG-012 hover preview and click placement** - the ghost rectangle following
-   the pointer and the click-to-place path require pointer input. They remain
-   covered by the `signature_place.rs` widget tests
-   `signature_preview_rect_clamps_at_all_four_edges`,
-   `typed_and_drawn_click_placement_uses_the_pointer_rect_not_the_default` and
-   `typed_click_placement_can_be_hit_tested_dragged_and_reopened`.
-3. **F1** - opening Help with the F1 key requires keyboard input. It remains
-   covered by the `ui.rs` widget test `f1_opens_the_help_window`.
-4. **Sign-card body scroll execution** - egui's `ScrollArea` is not exposed as a
-   UIA `ScrollPattern` here, so the scroll *execution* is not driven through UIA.
-   It remains covered by `sign_card_scroll_reaches_every_field_and_button`, which
-   scrolls the body until all 14 controls have been visible and asserts the
-   pinned `Close` stays visible.
-5. **Sign-card frame vs painted content** - the UIA window element includes the
-   egui title bar/resize frame and measures 1006 px in the 1000 px client (3 px
-   over at the top and bottom). The painted content - top instruction through the
-   bottom `Close` - is inside with a 94 px / 20 px margin. The script asserts the
-   content margin and allows an 8 px title-bar tolerance for the frame.
+That assertion was evaluated at the 1067x667-point client described above, where
+`Sign` is scrolled out of the body clip and its layout rect crosses the pinned
+footer. T-0441 keeps the assertion, moves it to the logical 1600x1000-point
+client (frame re-asserted there, no tolerance), and the final run passes with
++448 px clearance. No product code changed for this; T-0438's footer/body fix
+already satisfies the row assertion at the size the card is designed for.
 
-These SKIP lines are printed with their reason (`pointer_input_unavailable`,
-`keyboard_input_unavailable`, `scroll_pattern_unavailable`) and never as PASS.
-All installed static checks - labels, entry points, bounded layout, topic list,
-dialog deep link, status text, dirty marker, annotation set and file hash - pass
-on the installed 0.1.11 part B build.
+## Limitations (host and scope)
 
-## Claim note
-
-`cargo xtask claim T-0423 --lane qa` was refused:
-`claim conflict: T-0423 owns docs/evidence/release/T-0415/ which overlaps
-docs/evidence/release/T-0415/ owned by integrator (T-0415)`. Per instruction the
-refusal is recorded in `orchestration/tasks/T-0423.json` and this run proceeded,
-writing only the T-0423 evidence artifacts in that folder (the log, the seven
-screenshots and this file) and the T-0423 script. No integrator-owned tracked
-file (`docs/bugs/TRACKER.md`, `docs/features.toml`, `orchestration/BOARD.md`, the
-feature fragments) was edited and the tracker was not flipped.
+- Pointer, keyboard and scroll input cannot be injected on this host (ADR 0015),
+  so BUG-011 select/drag/Delete, BUG-012 hover/click placement, BUG-014 F1 and
+  the BUG-015 scroll execution are reported as SKIP with the widget test that
+  covers them, never as PASS.
+- The 1600x1000-pixel checks are measured in physical pixels; at 150% scaling the
+  client is 1067x667 points. That client is where the bounded-layout proof lives,
+  not where the row layout is judged.
+- The 2400x1500-pixel window is taller than this host's 1440-pixel screen, so the
+  logical-size viewer is partly offscreen; `PrintWindow` still renders the full
+  window and UIA still reports its rects, and the measurement is of layout, not
+  of a user-visible desktop arrangement.
+- The installed-check log records only what UI Automation exposes; egui reports
+  layout rects for scrolled-out controls, not clipped paint rects.

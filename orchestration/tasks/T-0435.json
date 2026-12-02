@@ -1,0 +1,22 @@
+{
+    "id":  "T-0435",
+    "lane":  "integrator",
+    "title":  "Re-verify 0.1.11 after the Opus findings",
+    "priority":  "P0",
+    "status":  "queued",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "docs/bugs/TRACKER.md",
+                 "orchestration/BOARD.md",
+                 "docs/features.toml",
+                 "docs/evidence/release/T-0415.md",
+                 "docs/evidence/release/T-0415/",
+                 "docs/evidence/release/T-0415-installed.md",
+                 "orchestration/tasks/T-0435.json"
+             ],
+    "acceptance":  "0.1.11 rebuilt/reinstalled if code changed, installed checks, cargo xtask ci and clean goal-verify green, fragments applied, tracker BUG-010..BUG-029 verified with evidence and the Opus verdict recorded.",
+    "notes":  "Claimed refusal recorded for the close-out subagent: T-0442 was refused by the claim gate (\u0027task not found: orchestration/tasks/T-0442.json\u0027, see orchestration/blockers/T-0442.md), so the integrator close-out ran through the documented bootstrap fallback. Done in the T-0442 close-out: fragments applied and consumed, tracker BUG-010..BUG-030/TASK-028/029/031 promoted with the final installed run, task JSONs T-0430..T-0441 verified, board regenerated, checkpoint committed. Not done and deliberately left queued for the orchestrator: cargo xtask ci and the clean cargo xtask goal-verify --all, which this task\u0027s acceptance also requires; the status is not raised to verified until those green outputs are pasted here.",
+    "evidence":  "docs/evidence/release/T-0415.md"
+}

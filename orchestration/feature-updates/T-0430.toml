@@ -1,0 +1,75 @@
+# T-0430 - BUG-017/BUG-018: the top-bar signing command and canvas layer occlusion
+#
+# Defect fix (BUG-017, BUG-018): the command-bar `Request signature` tile
+# dispatches `AppCommand::RequestSignature` only, and every canvas pointer
+# branch requires the canvas layer to own the pointer. No feature row changes
+# status: the Signing and Comment rows already claim these controls/gestures;
+# this removes two wrong behaviours behind them.
+
+task = "T-0430"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/ui/T-0430.md"
+docs = [
+    "crates/pdfxi-app/src/shell/capabilities.rs",
+    "crates/pdfxi-app/src/shell/document_view.rs",
+    "crates/pdfxi-app/src/shell/comments.rs",
+    "crates/pdfxi-app/src/shell/signature_place.rs",
+    "crates/pdfxi-app/src/shell/signing.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/ui/widget_tests.rs",
+    "docs/evidence/ui/T-0430.md",
+]
+acceptance_items = ["BUG-017", "BUG-018"]
+feature_rows = []
+promoted_rows = []
+notes = """
+No docs/features.toml row changes are expected; the matrix is unchanged.
+
+BUG-017: `command_bar_features` built the Signing tile with
+`command: AppCommand::Sign` while labelling it "Request signature", the same
+label as the Tools row that dispatches `RequestSignature`. `handle_sign_command`
+opens the card when closed but starts certificate signing when it is already
+open, so a top-bar click with a loaded PFX signed the document. The tile now
+dispatches `AppCommand::RequestSignature`; `AppCommand::Sign` stays the card's
+own Sign button and the `--tool=sign` deep link (rustdoc on
+`handle_sign_command` says so).
+
+BUG-018: the canvas acted on raw pointer presses/hovers/drags without asking
+whether its own layer owned the position, so clicks inside the Sign card, the
+Place signature card, the Help window or another `egui` area placed signatures,
+opened note drafts, selected/moved/deleted comments and painted the ghost and
+crosshair through the window. `canvas_owns_pointer`/`canvas_owns_pointer_at`
+(must_use, rustdoc) now gate every canvas branch: signature press, text press,
+Edit PDF pointer handling, comment placement, comment press/select/drag and
+Delete. The annotation branch is `pointer_owned || released` so a drag that
+started on the page still commits over an overlay. The comment ghost
+(comments.rs) and signature cue (signature_place.rs) filter their hover too.
+
+Claim widening: comments.rs, signature_place.rs and ui.rs are outside the T-0430
+owns list and were edited because the fix is not green without them (the two cue
+painters, and `capability_registry_gates_command_bar_commands` asserting the old
+sign label). T-0433's edit_tool.rs was not touched; its SHA-256 is unchanged by
+cargo fmt --all.
+
+Tests: crates/pdfxi-app/src/shell/capabilities.rs
+command_bar_sign_button_is_the_request_signature_action,
+no_command_bar_feature_dispatches_the_signing_command;
+crates/pdfxi-app/src/ui.rs capability_registry_gates_command_bar_commands;
+crates/pdfxi-app/src/ui/widget_tests.rs
+the_request_signature_tile_never_signs_with_a_loaded_identity,
+a_click_inside_the_help_window_does_not_place_a_signature_behind_it,
+a_click_inside_the_help_window_does_not_start_a_comment_behind_it.
+
+Red/green: restoring AppCommand::Sign failed 3 tests (0 passed / 3 failed);
+forcing pointer_owned = true failed both help-window tests (0 passed / 2
+failed). Fixed tree: full suite 759 passed, 5 ignored, 0 failed (+1
+mcp_edit_verify, +37 ui_controls); scoped 64 passed, 4 ignored; cargo clippy -p
+pdfxi-app --all-targets --features ui,pdfium -- -D warnings exit 0; cargo fmt
+--all --check exit 0.
+
+Docs follow-up: docs/bugs/TRACKER.md is integrator-owned. BUG-017/BUG-018 are
+fixed and ready for the task's tracker promotion; the installed 0.1.11 re-check
+stays with T-0415. No mdBook page describes the top-bar tile's command or the
+canvas overlay rule yet.
+"""

@@ -81,6 +81,23 @@ pub(crate) struct SigningUiState {
     /// The bounded-layout test reads it to prove the card never grows past the
     /// screen (BUG-015); it is `None` until the card has been drawn once.
     pub(crate) window_rect: Option<egui::Rect>,
+    /// Painted viewport rect of the scrolling card body from the last layout
+    /// pass.
+    ///
+    /// This is the `ScrollArea` clip rect, not the screen: everything inside it
+    /// is visible and everything outside is clipped (BUG-026). `None` until the
+    /// card has been drawn once.
+    pub(crate) scroll_clip_rect: Option<egui::Rect>,
+    /// The pinned footer band below the scrolling body from the last layout
+    /// pass.
+    ///
+    /// It starts at the body's clip bottom (the boundary the footer must stay
+    /// clear of) and ends at the bottom edge of the Close button, so its height
+    /// is exactly what the body above had to reserve. The widget tests compare
+    /// this painted height with [`sign_card_footer_height`] to prove the
+    /// reservation is measured from the real row (BUG-028). `None` until the
+    /// card has been drawn once.
+    pub(crate) footer_rect: Option<egui::Rect>,
 }
 
 /// One signature request assembled from the card's fields.
@@ -123,12 +140,15 @@ impl SignFailure {
 }
 
 impl PdfxiApp {
-    /// Handle [`AppCommand::Sign`] from the command bar, tools panel or a deep
-    /// link.
+    /// Handle [`AppCommand::Sign`] from the Sign card's own Sign button or a
+    /// `--tool=sign` deep link.
     ///
     /// Closed, the command opens the card; already open, it starts the signed
-    /// flow that the card's own Sign button drives. Keeping one command makes
-    /// the keyboard path and the button path identical.
+    /// flow that the card's own Sign button drives, so the keyboard path, the
+    /// button and the deep link stay identical. The top-bar tile does **not**
+    /// dispatch this command (BUG-017): it is a navigation entry point and
+    /// dispatches [`AppCommand::RequestSignature`] like the Tools row, so a
+    /// click on it can never sign with a loaded certificate.
     pub(crate) fn handle_sign_command(&mut self) {
         if self.signing.open {
             self.start_signing();
@@ -809,12 +829,19 @@ impl PdfxiApp {
         // below it. The window title bar (with its close button), the heading
         // and the one-line purpose stay outside the scroll area, so they are
         // always visible.
-        let body_max_height = sign_card_body_height(ctx.content_rect().height());
+        //
+        // BUG-026: the bound is the painted frame, so the window furniture
+        // egui draws around the content (title bar, frame margins, separator)
+        // is subtracted explicitly. Without it the 150% window (about
+        // 1067x667 points) let the title bar hang below the client rect.
+        let window_chrome = sign_card_window_chrome(ctx);
         // A `ScrollArea` can only use the height the window already offers, and
         // an auto-sized window offers only its previous content height. The
         // default height below breaks that feedback loop in practice, and the
         // maximum is the hard bound: the card can never open taller than this.
-        let card_height = sign_card_height(ctx.content_rect().height());
+        let card_height = sign_card_height(ctx.content_rect().height(), window_chrome);
+        let mut scroll_clip_rect = None;
+        let mut footer_rect = None;
         let window = egui::Window::new("Sign")
             .open(&mut visible)
             .collapsible(false)
@@ -835,7 +862,21 @@ impl PdfxiApp {
                 );
                 ui.separator();
 
-                egui::ScrollArea::vertical()
+                // BUG-028: the pinned footer is reserved from its own row, not
+                // from a fixed chrome constant. The height is composed from the
+                // live style and fonts (the gaps, the separator and the Close
+                // button), and `available_height` is the room the capped window
+                // really offers below the header. The body therefore ends a
+                // whole inset above the separator instead of running into it.
+                let footer_height = sign_card_footer_height(ui.ctx(), ui.style());
+                let body_max_height = sign_card_body_height(ui.available_height(), footer_height)
+                    .min(sign_card_body_screen_cap(
+                        ctx.content_rect().height(),
+                        window_chrome,
+                        footer_height,
+                    ));
+
+                let body = egui::ScrollArea::vertical()
                     .id_salt("sign-card-body")
                     .max_height(body_max_height)
                     .show(ui, |ui| {
@@ -1033,12 +1074,22 @@ impl PdfxiApp {
                         }
 
                         self.signature_verification_ui(ui);
+                        // BUG-028: the body keeps this inset below its last
+                        // control, so scrolling to the end leaves the last
+                        // control a whole inset above the clip bottom instead
+                        // of flush against the pinned footer.
+                        ui.add_space(SIGN_CARD_BODY_BOTTOM_INSET);
                     });
+                scroll_clip_rect = Some(body.inner_rect);
 
                 // The Close row is deliberately outside the scroll area: it
-                // stays visible at every window height (BUG-015).
+                // stays visible at every window height (BUG-015). The first
+                // cursor position after the body is the top of the separator,
+                // so the recorded band starts at the painted footer, not at
+                // the body boundary above it.
+                let footer_top = ui.cursor().top();
                 ui.separator();
-                ui.horizontal(|ui| {
+                let close_row = ui.horizontal(|ui| {
                     if ui
                         .button("Close")
                         .on_hover_text("Close this card; the loaded identity is kept")
@@ -1047,12 +1098,22 @@ impl PdfxiApp {
                         close = true;
                     }
                 });
+                // Record the painted footer band from the separator to the
+                // Close button's bottom edge, together with the gap the body
+                // keeps above it, so the widget tests can prove the clip ends
+                // clear of the pinned row (BUG-028).
+                footer_rect = Some(egui::Rect::from_min_max(
+                    egui::pos2(body.inner_rect.left(), footer_top),
+                    egui::pos2(body.inner_rect.right(), close_row.response.rect.bottom()),
+                ));
             });
         // Record the painted frame so the widget test can prove the bounded
         // layout instead of trusting the screen-relative arithmetic alone.
         if let Some(window) = window {
             self.signing.window_rect = Some(window.response.rect);
         }
+        self.signing.scroll_clip_rect = scroll_clip_rect;
+        self.signing.footer_rect = footer_rect;
         if !visible {
             close = true;
         }
@@ -1166,44 +1227,131 @@ fn badge_visible_for(
     status == SignatureStatus::Valid && bytes_match && covers_entire_file && !appended
 }
 
-/// Vertical room the Sign card needs outside its scrolling body: the window
-/// title bar, the "Certificate signature" heading, the one-line introduction,
-/// the dividers and the pinned Close row.
-const SIGN_CARD_CHROME_HEIGHT: f32 = 200.0;
-
 /// Smallest scrolling body for the Sign card.
 ///
-/// A window shorter than `SIGN_CARD_CHROME_HEIGHT + SIGN_CARD_MIN_BODY_HEIGHT`
-/// cannot show the whole card; the body then keeps scrolling rather than
-/// collapsing to nothing. The residual short-window risk is recorded in
+/// A window shorter than the header, the footer and this body cannot show the
+/// whole card; the body then keeps scrolling rather than collapsing to
+/// nothing. The residual short-window risk is recorded in
 /// `docs/evidence/ui/T-0420.md`.
 const SIGN_CARD_MIN_BODY_HEIGHT: f32 = 120.0;
 
 /// Margin the Sign card leaves above and below itself on the screen.
 const SIGN_CARD_SCREEN_MARGIN: f32 = 48.0;
 
-/// Smallest whole-card height, so a very short forward window still shows the
-/// heading, some scrolling body and the pinned Close row.
-const SIGN_CARD_MIN_HEIGHT: f32 = SIGN_CARD_MIN_BODY_HEIGHT + SIGN_CARD_CHROME_HEIGHT;
-
-/// Scrolling-body height of the Sign card for an available `screen_height`.
+/// Gap the scrolling body leaves between its last control and its own clip
+/// bottom (BUG-028).
 ///
-/// The card is centred, so this leaves [`SIGN_CARD_CHROME_HEIGHT`] points of
-/// window furniture plus a margin at both screen edges.
-fn sign_card_body_height(screen_height: f32) -> f32 {
-    (screen_height - SIGN_CARD_CHROME_HEIGHT).max(SIGN_CARD_MIN_BODY_HEIGHT)
+/// The body max height reserves this inset below the footer, and the scrolling
+/// content repeats it as trailing space, so the last control can be scrolled a
+/// whole inset above the pinned footer instead of ending flush against it.
+const SIGN_CARD_BODY_BOTTOM_INSET: f32 = 12.0;
+
+/// Height of egui's horizontal [`egui::Separator`] row, in points.
+///
+/// `egui::Separator` keeps its thickness private; the widget tests compare the
+/// composed [`sign_card_footer_height`] with the footer band egui actually lays
+/// out, so a change in egui fails a test instead of silently under-reserving
+/// the row.
+const SIGN_CARD_SEPARATOR_HEIGHT: f32 = 6.0;
+
+/// Smallest whole-card content height, so a very short forward window still
+/// shows the heading, some scrolling body and the pinned Close row.
+///
+/// The nominal extra 120 points cover the header (heading and introduction) and
+/// the pinned footer on a window too short to fit the measured rows.
+const SIGN_CARD_MIN_HEIGHT: f32 = SIGN_CARD_MIN_BODY_HEIGHT + 120.0;
+
+/// Vertical furniture egui's [`egui::Window`] paints around the card content.
+///
+/// The cap must subtract it from the screen, because the painted frame is
+/// `content + chrome`. The value is measured from the live style (title font
+/// row, window margin and stroke) rather than hard-coded, so a font, theme or
+/// margin change cannot silently push the frame past the client again
+/// (BUG-026). The composition mirrors `egui::Window` itself:
+///
+/// - the frame's inner margin above and below the content;
+/// - the title bar, which is the heading row raised to the interact height
+///   plus the frame's inner margin again;
+/// - the separator between the title bar and the content.
+fn sign_card_window_chrome(ctx: &egui::Context) -> f32 {
+    let style = ctx.style();
+    let margin = style.spacing.window_margin;
+    let title_font = style
+        .text_styles
+        .get(&egui::TextStyle::Heading)
+        .cloned()
+        .unwrap_or_default();
+    let title_row = ctx
+        .fonts_mut(|fonts| fonts.row_height(&title_font))
+        .max(style.spacing.interact_size.y);
+    margin.topf()
+        + title_row
+        + margin.topf()
+        + margin.bottomf()
+        + style.visuals.window_stroke().width
+        + margin.bottomf()
 }
 
-/// Whole-card height (scrolling body plus chrome) clamped to the screen.
+/// Height the pinned footer consumes below the scrolling body (BUG-028).
 ///
-/// The default height of the card is also its maximum, so a user cannot drag
-/// the card past the bottom of the window. Only a screen shorter than
-/// [`SIGN_CARD_MIN_HEIGHT`] plus the margins makes the card exceed the screen;
-/// it then keeps a usable body and is listed as a residual risk in
-/// `docs/evidence/ui/T-0420.md`.
-fn sign_card_height(screen_height: f32) -> f32 {
-    let fitted = (screen_height - SIGN_CARD_SCREEN_MARGIN).max(SIGN_CARD_MIN_HEIGHT);
-    fitted.min(sign_card_body_height(screen_height) + SIGN_CARD_CHROME_HEIGHT)
+/// This is measured from the row egui actually lays out instead of a fixed
+/// chrome constant: the gap between the body and the separator, the separator
+/// itself, the gap after it and the Close button (its text row plus the button
+/// padding, never less than the interact height). A theme or font change moves
+/// the footer and the height together, and the widget tests compare this value
+/// with the painted footer band.
+pub(crate) fn sign_card_footer_height(ctx: &egui::Context, style: &egui::Style) -> f32 {
+    let button_font = style
+        .text_styles
+        .get(&egui::TextStyle::Button)
+        .cloned()
+        .unwrap_or_default();
+    let button_text = ctx.fonts_mut(|fonts| fonts.row_height(&button_font));
+    let button =
+        (button_text + style.spacing.button_padding.y * 2.0).max(style.spacing.interact_size.y);
+    style.spacing.item_spacing.y
+        + SIGN_CARD_SEPARATOR_HEIGHT
+        + style.spacing.item_spacing.y
+        + button
+}
+
+/// Content height the Sign card may claim on a screen of `screen_height`,
+/// given the [`sign_card_window_chrome`] that egui adds around it.
+///
+/// The result is the tallest `egui::Window` content rect the card asks for: it
+/// leaves the window chrome and [`SIGN_CARD_SCREEN_MARGIN`] at both screen
+/// edges, so the painted frame stays inside the client. It only exceeds that
+/// bound when the screen is too short for [`SIGN_CARD_MIN_HEIGHT`], which stays
+/// a documented residual risk.
+fn sign_card_height(screen_height: f32, window_chrome: f32) -> f32 {
+    (screen_height - window_chrome - SIGN_CARD_SCREEN_MARGIN).max(SIGN_CARD_MIN_HEIGHT)
+}
+
+/// Scrolling-body height for the room a capped window really offers (BUG-028).
+///
+/// `available_height` is the space below the header inside the window's
+/// content rect, which already honours [`sign_card_height`]. The footer height
+/// and the bottom inset are subtracted so the body clip ends above the pinned
+/// row and its last control can scroll clear of it.
+fn sign_card_body_height(available_height: f32, footer_height: f32) -> f32 {
+    (available_height - footer_height - SIGN_CARD_BODY_BOTTOM_INSET).max(SIGN_CARD_MIN_BODY_HEIGHT)
+}
+
+/// Screen-relative cap for the scrolling body, kept alongside the live
+/// `available_height` bound.
+///
+/// The window's own cap already gives the body its room, but the body must
+/// never claim more than what the screen leaves after the egui furniture, the
+/// screen margin, the measured footer and the inset (BUG-015, BUG-026,
+/// BUG-028). It is only reached on an unusually short screen, where
+/// [`SIGN_CARD_MIN_BODY_HEIGHT`] is the documented floor.
+fn sign_card_body_screen_cap(screen_height: f32, window_chrome: f32, footer_height: f32) -> f32 {
+    (screen_height
+        - window_chrome
+        - SIGN_CARD_SCREEN_MARGIN
+        - footer_height
+        - SIGN_CARD_BODY_BOTTOM_INSET)
+        .max(SIGN_CARD_MIN_BODY_HEIGHT)
 }
 
 /// Signature overlay block width in page-local points.
@@ -1335,23 +1483,97 @@ mod tests {
         harness
     }
 
-    /// BUG-015: the scrolling body tracks the available window height and keeps
-    /// a floor, so a short window scrolls instead of collapsing the card.
+    /// BUG-028 / BUG-015 / BUG-026: the body takes the room the capped window
+    /// really offers, minus the measured footer and the bottom inset, and keeps
+    /// a floor; the window cap still keeps the painted frame inside the screen.
     #[test]
-    fn sign_card_body_height_tracks_the_window_with_a_floor() {
-        assert_eq!(sign_card_body_height(1000.0), 800.0);
-        assert_eq!(sign_card_body_height(700.0), 500.0);
-        assert_eq!(sign_card_body_height(300.0), 120.0);
-        assert!(sign_card_body_height(0.0) >= 120.0);
+    fn sign_card_body_height_measures_the_footer_and_keeps_a_floor() {
+        // Footer measured from its own row on the shipped style: body/separator
+        // gap, separator, gap and Close button.
+        let footer = 49.0;
+        assert_eq!(
+            sign_card_body_height(800.0, footer),
+            800.0 - footer - SIGN_CARD_BODY_BOTTOM_INSET
+        );
+        assert_eq!(sign_card_body_height(300.0, footer), 300.0 - footer - 12.0);
+        assert_eq!(
+            sign_card_body_height(150.0, footer),
+            SIGN_CARD_MIN_BODY_HEIGHT
+        );
+        assert_eq!(
+            sign_card_body_height(0.0, footer),
+            SIGN_CARD_MIN_BODY_HEIGHT
+        );
 
-        // The whole card keeps a margin on a normal screen and never claims
-        // more than the screen above the documented short-window floor.
-        assert_eq!(sign_card_height(1000.0), 1000.0 - SIGN_CARD_SCREEN_MARGIN);
-        assert_eq!(sign_card_height(700.0), 700.0 - SIGN_CARD_SCREEN_MARGIN);
-        assert!(sign_card_height(1000.0) <= 1000.0 - 16.0);
-        assert!(sign_card_height(700.0) <= 700.0 - 16.0);
-        assert_eq!(sign_card_height(300.0), SIGN_CARD_MIN_HEIGHT);
-        assert!(sign_card_height(1000.0) > sign_card_body_height(1000.0));
+        // The screen cap subtracts the same measured footer and inset.
+        assert_eq!(
+            sign_card_body_screen_cap(1000.0, 80.0, footer),
+            1000.0 - 80.0 - SIGN_CARD_SCREEN_MARGIN - footer - SIGN_CARD_BODY_BOTTOM_INSET
+        );
+        assert!(sign_card_body_screen_cap(300.0, 80.0, footer) >= SIGN_CARD_MIN_BODY_HEIGHT);
+
+        // The window content cap keeps the screen margin on a normal screen and
+        // never claims more than the screen above the documented floor.
+        let chrome = 46.0;
+        for screen in [1050.0, 1000.0, 700.0, 667.0, 500.0] {
+            assert!(
+                sign_card_height(screen, chrome) + chrome <= screen - SIGN_CARD_SCREEN_MARGIN,
+                "screen {screen}: the painted frame must keep the margin"
+            );
+        }
+        assert_eq!(
+            sign_card_height(667.0, chrome),
+            667.0 - chrome - SIGN_CARD_SCREEN_MARGIN
+        );
+        assert_eq!(sign_card_height(300.0, chrome), SIGN_CARD_MIN_HEIGHT);
+        assert!(sign_card_height(1000.0, chrome) > SIGN_CARD_MIN_HEIGHT);
+    }
+
+    /// BUG-028: the footer height is composed from the live style and fonts
+    /// (the two gaps, the separator and the Close button), so a theme change
+    /// moves the reservation with the row.
+    #[test]
+    fn sign_card_footer_height_uses_the_live_style() {
+        let ctx = egui::Context::default();
+        ctx.begin_pass(egui::RawInput::default());
+        let style = ctx.style();
+        let footer = sign_card_footer_height(&ctx, &style);
+        let _ = ctx.end_pass();
+
+        let requested = footer - style.spacing.item_spacing.y * 2.0 - SIGN_CARD_SEPARATOR_HEIGHT;
+        let minimum_button = style
+            .spacing
+            .interact_size
+            .y
+            .max(style.spacing.button_padding.y * 2.0);
+        assert!(
+            requested >= minimum_button,
+            "the measured footer must include a full Close button: {footer}"
+        );
+        assert!(
+            footer > SIGN_CARD_SEPARATOR_HEIGHT + style.spacing.item_spacing.y * 2.0,
+            "a separator plus gaps alone is not the footer: {footer}"
+        );
+    }
+
+    /// BUG-026: the chrome the cap subtracts is measured from the live style,
+    /// not hard-coded, so it accounts for the title bar.
+    #[test]
+    fn sign_card_window_chrome_includes_the_title_bar() {
+        let ctx = egui::Context::default();
+        ctx.begin_pass(egui::RawInput::default());
+        let chrome = sign_card_window_chrome(&ctx);
+        let _ = ctx.end_pass();
+
+        let margin = ctx.style().spacing.window_margin;
+        assert!(
+            chrome >= f32::from(margin.top + margin.bottom) * 2.0,
+            "the chrome must include the frame margins: {chrome}"
+        );
+        assert!(
+            chrome > SIGN_CARD_SCREEN_MARGIN / 2.0,
+            "a title bar plus margins is tens of points, not a rounding error: {chrome}"
+        );
     }
 
     #[test]
@@ -1386,25 +1608,57 @@ mod tests {
     }
 
     #[test]
-    fn signature_overlay_geometry_sits_inside_the_page() {
-        let block = signature_block_local(612.0, 792.0);
-        let chip = signature_chip_local(block);
+    fn signature_overlay_geometry_stays_inside_pages_of_different_sizes() {
+        for (width, height) in [
+            (612.0_f32, 792.0_f32),
+            (420.0, 595.0),
+            (900.0, 300.0),
+            (200.0, 120.0),
+        ] {
+            let block = signature_block_local(width, height);
+            let chip = signature_chip_local(block);
 
-        assert_eq!(block.width, 220.0);
-        assert_eq!(block.height, 56.0);
-        assert_eq!(block.x, 612.0 - 36.0 - 220.0);
-        // The block's bottom edge clears the 24 pt note at the page bottom.
-        assert_eq!(block.y + block.height, 792.0 - 72.0);
-        // The chip sits directly above with a 4 pt gap and shares the right edge.
-        assert_eq!(chip.y + chip.height + 4.0, block.y);
-        assert_eq!(chip.x + chip.width, block.x + block.width);
-        assert_eq!(chip.width, 96.0);
-        assert_eq!(chip.height, 18.0);
+            assert!(block.x >= 0.0 && block.y >= 0.0, "{width}x{height}");
+            assert!(
+                block.x + block.width <= width + 0.001 && block.y + block.height <= height + 0.001,
+                "block {block:?} escaped {width}x{height}"
+            );
+            assert!(block.width > 0.0 && block.height > 0.0);
+            // On a normal page the block keeps its right/bottom margins; a
+            // smaller page shrinks it instead of overflowing.
+            if width >= SIGNATURE_BLOCK_WIDTH_PT + SIGNATURE_BLOCK_MARGIN_PT {
+                assert!(
+                    (block.x + block.width - (width - SIGNATURE_BLOCK_MARGIN_PT)).abs() < 0.001,
+                    "right margin at {width}x{height}"
+                );
+            }
+            if height >= SIGNATURE_BLOCK_HEIGHT_PT + SIGNATURE_NOTE_TOP_PT + 12.0 {
+                assert!(
+                    (block.y + block.height - (height - SIGNATURE_NOTE_TOP_PT - 12.0)).abs()
+                        < 0.001,
+                    "bottom margin at {width}x{height}"
+                );
+            }
 
-        assert!(block.x >= 0.0 && block.y >= 0.0);
-        assert!(block.x + block.width <= 612.0);
-        assert!(block.y + block.height <= 792.0);
-        assert!(chip.y >= 0.0);
+            // The chip is above the block when that fits, otherwise clamped to
+            // the top edge, and it shares the block's right edge when the page
+            // leaves enough width.
+            if block.y >= SIGNATURE_CHIP_HEIGHT_PT + 4.0 {
+                assert!(
+                    (chip.y + chip.height + 4.0 - block.y).abs() < 0.001,
+                    "chip gap at {width}x{height}"
+                );
+            } else {
+                assert!(chip.y.abs() < 0.001, "chip clamped at the top edge");
+            }
+            if block.width >= SIGNATURE_CHIP_WIDTH_PT {
+                assert!(
+                    (chip.x + chip.width - (block.x + block.width)).abs() < 0.001,
+                    "chip right edge at {width}x{height}"
+                );
+            }
+            assert!(chip.y + chip.height <= height + 0.001);
+        }
     }
 
     #[test]

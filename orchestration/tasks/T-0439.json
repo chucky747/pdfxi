@@ -1,0 +1,17 @@
+{
+    "id":  "T-0439",
+    "lane":  "qa",
+    "title":  "Match the new OCR refusal status in the installed check",
+    "priority":  "P0",
+    "status":  "verified",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "scripts/installed-0.1.11-check.ps1",
+                 "orchestration/tasks/T-0439.json"
+             ],
+    "acceptance":  "The installed check waits for the current refusal sentence and still fails if no status appears; the vector-highlight case passes on the rebuilt viewer.",
+    "notes":  "Verified. Check defect only; the product status is correct. The rebuilt viewer PASSes the vector-highlight case with the current refusal sentence, and the run still reports a FAIL when no status appears. The earlier queued status was held only because the release gate failed on the T-0438 row assertion, which T-0441 resolved; the final run is 65 PASS, 0 FAIL, 4 SKIP, exit 0.",
+    "evidence":  "docs/evidence/release/T-0415-installed.md"
+}

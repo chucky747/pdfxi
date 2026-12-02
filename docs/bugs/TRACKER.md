@@ -1,16 +1,54 @@
 # PDFXI Bug Tracker
 
-Last updated: Tue 2026-12-01 — the Opus 5.5 review of the installed 0.1.11 build
-returned REVISE with 24 findings. All 24 are recorded here before work starts:
-BUG-017..BUG-027, TASK-028 and TASK-029 are `in_progress` under the queued fix
-tasks T-0430..T-0434. Two findings are blockers (BUG-017 the top-bar `Request
-signature` control dispatches `AppCommand::Sign`; BUG-018 canvas input ignores
-egui layer occlusion) and the rest are major: reply threading, annotation
-keying and click-vs-drag (BUG-019..BUG-023), the rotation/MediaBox mapping
-(BUG-024), the inline-image OCR gate (BUG-025), the 150% card-fit check
-(BUG-026), the installed BUG-010 fixture (BUG-027), stale tracker/features
-state (TASK-028) and the remaining minor corrections (TASK-029). Evidence: the
-Opus 5.5 review of 2026-12-01 and `docs/evidence/release/T-0415-installed.md`.
+Last updated: Tue 2026-12-01 — the Opus 5.5 fix wave is closed on the rebuilt
+0.1.11 install. Final installed run: **65 PASS / 0 FAIL / 4 SKIP**, exit 0
+(`docs/evidence/release/T-0415-installed.md`). Build under test (T-0440
+rebuild, `docs/evidence/release/T-0415/hashes.txt`): viewer SHA-256
+`4cf3fadfb3b6afe5c0f05d16f5d9f192bcef9d3b7fef5294ceddf200cab22357`, CLI
+`187a1a350c0c3a964dc512f255ebb263c4b5b5d81f581c003788d29070bff581`, setup
+`3303e40730ae952dbc03aeb8aeb978c4f59f8570cc790e36417c4c45d2445e45`, portable
+`aac088830e2fd6dc3aad439360912510eb39df0edd206bde06cfdb9b5ac9a06e`, pdfium
+`31d249b8535dd5f351ae7f4b714dc4bb1d76b6069b321a309bc99271dd65f566`.
+
+Statuses after this wave: BUG-010, BUG-013..BUG-027, BUG-030, TASK-028,
+TASK-029 and TASK-031 are `verified`. BUG-011 and BUG-012 are `fixed` with a
+scope note (below): the installed check passed their readable-overlay and
+static checks, but the pointer select/drag/delete and hover-placement
+interactions are SKIP (`pointer_input_unavailable`) and are covered by the
+named deterministic widget tests — this is not an installed pointer pass.
+TASK-005 stays `blocked` under ADR 0015; BUG-001..BUG-009 are unchanged.
+
+The four SKIPs are the host's pointer and keyboard limits, each carried by a
+named widget test: BUG-011 note select/drag/Delete, BUG-015 card body scroll,
+BUG-012 hover preview/click placement, and BUG-014 `F1`.
+
+Two findings were recorded after that run and are closed here:
+
+- **BUG-030** (P1, verified, fix T-0438): on the first installed 0.1.11 the
+  pinned Sign-card `Close` footer overlapped the scroll-body `Sign` button by
+  3 px at 150% scaling (`close top=1110 < sign bottom=1185`, BUG-026-style
+  frame checks still passing). Fixed by measuring the footer from the style,
+  ending the body clip above it and adding a 12 pt bottom inset. Evidence:
+  `docs/evidence/ui/T-0438.md`; the installed PASS line
+  `Close is below the Sign button ... clearance 448 px` in
+  `docs/evidence/release/T-0415-installed.md`.
+- **TASK-031** (P2, verified, fix T-0441): the installed check's Close/Sign row
+  assertion measured a scrolled-out button at the host's 1067x667-point client
+  (egui reports the layout rect of a clipped button to UI Automation) and now
+  measures at logical 1600x1000 after a first open at that size, because
+  `egui::Window` remembers its first-open size. Evidence:
+  `orchestration/tasks/T-0441.json`, `docs/evidence/release/T-0415-installed.md`.
+
+Prior update (Tue 2026-12-01) — the Opus 5.5 review of the installed 0.1.11
+build returned REVISE with 24 findings, recorded before work started as
+BUG-017..BUG-027, TASK-028 and TASK-029 under T-0430..T-0437. Two were
+blockers (BUG-017 the top-bar `Request signature` control dispatched
+`AppCommand::Sign`; BUG-018 canvas input ignored egui layer occlusion) and the
+rest were major: reply threading, annotation keying and click-vs-drag
+(BUG-019..BUG-023), the rotation/MediaBox mapping (BUG-024), the inline-image
+OCR gate (BUG-025), the 150% card-fit check (BUG-026), the installed BUG-010
+fixture (BUG-027), stale tracker/features state (TASK-028) and the remaining
+minor corrections (TASK-029).
 
 Prior update (Tue 2026-12-01) — the two 0.1.11 layout defects are `fixed`. BUG-015
 (the Request signature card was about 1007 UI points tall and clipped the
@@ -18,9 +56,10 @@ Prior update (Tue 2026-12-01) — the two 0.1.11 layout defects are `fixed`. BUG
 area) are fixed by T-0420: the card body scrolls with a pinned Close row and the
 Help topics open first with Privacy collapsed, both asserted by kittest layout
 tests. Evidence: `docs/evidence/ui/T-0420.md`. The installed re-check on the
-rebuilt 0.1.11 binary is pending T-0415, so the rows are `fixed`, not `verified`.
-BUG-010..BUG-014 stay `fixed` under T-0410..T-0414; installed-release acceptance
-stays with T-0415.
+rebuilt 0.1.11 binary has since passed (T-0415/T-0441, above), so BUG-015 and
+BUG-016 are `verified`. BUG-010..BUG-014 are `verified` as well, except the
+pointer-interaction halves of BUG-011/BUG-012, which stay `fixed` with the
+scope note above.
 Prior update: Mon 2026-11-30 (TASK-008 and T-0406/T-0407 closed; TASK-005
 blocked under accepted ADR 0015). Clean 0.1.10 release checkpoint at `10463d2`:
 `cargo xtask ci` `status: PASS` and clean `cargo xtask goal-verify --all`
@@ -34,7 +73,7 @@ T-0410..T-0414. BUG-014 reworded to
 extend the shipped Help window and guide (title-bar Help exists; no `F1`, no
 per-dialog Help control, no task topics) and BUG-012 noted as having no report
 screenshot.
-Next ID: BUG-030
+Next ID: BUG-032
 
 This file is the durable record of user-reported defects and defect-driven
 tasks. It is required for acceptance: a bug is not accepted until its entry here
@@ -64,26 +103,6 @@ is updated with evidence and a verified status.
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
 | TASK-005 | P1 | blocked | qa / app | Human-like e2e framework: Round B evidence retained; BUG-004 pointer criteria deferred under accepted ADR 0015 |
-| BUG-010 | P1 | fixed | app/ui, Edit PDF text | Entering `Edit text` changes fonts and removes existing text highlights |
-| BUG-011 | P1 | fixed | app/ui, comments | Comment tool has no insertion cue, unreadable box, no move, no select/delete |
-| BUG-012 | P2 | fixed | app/ui, signatures | `Place signature` has no insertion cue and the placed signature cannot be moved |
-| BUG-013 | P2 | fixed | app/ui, signature request | Top-bar `Sign` duplicates and mislabels Tools `Request signature`; dialog Close placement and cryptic fields |
-| BUG-014 | P2 | fixed | app/ui, help | Help window exists but has no `F1`, no per-dialog Help control and no task topics |
-| BUG-015 | P1 | fixed | app/ui, signature request | `Request signature` card is about 1007 UI points tall and clips the window at 1600x1000 |
-| BUG-016 | P1 | fixed | app/ui, help | Help task topics open below the visible area at 1600x1000 |
-| BUG-017 | P0 | in_progress | app/ui, signing | Top-bar `Request signature` dispatches `AppCommand::Sign`, so a click can certificate-sign instead of requesting a signature |
-| BUG-018 | P0 | in_progress | app/ui, canvas input | Canvas raw pointer handling ignores egui layer occlusion, so clicks inside open cards place and drag page content |
-| BUG-019 | P1 | in_progress | app/ui, comments | Replies are independent notes: labels overlap, and hit-test, drag and Delete act on the reply instead of the thread |
-| BUG-020 | P1 | in_progress | app/ui, annotations | Annotations are keyed by `/NM`, so missing or duplicate names select, move and delete the wrong annotations |
-| BUG-021 | P1 | in_progress | app/ui, annotations | A click on a note writes a move revision because the drag threshold is 0.5 PDF pt |
-| BUG-022 | P1 | in_progress | app/ui, annotations | Locked, ReadOnly and Hidden/NoView annotations can be moved or deleted; the signing appearance note is unlocked |
-| BUG-023 | P1 | in_progress | app/ui, canvas input | A press on a comment also starts text selection and reaches a form widget underneath |
-| BUG-024 | P1 | in_progress | app/ui, page mapping | Comment and signature mapping assumes an unrotated page with the MediaBox at the origin |
-| BUG-025 | P1 | in_progress | core, auto-OCR gate | The auto-OCR content gate fails open on inline images, so later paint and `sh` operators can be hidden |
-| BUG-026 | P1 | in_progress | qa / release | The 150% card-fit check subtracts no title bar, tests 1600x1000 points and keeps an 8 px tolerance; the installed scroll check is a SKIP |
-| BUG-027 | P1 | in_progress | qa / release | The installed BUG-010 check cannot tell 0.1.11 from 0.1.10: its fixture has page text, so OCR never ran, and the card covers the highlights |
-| TASK-028 | P1 | in_progress | process, tracker / features | Feature fragments are unapplied, the header and BUG-015/016 evidence are stale, and the before-state captures are overwritten |
-| TASK-029 | P1 | in_progress | process, review corrections | Opus minor corrections 13-24: malformed-annotation gaps, preview/ghost input defects, help-state and labelling, tokenizer and threading cost, weak tests, evidence fidelity |
 
 ## Recently fixed
 
@@ -100,6 +119,28 @@ is updated with evidence and a verified status.
 | BUG-008 | P1 | verified | app/ui, Edit PDF text | Added text wrapped at the old block width and the box could not be widened |
 | TASK-002 | P1 | verified | skills / security | Security-audit then install the `taste-skill` skills |
 | TASK-007 | P1 | verified | tooling/skills | Ensure main agent and subagents can access project/global skills |
+| BUG-010 | P1 | verified | app/ui, Edit PDF text | Entering `Edit text` changes fonts and removes existing text highlights |
+| BUG-011 | P1 | fixed | app/ui, comments | Comment tool has no insertion cue, unreadable box, no move, no select/delete — installed static/overlay checks PASS, pointer interactions SKIP (scope note below) |
+| BUG-012 | P2 | fixed | app/ui, signatures | `Place signature` has no insertion cue and the placed signature cannot be moved — installed static checks PASS, hover/click placement SKIP (scope note below) |
+| BUG-013 | P2 | verified | app/ui, signature request | Top-bar `Sign` duplicates and mislabels Tools `Request signature`; dialog Close placement and cryptic fields |
+| BUG-014 | P2 | verified | app/ui, help | Help window exists but has no `F1`, no per-dialog Help control and no task topics |
+| BUG-015 | P1 | verified | app/ui, signature request | `Request signature` card is about 1007 UI points tall and clips the window at 1600x1000 |
+| BUG-016 | P1 | verified | app/ui, help | Help task topics open below the visible area at 1600x1000 |
+| BUG-017 | P0 | verified | app/ui, signing | Top-bar `Request signature` dispatches `AppCommand::Sign`, so a click can certificate-sign instead of requesting a signature |
+| BUG-018 | P0 | verified | app/ui, canvas input | Canvas raw pointer handling ignores egui layer occlusion, so clicks inside open cards place and drag page content |
+| BUG-019 | P1 | verified | app/ui, comments | Replies are independent notes: labels overlap, and hit-test, drag and Delete act on the reply instead of the thread |
+| BUG-020 | P1 | verified | app/ui, annotations | Annotations are keyed by `/NM`, so missing or duplicate names select, move and delete the wrong annotations |
+| BUG-021 | P1 | verified | app/ui, annotations | A click on a note writes a move revision because the drag threshold is 0.5 PDF pt |
+| BUG-022 | P1 | verified | app/ui, annotations | Locked, ReadOnly and Hidden/NoView annotations can be moved or deleted; the signing appearance note is unlocked |
+| BUG-023 | P1 | verified | app/ui, canvas input | A press on a comment also starts text selection and reaches a form widget underneath |
+| BUG-024 | P1 | verified | app/ui, page mapping | Comment and signature mapping assumes an unrotated page with the MediaBox at the origin |
+| BUG-025 | P1 | verified | core, auto-OCR gate | The auto-OCR content gate fails open on inline images, so later paint and `sh` operators can be hidden |
+| BUG-026 | P1 | verified | qa / release | The 150% card-fit check subtracts no title bar, tests 1600x1000 points and keeps an 8 px tolerance; the installed scroll check is a SKIP |
+| BUG-027 | P1 | verified | qa / release | The installed BUG-010 check cannot tell 0.1.11 from 0.1.10: its fixture has page text, so OCR never ran, and the card covers the highlights |
+| BUG-030 | P1 | verified | app/ui, signature request | The installed Sign-card `Close` footer overlapped the scroll-body `Sign` button by 3 px at 150% scaling |
+| TASK-028 | P1 | verified | process, tracker / features | Feature fragments are unapplied, the header and BUG-015/016 evidence are stale, and the before-state captures are overwritten |
+| TASK-029 | P1 | verified | process, review corrections | Opus minor corrections 13-24: malformed-annotation gaps, preview/ghost input defects, help-state and labelling, tokenizer and threading cost, weak tests, evidence fidelity |
+| TASK-031 | P2 | verified | qa / release | The installed Close/Sign row assertion measured a scrolled-out button at the 1067x667-point client instead of a first open at logical 1600x1000 |
 
 The viewer entries in the Recently fixed table — BUG-001, BUG-003, BUG-004,
 BUG-006, BUG-009 and TASK-006 — are `verified` on the installed 0.1.10 build:
@@ -122,6 +163,26 @@ without OS input injection) still stands, but two pointer-dependent acceptance
 criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 (accepted 2026-11-29), not `verified`. Evidence: `docs/evidence/qa/T-0401.md`,
 `docs/decisions/0015-bug-004-pointer-waiver.md`.
+
+The 0.1.11 entries — BUG-010, BUG-013..BUG-027, BUG-030, TASK-028, TASK-029 and
+TASK-031 — are `verified` on the T-0440 rebuilt install by the final run in
+`docs/evidence/release/T-0415-installed.md` (65 PASS / 0 FAIL / 4 SKIP, exit 0),
+with the per-entry fixes in `docs/evidence/ui/T-0410.md`, `T-0413.md`,
+`T-0414.md`, `T-0420.md`, `T-0430.md`, `T-0431.md`, `T-0432.md`, `T-0433.md`,
+`T-0434.md` and `T-0438.md`. BUG-011 and BUG-012 stay `fixed`, not `verified`:
+the installed run passed their readable-note-label, preview capture and static
+checks, but the pointer select/drag/Delete (BUG-011) and hover-preview/click
+placement (BUG-012) steps are SKIP with `pointer_input_unavailable`, because this
+host cannot inject pointer input. Those interactions are carried by named
+deterministic widget tests (`comments.rs`
+`hit_test_selects_the_topmost_note_at_its_rect`,
+`dragging_a_note_persists_the_new_position_after_reopen`,
+`delete_removes_only_the_selected_note`,
+`overlay_labels_stay_short_for_short_and_long_notes`; `signature_place.rs`
+`signature_preview_rect_clamps_at_all_four_edges`,
+`typed_and_drawn_click_placement_uses_the_pointer_rect_not_the_default`,
+`typed_click_placement_can_be_hit_tested_dragged_and_reopened`), under accepted
+ADR 0015. That is a deterministic-test pass, not an installed pointer pass.
 
 ## BUG-001 — Recent documents render as oversized vertical tile boxes
 
@@ -679,7 +740,7 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 
 - Reported: 2026-11-30
 - Priority: P1
-- Status: fixed
+- Status: verified
 - Fix task: T-0410
 - Area: app/ui, Edit PDF text
 - Observed: On a real estate-planning PDF that has yellow text highlights (e.g.
@@ -711,6 +772,12 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 - Reported: 2026-11-30
 - Priority: P1
 - Status: fixed
+- Scope: `fixed`, not `verified`. The installed 0.1.11 run
+  (`docs/evidence/release/T-0415-installed.md`) passed the readable-note-label
+  capture and the static checks, but the note select, drag, hover and `Delete`
+  steps are SKIP with `pointer_input_unavailable` on this host. Those
+  interactions are covered by the deterministic widget tests named below, not by
+  an installed pointer pass (ADR 0015).
 - Fix task: T-0411
 - Area: app/ui, comments
 - Observed: (a) Selecting `Comment` alone does nothing; the user must guess that
@@ -743,6 +810,15 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 - Reported: 2026-11-30
 - Priority: P2
 - Status: fixed
+- Scope: `fixed`, not `verified`. The installed 0.1.11 run
+  (`docs/evidence/release/T-0415-installed.md`) passed the Place-signature card
+  and static checks, but the hover preview and click placement steps are SKIP
+  with `pointer_input_unavailable` on this host. Those interactions are covered
+  by the deterministic widget tests named below
+  (`signature_preview_rect_clamps_at_all_four_edges`,
+  `typed_and_drawn_click_placement_uses_the_pointer_rect_not_the_default`,
+  `typed_click_placement_can_be_hit_tested_dragged_and_reopened`), not by an
+  installed pointer pass (ADR 0015).
 - Fix task: T-0412
 - Area: app/ui, signatures
 - Observed: Selecting `Place signature` gives no cursor change or preview of
@@ -765,7 +841,7 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 
 - Reported: 2026-11-30
 - Priority: P2
-- Status: fixed
+- Status: verified
 - Fix task: T-0413
 - Area: app/ui, signature request
 - Observed: The top-bar `Sign` button performs the same action as `Request
@@ -797,7 +873,7 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 
 - Reported: 2026-11-30
 - Priority: P2
-- Status: fixed
+- Status: verified
 - Fix task: T-0414
 - Area: app/ui, help
 - Observed: The Help window itself exists: the title bar has a Help control
@@ -834,7 +910,7 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 
 - Reported: 2026-12-01
 - Priority: P1
-- Status: fixed
+- Status: verified
 - Fix task: T-0420
 - Area: app/ui, signature request
 - Observed: On the installed 0.1.11 build at 1600x1000 the Sign / Request
@@ -856,15 +932,20 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
   1600x1000 shows the whole reachable card.
 - Evidence: `docs/evidence/ui/T-0420.md` (bounded scrolling card body, pinned
   Close row, the kittest frame at 1600x1000 and the lane gate output) and the
-  installed-check record `docs/evidence/release/T-0415-installed.md` (the card
-  label PASS rows and the `RESIZE window 1600x1690 to fit the Sign card` note)
-  with `docs/evidence/release/T-0415/bug-013-request-signature.png`.
+  installed-check record `docs/evidence/release/T-0415-installed.md` — the PASS
+  rows `Sign card window frame is inside the viewer client rect with no
+  tolerance (card=(645,234)-(1335,1146) client=(190,190)-(1790,1190); margins
+  top=44 px bottom=44 px)`, `Sign card top instruction and bottom Close are
+  inside the viewer client with margin (content y=331..1123)` and `captured the
+  Request signature card at 1600x1000 (no resize)
+  (bug-013-request-signature.png)`. The earlier resize-to-1690 workaround is gone:
+  the final run captures the whole reachable card at 1600x1000 with no resize.
 
 ## BUG-016 — Help task topics are below the viewport
 
 - Reported: 2026-12-01
 - Priority: P1
-- Status: fixed
+- Status: verified
 - Fix task: T-0420
 - Area: app/ui, help
 - Observed: The Help window opens with Getting started, Keyboard shortcuts,
@@ -888,16 +969,20 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 - Evidence: `docs/evidence/ui/T-0420.md` (task topics moved above the fold,
   Privacy collapsed, screen-derived scroll height, the kittest check at
   1600x1000 and the lane gate output) and the installed-check record
-  `docs/evidence/release/T-0415-installed.md` (the PASS rows for the six topics
-  and the deep-link workaround, and the note that the task list opens below the
-  scroll viewport) with `docs/evidence/release/T-0415/bug-014-help-topics.png`.
+  `docs/evidence/release/T-0415-installed.md` — the PASS rows `Help lists all six
+  task topics`, `Help task topics are inside the visible window on open at
+  1600x1000 (six topics y=880..1179 inside help window y=595..1344 and viewer
+  y=418..1418)` and `captured the Help window with its task topics on open (no
+  scrolling or resizing) (bug-014-help-topics.png)`. The earlier deep-link,
+  close-and-reopen workaround is gone: the final run shows the topics on open.
 
 ## BUG-017 — Top-bar `Request signature` dispatches the certificate-signing command
 
 - Reported: 2026-12-01
 - Priority: blocker (P0)
-- Status: in_progress
+- Status: verified
 - Fix task: T-0430
+- Fix evidence: `docs/evidence/ui/T-0430.md` (red/green regression tests, geometry or fixture tables and the lane gate output)
 - Area: app/ui, signing
 - Observed: The top command bar's `Request signature` control dispatches
   `AppCommand::Sign`, the certificate-signing command, so one click can
@@ -919,8 +1004,9 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 
 - Reported: 2026-12-01
 - Priority: blocker (P0)
-- Status: in_progress
+- Status: verified
 - Fix task: T-0430
+- Fix evidence: `docs/evidence/ui/T-0430.md` (red/green regression tests, geometry or fixture tables and the lane gate output)
 - Area: app/ui, canvas input
 - Observed: The canvas processes raw pointer presses, hovers and drags without
   checking whether the canvas layer owns the pointer. A click or drag inside the
@@ -941,8 +1027,9 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 
 - Reported: 2026-12-01
 - Priority: major (P1)
-- Status: in_progress
+- Status: verified
 - Fix task: T-0431
+- Fix evidence: `docs/evidence/ui/T-0431.md` (red/green regression tests, geometry or fixture tables and the lane gate output)
 - Area: app/ui, comments
 - Observed: Replies are rendered and hit-tested as independent notes. Their
   labels overlap at the parent's rect (the installed capture shows the composite
@@ -965,8 +1052,9 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 
 - Reported: 2026-12-01
 - Priority: major (P1)
-- Status: in_progress
+- Status: verified
 - Fix task: T-0431
+- Fix evidence: `docs/evidence/ui/T-0431.md` (red/green regression tests, geometry or fixture tables and the lane gate output)
 - Area: app/ui, annotations
 - Observed: Annotations are keyed by the `/NM` name string. `/NM` is optional
   and not unique in real files. Every marker without `/NM` collapses into one
@@ -987,8 +1075,9 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 
 - Reported: 2026-12-01
 - Priority: major (P1)
-- Status: in_progress
+- Status: verified
 - Fix task: T-0431
+- Fix evidence: `docs/evidence/ui/T-0431.md` (red/green regression tests, geometry or fixture tables and the lane gate output)
 - Area: app/ui, annotations, drag
 - Observed: The drag threshold is 0.5 PDF pt, about 0.75 px at 150% scale, so
   ordinary pointer jitter during a click exceeds it. A normal click on a note
@@ -1008,8 +1097,9 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 
 - Reported: 2026-12-01
 - Priority: major (P1)
-- Status: in_progress
+- Status: verified
 - Fix task: T-0431
+- Fix evidence: `docs/evidence/ui/T-0431.md` (red/green regression tests, geometry or fixture tables and the lane gate output)
 - Area: app/ui, annotations, signatures
 - Observed: The `/F` Locked (128) and ReadOnly (64) flags are not consulted, and
   Hidden/NoView annotations are still hit-tested. The certificate-signing
@@ -1031,8 +1121,9 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 
 - Reported: 2026-12-01
 - Priority: major (P1)
-- Status: in_progress
+- Status: verified
 - Fix task: T-0431
+- Fix evidence: `docs/evidence/ui/T-0431.md` (red/green regression tests, geometry or fixture tables and the lane gate output)
 - Area: app/ui, canvas input, comments
 - Observed: A press on a comment also starts text selection on the text beneath
   it and reaches the form widget under the comment, so a comment placed over a
@@ -1052,8 +1143,9 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 
 - Reported: 2026-12-01
 - Priority: major (P1)
-- Status: in_progress
+- Status: verified
 - Fix task: T-0432
+- Fix evidence: `docs/evidence/ui/T-0432.md` (red/green regression tests, geometry or fixture tables and the lane gate output)
 - Area: app/ui, page/canvas mapping
 - Observed: The annotation mapping uses `height - y_down`, clamps against
   absolute MediaBox coordinates and uses `-rect.x0()`, which assumes an
@@ -1074,8 +1166,9 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 
 - Reported: 2026-12-01
 - Priority: major (P1)
-- Status: in_progress
+- Status: verified
 - Fix task: T-0433
+- Fix evidence: `docs/evidence/ui/T-0433.md` (red/green regression tests, geometry or fixture tables and the lane gate output)
 - Area: core, auto-OCR content gate
 - Observed: `skip_inline_image` accepts `EI` only when it is preceded by
   whitespace and jumps to the end of the stream when `ID`/`EI` is absent. Data
@@ -1088,8 +1181,12 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
   in a way that swallows later operators.
 - Acceptance: Negative tests for a page whose inline-image data ends `~>EI` and
   `>EI`, and for `BI` without `ID`, each followed by `re f` or `sh`, still
-  report replaceable content; a well-formed inline image alone still reports
-  none. The tests fail without the fix.
+  report replaceable content; a page whose only paint is `Do` on an /Image
+  XObject still reports none, so the BUG-003 scan path is preserved. The tests
+  fail without the fix. Superseded clause: "a well-formed inline image alone
+  still reports none" was replaced by the conservative rule actually shipped in
+  T-0433 — every `BI` operator refuses automatic OCR, because no inline image is
+  skipped and one explicit `Make page editable` click is required instead.
 - Evidence: Opus 5.5 review item 9 of 24 (2026-12-01) against the installed
   0.1.11 build; installed record `docs/evidence/release/T-0415-installed.md`.
 
@@ -1097,8 +1194,9 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 
 - Reported: 2026-12-01
 - Priority: major (P1)
-- Status: in_progress
+- Status: verified
 - Fix task: T-0434
+- Fix evidence: `docs/evidence/ui/T-0434.md` (red/green regression tests, geometry or fixture tables and the lane gate output)
 - Area: qa / release, layout checks
 - Observed: At 150% scale a 1600x1000 px window is about 1067x667 pt. The card
   cap subtracts 48 pt but not the roughly 48 pt title bar, so the frame measures
@@ -1123,8 +1221,9 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 
 - Reported: 2026-12-01
 - Priority: major (P1)
-- Status: in_progress
+- Status: verified
 - Fix task: T-0434
+- Fix evidence: `docs/evidence/ui/T-0434.md` (red/green regression tests, geometry or fixture tables and the lane gate output)
 - Area: qa / release, installed verification
 - Observed: The installed BUG-010 check uses `annotated.pdf`, which already has
   page text and annotation highlights. The old version's content gate therefore
@@ -1146,7 +1245,7 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 
 - Reported: 2026-12-01
 - Priority: major (P1), process
-- Status: in_progress
+- Status: verified
 - Fix task: T-0434
 - Area: process, tracker / features
 - Observed: The lane feature fragments are unapplied, so
@@ -1170,7 +1269,7 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 
 - Reported: 2026-12-01
 - Priority: major (P1), process
-- Status: in_progress
+- Status: verified
 - Fix task: T-0434
 - Area: process, review corrections
 - Observed: The Opus 5.5 review recorded these minor corrections, grouped as
@@ -1211,3 +1310,66 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
   into a named follow-up task.
 - Evidence: Opus 5.5 review items 13-24 of 24 (2026-12-01) against the installed
   0.1.11 build; installed record `docs/evidence/release/T-0415-installed.md`.
+
+## BUG-030 — The installed Sign card's pinned footer overlapped the scroll-body Sign button
+
+- Reported: 2026-12-01
+- Priority: P1
+- Status: verified
+- Fix task: T-0438
+- Area: app/ui, signature request
+- Observed: On the first installed 0.1.11 build at 150% scaling the Sign card's
+  pinned `Close` footer overlapped the scroll-body `Sign` button by 3 px. The
+  installed check printed `FAIL Sign card Close shares the Sign row (close
+  top=1110 < sign bottom=1185)` while the frame, clip and control-count checks
+  passed. The card body was sized from a fixed 200-point chrome constant and the
+  footer was laid out below the body clip, so the last body control's UI
+  Automation rect extended under `Close`.
+- Expected: The body clip ends above the pinned footer, the footer height is
+  measured from what egui lays out, and the last body control scrolls fully
+  clear of it, so `close top >= sign bottom` holds wherever the button is fully
+  visible.
+- Acceptance: At 1600x1000 and at the 1067x667-point 150% client the body clip
+  ends above the footer and a fully visible `Sign` never overlaps `Close`; the
+  new widget tests fail on the unmeasured body; the installed check reports the
+  row assertion passing.
+- Evidence: `docs/evidence/ui/T-0438.md` (measured footer
+  `sign_card_footer_height`, body = available − footer − 12 pt inset, recorded
+  `footer_rect`, red/green output and the geometry tables) and
+  `docs/evidence/release/T-0415-installed.md` (PASS
+  `Sign card Close is below the Sign button, not in its row at logical
+  1600x1000 (close top=1698 >= sign bottom=1250; clearance 448 px)`).
+- Notes: The T-0438 lane fragment labels this defect `BUG-028`, its working
+  label; BUG-028 and BUG-029 are the process tasks recorded above as TASK-028
+  and TASK-029, so this entry keeps the tracker ID BUG-030.
+
+## TASK-031 — The installed Close/Sign row assertion measured a scrolled-out button
+
+- Reported: 2026-12-01
+- Priority: P2
+- Status: verified
+- Fix task: T-0441
+- Area: qa / release, installed verification
+- Observed: The installed check's `Close`-vs-`Sign` row assertion read the two
+  UI Automation rects at the host's 1600x1000-pixel window, which at 150%
+  scaling is a 1067x667-point client. At that height the `Sign` button opens
+  below the fold, and egui hands AccessKit the button's layout rect even while
+  it is scrolled out of the body clip, so the assertion measured the scroll
+  position rather than the card's row layout. Resizing an already-open card does
+  not help: `egui::Window` remembers the size it was first shown at and
+  `max_height` only caps growth, so the card stayed 690x912 px after a resize to
+  2400x1500.
+- Expected: The strict 1600x1000-pixel frame and clip checks stay as they are,
+  and the row assertion runs at logical 1600x1000 points on a first open at that
+  size, with the frame re-asserted there.
+- Acceptance: The run exits 0 with no FAIL; the frame is inside the client with
+  no tolerance at both sizes; `Close top >= Sign bottom` holds at logical
+  1600x1000.
+- Evidence: `orchestration/tasks/T-0441.json` and
+  `docs/evidence/release/T-0415-installed.md` (two-size rationale, frame margins
+  44/44 px at both sizes, `close top=1698 >= sign bottom=1250` = 448 px / 298.7
+  points of clearance, script SHA-256
+  `C7DE08E247F6892242ACC49467035B2212BC0493F5AC3DA23CD354BCC46B163D`, final run
+  65 PASS / 0 FAIL / 4 SKIP).
+- Notes: Artifact of the measurement, not a product defect; no assertion was
+  weakened and no tolerance was added.

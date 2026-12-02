@@ -5,15 +5,18 @@
 //! `DocumentSession::edit`. That makes every action undoable and saved with the
 //! document, and it keeps the shell free of annotation semantics.
 
+use pdfxi_core::ObjectId;
+use pdfxi_edit::document_annotations::{delete_annotation_object, move_annotation_object};
 use pdfxi_edit::{
     AnnotationKind, AnnotationState, AnnotationSubtype, AnnotationView, NOTE_ICON_SIZE, Point,
     Rect, add_highlight, add_squiggly, add_strikeout, add_text_note, add_underline,
-    delete_annotation, list_annotations, move_annotation, reply_to, set_state, update_contents,
+    list_annotations, reply_to, set_state, update_contents,
 };
 use pdfxi_security::Permission;
 
 use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
 
+use super::document_view::canvas_owns_pointer;
 use crate::canvas::{CanvasLayout, CanvasRect};
 use crate::design::{Icon, Palette, icon};
 use crate::ui::{AppCommand, HelpTopic, PdfxiApp, screen_to_canvas};
@@ -23,6 +26,11 @@ use crate::ui::{AppCommand, HelpTopic, PdfxiApp, screen_to_canvas};
 pub struct AnnotationEntry {
     /// Zero-based page that owns the annotation.
     pub page: usize,
+    /// The indirect object holding the annotation dictionary.
+    ///
+    /// Selection, hit testing, movement and deletion key on this value, not on
+    /// `/NM`, which a file may omit or repeat.
+    pub object: ObjectId,
     /// The annotation as the library reads it.
     pub view: AnnotationView,
 }
@@ -101,8 +109,8 @@ pub(crate) struct NoteDraft {
 pub(crate) struct CommentDrag {
     /// Page that owns the annotation.
     pub page: usize,
-    /// Annotation `/NM` identifier.
-    pub id: String,
+    /// Annotation object; a reply is always resolved to its thread root.
+    pub object: ObjectId,
     /// Pointer position at the press, in PDF user space.
     pub origin_x: f32,
     /// Pointer position at the press, in PDF user space.
@@ -111,13 +119,20 @@ pub(crate) struct CommentDrag {
     pub current_x: f32,
     /// Latest pointer position, in PDF user space.
     pub current_y: f32,
+    /// Pointer position at the press, in screen points.
+    pub origin_screen: Option<egui::Pos2>,
+    /// Latest pointer position, in screen points.
+    pub current_screen: Option<egui::Pos2>,
 }
 
 /// Comments state owned by the shell.
 #[derive(Default)]
 pub(crate) struct CommentsUiState {
     pub(crate) entries: Vec<AnnotationEntry>,
-    pub(crate) selected: Option<(usize, String)>,
+    /// Selected page and annotation object, never a `/NM` identifier.
+    pub(crate) selected: Option<(usize, ObjectId)>,
+    /// Whether a comment press owns the current pointer gesture.
+    pub(crate) press_held: bool,
     pub(crate) popup_open: bool,
     pub(crate) reply_text: String,
     pub(crate) editing: bool,
@@ -142,6 +157,7 @@ impl CommentsUiState {
         self.note_draft = None;
         self.note_tool = false;
         self.drag = None;
+        self.press_held = false;
     }
 }
 
@@ -214,6 +230,128 @@ fn is_draggable_entry(entry: &AnnotationEntry) -> bool {
     )
 }
 
+/// Whether the annotation's `/F` flags allow it to be drawn and hit-tested.
+///
+/// Hidden (bit 2) and NoView (bit 6) both suppress the annotation.
+fn is_visible_entry(entry: &AnnotationEntry) -> bool {
+    entry.view.is_visible()
+}
+
+/// Whether the annotation is a thread reply rather than a root.
+fn is_reply_entry(entry: &AnnotationEntry) -> bool {
+    entry.view.parent_object.is_some()
+}
+
+/// Screen-space movement, in points, below which a press is a click, not a drag.
+///
+/// A note icon is 24 points square, so a 6-point tolerance still lets a
+/// deliberate small drag start while an imprecise click only selects.
+const COMMENT_CLICK_TOLERANCE: f32 = 6.0;
+
+/// The canvas label for a thread root, with a reply-count suffix.
+fn thread_label(contents: &str, replies: usize) -> String {
+    let mut label = comment_label(contents);
+    if replies > 0 {
+        let noun = if replies == 1 { "reply" } else { "replies" };
+        label.push_str(&format!(" (+{replies} {noun})"));
+    }
+    label
+}
+
+/// Largest hover-tooltip preview, in characters.
+///
+/// A note can carry a production-length body, and an unbounded tooltip would
+/// grow without limit and cover the page. 512 characters still show a full
+/// paragraph, and the rest stays in the thread popup.
+pub(crate) const COMMENT_TOOLTIP_MAX_CHARS: usize = 512;
+
+/// The hover text for a comment label, capped with an ellipsis.
+fn comment_tooltip(contents: &str) -> String {
+    let mut chars = contents.chars();
+    let mut preview: String = chars.by_ref().take(COMMENT_TOOLTIP_MAX_CHARS).collect();
+    if chars.next().is_some() {
+        preview.push('…');
+    }
+    preview
+}
+
+/// Gap between a note icon and its label, in screen points.
+const COMMENT_LABEL_GAP: f32 = 4.0;
+
+/// Place a thread label beside a note icon without covering it.
+///
+/// The preferred positions are, in order, directly above the icon, directly
+/// below it, to its right and to its left. A candidate is used only when it
+/// lies wholly inside `page`; when none does, the preferred side is clamped
+/// into the page. The label never overlaps the icon, so the icon's baked-in
+/// text lines stay readable.
+fn place_comment_label(icon: egui::Rect, label: egui::Vec2, page: egui::Rect) -> egui::Rect {
+    let width = label.x.max(0.0);
+    let height = label.y.max(0.0);
+    let extent = egui::vec2(width, height);
+    let centered_x = icon.center().x - width / 2.0;
+    let candidates = [
+        egui::Rect::from_min_size(
+            egui::pos2(centered_x, icon.top() - COMMENT_LABEL_GAP - height),
+            extent,
+        ),
+        egui::Rect::from_min_size(
+            egui::pos2(centered_x, icon.bottom() + COMMENT_LABEL_GAP),
+            extent,
+        ),
+        egui::Rect::from_min_size(
+            egui::pos2(icon.right() + COMMENT_LABEL_GAP, icon.top()),
+            extent,
+        ),
+        egui::Rect::from_min_size(
+            egui::pos2(icon.left() - COMMENT_LABEL_GAP - width, icon.top()),
+            extent,
+        ),
+    ];
+    let inside = |rect: egui::Rect| {
+        rect.left() >= page.left()
+            && rect.right() <= page.right()
+            && rect.top() >= page.top()
+            && rect.bottom() <= page.bottom()
+    };
+    if let Some(fitting) = candidates.into_iter().find(|rect| inside(*rect)) {
+        return fitting;
+    }
+    // Nothing fits whole; keep the preferred above/below side and slide it
+    // inside the page, so a small page still shows a clamped label.
+    let preferred = if icon.top() - COMMENT_LABEL_GAP - height >= page.top() {
+        candidates[0]
+    } else {
+        candidates[1]
+    };
+    let max_x = (page.right() - width).max(page.left());
+    let max_y = (page.bottom() - height).max(page.top());
+    let clamped = egui::Rect::from_min_size(
+        egui::pos2(
+            preferred.left().clamp(page.left(), max_x),
+            preferred.top().clamp(page.top(), max_y),
+        ),
+        extent,
+    );
+    if clamped.intersects(icon) {
+        let above = egui::Rect::from_min_size(
+            egui::pos2(clamped.left(), icon.top() - COMMENT_LABEL_GAP - height),
+            extent,
+        );
+        if !above.intersects(icon) && above.top() >= page.top() {
+            return above;
+        }
+        let below = egui::Rect::from_min_size(
+            egui::pos2(clamped.left(), icon.bottom() + COMMENT_LABEL_GAP),
+            extent,
+        );
+        if !below.intersects(icon) && below.bottom() <= page.bottom() {
+            return below;
+        }
+    }
+    clamped
+}
+
 /// The cursor to show for the comment tool.
 ///
 /// The crosshair is set only while the note tool is armed and the pointer is
@@ -238,17 +376,13 @@ pub fn text_tool_owns_press(
     !edit_active && !note_tool_active && tool == crate::Toolset::TextSelection
 }
 
-/// Clamp a drag delta so the annotation stays inside the page.
+/// Clamp a drag delta so the annotation stays inside the media box.
 ///
 /// An annotation wider or taller than the page cannot stay fully inside; its
-/// delta is then zero rather than an inverted clamp range.
-fn clamp_comment_delta(
-    rect: Rect,
-    page_width: f32,
-    page_height: f32,
-    dx: f32,
-    dy: f32,
-) -> (f32, f32) {
+/// delta is then zero rather than an inverted clamp range. The bounds come from
+/// the real media box, so an offset origin (`[20 30 632 822]`) clamps against
+/// `20..632` instead of `0..612`.
+fn clamp_comment_delta(rect: Rect, media: Rect, dx: f32, dy: f32) -> (f32, f32) {
     let clamp = |delta: f32, low: f32, high: f32| {
         if high >= low && delta.is_finite() {
             delta.clamp(low, high)
@@ -257,9 +391,30 @@ fn clamp_comment_delta(
         }
     };
     (
-        clamp(dx, -rect.x0(), page_width - rect.x1()),
-        clamp(dy, -rect.y0(), page_height - rect.y1()),
+        clamp(dx, media.x0() - rect.x0(), media.x1() - rect.x1()),
+        clamp(dy, media.y0() - rect.y0(), media.y1() - rect.y1()),
     )
+}
+
+/// The page-local icon rectangle a note placed at `(x_down, y_down)` occupies.
+///
+/// The annotation library anchors a sticky note at its icon's **lower-left**
+/// corner, so the click point is the bottom of the 24-point icon, not its top.
+/// The rectangle is slid inward at the page edges, and the same helper feeds the
+/// ghost marker and the committed note so the preview cannot drift from the
+/// result.
+#[must_use]
+pub(crate) fn note_icon_local(
+    page_width_pt: f32,
+    page_height_pt: f32,
+    x_down_pt: f32,
+    y_down_pt: f32,
+) -> CanvasRect {
+    let extent = NOTE_ICON_SIZE;
+    let x = x_down_pt.clamp(0.0, (page_width_pt - extent).max(0.0));
+    let bottom = y_down_pt.clamp(extent.min(page_height_pt), page_height_pt.max(0.0));
+    let y = (bottom - extent).max(0.0);
+    CanvasRect::new(x, y, extent, extent)
 }
 
 /// A parsed `/M` value: zoned when the PDF carries an offset, wall time when it
@@ -393,12 +548,92 @@ impl PdfxiApp {
     /// The annotation whose popup is open, if any.
     #[must_use]
     pub fn selected_annotation(&self) -> Option<(usize, &AnnotationView)> {
-        let (page, id) = self.comments.selected.as_ref()?;
+        let (page, object) = self.comments.selected?;
+        self.entry_by_object(page, object)
+            .map(|entry| (entry.page, &entry.view))
+    }
+
+    /// The entry for one page object, if it is still listed.
+    fn entry_by_object(&self, page: usize, object: ObjectId) -> Option<&AnnotationEntry> {
         self.comments
             .entries
             .iter()
-            .find(|entry| entry.page == *page && entry.view.id == *id)
-            .map(|entry| (entry.page, &entry.view))
+            .find(|entry| entry.page == page && entry.object == object)
+    }
+
+    /// Resolve a reply's object to its thread root on the same page.
+    ///
+    /// `/IRT` links replies by object, so the walk does not depend on `/NM`.
+    /// A missing root, or a malformed cycle, resolves to the object itself.
+    fn thread_root_object(&self, page: usize, object: ObjectId) -> ObjectId {
+        let mut current = object;
+        for _ in 0..64 {
+            let Some(entry) = self.entry_by_object(page, current) else {
+                return current;
+            };
+            let Some(parent) = entry.view.parent_object else {
+                return current;
+            };
+            if self.entry_by_object(page, parent).is_none() {
+                return current;
+            }
+            current = parent;
+        }
+        current
+    }
+
+    /// How many replies hang under the root object on `page`.
+    fn reply_count(&self, page: usize, root: ObjectId) -> usize {
+        self.comments
+            .entries
+            .iter()
+            .filter(|entry| entry.page == page && entry.view.parent_object == Some(root))
+            .count()
+    }
+
+    /// Whether a comment entry's page is laid out and reaches the visible canvas.
+    ///
+    /// The overlay culls anything else: a page index that is no longer in the
+    /// layout (a stale entry after a document change) or a page scrolled wholly
+    /// outside `clip` claims neither a marker, a label nor a hover-tooltip
+    /// interaction.
+    fn comment_entry_in_view(
+        &self,
+        layout: &CanvasLayout,
+        entry: &AnnotationEntry,
+        origin: egui::Pos2,
+        pad_x: f32,
+        clip: egui::Rect,
+    ) -> bool {
+        layout.pages().get(entry.page).is_some()
+            && self
+                .page_screen_rect(layout, origin, pad_x, entry.page)
+                .intersects(clip)
+    }
+
+    /// One label per visible, draggable thread root on the canvas.
+    ///
+    /// Replies are never returned as independent labels; a root with replies
+    /// carries a `(+N reply|replies)` suffix in its text.
+    #[must_use]
+    pub fn visible_comment_labels(&self) -> Vec<(usize, ObjectId, String)> {
+        self.comments
+            .entries
+            .iter()
+            .filter(|entry| {
+                is_draggable_entry(entry) && is_visible_entry(entry) && !is_reply_entry(entry)
+            })
+            .map(|entry| {
+                (
+                    entry.page,
+                    entry.object,
+                    thread_label(
+                        &entry.view.contents,
+                        self.reply_count(entry.page, entry.object),
+                    ),
+                )
+            })
+            .collect()
     }
 
     /// Whether the note-placement tool is armed.
@@ -442,21 +677,23 @@ impl PdfxiApp {
         let mut entries = Vec::new();
         for page in 0..page_count {
             match list_annotations(session.document(), page) {
-                Ok(views) => {
-                    entries.extend(views.into_iter().map(|view| AnnotationEntry { page, view }))
-                }
+                Ok(views) => entries.extend(views.into_iter().map(|view| AnnotationEntry {
+                    page,
+                    object: view.object,
+                    view,
+                })),
                 Err(error) => {
                     self.comments.error = Some(error.to_string());
                 }
             }
         }
         self.comments.entries = entries;
-        if let Some((page, id)) = self.comments.selected.clone()
+        if let Some((page, object)) = self.comments.selected
             && !self
                 .comments
                 .entries
                 .iter()
-                .any(|entry| entry.page == page && entry.view.id == id)
+                .any(|entry| entry.page == page && entry.object == object)
         {
             self.comments.selected = None;
             self.comments.popup_open = false;
@@ -476,11 +713,13 @@ impl PdfxiApp {
         self.status = "Comment: click a page to place a note".to_owned();
     }
 
-    /// Begin a note draft at a page-local point (bottom-left PDF origin).
+    /// Begin a note draft at a PDF user-space point (bottom-left origin).
     ///
-    /// This is the public entry point the canvas uses after a click and that a
-    /// harness can call directly; it creates no annotation until
-    /// `SaveNoteDraft` runs.
+    /// This is the public entry point the annotation flow uses once a pointer
+    /// has been mapped; it creates no annotation until `SaveNoteDraft` runs.
+    /// Callers with page-local coordinates should use
+    /// [`Self::begin_note_draft_at_pointer`] so the MediaBox origin and the
+    /// icon's lower-left anchor are applied once.
     pub fn begin_note_draft_at(&mut self, page: usize, x: f32, y: f32) {
         self.comments.note_draft = Some(NoteDraft {
             page,
@@ -490,6 +729,23 @@ impl PdfxiApp {
         });
         self.comments.note_tool = false;
         self.comments.hint = None;
+    }
+
+    /// Begin a note draft for a page-local pointer (top-left origin, `y` down).
+    ///
+    /// Applies [`note_icon_local`] and [`Self::page_local_to_pdf`], so an offset
+    /// MediaBox and a rotated page commit exactly the icon rectangle the ghost
+    /// draws.
+    pub(crate) fn begin_note_draft_at_pointer(&mut self, page: usize, x_down: f32, y_down: f32) {
+        let Some(size) = self.page_sizes.get(page).copied() else {
+            return;
+        };
+        let icon = note_icon_local(size.width_pt, size.height_pt, x_down, y_down);
+        // The library places the icon's lower-left corner at the point.
+        let Some(point) = self.page_local_to_pdf(page, icon.x, icon.bottom()) else {
+            return;
+        };
+        self.begin_note_draft_at(page, point.x, point.y);
     }
 
     /// Save the open note draft as an annotation.
@@ -581,7 +837,17 @@ impl PdfxiApp {
 
     /// Scroll to and open the popup for one annotation.
     pub(crate) fn open_annotation_popup(&mut self, page: usize, id: &str) {
-        self.comments.selected = Some((page, id.to_owned()));
+        let Some(object) = self
+            .comments
+            .entries
+            .iter()
+            .find(|entry| entry.page == page && entry.view.id == id)
+            .map(|entry| entry.object)
+        else {
+            return;
+        };
+        let root = self.thread_root_object(page, object);
+        self.comments.selected = Some((page, root));
         self.comments.popup_open = true;
         self.comments.editing = false;
         self.comments.reply_text.clear();
@@ -661,23 +927,35 @@ impl PdfxiApp {
         }
     }
 
-    /// Delete an annotation and its replies.
+    /// Delete an annotation thread by identifier, resolved through its object.
+    ///
+    /// The identifier is only used to find the entry; the library removes the
+    /// root object and every `/IRT` reply in one edit. A locked or read-only
+    /// root refuses with a status and appends no revision.
     pub(crate) fn delete_annotation(&mut self, page: usize, id: &str) {
-        let replies: Vec<String> = self
+        let Some(object) = self
             .comments
             .entries
             .iter()
-            .filter(|entry| entry.page == page)
-            .filter(|entry| entry.view.parent_id.as_deref() == Some(id))
-            .map(|entry| entry.view.id.clone())
-            .collect();
+            .find(|entry| entry.page == page && entry.view.id == id)
+            .map(|entry| entry.object)
+        else {
+            self.comments.error = Some(format!("Comment '{id}' was not found on page {page}"));
+            return;
+        };
+        let root = self.thread_root_object(page, object);
+        if self
+            .entry_by_object(page, root)
+            .is_some_and(|entry| entry.view.is_immutable())
+        {
+            self.comments.error = Some("This comment is locked and cannot be deleted.".to_owned());
+            self.status = "Locked comments cannot be deleted".to_owned();
+            return;
+        }
         let result = (|| -> Result<(), String> {
             let (tab, mut candidate) = self.annotation_target()?;
-            delete_annotation(&mut candidate, page, id).map_err(|error| error.to_string())?;
-            for reply in &replies {
-                delete_annotation(&mut candidate, page, reply)
-                    .map_err(|error| error.to_string())?;
-            }
+            delete_annotation_object(&mut candidate, page, root)
+                .map_err(|error| error.to_string())?;
             self.commit_annotation(tab, candidate, ())
         })();
         match result {
@@ -687,18 +965,22 @@ impl PdfxiApp {
                 self.comments.selected = None;
                 self.status = "Comment deleted".to_owned();
             }
-            Err(error) => self.comments.error = Some(error),
+            Err(error) => {
+                self.status = "Comment could not be deleted".to_owned();
+                self.comments.error = Some(error);
+            }
         }
     }
 
-    /// The topmost note, stamp or ink annotation at a PDF point on `page`.
+    /// The topmost visible note, stamp or ink annotation at a PDF point.
     ///
     /// `x` and `y` are PDF user-space points (bottom-left origin). Annotations
     /// are tested from the end of the page's `/Annots` array, which is the paint
-    /// order, so the annotation drawn on top wins. A small slack makes thin ink
-    /// strokes clickable.
+    /// order, so the annotation drawn on top wins. Hidden and NoView
+    /// annotations are skipped, and a reply resolves to its thread root, so a
+    /// reply can never be an independent hit target.
     #[must_use]
-    pub fn comment_hit_test(&self, page: usize, x: f32, y: f32) -> Option<String> {
+    pub fn comment_hit_test_object(&self, page: usize, x: f32, y: f32) -> Option<ObjectId> {
         if !x.is_finite() || !y.is_finite() {
             return None;
         }
@@ -706,7 +988,9 @@ impl PdfxiApp {
             .entries
             .iter()
             .rev()
-            .filter(|entry| entry.page == page && is_draggable_entry(entry))
+            .filter(|entry| {
+                entry.page == page && is_draggable_entry(entry) && is_visible_entry(entry)
+            })
             .find(|entry| {
                 let rect = entry.view.rect;
                 x >= rect.x0() - COMMENT_HIT_SLOP
@@ -714,46 +998,113 @@ impl PdfxiApp {
                     && y >= rect.y0() - COMMENT_HIT_SLOP
                     && y <= rect.y1() + COMMENT_HIT_SLOP
             })
+            .map(|entry| self.thread_root_object(page, entry.object))
+    }
+
+    /// The `/NM` of the thread root under a point, for compatibility.
+    ///
+    /// Prefer [`Self::comment_hit_test_object`]; a missing `/NM` returns an
+    /// empty string and a duplicated one is ambiguous by definition.
+    #[must_use]
+    pub fn comment_hit_test(&self, page: usize, x: f32, y: f32) -> Option<String> {
+        let object = self.comment_hit_test_object(page, x, y)?;
+        self.entry_by_object(page, object)
             .map(|entry| entry.view.id.clone())
     }
 
-    /// Select an annotation and anchor a drag at a PDF point.
+    /// Select an annotation thread by identifier and anchor a drag.
     ///
-    /// Returns `false` when the identifier is not on the page, so a canvas press
-    /// on empty space is distinguishable from a press on a marker.
+    /// The identifier only locates the entry; selection and the drag use the
+    /// thread root's object.
     pub fn begin_comment_drag(&mut self, page: usize, id: &str, x: f32, y: f32) -> bool {
-        if !x.is_finite() || !y.is_finite() {
-            return false;
-        }
-        if !self
+        let Some(object) = self
             .comments
             .entries
             .iter()
-            .any(|entry| entry.page == page && entry.view.id == id && is_draggable_entry(entry))
-        {
+            .find(|entry| entry.page == page && entry.view.id == id)
+            .map(|entry| entry.object)
+        else {
+            return false;
+        };
+        self.begin_comment_drag_object(page, object, x, y)
+    }
+
+    /// Select an annotation thread by object and anchor a drag.
+    ///
+    /// Returns `false` when the object is not a draggable, visible annotation on
+    /// the page, so a canvas press on empty space is distinguishable.
+    pub fn begin_comment_drag_object(
+        &mut self,
+        page: usize,
+        object: ObjectId,
+        x: f32,
+        y: f32,
+    ) -> bool {
+        self.begin_comment_drag_object_at_screen(page, object, x, y, None)
+    }
+
+    /// Select an annotation thread by object and anchor a screen-aware drag.
+    ///
+    /// `screen` is the press position in screen points; a release within
+    /// [`COMMENT_CLICK_TOLERANCE`] of it selects without moving, however far the
+    /// pointer travelled in PDF space at the current zoom.
+    pub(crate) fn begin_comment_drag_object_at_screen(
+        &mut self,
+        page: usize,
+        object: ObjectId,
+        x: f32,
+        y: f32,
+        screen: Option<egui::Pos2>,
+    ) -> bool {
+        if !x.is_finite() || !y.is_finite() {
             return false;
         }
-        self.comments.selected = Some((page, id.to_owned()));
+        let root = self.thread_root_object(page, object);
+        let Some(entry) = self.entry_by_object(page, root) else {
+            return false;
+        };
+        if !is_draggable_entry(entry) || !is_visible_entry(entry) {
+            return false;
+        }
+        self.comments.selected = Some((page, root));
         self.comments.popup_open = false;
         self.comments.drag = Some(CommentDrag {
             page,
-            id: id.to_owned(),
+            object: root,
             origin_x: x,
             origin_y: y,
             current_x: x,
             current_y: y,
+            origin_screen: screen,
+            current_screen: screen,
         });
         true
     }
 
     /// Advance the in-flight drag to a PDF point.
+    ///
+    /// Compatibility helper for harnesses that drive a drag without a screen
+    /// position; the canvas uses [`Self::update_comment_drag_at_screen`].
+    #[allow(dead_code)]
     pub(crate) fn update_comment_drag(&mut self, x: f32, y: f32) {
-        if let Some(drag) = self.comments.drag.as_mut()
-            && x.is_finite()
-            && y.is_finite()
-        {
-            drag.current_x = x;
-            drag.current_y = y;
+        self.update_comment_drag_at_screen(x, y, None);
+    }
+
+    /// Advance the in-flight drag to a PDF point and a screen position.
+    pub(crate) fn update_comment_drag_at_screen(
+        &mut self,
+        x: f32,
+        y: f32,
+        screen: Option<egui::Pos2>,
+    ) {
+        if let Some(drag) = self.comments.drag.as_mut() {
+            if x.is_finite() && y.is_finite() {
+                drag.current_x = x;
+                drag.current_y = y;
+            }
+            if let Some(screen) = screen {
+                drag.current_screen = Some(screen);
+            }
         }
     }
 
@@ -773,46 +1124,79 @@ impl PdfxiApp {
 
     /// Finish a drag at a PDF point, committing one undoable session edit.
     ///
-    /// The net delta is clamped to the page, then applied through
-    /// `PdfxiApp::move_annotation`. A release that did not move the pointer by
-    /// at least half a point only selects the annotation. Returns `true` when a
-    /// move was committed.
+    /// This is the screen-less compatibility entry point; a drag started with
+    /// [`Self::begin_comment_drag_object_at_screen`] still compares the stored
+    /// screen positions.
     pub fn finish_comment_drag(&mut self, x: f32, y: f32) -> bool {
-        let Some(drag) = self.comments.drag.take() else {
+        self.finish_comment_drag_at_screen(x, y, None)
+    }
+
+    /// Finish a drag with the release position in screen points.
+    ///
+    /// A press that moved less than [`COMMENT_CLICK_TOLERANCE`] in screen space
+    /// only selects the thread. Otherwise the PDF delta is clamped to the page
+    /// and committed through the object-addressed library move, so a thread
+    /// root carries every reply with it.
+    pub(crate) fn finish_comment_drag_at_screen(
+        &mut self,
+        x: f32,
+        y: f32,
+        screen: Option<egui::Pos2>,
+    ) -> bool {
+        let Some(mut drag) = self.comments.drag.take() else {
             return false;
         };
+        if let Some(screen) = screen {
+            drag.current_screen = Some(screen);
+        }
         let (x, y) = if x.is_finite() && y.is_finite() {
             (x, y)
         } else {
             (drag.current_x, drag.current_y)
         };
-        let dx = x - drag.origin_x;
-        let dy = y - drag.origin_y;
-        if dx.abs() < 0.5 && dy.abs() < 0.5 {
-            self.comments.selected = Some((drag.page, drag.id));
+        let screen_delta = drag
+            .origin_screen
+            .zip(drag.current_screen)
+            .map(|(origin, current)| (current - origin).length());
+        if screen_delta.is_some_and(|delta| delta < COMMENT_CLICK_TOLERANCE) {
+            self.comments.selected = Some((drag.page, drag.object));
             return false;
         }
+        let dx = x - drag.origin_x;
+        let dy = y - drag.origin_y;
+        if screen_delta.is_none() && dx.abs() < 0.5 && dy.abs() < 0.5 {
+            self.comments.selected = Some((drag.page, drag.object));
+            return false;
+        }
+        let Some(entry) = self.entry_by_object(drag.page, drag.object) else {
+            return false;
+        };
+        if entry.view.is_immutable() {
+            self.comments.selected = Some((drag.page, drag.object));
+            self.comments.error = Some("This comment is locked and cannot be moved.".to_owned());
+            self.status = "Locked comments cannot be moved".to_owned();
+            return false;
+        }
+        let rect = entry.view.rect;
         let (page_width, page_height) = self
             .page_sizes
             .get(drag.page)
             .map_or((612.0, 792.0), |size| (size.width_pt, size.height_pt));
-        let rect = self
-            .comments
-            .entries
-            .iter()
-            .find(|entry| entry.page == drag.page && entry.view.id == drag.id)
-            .map(|entry| entry.view.rect);
-        let (dx, dy) = rect.map_or((dx, dy), |rect| {
-            clamp_comment_delta(rect, page_width, page_height, dx, dy)
-        });
-        match self.move_annotation(drag.page, &drag.id, dx, dy) {
+        let media = self
+            .page_media_rect(drag.page)
+            .unwrap_or_else(|| Rect::saturating(0.0, 0.0, page_width, page_height));
+        let (dx, dy) = clamp_comment_delta(rect, media, dx, dy);
+        match self.move_annotation_object(drag.page, drag.object, dx, dy) {
             Ok(()) => {
+                self.comments.selected = Some((drag.page, drag.object));
                 self.comments.error = None;
                 self.status = "Comment moved".to_owned();
                 true
             }
             Err(error) => {
+                self.comments.selected = Some((drag.page, drag.object));
                 self.comments.error = Some(error);
+                self.status = "Comment could not be moved".to_owned();
                 false
             }
         }
@@ -835,31 +1219,77 @@ impl PdfxiApp {
         self.clear_comment_selection();
     }
 
-    /// Delete the canvas-selected comment through the existing library path.
+    /// Delete the canvas-selected comment thread through its object.
     ///
-    /// Returns `false` when nothing is selected.
+    /// Mutates only when the selection belongs to the page the canvas is
+    /// currently showing (`DocumentTab::current_page`). A selection left on a
+    /// page that scrolled away is stale: it is dropped and nothing is deleted,
+    /// so Delete can never remove an annotation the user can no longer see.
+    /// The keyboard path is additionally gated on the canvas owning the pointer
+    /// (T-0430/BUG-018), so Delete over a card, the Help window or a toolbar
+    /// never reaches this method.
+    ///
+    /// Returns `false` when nothing is selected or the selection is stale. A
+    /// locked or read-only thread stays in the document, keeps its selection and
+    /// reports a status; no revision is appended.
     pub(crate) fn delete_selected_comment(&mut self) -> bool {
-        let Some((page, id)) = self.comments.selected.clone() else {
+        let Some((page, object)) = self.comments.selected else {
             return false;
         };
-        self.delete_annotation(page, &id);
+        let active_page = self.state.active_tab().map(|tab| tab.current_page());
+        if active_page != Some(page) {
+            self.clear_comment_selection();
+            self.status = "Delete removes only a comment on the visible page".to_owned();
+            return false;
+        }
+        if self
+            .entry_by_object(page, object)
+            .is_some_and(|entry| entry.view.is_immutable())
+        {
+            self.comments.error = Some("This comment is locked and cannot be deleted.".to_owned());
+            self.status = "Locked comments cannot be deleted".to_owned();
+            return true;
+        }
+        let root = self.thread_root_object(page, object);
+        match self.delete_comment_object(page, root) {
+            Ok(()) => {
+                self.comments.error = None;
+                self.comments.popup_open = false;
+                self.comments.selected = None;
+                self.status = "Comment deleted".to_owned();
+            }
+            Err(error) => {
+                self.status = "Comment could not be deleted".to_owned();
+                self.comments.error = Some(error);
+            }
+        }
         true
     }
 
-    /// Move an annotation as one undoable session edit.
+    /// Remove one annotation object thread as one undoable session edit.
+    fn delete_comment_object(&mut self, page: usize, object: ObjectId) -> Result<(), String> {
+        let (tab, mut candidate) = self.annotation_target()?;
+        delete_annotation_object(&mut candidate, page, object)
+            .map_err(|error| error.to_string())?;
+        self.commit_annotation(tab, candidate, ())
+    }
+
+    /// Move one annotation object thread as one undoable session edit.
     ///
-    /// The active session's document is cloned, mutated by
-    /// [`pdfxi_edit::move_annotation`], then committed once so Undo restores the
-    /// previous position in a single step.
-    pub(crate) fn move_annotation(
+    /// The library translates the root, every `/IRT` reply and each `/Popup` by
+    /// the same delta, so one drag is one revision and the thread stays whole.
+    /// Locked and read-only annotations return the typed library error and
+    /// append no revision.
+    pub(crate) fn move_annotation_object(
         &mut self,
         page: usize,
-        id: &str,
+        object: ObjectId,
         dx: f32,
         dy: f32,
     ) -> Result<(), String> {
         let (tab, mut candidate) = self.annotation_target()?;
-        move_annotation(&mut candidate, page, id, dx, dy).map_err(|error| error.to_string())?;
+        move_annotation_object(&mut candidate, page, object, dx, dy)
+            .map_err(|error| error.to_string())?;
         self.commit_annotation(tab, candidate, ())
     }
 
@@ -941,11 +1371,6 @@ impl PdfxiApp {
         if selection.is_empty() {
             return Vec::new();
         }
-        let page_height = |page: usize| {
-            self.page_sizes
-                .get(page)
-                .map_or(792.0, |size| size.height_pt)
-        };
         let mut groups = Vec::new();
         for page_index in selection.start.page..=selection.end.page {
             let Some(page) = self
@@ -965,7 +1390,6 @@ impl PdfxiApp {
             } else {
                 usize::MAX
             };
-            let height = page_height(page_index);
             let mut cursor = 0usize;
             let mut quads = Vec::new();
             for span in page.spans() {
@@ -976,13 +1400,13 @@ impl PdfxiApp {
                 {
                     continue;
                 }
-                let x0 = span.x;
-                let x1 = span.x + span.width;
-                let y0 = height - (span.y + span.height);
-                let y1 = height - span.y;
-                if let Ok(rect) = Rect::new(x0, y0, x1, y1) {
-                    quads.push(rect);
-                }
+                let Some(rect) = self.page_local_rect_to_pdf(
+                    page_index,
+                    CanvasRect::new(span.x, span.y, span.width, span.height),
+                ) else {
+                    continue;
+                };
+                quads.push(rect);
             }
             if !quads.is_empty() {
                 groups.push((page_index, quads));
@@ -1066,8 +1490,7 @@ impl PdfxiApp {
             let selected = self
                 .comments
                 .selected
-                .as_ref()
-                .is_some_and(|(page, id)| *page == entry.page && *id == entry.view.id);
+                .is_some_and(|(page, object)| page == entry.page && object == entry.object);
             ui.horizontal(|ui| {
                 let glyph = subtype_icon(&entry.view.subtype);
                 let (rect, _) =
@@ -1207,10 +1630,18 @@ impl PdfxiApp {
         pad_x: f32,
     ) {
         let palette = Palette::for_mode(self.theme);
-        let hover = ui.input(|input| input.pointer.hover_pos());
+        // BUG-018: the ghost marker and its crosshair belong to the canvas, so
+        // a position an overlay window owns (Help, a card) gets neither. The
+        // annotation labels and the drag outline below are document content and
+        // paint either way.
+        let hover = ui
+            .input(|input| input.pointer.hover_pos())
+            .filter(|pos| canvas_owns_pointer(ui.ctx().layer_id_at(*pos), ui.layer_id()));
 
         // Ghost insertion marker: the same 24-point square the library writes,
         // kept fully inside the page so the preview shows the real landing spot.
+        // The library anchors the icon at its lower-left corner, so the marker
+        // rises from the pointer instead of hanging below it.
         if self.note_tool_active()
             && let Some(pos) = hover
         {
@@ -1221,16 +1652,10 @@ impl PdfxiApp {
                 if let Some(cursor) = comment_cursor(true, true) {
                     ui.ctx().set_cursor_icon(cursor);
                 }
-                let extent = NOTE_ICON_SIZE;
-                let x = x_pt.clamp(0.0, (size.width_pt - extent).max(0.0));
-                let y_down = y_down_pt.clamp(0.0, (size.height_pt - extent).max(0.0));
-                if let Some(marker) = self.page_local_screen_rect(
-                    layout,
-                    origin,
-                    pad_x,
-                    page,
-                    CanvasRect::new(x, y_down, extent, extent),
-                ) {
+                let marker_local = note_icon_local(size.width_pt, size.height_pt, x_pt, y_down_pt);
+                if let Some(marker) =
+                    self.page_local_screen_rect(layout, origin, pad_x, page, marker_local)
+                {
                     let clip = self.page_screen_rect(layout, origin, pad_x, page);
                     ui.painter()
                         .with_clip_rect(clip.intersect(ui.clip_rect()))
@@ -1246,16 +1671,21 @@ impl PdfxiApp {
         }
 
         let drag = self.comments.drag.as_ref();
+        let view_clip = ui.clip_rect();
         for entry in &self.comments.entries {
-            if !is_draggable_entry(entry) {
+            // A reply is not an independent handle: only the thread root draws a
+            // marker or label, and hidden/NoView annotations draw nothing. A
+            // page that is no longer laid out, or is scrolled out of view, is
+            // culled before it can claim a marker, label or tooltip.
+            if !is_draggable_entry(entry)
+                || !is_visible_entry(entry)
+                || is_reply_entry(entry)
+                || !self.comment_entry_in_view(layout, entry, origin, pad_x, view_clip)
+            {
                 continue;
             }
-            let page_height = self
-                .page_sizes
-                .get(entry.page)
-                .map_or(792.0, |size| size.height_pt);
             let (offset_x, offset_y) = drag
-                .filter(|drag| drag.page == entry.page && drag.id == entry.view.id)
+                .filter(|drag| drag.page == entry.page && drag.object == entry.object)
                 .map_or((0.0, 0.0), |drag| {
                     (
                         drag.current_x - drag.origin_x,
@@ -1263,11 +1693,16 @@ impl PdfxiApp {
                     )
                 });
             let rect = entry.view.rect;
+            let Some(local) = self.page_pdf_rect_to_local(entry.page, rect) else {
+                continue;
+            };
+            // A drag delta is in PDF points: `x` moves right, `y` moves up, and
+            // the page-local `y` axis points down.
             let local = CanvasRect::new(
-                rect.x0() + offset_x,
-                page_height - rect.y1() - offset_y,
-                rect.width(),
-                rect.height(),
+                local.x + offset_x,
+                local.y - offset_y,
+                local.width,
+                local.height,
             );
             let Some(icon) = self.page_local_screen_rect(layout, origin, pad_x, entry.page, local)
             else {
@@ -1280,8 +1715,7 @@ impl PdfxiApp {
             let selected = self
                 .comments
                 .selected
-                .as_ref()
-                .is_some_and(|(page, id)| *page == entry.page && *id == entry.view.id);
+                .is_some_and(|(page, object)| page == entry.page && object == entry.object);
             let dragging = offset_x != 0.0 || offset_y != 0.0;
             if dragging {
                 // The page raster still shows the icon where it was; this
@@ -1303,21 +1737,17 @@ impl PdfxiApp {
             if !is_note_entry(entry) {
                 continue;
             }
-            let label = comment_label(&entry.view.contents);
+            let replies = self.reply_count(entry.page, entry.object);
+            let label = thread_label(&entry.view.contents, replies);
             let galley =
                 painter.layout_no_wrap(label, egui::FontId::proportional(11.0), palette.text);
             let label_size = galley.size();
             let page_rect = self.page_screen_rect(layout, origin, pad_x, entry.page);
-            let preferred = icon.right() + 4.0;
-            let label_left = if preferred + label_size.x + 10.0 <= page_rect.right() {
-                preferred
-            } else {
-                (icon.left() - 4.0 - label_size.x - 10.0).max(page_rect.left())
-            };
-            let label_rect = egui::Rect::from_min_size(
-                egui::pos2(label_left, icon.top()),
-                egui::vec2(label_size.x + 10.0, label_size.y + 6.0),
-            );
+            let extent = egui::vec2(label_size.x + 10.0, label_size.y + 6.0);
+            let label_rect = place_comment_label(icon, extent, page_rect);
+            if !label_rect.intersects(view_clip) {
+                continue;
+            }
             painter.rect(
                 label_rect,
                 5.0,
@@ -1333,10 +1763,10 @@ impl PdfxiApp {
             let response = ui.interact(
                 label_rect,
                 ui.id()
-                    .with(("comment-label", entry.page, entry.view.id.as_str())),
+                    .with(("comment-label", entry.page, entry.object.number)),
                 egui::Sense::hover(),
             );
-            response.on_hover_text(&entry.view.contents);
+            response.on_hover_text(comment_tooltip(&entry.view.contents));
         }
     }
 
@@ -1403,16 +1833,9 @@ impl PdfxiApp {
         else {
             return;
         };
-        let height = self
-            .page_sizes
-            .get(page)
-            .map_or(792.0, |size| size.height_pt);
-        let local = CanvasRect::new(
-            view.rect.x0(),
-            height - view.rect.y1(),
-            view.rect.x1() - view.rect.x0(),
-            view.rect.y1() - view.rect.y0(),
-        );
+        let Some(local) = self.page_pdf_rect_to_local(page, view.rect) else {
+            return;
+        };
         let Some(mapped) = layout.page_rect_to_canvas(page, local) else {
             return;
         };
@@ -1434,7 +1857,7 @@ impl PdfxiApp {
             .entries
             .iter()
             .filter(|entry| entry.page == page)
-            .filter(|entry| entry.view.parent_id.as_deref() == Some(view.id.as_str()))
+            .filter(|entry| entry.view.parent_object == Some(view.object))
             .map(|entry| entry.view.clone())
             .collect();
         let mut open = true;
@@ -1534,21 +1957,120 @@ impl PdfxiApp {
     }
 }
 
-/// Map a clicked page point (top-left, y-down) to a PDF user-space note point.
-#[must_use]
-pub fn note_point(page_height_pt: f32, x_pt: f32, y_down_pt: f32) -> Point {
-    Point::new(x_pt, page_height_pt - y_down_pt)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn note_point_flips_the_page_axis() {
-        let point = note_point(792.0, 72.0, 100.0);
-        assert_eq!(point.x, 72.0);
-        assert_eq!(point.y, 692.0);
+    fn note_icon_is_anchored_at_its_lower_left_corner() {
+        // A click at (72, 100) on a 612x792 page: the icon rises 24 points
+        // above the pointer, with its bottom edge on the pointer.
+        let icon = note_icon_local(612.0, 792.0, 72.0, 100.0);
+        assert!((icon.x - 72.0).abs() < 0.001);
+        assert!((icon.y - 76.0).abs() < 0.001);
+        assert!((icon.bottom() - 100.0).abs() < 0.001);
+        assert!((icon.width - NOTE_ICON_SIZE).abs() < 0.001);
+        // The icon is slid inward at the page edges.
+        let corner = note_icon_local(612.0, 792.0, 612.0, 792.0);
+        assert!((corner.x - 588.0).abs() < 0.001);
+        assert!((corner.bottom() - 792.0).abs() < 0.001);
+    }
+
+    /// T-0432/BUG-024: the note ghost and the saved annotation must be the same
+    /// rectangle. The library anchors the icon at its lower-left corner and the
+    /// page can have an offset MediaBox; both are applied once.
+    #[test]
+    fn note_ghost_and_saved_note_rect_match_on_a_offset_media_box() {
+        use crate::ui::shell::session::test_support;
+        for (x_down, y_down) in [(100.0_f32, 200.0_f32), (612.0, 792.0)] {
+            let (mut app, _id) = test_support::app_with_media(
+                test_support::OFFSET_MEDIA,
+                crate::Zoom::custom(1.0),
+                crate::Rotation::Deg0,
+            );
+            let size = app.page_sizes.first().copied().expect("one measured page");
+            let ghost = note_icon_local(size.width_pt, size.height_pt, x_down, y_down);
+
+            app.begin_note_draft_at_pointer(0, x_down, y_down);
+            assert!(app.note_draft_open(), "the pointer opens a draft");
+            app.set_note_draft_text("Ghost check".to_owned());
+            app.dispatch(AppCommand::SaveNoteDraft, None);
+            assert_eq!(app.annotation_count(), 1, "{:?}", app.comments_error());
+
+            let rect = app.annotations()[0].view.rect;
+            let saved_local = app
+                .page_pdf_rect_to_local(0, rect)
+                .expect("the saved note maps back");
+            let near = |a: f32, b: f32| (a - b).abs() < 0.02;
+            assert!(
+                near(saved_local.x, ghost.x)
+                    && near(saved_local.y, ghost.y)
+                    && near(saved_local.width, ghost.width)
+                    && near(saved_local.height, ghost.height),
+                "ghost {ghost:?} != saved {saved_local:?} for ({x_down}, {y_down})"
+            );
+            // The icon's bottom-left sits on the pointer, so its PDF rect starts
+            // at media.left + x and ends at media.top - y (not top - (y - 24)).
+            assert!(near(rect.x0(), 20.0 + ghost.x));
+            assert!(near(rect.y0(), 822.0 - ghost.bottom()));
+            assert!(rect.x0() >= 20.0 && rect.x1() <= 632.0);
+            assert!(rect.y0() >= 30.0 && rect.y1() <= 822.0);
+
+            // Delete hit testing maps the same pointer into PDF space.
+            let pointer = app
+                .page_local_to_pdf(0, ghost.x + 12.0, ghost.y + 12.0)
+                .expect("the icon centre maps");
+            assert_eq!(
+                app.comment_hit_test_object(0, pointer.x, pointer.y),
+                Some(app.annotations()[0].object),
+                "the note must be hit under its ghost"
+            );
+        }
+    }
+
+    /// BUG-024: a comment drag clamps against the real media box, so an offset
+    /// origin does not let the note slide outside the page.
+    #[test]
+    fn comment_drag_clamps_at_the_offset_media_edges() {
+        use crate::ui::shell::session::test_support;
+        let (mut app, _id) = test_support::app_with_media(
+            test_support::OFFSET_MEDIA,
+            crate::Zoom::custom(1.0),
+            crate::Rotation::Deg0,
+        );
+        app.dispatch(
+            AppCommand::AddNote {
+                page: 0,
+                x: 30.0,
+                y: 40.0,
+                contents: "Edge".to_owned(),
+            },
+            None,
+        );
+        let entry = app.annotations()[0].clone();
+        assert_eq!((entry.view.rect.x0(), entry.view.rect.y0()), (30.0, 40.0));
+
+        // Only 10 points of margin to the left edge at x=20.
+        assert!(app.begin_comment_drag_object(0, entry.object, 40.0, 50.0));
+        app.update_comment_drag(-10.0, 50.0);
+        assert!(app.finish_comment_drag(-10.0, 50.0));
+        let moved = app.annotations()[0].view.rect;
+        assert!(
+            (moved.x0() - 20.0).abs() < 0.02,
+            "x must stop at media.left, got {}",
+            moved.x0()
+        );
+
+        // And 10 points down to the bottom edge at y=30.
+        assert!(app.begin_comment_drag_object(0, entry.object, 40.0, 50.0));
+        app.update_comment_drag(40.0, 0.0);
+        assert!(app.finish_comment_drag(40.0, 0.0));
+        let moved = app.annotations()[0].view.rect;
+        assert!(
+            (moved.y0() - 30.0).abs() < 0.02,
+            "y must stop at media.bottom, got {}",
+            moved.y0()
+        );
     }
 
     #[test]
@@ -1616,23 +2138,206 @@ mod tests {
     }
 
     #[test]
-    fn drag_delta_is_clamped_inside_the_page() {
+    fn drag_delta_is_clamped_inside_the_media_box() {
+        let media = Rect::saturating(0.0, 0.0, 612.0, 792.0);
         let marker = Rect::new(10.0, 10.0, 110.0, 110.0).expect("rect");
         assert_eq!(
-            clamp_comment_delta(marker, 612.0, 792.0, -50.0, -50.0),
+            clamp_comment_delta(marker, media, -50.0, -50.0),
             (-10.0, -10.0)
         );
         assert_eq!(
-            clamp_comment_delta(marker, 612.0, 792.0, 1000.0, 1000.0),
+            clamp_comment_delta(marker, media, 1000.0, 1000.0),
             (502.0, 682.0)
         );
         // An annotation larger than the page cannot stay inside; its delta is
         // zero instead of an inverted clamp range.
         let oversized = Rect::new(-10.0, -10.0, 700.0, 900.0).expect("rect");
         assert_eq!(
-            clamp_comment_delta(oversized, 612.0, 792.0, 20.0, 20.0),
+            clamp_comment_delta(oversized, media, 20.0, 20.0),
             (0.0, 0.0)
         );
+
+        // BUG-024: an offset MediaBox clamps against its real edges, not 0..w.
+        let offset = Rect::saturating(20.0, 30.0, 632.0, 822.0);
+        let marker = Rect::new(30.0, 40.0, 54.0, 64.0).expect("rect");
+        assert_eq!(
+            clamp_comment_delta(marker, offset, -50.0, -50.0),
+            (-10.0, -10.0),
+            "only 10 points of margin exist on the offset origin"
+        );
+        assert_eq!(
+            clamp_comment_delta(marker, offset, 1000.0, 1000.0),
+            (578.0, 758.0)
+        );
+    }
+
+    #[test]
+    fn a_thread_label_appends_the_reply_count_only_when_replies_exist() {
+        assert_eq!(thread_label("Root", 0), "Root");
+        assert_eq!(thread_label("Root", 1), "Root (+1 reply)");
+        assert_eq!(thread_label("Root", 3), "Root (+3 replies)");
+        assert_eq!(thread_label("", 2), "(no text) (+2 replies)");
+    }
+
+    #[test]
+    fn tooltip_preview_is_capped_at_512_characters_with_an_ellipsis() {
+        let short = "A production comment with punctuation: 100% checked.";
+        assert_eq!(comment_tooltip(short), short, "short text is unchanged");
+
+        let exact: String = "a".repeat(COMMENT_TOOLTIP_MAX_CHARS);
+        assert_eq!(
+            comment_tooltip(&exact),
+            exact,
+            "exactly 512 characters needs no ellipsis"
+        );
+
+        let long: String = "é".repeat(COMMENT_TOOLTIP_MAX_CHARS + 37);
+        let preview = comment_tooltip(&long);
+        assert_eq!(
+            preview.chars().count(),
+            COMMENT_TOOLTIP_MAX_CHARS + 1,
+            "512 characters plus one ellipsis"
+        );
+        assert!(preview.ends_with('…'));
+        assert!(
+            preview
+                .chars()
+                .take(COMMENT_TOOLTIP_MAX_CHARS)
+                .all(|c| c == 'é')
+        );
+    }
+
+    #[test]
+    fn a_thread_label_prefers_the_space_above_the_icon() {
+        let page = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(612.0, 792.0));
+        let icon = egui::Rect::from_min_size(egui::pos2(300.0, 300.0), egui::vec2(24.0, 24.0));
+        let label = egui::vec2(140.0, 20.0);
+
+        let placed = place_comment_label(icon, label, page);
+        assert!(
+            placed.bottom() <= icon.top(),
+            "the label sits above the icon"
+        );
+        assert!(!placed.intersects(icon));
+        assert!((placed.center().x - icon.center().x).abs() < 0.01);
+        assert!(page.contains_rect(placed));
+    }
+
+    #[test]
+    fn a_thread_label_moves_below_or_clamps_at_a_page_edge() {
+        let page = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(200.0, 120.0));
+        let label = egui::vec2(140.0, 20.0);
+        // Flush against the top edge: there is no room above.
+        let top_icon = egui::Rect::from_min_size(egui::pos2(40.0, 0.0), egui::vec2(24.0, 24.0));
+        let below = place_comment_label(top_icon, label, page);
+        assert!(below.top() >= top_icon.bottom(), "the label moves below");
+        assert!(!below.intersects(top_icon));
+        assert!(page.contains_rect(below));
+
+        // Flush against the right edge: above still wins and stays clamped.
+        let right_icon = egui::Rect::from_min_size(egui::pos2(176.0, 60.0), egui::vec2(24.0, 24.0));
+        let clamped = place_comment_label(right_icon, label, page);
+        assert!(page.contains_rect(clamped), "{clamped:?} escaped {page:?}");
+        assert!(
+            !clamped.intersects(right_icon),
+            "the label must not cover the icon: {clamped:?} vs {right_icon:?}"
+        );
+
+        // A page too short for either the above or the below candidate: the
+        // label falls to the right, still inside the page and off the icon.
+        let short_page = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 40.0));
+        let short_label = egui::vec2(60.0, 8.0);
+        let short_icon = egui::Rect::from_min_size(egui::pos2(100.0, 8.0), egui::vec2(24.0, 24.0));
+        let right = place_comment_label(short_icon, short_label, short_page);
+        assert!(
+            right.left() >= short_icon.right(),
+            "the label must fall to the right of the icon: {right:?} vs {short_icon:?}"
+        );
+        assert!(
+            !right.intersects(short_icon),
+            "{right:?} covers {short_icon:?}"
+        );
+        assert!(
+            short_page.contains_rect(right),
+            "{right:?} escaped {short_page:?}"
+        );
+    }
+
+    /// T-0430/T-0434: Delete acts only on the page the canvas is showing.
+    #[test]
+    fn delete_refuses_a_selection_on_a_page_that_is_not_visible() {
+        use crate::ui::shell::session::test_support;
+        let (mut app, _id) = test_support::app_with_media(
+            test_support::OFFSET_MEDIA,
+            crate::Zoom::custom(1.0),
+            crate::Rotation::Deg0,
+        );
+        app.dispatch(
+            AppCommand::AddNote {
+                page: 0,
+                x: 30.0,
+                y: 40.0,
+                contents: "Keep me".to_owned(),
+            },
+            None,
+        );
+        let entry = app.annotations()[0].clone();
+        assert!(app.begin_comment_drag_object(0, entry.object, 42.0, 52.0));
+        assert!(!app.finish_comment_drag(42.0, 52.0), "a click selects");
+        assert!(app.selected_annotation().is_some());
+
+        {
+            let tab = app.state.active_tab_mut().expect("an active tab");
+            tab.set_page_count(2);
+            tab.set_current_page(1);
+        }
+        assert!(
+            !app.delete_selected_comment(),
+            "Delete must not remove a comment on a page the canvas no longer shows"
+        );
+        assert_eq!(app.annotation_count(), 1);
+        assert!(
+            app.comments.selected.is_none(),
+            "the stale selection is dropped"
+        );
+        assert!(app.status().contains("visible page"));
+    }
+
+    /// T-0434: object numbers repeat across files, so a tab switch cannot keep
+    /// a selection that now names a different annotation.
+    #[test]
+    fn a_tab_switch_clears_a_stale_comment_selection() {
+        use crate::ui::shell::session::test_support;
+        let (mut app, _id) = test_support::app_with_media(
+            test_support::OFFSET_MEDIA,
+            crate::Zoom::custom(1.0),
+            crate::Rotation::Deg0,
+        );
+        app.dispatch(
+            AppCommand::AddNote {
+                page: 0,
+                x: 30.0,
+                y: 40.0,
+                contents: "Old tab".to_owned(),
+            },
+            None,
+        );
+        let entry = app.annotations()[0].clone();
+        assert!(app.begin_comment_drag_object(0, entry.object, 42.0, 52.0));
+        assert!(!app.finish_comment_drag(42.0, 52.0));
+        assert!(app.selected_annotation().is_some());
+
+        let path =
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/minimal.pdf");
+        assert!(matches!(
+            app.open_document(&path),
+            crate::OpenOutcome::Opened { .. }
+        ));
+        assert!(
+            app.comments.selected.is_none(),
+            "a selection never follows a tab switch"
+        );
+        assert!(app.selected_annotation().is_none());
     }
 }
 
@@ -1640,9 +2345,12 @@ mod tests {
 mod integration_tests {
     use super::*;
     use crate::selection::TextAnchor;
+    use crate::ui::{canvas_pad_x, layout_for_state};
+    use crate::{CanvasSize, OpenOutcome, Zoom};
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
-    use std::path::PathBuf;
+    use pdfxi_core::{Dictionary, Document, Object};
+    use std::path::{Path, PathBuf};
 
     fn fixture() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -2207,5 +2915,831 @@ mod integration_tests {
         app.select_tool(crate::Toolset::Hand);
         assert!(!app.comment_drag_active(), "no drag survives a tool switch");
         assert!(app.selected_annotation().is_none());
+    }
+
+    /// Parse a staged document again, the way a session reload does.
+    fn reparse(document: &Document) -> Document {
+        let bytes = document.save_incremental().expect("stage the changes");
+        Document::from_bytes(bytes).expect("reparse the staged document")
+    }
+
+    /// Replace one annotation dictionary through a mutation callback.
+    fn edit_annotation(
+        document: &mut Document,
+        object: ObjectId,
+        update: impl FnOnce(&mut Dictionary),
+    ) {
+        let mut dictionary = document
+            .object(object)
+            .expect("annotation object")
+            .as_dictionary()
+            .expect("annotation dictionary")
+            .clone();
+        update(&mut dictionary);
+        document
+            .set_object(object, Object::Dictionary(dictionary))
+            .expect("stage the annotation dictionary");
+    }
+
+    /// Build a real document with notes at `(x, y)` and materialise the objects.
+    fn annotated_document(specs: &[(f32, f32, &str)]) -> Document {
+        let bytes = std::fs::read(fixture()).expect("read the fixture");
+        let mut document = Document::from_bytes(bytes).expect("parse the fixture");
+        for (index, (x, y, contents)) in specs.iter().enumerate() {
+            add_text_note(
+                &mut document,
+                0,
+                Point::new(*x, *y),
+                contents,
+                "Reviewer",
+                &format!("note-{index}"),
+            )
+            .expect("add the note");
+        }
+        reparse(&document)
+    }
+
+    /// Write a document to a per-test temporary file.
+    fn write_pdf(tag: &str, document: &Document) -> PathBuf {
+        let dir = temp_dir(tag);
+        let path = dir.join("annotations.pdf");
+        std::fs::write(&path, document.save_incremental().expect("save")).expect("write the PDF");
+        path
+    }
+
+    /// Open a PDF through the normal viewer path.
+    fn open_pdf(path: &Path) -> PdfxiApp {
+        let mut app = PdfxiApp::new();
+        assert!(
+            matches!(app.open_document(path), OpenOutcome::Opened { .. }),
+            "{} did not open",
+            path.display()
+        );
+        app
+    }
+
+    fn entry_object(app: &PdfxiApp, object: ObjectId) -> AnnotationEntry {
+        app.annotations()
+            .iter()
+            .find(|entry| entry.object == object)
+            .cloned()
+            .expect("annotation object is listed")
+    }
+
+    #[test]
+    fn thread_root_owns_the_hit_test_label_drag_and_delete() {
+        let mut app = open_excel();
+        app.dispatch(
+            AppCommand::AddNote {
+                page: 0,
+                x: 100.0,
+                y: 500.0,
+                contents: "Root comment".to_owned(),
+            },
+            None,
+        );
+        let root = app.annotations()[0].clone();
+        app.dispatch(
+            AppCommand::ReplyToAnnotation {
+                page: 0,
+                id: root.view.id.clone(),
+                contents: "Reply text".to_owned(),
+            },
+            None,
+        );
+        assert_eq!(app.annotation_count(), 2);
+        let reply = app
+            .annotations()
+            .iter()
+            .find(|entry| entry.view.parent_object == Some(root.object))
+            .expect("reply")
+            .clone();
+
+        // The reply shares the root rect; a hit anywhere in the thread resolves
+        // to the root object, never to the reply.
+        assert_eq!(reply.view.rect, root.view.rect);
+        assert_eq!(
+            app.comment_hit_test_object(0, 112.0, 512.0),
+            Some(root.object)
+        );
+        let labels = app.visible_comment_labels();
+        assert_eq!(labels.len(), 1, "one label per thread: {labels:?}");
+        assert_eq!(labels[0].1, root.object);
+        assert!(
+            labels[0].2.contains("(+1 reply)"),
+            "the root label must count the reply: {}",
+            labels[0].2
+        );
+
+        // One drag on the root moves the root and the reply together.
+        assert!(app.begin_comment_drag_object(0, root.object, 112.0, 512.0));
+        app.update_comment_drag(142.0, 532.0);
+        assert!(app.finish_comment_drag(142.0, 532.0));
+        let moved_root = entry_object(&app, root.object);
+        let moved_reply = entry_object(&app, reply.object);
+        assert_eq!(
+            (moved_root.view.rect.x0(), moved_root.view.rect.y0()),
+            (130.0, 520.0)
+        );
+        assert_eq!(
+            (moved_reply.view.rect.x0(), moved_reply.view.rect.y0()),
+            (130.0, 520.0),
+            "the reply must move with the root"
+        );
+
+        // Delete from the root removes the whole thread.
+        assert!(app.begin_comment_drag_object(0, root.object, 142.0, 532.0));
+        assert!(!app.finish_comment_drag(142.0, 532.0));
+        assert!(app.delete_selected_comment());
+        assert_eq!(app.annotation_count(), 0, "delete removes both entries");
+    }
+
+    #[test]
+    fn nm_less_annotations_select_move_and_delete_independently() {
+        let mut document = annotated_document(&[(80.0, 80.0, "Left"), (300.0, 80.0, "Right")]);
+        let views = list_annotations(&document, 0).expect("list");
+        for view in &views {
+            edit_annotation(&mut document, view.object, |dictionary| {
+                dictionary.remove("NM");
+            });
+        }
+        let document = reparse(&document);
+        let path = write_pdf("nm-less", &document);
+        let mut app = open_pdf(&path);
+        let entries = app.annotations().to_vec();
+        assert!(entries.iter().all(|entry| entry.view.id.is_empty()));
+        let left = entries[0].clone();
+        let right = entries[1].clone();
+
+        assert_eq!(
+            app.comment_hit_test_object(0, 92.0, 92.0),
+            Some(left.object)
+        );
+        assert_eq!(
+            app.comment_hit_test_object(0, 312.0, 92.0),
+            Some(right.object)
+        );
+        assert!(app.begin_comment_drag_object(0, left.object, 92.0, 92.0));
+        app.update_comment_drag(102.0, 92.0);
+        assert!(app.finish_comment_drag(102.0, 92.0));
+        assert_eq!(entry_object(&app, left.object).view.rect.x0(), 90.0);
+        assert_eq!(entry_object(&app, right.object).view.rect.x0(), 300.0);
+
+        assert!(app.begin_comment_drag_object(0, right.object, 312.0, 92.0));
+        assert!(!app.finish_comment_drag(312.0, 92.0));
+        assert!(app.delete_selected_comment());
+        assert_eq!(app.annotation_count(), 1);
+        assert_eq!(app.annotations()[0].object, left.object);
+    }
+
+    #[test]
+    fn a_duplicated_nm_moves_the_clicked_object_not_the_first_match() {
+        let mut document = annotated_document(&[(90.0, 90.0, "First"), (300.0, 90.0, "Second")]);
+        let views = list_annotations(&document, 0).expect("list");
+        for view in &views {
+            edit_annotation(&mut document, view.object, |dictionary| {
+                dictionary.insert(
+                    "NM".to_owned(),
+                    Object::String(pdfxi_core::encode_text_string("duplicate")),
+                );
+            });
+        }
+        let document = reparse(&document);
+        let path = write_pdf("duplicate-nm", &document);
+        let mut app = open_pdf(&path);
+        let first = app.annotations()[0].clone();
+        let second = app.annotations()[1].clone();
+        assert_eq!(first.view.id, "duplicate");
+        assert_eq!(second.view.id, "duplicate");
+
+        assert_eq!(
+            app.comment_hit_test_object(0, 312.0, 102.0),
+            Some(second.object)
+        );
+        assert!(app.begin_comment_drag_object(0, second.object, 312.0, 102.0));
+        app.update_comment_drag(322.0, 102.0);
+        assert!(app.finish_comment_drag(322.0, 102.0));
+        assert_eq!(
+            entry_object(&app, first.object).view.rect.x0(),
+            90.0,
+            "the first annotation with the duplicated /NM must not move"
+        );
+        assert_eq!(
+            entry_object(&app, second.object).view.rect.x0(),
+            310.0,
+            "the clicked object must move"
+        );
+    }
+
+    #[test]
+    fn hidden_and_no_view_annotations_are_neither_labeled_nor_hit_tested() {
+        let mut document = annotated_document(&[
+            (90.0, 90.0, "Hidden"),
+            (300.0, 90.0, "NoView"),
+            (500.0, 90.0, "Visible"),
+        ]);
+        let views = list_annotations(&document, 0).expect("list");
+        edit_annotation(&mut document, views[0].object, |dictionary| {
+            dictionary.insert("F".to_owned(), Object::Integer(1 << 1));
+        });
+        edit_annotation(&mut document, views[1].object, |dictionary| {
+            dictionary.insert("F".to_owned(), Object::Integer(1 << 5));
+        });
+        let document = reparse(&document);
+        let path = write_pdf("hidden-no-view", &document);
+        let app = open_pdf(&path);
+        let visible = app
+            .annotations()
+            .iter()
+            .find(|entry| entry.view.is_visible())
+            .expect("one visible annotation")
+            .clone();
+        assert_eq!(app.comment_hit_test_object(0, 102.0, 102.0), None);
+        assert_eq!(app.comment_hit_test_object(0, 312.0, 102.0), None);
+        assert_eq!(
+            app.comment_hit_test_object(0, 512.0, 102.0),
+            Some(visible.object)
+        );
+        let labels = app.visible_comment_labels();
+        assert_eq!(labels.len(), 1);
+        assert_eq!(labels[0].1, visible.object);
+        // Hidden annotations are still listed in the panel; only the canvas
+        // label and hit test skip them.
+        assert_eq!(app.annotation_count(), 3);
+    }
+
+    #[test]
+    fn locked_and_read_only_annotations_refuse_drag_and_delete_with_a_status() {
+        let mut document = annotated_document(&[
+            (90.0, 90.0, "Locked"),
+            (300.0, 90.0, "ReadOnly"),
+            (500.0, 90.0, "Normal"),
+        ]);
+        let views = list_annotations(&document, 0).expect("list");
+        edit_annotation(&mut document, views[0].object, |dictionary| {
+            dictionary.insert("F".to_owned(), Object::Integer(1 << 7));
+        });
+        edit_annotation(&mut document, views[1].object, |dictionary| {
+            dictionary.insert("F".to_owned(), Object::Integer(1 << 6));
+        });
+        let document = reparse(&document);
+        let path = write_pdf("locked-read-only", &document);
+        let mut app = open_pdf(&path);
+        let locked = app.annotations()[0].clone();
+        let read_only = app.annotations()[1].clone();
+
+        for (entry, x0) in [(&locked, 90.0_f32), (&read_only, 300.0_f32)] {
+            let cx = x0 + 12.0;
+            assert_eq!(
+                app.comment_hit_test_object(0, cx, 102.0),
+                Some(entry.object),
+                "a locked or read-only annotation stays selectable"
+            );
+            assert!(app.begin_comment_drag_object(0, entry.object, cx, 102.0));
+            app.update_comment_drag(cx + 20.0, 102.0);
+            assert!(
+                !app.finish_comment_drag(cx + 20.0, 102.0),
+                "a locked or read-only annotation must not move"
+            );
+            assert_eq!(app.status(), "Locked comments cannot be moved");
+            assert_eq!(entry_object(&app, entry.object).view.rect.x0(), x0);
+            assert!(app.selected_annotation().is_some());
+            assert_eq!(app.annotation_count(), 3);
+            assert!(app.delete_selected_comment());
+            assert_eq!(app.annotation_count(), 3, "delete must be refused");
+            assert_eq!(app.status(), "Locked comments cannot be deleted");
+        }
+
+        // The writable neighbour still moves and deletes normally.
+        let normal = app.annotations()[2].clone();
+        assert!(app.begin_comment_drag_object(0, normal.object, 512.0, 102.0));
+        app.update_comment_drag(522.0, 102.0);
+        assert!(app.finish_comment_drag(522.0, 102.0));
+        assert_eq!(entry_object(&app, normal.object).view.rect.x0(), 510.0);
+    }
+
+    #[test]
+    fn a_one_point_screen_wiggle_selects_without_moving() {
+        // Start from a saved file with one real annotation so the test can
+        // prove a click writes no revision and a drag writes exactly one.
+        let path = write_pdf("wiggle", &annotated_document(&[(100.0, 500.0, "Wiggle")]));
+        let mut app = open_pdf(&path);
+        let entry = app.annotations()[0].clone();
+        let id = app.state.active_tab_id().expect("an active tab");
+        assert!(
+            !app.state.active_tab().is_some_and(|tab| tab.is_dirty()),
+            "the saved file opens clean"
+        );
+        assert_eq!(
+            app.sessions.get(&id).expect("session").revision_count(),
+            0,
+            "no revision before the gesture"
+        );
+
+        let press = egui::pos2(200.0, 200.0);
+        assert!(app.begin_comment_drag_object_at_screen(
+            0,
+            entry.object,
+            110.0,
+            510.0,
+            Some(press),
+        ));
+        app.update_comment_drag_at_screen(111.5, 511.5, Some(egui::pos2(201.0, 201.0)));
+        assert!(
+            !app.finish_comment_drag_at_screen(111.5, 511.5, Some(egui::pos2(201.0, 201.0))),
+            "a one-point wiggle is a click, not a drag"
+        );
+        assert_eq!(entry_object(&app, entry.object).view.rect.x0(), 100.0);
+        assert!(app.selected_annotation().is_some());
+        assert_eq!(
+            app.sessions.get(&id).expect("session").revision_count(),
+            0,
+            "a click must not append a move revision"
+        );
+        assert!(
+            !app.state.active_tab().is_some_and(|tab| tab.is_dirty()),
+            "a click must leave the document clean"
+        );
+
+        assert!(app.begin_comment_drag_object_at_screen(
+            0,
+            entry.object,
+            110.0,
+            510.0,
+            Some(press),
+        ));
+        app.update_comment_drag_at_screen(117.0, 510.0, Some(egui::pos2(207.0, 200.0)));
+        assert!(app.finish_comment_drag_at_screen(117.0, 510.0, Some(egui::pos2(207.0, 200.0)),));
+        assert_eq!(entry_object(&app, entry.object).view.rect.x0(), 107.0);
+        assert_eq!(
+            app.sessions.get(&id).expect("session").revision_count(),
+            1,
+            "one drag past the tolerance writes exactly one move revision"
+        );
+        assert!(
+            app.state.active_tab().is_some_and(|tab| tab.is_dirty()),
+            "the move dirties the document"
+        );
+    }
+    /// BUG-023: a comment press owns the gesture, so the text under the note
+    /// never starts a selection. The control harness proves the same press on
+    /// bare text does select, so the assertion cannot pass vacuously.
+    #[test]
+    fn a_comment_press_does_not_start_text_selection_under_it() {
+        // The fixture's first usable span gives a real text target and the note
+        // is placed over its centre in PDF user space.
+        let probe = open_excel();
+        assert!(
+            !probe.text_pages.is_empty(),
+            "fixture text must be extracted"
+        );
+        let page_height = probe.page_sizes.first().expect("page size").height_pt;
+        let span = probe.text_pages[0]
+            .spans()
+            .iter()
+            .find(|span| !span.text.trim().is_empty() && span.width >= 24.0)
+            .cloned()
+            .expect("a usable text span");
+        let span_x = span.x;
+        let span_y = span.y;
+        let span_width = span.width;
+        let span_height = span.height;
+        let center_x = span_x + span_width / 2.0;
+        let center_y_down = span_y + span_height / 2.0;
+        let note_x = center_x - 12.0;
+        let note_y = page_height - center_y_down - 12.0;
+        let path = write_pdf(
+            "selection-owner",
+            &annotated_document(&[(note_x, note_y, "Over text")]),
+        );
+
+        let mut app = open_pdf(&path);
+        assert!(!app.text_pages.is_empty(), "text survives the save/reopen");
+        let note = app.annotations()[0].clone();
+        app.state.set_zoom(Zoom::custom(1.0)).expect("zoom");
+        app.scroll_x = 0.0;
+        app.scroll_y = 0.0;
+
+        let mut harness = Harness::builder().with_size(FORM_CANVAS).build_state(
+            |ctx, app| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ctx, |ui| app.canvas_content_ui(ui));
+            },
+            app,
+        );
+        harness.run();
+        let app = harness.state();
+        let viewport = CanvasSize::new(
+            FORM_CANVAS.x - 2.0 * FORM_INSET,
+            FORM_CANVAS.y - 2.0 * FORM_INSET,
+        );
+        let layout = layout_for_state(&app.state, viewport, &app.page_sizes).expect("layout");
+        let pad_x = canvas_pad_x(&layout, viewport);
+        let local = CanvasRect::new(
+            note.view.rect.x0(),
+            page_height - note.view.rect.y1(),
+            note.view.rect.width(),
+            note.view.rect.height(),
+        );
+        let screen = app
+            .page_local_screen_rect(&layout, egui::pos2(FORM_INSET, FORM_INSET), pad_x, 0, local)
+            .expect("the note maps to the screen");
+        let centre = screen.center();
+        assert_eq!(
+            app.comment_hit_test_object(0, center_x, page_height - center_y_down),
+            Some(note.object),
+            "the note sits over the chosen text"
+        );
+
+        harness.event(egui::Event::PointerMoved(centre));
+        harness.step();
+        harness.event(egui::Event::PointerButton {
+            pos: centre,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+        assert!(
+            harness.state().comments.press_held,
+            "the comment owns the press for the whole gesture"
+        );
+        assert!(
+            harness.state().selection.anchor().is_none(),
+            "a press on a comment must not start a text selection beneath it"
+        );
+
+        let dragged = centre + egui::vec2(40.0, 0.0);
+        harness.event(egui::Event::PointerMoved(dragged));
+        harness.step();
+        harness.event(egui::Event::PointerButton {
+            pos: dragged,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+        let app = harness.state();
+        assert!(
+            app.selection.anchor().is_none(),
+            "a comment drag selects no text under it"
+        );
+        let moved = app
+            .annotations()
+            .iter()
+            .find(|entry| entry.object == note.object)
+            .expect("the note is still listed")
+            .view
+            .rect;
+        assert_eq!(
+            moved.x0(),
+            note.view.rect.x0() + 40.0,
+            "the comment gesture moves only the comment"
+        );
+
+        // Control: with no note over the text, the same press and drag selects.
+        let mut control = open_excel();
+        control.state.set_zoom(Zoom::custom(1.0)).expect("zoom");
+        control.scroll_x = 0.0;
+        control.scroll_y = 0.0;
+        let mut harness = Harness::builder().with_size(FORM_CANVAS).build_state(
+            |ctx, app| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ctx, |ui| app.canvas_content_ui(ui));
+            },
+            control,
+        );
+        harness.run();
+        let app = harness.state();
+        let viewport = CanvasSize::new(
+            FORM_CANVAS.x - 2.0 * FORM_INSET,
+            FORM_CANVAS.y - 2.0 * FORM_INSET,
+        );
+        let layout = layout_for_state(&app.state, viewport, &app.page_sizes).expect("layout");
+        let pad_x = canvas_pad_x(&layout, viewport);
+        let local = CanvasRect::new(span_x, span_y, span_width, span_height);
+        let screen = app
+            .page_local_screen_rect(&layout, egui::pos2(FORM_INSET, FORM_INSET), pad_x, 0, local)
+            .expect("the span maps to the screen");
+        let start = screen.left_center();
+        harness.event(egui::Event::PointerMoved(start));
+        harness.step();
+        harness.event(egui::Event::PointerButton {
+            pos: start,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+        assert!(
+            harness.state().selection.anchor().is_some(),
+            "bare text still accepts a selection, so the note test is meaningful"
+        );
+    }
+    /// The canvas harness: the real viewer canvas in a fixed window.
+    const FORM_CANVAS: egui::Vec2 = egui::vec2(1200.0, 900.0);
+    const FORM_INSET: f32 = 18.0;
+
+    fn form_click(harness: &mut Harness<'static, PdfxiApp>, pos: egui::Pos2) {
+        harness.event(egui::Event::PointerMoved(pos));
+        harness.step();
+        harness.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+        harness.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+    }
+
+    #[test]
+    fn a_comment_press_over_a_form_field_does_not_toggle_the_widget() {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/realworld/pdfxi-forms-selfmade.pdf");
+        let mut app = PdfxiApp::new();
+        assert!(matches!(
+            app.open_document(&path),
+            OpenOutcome::Opened { .. }
+        ));
+        app.refresh_forms();
+        let field = app
+            .forms
+            .model
+            .as_ref()
+            .expect("the form model reads")
+            .fields()
+            .iter()
+            .find(|field| field.name == "checkbox-field")
+            .expect("the checkbox field")
+            .clone();
+        let widget = field.widgets.first().expect("checkbox widget").clone();
+        let page = widget.page.expect("widget page");
+        let page_height = app.page_sizes.get(page).expect("page size").height_pt;
+        let rect = widget.rect;
+        let before = app
+            .form_field_values()
+            .into_iter()
+            .find(|(name, _)| name == "checkbox-field")
+            .map(|(_, value)| value);
+        let baseline = app.annotation_count();
+        let note_x = rect.left as f32 + rect.width() as f32 / 2.0 - 12.0;
+        let note_y = rect.bottom as f32 + rect.height() as f32 / 2.0 - 12.0;
+        app.dispatch(
+            AppCommand::AddNote {
+                page,
+                x: note_x,
+                y: note_y,
+                contents: "Over the field".to_owned(),
+            },
+            None,
+        );
+        assert_eq!(app.annotation_count(), baseline + 1);
+        let object = app
+            .annotations()
+            .iter()
+            .rev()
+            .find(|entry| entry.view.contents == "Over the field")
+            .expect("the new note is listed")
+            .object;
+        app.state.set_zoom(Zoom::custom(1.0)).expect("zoom");
+        app.scroll_x = 0.0;
+        app.scroll_y = 0.0;
+
+        let mut harness = Harness::builder().with_size(FORM_CANVAS).build_state(
+            |ctx, app| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ctx, |ui| app.canvas_content_ui(ui));
+            },
+            app,
+        );
+        harness.run();
+
+        let app = harness.state();
+        let viewport = CanvasSize::new(
+            FORM_CANVAS.x - 2.0 * FORM_INSET,
+            FORM_CANVAS.y - 2.0 * FORM_INSET,
+        );
+        let layout = layout_for_state(&app.state, viewport, &app.page_sizes).expect("layout");
+        let pad_x = canvas_pad_x(&layout, viewport);
+        let local = CanvasRect::new(
+            rect.left as f32,
+            page_height - rect.top as f32,
+            rect.width() as f32,
+            rect.height() as f32,
+        );
+        let screen = app
+            .page_local_screen_rect(
+                &layout,
+                egui::pos2(FORM_INSET, FORM_INSET),
+                pad_x,
+                page,
+                local,
+            )
+            .expect("the widget maps to the screen");
+        form_click(&mut harness, screen.center());
+
+        let app = harness.state();
+        let after = app
+            .form_field_values()
+            .into_iter()
+            .find(|(name, _)| name == "checkbox-field")
+            .map(|(_, value)| value);
+        assert_eq!(
+            after, before,
+            "a comment press must not also toggle the form widget"
+        );
+        assert_eq!(app.annotation_count(), baseline + 1);
+        let selected = app.selected_annotation().expect("the comment is selected");
+        assert_eq!(selected.1.object, object);
+    }
+
+    /// The certificate-signing appearance is locked at creation, so a drag or
+    /// Delete after signing cannot append a revision and clear the badge.
+    #[test]
+    fn a_signed_document_locks_its_appearance_against_drag_and_delete() {
+        use pdfxi_document::DocumentSession;
+        use pdfxi_security::{SignOptions, SigningIdentity};
+
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let pdf = root.join("../../fixtures/realworld/microsoft-excel-2019-sample.pdf");
+        let pfx = root.join("../pdfxi-security/tests/fixtures/pfx/leaf-aes256.pfx");
+        let identity = SigningIdentity::from_pfx(
+            &std::fs::read(&pfx).expect("the PFX fixture is readable"),
+            "pdfxi-test-pfx",
+        )
+        .expect("the pinned PFX imports");
+        let mut session = DocumentSession::open(&pdf).expect("the fixture opens");
+        let media_box = session.document().page(0).expect("page 0").media_box;
+        let mut candidate = session.document().clone();
+        add_text_note(
+            &mut candidate,
+            0,
+            Point::new(
+                (media_box.right - 60.0) as f32,
+                (media_box.bottom + 36.0) as f32,
+            ),
+            "Digitally signed by PDFXI test",
+            "PDFXI test",
+            "pdfxi-signature-1",
+        )
+        .expect("the typed appearance is added");
+        session
+            .edit(|document| {
+                *document = candidate;
+                Ok(())
+            })
+            .expect("the appearance is one revision");
+        session
+            .sign(
+                &identity,
+                &SignOptions {
+                    page_index: 0,
+                    field_name: "Signature-1".to_owned(),
+                    reason: Some("Test approval".to_owned()),
+                    location: Some("Test lab".to_owned()),
+                    ..SignOptions::default()
+                },
+            )
+            .expect("the session signs");
+        let dir = temp_dir("signed-lock");
+        let path = dir.join("signed.pdf");
+        std::fs::write(&path, session.bytes()).expect("write the signed PDF");
+
+        let mut app = open_pdf(&path);
+        let id = app.state.active_tab_id().expect("an active tab");
+        let before_bytes = app.sessions.get(&id).expect("session").bytes().to_vec();
+        let before_revision = app.sessions.get(&id).expect("session").revision_count();
+        assert!(
+            app.signature_badge_visible(),
+            "the signed file opens with the badge"
+        );
+        let entry = app
+            .annotations()
+            .iter()
+            .find(|entry| entry.view.id.starts_with("pdfxi-signature-"))
+            .expect("the signature note is listed")
+            .clone();
+        assert!(entry.view.is_immutable());
+        let rect = entry.view.rect;
+        let cx = (rect.x0() + rect.x1()) / 2.0;
+        let cy = (rect.y0() + rect.y1()) / 2.0;
+        assert_eq!(app.comment_hit_test_object(0, cx, cy), Some(entry.object));
+
+        assert!(app.begin_comment_drag_object(0, entry.object, cx, cy));
+        app.update_comment_drag(cx + 40.0, cy + 10.0);
+        assert!(
+            !app.finish_comment_drag(cx + 40.0, cy + 10.0),
+            "the signed appearance must not move"
+        );
+        assert_eq!(app.status(), "Locked comments cannot be moved");
+        assert!(app.begin_comment_drag_object(0, entry.object, cx, cy));
+        assert!(!app.finish_comment_drag(cx, cy));
+        assert!(app.delete_selected_comment(), "the click still selects");
+        assert_eq!(app.status(), "Locked comments cannot be deleted");
+        assert!(
+            app.signature_badge_visible(),
+            "a refused drag/delete must not append a revision"
+        );
+        assert!(
+            app.annotations()
+                .iter()
+                .any(|entry| entry.view.id.starts_with("pdfxi-signature-")),
+            "the signed appearance is still in the document"
+        );
+        assert_eq!(
+            app.sessions.get(&id).expect("session").revision_count(),
+            before_revision,
+            "a refused drag or delete must not append a revision"
+        );
+        assert_eq!(
+            app.sessions.get(&id).expect("session").bytes(),
+            before_bytes.as_slice(),
+            "the signed bytes must be byte-for-byte unchanged"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// BUG-019/T-0434: the overlay culls a page scrolled out of view and caps
+    /// the hover preview of a long note, on a real two-page document.
+    #[test]
+    fn the_overlay_culls_an_offscreen_page_and_caps_a_long_tooltip() {
+        let source =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/multipage-2.pdf");
+        let mut document = Document::from_bytes(std::fs::read(&source).expect("read the fixture"))
+            .expect("parse the two-page fixture");
+        let long = "A long production comment. ".repeat(120);
+        assert!(long.chars().count() > COMMENT_TOOLTIP_MAX_CHARS);
+        add_text_note(
+            &mut document,
+            0,
+            Point::new(100.0, 500.0),
+            &long,
+            "Reviewer",
+            "long-note",
+        )
+        .expect("add the long note");
+        add_text_note(
+            &mut document,
+            1,
+            Point::new(100.0, 500.0),
+            "Second page",
+            "Reviewer",
+            "second-page-note",
+        )
+        .expect("add the second-page note");
+        let dir = temp_dir("two-page-overlay");
+        let path = dir.join("two-page.pdf");
+        std::fs::write(&path, document.save_incremental().expect("save")).expect("write the PDF");
+
+        let mut app = open_pdf(&path);
+        app.state.set_zoom(Zoom::custom(1.0)).expect("zoom");
+        app.scroll_y = 0.0;
+        assert_eq!(app.annotation_count(), 2, "both pages are listed");
+
+        let viewport = CanvasSize::new(800.0, 600.0);
+        let layout = layout_for_state(&app.state, viewport, &app.page_sizes).expect("layout");
+        let pad_x = canvas_pad_x(&layout, viewport);
+        let clip = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let first = app
+            .annotations()
+            .iter()
+            .find(|entry| entry.page == 0)
+            .expect("page-1 note")
+            .clone();
+        let second = app
+            .annotations()
+            .iter()
+            .find(|entry| entry.page == 1)
+            .expect("page-2 note")
+            .clone();
+        assert!(
+            app.comment_entry_in_view(&layout, &first, egui::Pos2::ZERO, pad_x, clip),
+            "the first page is visible"
+        );
+        assert!(
+            !app.comment_entry_in_view(&layout, &second, egui::Pos2::ZERO, pad_x, clip),
+            "the second page is scrolled out and its label must be culled"
+        );
+
+        let preview = comment_tooltip(&first.view.contents);
+        assert_eq!(
+            preview.chars().count(),
+            COMMENT_TOOLTIP_MAX_CHARS + 1,
+            "the hover preview is capped with one ellipsis"
+        );
+        assert!(preview.ends_with('…'));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

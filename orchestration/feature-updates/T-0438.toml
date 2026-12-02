@@ -1,0 +1,70 @@
+# T-0438 - BUG-028: the Sign card scroll body reaches into the pinned footer
+#
+# Defect fix (BUG-028): the body height reserved a fixed 200-point chrome
+# constant and the footer was laid out below the body's clip, so the Sign
+# button's UI Automation rect overlapped the pinned Close row. No feature row
+# changes status: the Signing rows already claim the card; this removes a wrong
+# layout behind them.
+
+task = "T-0438"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/ui/T-0438.md"
+docs = [
+    "crates/pdfxi-app/src/shell/signing.rs",
+    "crates/pdfxi-app/src/ui/widget_tests.rs",
+    "docs/evidence/ui/T-0438.md",
+]
+acceptance_items = ["BUG-028"]
+feature_rows = []
+promoted_rows = []
+notes = """
+No docs/features.toml row changes are expected; the matrix is unchanged.
+
+BUG-028: `signing_dialog_ui` sized the scroll body from
+`SIGN_CARD_CHROME_HEIGHT = 200` and never accounted for the footer pinned below
+it, so at 1600x1000 and at the 150% 1067x667 client the body's clip reached into
+the footer and the last body button's AccessKit rect extended under Close (the
+installed 0.1.11 line `close top=1110 < sign bottom=1185`). The fixed constant is
+gone. `sign_card_footer_height(ctx, style)` now measures the footer from the row
+egui lays out (body/separator gap + separator + gap + Close button), the body is
+`sign_card_body_height(ui.available_height(), footer)` = available - footer -
+`SIGN_CARD_BODY_BOTTOM_INSET` (12 pt) floored at 120, a screen-relative cap is
+kept, and the scroll content ends with the same 12-point inset so the last
+control scrolls fully clear of the footer. `SigningUiState::footer_rect` records
+the painted footer band for the tests.
+
+Geometry (points): 1600x1000 body clip 722.3 -> 736.3, Close 922..949 ->
+929..956, Sign bottom 643.9 -> 636.9, close top - sign bottom +278.1 -> +292.1;
+1067x667 body clip 389.3 -> 403.3, Close 589..616 -> 596..623, footer separator
+top 575 -> 582 (clip bottom 574), frame 595 -> 609 with 29-point margins and no
+tolerance overflow. The 26 points of unused capped content height are now the
+12-point inset plus the measured footer, instead of being swallowed by the body.
+
+Tests: crates/pdfxi-app/src/shell/signing.rs
+sign_card_body_height_measures_the_footer_and_keeps_a_floor,
+sign_card_footer_height_uses_the_live_style; crates/pdfxi-app/src/ui/widget_tests.rs
+sign_card_body_stays_above_the_measured_footer_at_both_sizes (frame inside the
+screen with no tolerance, clip.bottom <= footer.top, reserved footer equals the
+painted band, Sign above the footer after scrolling and never overlapping Close
+while fully inside the viewport, Tracked requests reachable, at 1600x1000 and
+1067x667).
+
+Red/green: replacing the body height with `ui.available_height()` failed the new
+widget test (`the card frame [[570,-2]-[1030,1001]] must fit the screen`). Fixed
+tree: full pdfxi-app suite 793 passed, 5 ignored, 0 failed (+1 mcp_edit_verify,
++37 ui_controls); scoped sign_ 18 passed; cargo clippy -p pdfxi-app
+--all-targets --features ui,pdfium -- -D warnings exit 0; cargo fmt --all
+--check exit 0.
+
+Installed-check handoff: at 1600x1000 points the scroll-0 assertion
+`close top >= sign bottom` holds by 292 points. At 1067x667 points (the 150%
+client of the T-0437 run) the Sign action is below the fold at scroll 0 by
+geometry (466.2 points of content above it vs a 403.3-point capped body); the
+check must read the rect after scrolling the body, or the fold decision needs a
+content reflow above the button, which is outside T-0438's owns.
+
+Docs follow-up: docs/bugs/TRACKER.md is integrator-owned; BUG-028 is fixed and
+ready for the task's tracker entry and the installed re-check. No mdBook page
+describes the Sign card's body/footer geometry.
+"""

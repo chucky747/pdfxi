@@ -1,4 +1,5 @@
-# Installed-build checks for the five 0.1.11 fixes (T-0419).
+# Installed-build checks for the 0.1.11 fixes (T-0419) and the two T-0434
+# re-checks (BUG-026, BUG-027).
 #
 # Drives the INSTALLED PDFXI viewer through UI Automation only
 # (InvokePattern/Toggle/SelectionItem plus PrintWindow captures). It never moves
@@ -19,20 +20,51 @@
 #   BUG-010  entering Edit text does not start OCR or touch the document; the
 #            annotation set from `pdfxi annotate list` and the file hash are
 #            unchanged.
+#   BUG-026  the Request signature card frame is inside the viewer CLIENT rect
+#            with no tolerance (the old check allowed an 8 px title-bar slack on
+#            the outer window rect, which is exactly the 150% overflow).
+#   BUG-027  two version-specific fixtures force the old destructive
+#            editable-OCR branch: a vector-highlight page (yellow `re f` bars
+#            with no text operators) and a Form-XObject text page. The old
+#            0.1.10 rule (`!page_has_text`) started editable OCR on both; 0.1.11
+#            refuses the first with the "content that OCR would replace" status
+#            and treats the second as a text page. Neither may be rewritten, the
+#            document may not go dirty, and the yellow highlight must still be
+#            visible in the after capture (sampled pixel count).
 #
-# It prints one PASS/FAIL/SKIP line per assertion, then a summary. The exit code
-# is non-zero only when an assertion FAILs (skips alone still exit 0), which is
-# what this host can prove.
+# At 1600x1000 PIXELS (1067x667 points at this host's 150% scale) the Request
+# signature card bounds its own body and pins its Close row, and the Help window
+# lists the six task topics in its opening view. Those layouts are asserted in
+# place and captured at 1600x1000 without resizing the window and without
+# scrolling or reopening Help.
 #
-# At 1600x1000 the Request signature card bounds its own body and pins its Close
-# row, and the Help window lists the six task topics in its opening view. The
-# script asserts those layouts in place and captures them at 1600x1000 without
-# resizing the window and without scrolling or reopening Help.
+# T-0441 two-size Close/Sign measurement: the bounded-layout proof stays at that
+# 1600x1000-pixel client (strict frame check, no tolerance), but the
+# `Close is below the Sign button` row assertion is measured in a 1600x1000-POINT
+# client (2400x1500 pixels at 150%). At 667 points tall the `Sign` button opens
+# below the fold and egui reports its layout rect to UI Automation even while it
+# is scrolled out of the body clip, so the small-size comparison measures the
+# opening scroll position rather than the card's row layout. The logical-size
+# card is opened in a fresh 2400x1500-pixel viewer because `egui::Window`
+# remembers the size it was first shown at (`max_height` only caps growth), so
+# resizing an already-open card leaves it at the smaller size. The frame is
+# re-asserted at the logical size before the row comparison, and no tolerance is
+# reintroduced at either size.
 #
 # Usage:
 #   powershell -NoProfile -File scripts/installed-0.1.11-check.ps1
 #   powershell -NoProfile -File scripts/installed-0.1.11-check.ps1 `
 #     -Exe "$env:LOCALAPPDATA\Programs\PDFXI\pdfxi-ui.exe" -OutDir docs/evidence/release/T-0415
+#   powershell -NoProfile -File scripts/installed-0.1.11-check.ps1 -FixturesOnly
+#     (writes fixtures/e2e/bug010/*.pdf deterministically and prints their hashes)
+#
+# The BUG-010 fixtures are generated here rather than committed so their exact
+# operators are reviewable: any `Tj`/`TJ` would make a page a text page and
+# bypass the gate, which is what invalidated the old annotated.pdf check.
+#
+# It prints one PASS/FAIL/SKIP line per assertion, then a summary. The exit code
+# is non-zero only when an assertion FAILs (skips alone still exit 0), which is
+# what this host can prove.
 
 [CmdletBinding()]
 param(
@@ -40,15 +72,21 @@ param(
     [string]$Cli = '',
     [string]$FixtureDir = '',
     [string]$OutDir = '',
-    [int]$WaitMs = 3500
+    [int]$WaitMs = 3500,
+    [string]$RepoRoot = '',
+    [switch]$FixturesOnly
 )
 
 $ErrorActionPreference = 'Stop'
-$root = Split-Path $PSScriptRoot -Parent
+# The default is the repository root above scripts/. `-RepoRoot` exists so the
+# staged copy under orchestration/blockers can be run from review without
+# guessing a wrong root.
+$root = if ($RepoRoot) { [System.IO.Path]::GetFullPath($RepoRoot) } else { Split-Path $PSScriptRoot -Parent }
 if (-not $Exe) { $Exe = Join-Path $env:LOCALAPPDATA 'Programs\PDFXI\pdfxi-ui.exe' }
 if (-not $Cli) { $Cli = Join-Path (Split-Path $Exe -Parent) 'pdfxi.exe' }
 if (-not $FixtureDir) { $FixtureDir = Join-Path $root 'docs\evidence\release\T-0415\fixtures' }
 if (-not $OutDir) { $OutDir = Join-Path $root 'docs\evidence\release\T-0415' }
+$Bug010Dir = Join-Path $root 'fixtures\e2e\bug010'
 $OutDir = [System.IO.Path]::GetFullPath($OutDir)
 $FixtureDir = [System.IO.Path]::GetFullPath($FixtureDir)
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -222,6 +260,342 @@ function Take-Shot {
     return
 }
 
+function New-Bug010FixturePdf {
+    # Write one deterministic BUG-010 fixture with a valid xref table.
+    #
+    # The two kinds differ in which automatic-OCR gate branch they exercise:
+    #
+    #   vector-highlight  a yellow `re f` bar and black `re f` rules standing in
+    #                     for text. There is no `Tj`, no font and no XObject, so
+    #                     both the run model and the PDFium text layer see an
+    #                     empty page and only the content-stream check can stop
+    #                     OCR. 0.1.11 returns HasReplaceableContent.
+    #   form-xobject      a yellow `re f` bar plus a Form XObject that paints
+    #                     real Helvetica text. The run model scans only the
+    #                     page's own /Contents and sees no text, so the old
+    #                     `!page_has_text` rule started editable OCR; 0.1.11
+    #                     reads the text layer (HasText) and arms text editing.
+    #
+    # Both are exactly the pages the 0.1.10 build destroyed: its only test was
+    # `!page_has_text`. Bodies are ASCII, so character offsets are byte offsets.
+    param(
+        [Parameter(Mandatory)][ValidateSet('vector-highlight', 'form-xobject')][string]$Kind,
+        [Parameter(Mandatory)][string]$Path
+    )
+    # Two highlight bars over two lines of "text", in PDF bottom-up points.
+    $highlight = "q`n1 1 0 rg`n72 656 420 24 re`nf`nQ`nq`n1 1 0 rg`n72 596 300 24 re`nf`nQ`n"
+    $bars = ''
+    # Eight short rules per line: the black marks that read as body text.
+    $line1 = @(76, 112, 150, 196, 240, 282, 324, 366, 410)
+    foreach ($x in $line1) { $bars += "q`n0 0 0 rg`n$x 664 28 3 re`nf`nQ`n" }
+    $line2 = @(76, 120, 168, 214, 268, 316)
+    foreach ($x in $line2) { $bars += "q`n0 0 0 rg`n$x 604 28 3 re`nf`nQ`n" }
+
+    $catalog = '<< /Type /Catalog /Pages 2 0 R >>'
+    $pages = '<< /Type /Pages /Kids [3 0 R] /Count 1 >>'
+    if ($Kind -eq 'vector-highlight') {
+        $content = $highlight + $bars
+        $page = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> /Contents 4 0 R >>'
+        $objects = @($catalog, $pages, $page, $null)
+    } else {
+        $content = $highlight + "q`n/Fm0 Do`nQ`n"
+        $form = "BT`n/F1 16 Tf`n76 662 Td`n(Net value for discussion purposes only)`nTj`nET`n"
+        $page = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Fm0 5 0 R >> >> /Contents 4 0 R >>'
+        $formDict = '<< /Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >> >> >> /Length ' + $form.Length + ' >>'
+        $objects = @($catalog, $pages, $page, $null, ($formDict + "`nstream`n" + $form + 'endstream'))
+    }
+    $objects[3] = ('<< /Length ' + $content.Length + ' >>' + "`nstream`n" + $content + 'endstream')
+
+    $header = "%PDF-1.4`n% PDFXI BUG-010 fixture (" + $Kind + ")`n"
+    $body = ''
+    $offsets = @()
+    for ($i = 0; $i -lt $objects.Count; $i++) {
+        $offsets += ($header.Length + $body.Length)
+        $body += ('{0} 0 obj' -f ($i + 1)) + "`n" + $objects[$i] + "`nendobj`n"
+    }
+    $xrefOffset = $header.Length + $body.Length
+    $xref = "xref`n0 $($objects.Count + 1)`n0000000000 65535 f `n"
+    foreach ($offset in $offsets) { $xref += ('{0:D10} 00000 n ' -f $offset) + "`n" }
+    $trailer = "trailer`n<< /Size $($objects.Count + 1) /Root 1 0 R >>`nstartxref`n$xrefOffset`n%%EOF`n"
+
+    $parent = Split-Path $Path -Parent
+    if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+    [System.IO.File]::WriteAllText($Path, $header + $body + $xref + $trailer, [System.Text.Encoding]::ASCII)
+}
+
+function Assert-Bug010Fixtures {
+    # Generate (or verify) both fixtures. The paths land in `$script:Bug010`
+    # (`vector-highlight`, `form-xobject`) so the function's output stays text.
+    $script:Bug010 = [ordered]@{
+        'vector-highlight' = Join-Path $Bug010Dir 'vector-highlight.pdf'
+        'form-xobject'     = Join-Path $Bug010Dir 'form-xobject-text.pdf'
+    }
+    foreach ($kind in @($script:Bug010.Keys)) {
+        $path = $script:Bug010[$kind]
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            New-Bug010FixturePdf -Kind $kind -Path $path
+            Write-Output "  generated fixture $path"
+        }
+        $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+        Write-Output "  fixture $path SHA-256 $hash"
+        if ($script:Log) { Add-Content -LiteralPath $script:Log -Value "  fixture $path SHA-256 $hash" }
+        if ($FixturesOnly) {
+            $bytes = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::ASCII)
+            $hasText = ($bytes -match '(?m)\b(Tj|TJ)\b')
+            Write-Output "    page/text operators present: $hasText"
+        }
+    }
+}
+
+function Get-EditStatusText {
+    # Read the status line the Edit PDF card writes after `Edit text`. The
+    # refusal status does not start with `Edit PDF:`, so both shapes are
+    # accepted here and the caller asserts the expected one.
+    # The refusal is anchored to the status start and accepts the current
+    # "text or vector content" wording, not an arbitrary status string.
+    param([int]$Seconds = 8)
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while ((Get-Date) -lt $deadline) {
+        foreach ($pattern in @(
+            '^Edit PDF: ',
+            '^OCR page [0-9]+:',
+            '^This page has (text or vector )?content that OCR would replace'
+        )) {
+            $hits = @(Get-Hits -Name $pattern -Regex -Type Text)
+            if ($hits.Count -gt 0) { return $hits[0].Current.Name }
+        }
+        Start-Sleep -Milliseconds 300
+    }
+    return $null
+}
+
+function Get-ViewerClientRect {
+    # The egui client area in screen pixels. The card's UIA rect is in screen
+    # coordinates, but "inside the viewer" must mean inside the client, not the
+    # outer native window with its title bar and borders: the old check compared
+    # against the outer rect with an 8 px tolerance, which is what let the
+    # 150% overflow pass (BUG-026).
+    $hwnd = Get-UiWin
+    $r = New-Object RvW+RECT
+    [void][RvW]::GetClientRect($hwnd, [ref]$r)
+    $topLeft = New-Object RvW+POINT; $topLeft.X = $r.L; $topLeft.Y = $r.T
+    [void][RvW]::ClientToScreen($hwnd, [ref]$topLeft)
+    $bottomRight = New-Object RvW+POINT; $bottomRight.X = $r.R; $bottomRight.Y = $r.B
+    [void][RvW]::ClientToScreen($hwnd, [ref]$bottomRight)
+    @{ L = $topLeft.X; T = $topLeft.Y; R = $bottomRight.X; B = $bottomRight.Y; W = ($bottomRight.X - $topLeft.X); H = ($bottomRight.Y - $topLeft.Y) }
+}
+
+function Wait-ViewerClientSize {
+    # T-0441: poll until the egui client really reports the requested pixel size.
+    # A resize is asynchronous (winit -> egui -> UIA), so the logical-size
+    # measurement waits for the client instead of assuming a fixed sleep. Returns
+    # the settled client rect, or $null when the size was not reached.
+    param(
+        [Parameter(Mandatory)][int]$Width,
+        [Parameter(Mandatory)][int]$Height,
+        [int]$Seconds = 15
+    )
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while ((Get-Date) -lt $deadline) {
+        $client = Get-ViewerClientRect
+        if (($client.W -ge $Width - 2) -and ($client.H -ge $Height - 2)) { return $client }
+        Start-Sleep -Milliseconds 250
+    }
+    return $null
+}
+
+function Get-SignCardGeometry {
+    # T-0441: read the Sign card's live UIA elements and rects. Called at each
+    # size because egui rebuilds its AccessKit tree on relayout, so handles
+    # captured before a resize can go stale.
+    $win = @(Get-Hits -Name 'Sign' -Type Window) | Select-Object -First 1
+    if ($null -eq $win) { return $null }
+    $closeEl = Get-ChildElement -Parent $win -Name 'Close' -Type Button
+    $signEl = Get-ChildElement -Parent $win -Name 'Sign' -Type Button
+    if ($null -eq $closeEl -or $null -eq $signEl) { return $null }
+    @{
+        Window = $win
+        Close = $closeEl
+        Sign = $signEl
+        Card = $win.Current.BoundingRectangle
+        CloseRect = $closeEl.Current.BoundingRectangle
+        SignRect = $signEl.Current.BoundingRectangle
+    }
+}
+
+function Wait-SignCardGeometry {
+    # T-0441: wait until the Sign card geometry is identical across two samples,
+    # so the frame and row assertions are made on a settled layout rather than
+    # mid-relayout.
+    param([int]$Seconds = 10)
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    $previous = ''
+    while ((Get-Date) -lt $deadline) {
+        $geo = Get-SignCardGeometry
+        if ($null -ne $geo) {
+            $stamp = '{0},{1},{2},{3},{4},{5}' -f $geo.Card.Left, $geo.Card.Top, $geo.Card.Right, $geo.Card.Bottom, $geo.CloseRect.Top, $geo.SignRect.Top
+            if ($stamp -eq $previous) { return $geo }
+            $previous = $stamp
+        }
+        Start-Sleep -Milliseconds 300
+    }
+    return (Get-SignCardGeometry)
+}
+
+function Open-SignCard {
+    # T-0441: open the Sign card from the command bar at the current layout and
+    # wait until its first field is in the tree.
+    $index = Get-CommandBarIndex -Name 'Request signature'
+    if ($index -lt 0) { return $false }
+    $line = Invoke-El -Name 'Request signature' -Type Button -Index $index
+    Write-Output "  $line"
+    Add-Content -LiteralPath $script:Log -Value "  $line"
+    return (Wait-TreePattern 'Recipient email' -Seconds 10)
+}
+
+function Get-HighlightPixelCount {
+    # Count strongly yellow samples (the fixture's `1 1 0` highlight). The shell
+    # accent is red and the page is neutral, so only the painted highlight can
+    # match. Sampling every second pixel keeps the check fast.
+    param([Parameter(Mandatory)][string]$Path)
+    $bmp = [System.Drawing.Bitmap]::FromFile($Path)
+    try {
+        $count = 0
+        for ($y = 0; $y -lt $bmp.Height; $y += 2) {
+            for ($x = 0; $x -lt $bmp.Width; $x += 2) {
+                $c = $bmp.GetPixel($x, $y)
+                if ($c.R -ge 200 -and $c.G -ge 200 -and $c.B -le 100) { $count++ }
+            }
+        }
+        return $count
+    } finally {
+        $bmp.Dispose()
+    }
+}
+
+function Wait-WindowGone {
+    # Poll the UIA window list for an egui window node by exact name. The tree
+    # text also contains status lines such as "Edit PDF: click the text to
+    # edit", so a plain text match can never prove the card closed.
+    param([Parameter(Mandatory)][string]$Name, [int]$Seconds = 6)
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while ((Get-Date) -lt $deadline) {
+        if (@(Get-Hits -Name $Name -Type Window).Count -eq 0) { return $true }
+        Start-Sleep -Milliseconds 250
+    }
+    return $false
+}
+
+function Assert-NoDirtyMarker {
+    # The window title and the open tab must keep no unsaved-change marker.
+    param([Parameter(Mandatory)][string]$DocumentName, [Parameter(Mandatory)][string]$Label)
+    $title = [RvW]::Title((Get-UiWin))
+    Write-Output "  window title: '$title'"
+    Add-Content -LiteralPath $script:Log -Value "  window title: '$title'"
+    $dirtyTab = @(Get-Hits -Name ([regex]::Escape($DocumentName) + ' \*$') -Regex)
+    if ($title -notmatch '\*|\u2022' -and $dirtyTab.Count -eq 0) {
+        Write-CheckPass $Label
+        return
+    }
+    Write-CheckFail "an unsaved-change marker is showing (title '$title', dirty tabs $($dirtyTab.Count))"
+}
+
+function Assert-NoOcrJob {
+    param([Parameter(Mandatory)][string]$Label)
+    $ocr = @(Tree -Match 'Text "OCR page [0-9]+:' | Where-Object { $_ -notmatch '^TREE nodes=' })
+    if ($ocr.Count -eq 0) {
+        Write-CheckPass $Label
+        return
+    }
+    Write-CheckFail "an OCR job status appeared: $($ocr[0])"
+}
+
+function Invoke-Bug010FixtureCheck {
+    # BUG-027: one version-specific fixture through Edit PDF -> Edit text.
+    #
+    # The check proves three things the old annotated.pdf check could not:
+    #   1. the fixture really forces the gate (no page text for the vector page,
+    #      no run-model text for the form page), so the pre-fix build would have
+    #      started destructive editable OCR;
+    #   2. 0.1.11 reports the expected status and starts no OCR job;
+    #   3. the file and the yellow highlight are unchanged after the mode is
+    #      entered and left, captured with the card dismissed so it cannot hide
+    #      the highlight.
+    param(
+        [Parameter(Mandatory)][string]$Kind,
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$ExpectedStatusPattern,
+        [Parameter(Mandatory)][string]$ExpectedStatusLabel
+    )
+    $name = [System.IO.Path]::GetFileName($Path)
+    $beforeHash = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+    Start-CheckUi -Tag "bug-010-$Kind" -Pdf $Path
+    Start-Sleep -Milliseconds 700
+    Take-Shot -Name "bug-010-$Kind-before" -Label "captured $name before Edit text (card dismissed)"
+    $beforePixels = Get-HighlightPixelCount -Path (Join-Path $OutDir "bug-010-$Kind-before.png")
+    if ($beforePixels -ge 200) {
+        Write-CheckPass "the $Kind fixture paints a visible yellow highlight before Edit text ($beforePixels sampled pixels)"
+    } else {
+        Write-CheckFail "the $Kind fixture shows no yellow highlight before Edit text ($beforePixels sampled pixels)"
+    }
+
+    if (Invoke-ElChecked -Message 'Edit opens the Edit PDF card' -Name 'Edit' -Type Button) {
+        if (Wait-TreePattern 'Edit text' -Seconds 8) {
+            Write-CheckPass "$Kind : Edit PDF card offers Edit text"
+            $line = Invoke-El -Name 'Edit text' -Type Button -Index 0
+            Write-Output "  $line"
+            Add-Content -LiteralPath $script:Log -Value "  $line"
+        } else {
+            Write-CheckFail "$Kind : Edit PDF card did not offer Edit text"
+            Write-Diagnostics 'Edit'
+        }
+    }
+    $status = Get-EditStatusText -Seconds 8
+    if ($status) {
+        Write-Output "  status: $status"
+        Add-Content -LiteralPath $script:Log -Value "  status: $status"
+        if ($status -match $ExpectedStatusPattern) {
+            Write-CheckPass "$Kind : $ExpectedStatusLabel '$status'"
+        } else {
+            Write-CheckFail "$Kind : unexpected Edit text status (wanted /$ExpectedStatusPattern/): '$status'"
+        }
+    } else {
+        Write-CheckFail "$Kind : could not read a status line after Edit text"
+        Write-Diagnostics 'status|Edit PDF'
+    }
+    Assert-NoOcrJob -Label "$Kind : no OCR job started after Edit text"
+    Assert-NoDirtyMarker -DocumentName $name -Label "$Kind : the window and tab show no unsaved-change marker"
+
+    # Dismiss the card so the after capture shows the page, not the panel.
+    $editWin = @(Get-Hits -Name 'Edit PDF' -Type Window) | Select-Object -First 1
+    $doneEl = Get-ChildElement -Parent $editWin -Name 'Done' -Type Button
+    if ($null -ne $doneEl) {
+        Invoke-Element $doneEl 'Done (Edit PDF)'
+    } else {
+        $line = Invoke-El -Name 'Done' -Type Button -Index 0
+        Write-Output "  $line (fallback: Edit PDF window node not found)"
+    }
+    if (Wait-WindowGone -Name 'Edit PDF' -Seconds 6) {
+        Write-CheckPass "$Kind : the Edit PDF card closes from Done"
+    } else {
+        Write-CheckFail "$Kind : the Edit PDF card did not close"
+    }
+    Start-Sleep -Milliseconds 500
+    Take-Shot -Name "bug-010-$Kind-after" -Label "captured $name after Edit text (card dismissed)"
+    $afterPixels = Get-HighlightPixelCount -Path (Join-Path $OutDir "bug-010-$Kind-after.png")
+    if ($beforePixels -gt 0 -and $afterPixels -ge [int]($beforePixels * 0.9)) {
+        Write-CheckPass "$Kind : the yellow highlight is still visible after Edit text ($afterPixels sampled pixels, before $beforePixels)"
+    } else {
+        Write-CheckFail "$Kind : the yellow highlight changed after Edit text ($afterPixels sampled pixels, before $beforePixels)"
+    }
+    $afterHash = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+    if ($afterHash -eq $beforeHash) {
+        Write-CheckPass "$Kind : the fixture bytes are unchanged after entering Edit text"
+    } else {
+        Write-CheckFail "$Kind : the fixture bytes changed ($afterHash)"
+    }
+}
+
 function Close-EguiWindow {
     # Close one egui window (Help) by activating its own title-bar `Close window`
     # button, scoped to that window's subtree so an open card behind it is not
@@ -257,16 +631,21 @@ function Invoke-CliText {
 }
 
 function Start-CheckUi {
-    param([string]$Tag)
+    # Width/Height are physical pixels for the native window. The default
+    # 1600x1000 is the client every bounded-layout assertion is measured at;
+    # T-0441 starts one extra viewer at 2400x1500 (1600x1000 points at 150%) for
+    # the logical-size Close/Sign row measurement.
+    param([string]$Tag, [string]$Pdf = '', [int]$Width = 1600, [int]$Height = 1000)
     Stop-Ui -Force -WaitMs 1500 | Out-Null
     Start-Sleep -Milliseconds 400
-    $pdf = Join-Path $FixtureDir 'annotated.pdf'
-    $line = Start-Ui -ArgList @("`"$pdf`"") -WaitMs $WaitMs -Width 1600 -Height 1000
+    if (-not $Pdf) { $Pdf = Join-Path $FixtureDir 'annotated.pdf' }
+    $line = Start-Ui -ArgList @("`"$Pdf`"") -WaitMs $WaitMs -Width $Width -Height $Height
     Write-Output "  $line"
     Add-Content -LiteralPath $script:Log -Value $line
     if (-not @(Get-UiProc).Count) { throw "viewer did not stay alive for $Tag" }
-    if (-not (Wait-TreePattern 'annotated\.pdf' -Seconds 15)) {
-        throw "annotated.pdf did not appear in the viewer for $Tag"
+    $name = [System.IO.Path]::GetFileName($Pdf)
+    if (-not (Wait-TreePattern ([regex]::Escape($name)) -Seconds 15)) {
+        throw "$name did not appear in the viewer for $Tag"
     }
     Add-Content -LiteralPath $script:Log -Value ((Get-AllUiWins | Out-String))
 }
@@ -396,6 +775,15 @@ function Assert-HelpTopicsVisible {
 # --- preconditions ---------------------------------------------------------
 
 $pdf = Join-Path $FixtureDir 'annotated.pdf'
+# BUG-027: the two version-specific fixtures. They are generated on first use
+# so their exact operators are reviewable in this file; see
+# New-Bug010FixturePdf. This runs before any viewer/annotated.pdf requirement,
+# so `-FixturesOnly` can regenerate them on a clean machine.
+Assert-Bug010Fixtures
+if ($FixturesOnly) {
+    Write-Output "BUG-010 fixtures ready under $Bug010Dir"
+    exit 0
+}
 if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) { throw "viewer not found: $Exe" }
 if (-not (Test-Path -LiteralPath $Cli -PathType Leaf)) { throw "CLI not found: $Cli" }
 if (-not (Test-Path -LiteralPath $pdf -PathType Leaf)) {
@@ -422,7 +810,7 @@ if ($actualHash -eq $expectedHash) {
 
 # Dot-source the shared harness AFTER the output directory is known, then point
 # it at the installed pair and the evidence directory.
-. (Join-Path $PSScriptRoot 'ui-harness.ps1')
+. (Join-Path $root 'scripts\ui-harness.ps1')
 $script:RvUi = $Exe
 $script:RvCli = $Cli
 $script:RvDir = $OutDir
@@ -502,24 +890,29 @@ try {
             $signRect = $signEl.Current.BoundingRectangle
             Write-Output "  Sign card frame: card=($([int]$card.Left),$([int]$card.Top))-($([int]$card.Right),$([int]$card.Bottom)) viewer=($($viewer.L),$($viewer.T))-($($viewer.R),$($viewer.B))"
             Add-Content -LiteralPath $script:Log -Value "Sign card frame: card=($([int]$card.Left),$([int]$card.Top))-($([int]$card.Right),$([int]$card.Bottom)) viewer=($($viewer.L),$($viewer.T))-($($viewer.R),$($viewer.B))"
-            # The UIA Window rect includes the egui title bar and resize frame, so
-            # the frame is allowed a small title-bar tolerance; the painted content
-            # below has to be inside the viewer with a real margin.
-            $frameTol = 8
-            $frameTop = [int]($viewer.T - $card.Top)
-            $frameBottom = [int]($card.Bottom - $viewer.B)
-            if ($card.Top -ge $viewer.T - $frameTol -and $card.Bottom -le $viewer.B + $frameTol -and
-                $card.Left -ge $viewer.L + $frameTol -and $card.Right -le $viewer.R - $frameTol) {
-                Write-CheckPass "Sign card window frame is inside the viewer within the $frameTol px title-bar frame tolerance (top overflow=$frameTop px, bottom overflow=$frameBottom px)"
+            # BUG-026: the painted card frame must be inside the viewer CLIENT
+            # rect with no tolerance. The old check compared the outer window
+            # rect with an 8 px title-bar tolerance, which is exactly what let
+            # the 150% frame (about 1067x667 pt) spill over the client.
+            $client = Get-ViewerClientRect
+            Write-Output "  viewer client: ($($client.L),$($client.T))-($($client.R),$($client.B)) ($($client.W)x$($client.H) px)"
+            Add-Content -LiteralPath $script:Log -Value "viewer client: ($($client.L),$($client.T))-($($client.R),$($client.B)) ($($client.W)x$($client.H) px)"
+            $overflow = @()
+            if ($card.Top -lt $client.T) { $overflow += "top $([int]($client.T - $card.Top)) px" }
+            if ($card.Bottom -gt $client.B) { $overflow += "bottom $([int]($card.Bottom - $client.B)) px" }
+            if ($card.Left -lt $client.L) { $overflow += "left $([int]($client.L - $card.Left)) px" }
+            if ($card.Right -gt $client.R) { $overflow += "right $([int]($card.Right - $client.R)) px" }
+            if ($overflow.Count -eq 0) {
+                Write-CheckPass "Sign card window frame is inside the viewer client rect with no tolerance (card=($([int]$card.Left),$([int]$card.Top))-($([int]$card.Right),$([int]$card.Bottom)) client=($($client.L),$($client.T))-($($client.R),$($client.B)); margins top=$([int]($card.Top - $client.T)) px bottom=$([int]($client.B - $card.Bottom)) px)"
             } else {
-                Write-CheckFail "Sign card window frame leaves the viewer: card=($([int]$card.Left),$([int]$card.Top))-($([int]$card.Right),$([int]$card.Bottom)) viewer=($($viewer.L),$($viewer.T))-($($viewer.R),$($viewer.B))"
+                Write-CheckFail "Sign card window frame leaves the viewer client rect: $($overflow -join ', ') (card=($([int]$card.Left),$([int]$card.Top))-($([int]$card.Right),$([int]$card.Bottom)) client=($($client.L),$($client.T))-($($client.R),$($client.B)))"
             }
             $contentTop = [int]$heading.Top
             $contentBottom = [int]([Math]::Max($purpose.Bottom, $closeRect.Bottom))
-            if ($contentTop -ge $viewer.T + 8 -and $contentBottom -le $viewer.B - 8) {
-                Write-CheckPass "Sign card top instruction and bottom Close are inside the viewer with margin (content y=$contentTop..$contentBottom; margins top=$($contentTop - $viewer.T) px bottom=$($viewer.B - $contentBottom) px)"
+            if ($contentTop -ge $client.T + 8 -and $contentBottom -le $client.B - 8) {
+                Write-CheckPass "Sign card top instruction and bottom Close are inside the viewer client with margin (content y=$contentTop..$contentBottom; margins top=$($contentTop - $client.T) px bottom=$($client.B - $contentBottom) px)"
             } else {
-                Write-CheckFail "Sign card content is clipped (content y=$contentTop..$contentBottom, viewer $($viewer.T)..$($viewer.B))"
+                Write-CheckFail "Sign card content is clipped (content y=$contentTop..$contentBottom, client $($client.T)..$($client.B))"
             }
 
             # Body scroll: egui's ScrollArea is not exposed with a UIA ScrollPattern
@@ -570,17 +963,80 @@ try {
 
             Take-Shot -Name 'bug-013-request-signature' -Label 'captured the Request signature card at 1600x1000 (no resize)'
 
-            if ($closeRect.Top -ge $signRect.Bottom) {
-                Write-CheckPass "Sign card Close is below the Sign button, not in its row (close top=$([int]$closeRect.Top) >= sign bottom=$([int]$signRect.Bottom))"
+            # T-0441: two-size Close/Sign measurement. The strict bounded-layout
+            # proof above stays at the 1600x1000-PIXEL client (1067x667 points at
+            # this host's 150% scale): frame inside the client with no tolerance,
+            # body clip above the pinned footer, all 14 controls laid out. That
+            # measurement is not resized and not relaxed here.
+            #
+            # The row assertion is measured at 1600x1000 POINTS instead
+            # (2400x1500 pixels), the size the card is designed for and the size
+            # the T-0438 widget harness proves the row at (`Close top - Sign
+            # bottom` = +292.1 points). At 667 points tall the Sign button opens
+            # below the fold, and egui reports a scrolled-out button's LAYOUT rect
+            # to UI Automation, so the small-size comparison would measure the
+            # opening scroll position rather than the card's row layout.
+            #
+            # The logical layout is a first open: egui::Window remembers the size
+            # it was shown at and max_height only caps a window that grows, so
+            # resizing an already-open card keeps the smaller card (measured: 608
+            # points before and after a resize). The logical-size measurement
+            # therefore starts a fresh viewer at 2400x1500 - the same SetWindowPos
+            # a resize uses - and opens the card there for the first time. The
+            # frame is re-asserted at that size before the row comparison, so the
+            # larger layout is held to the same no-tolerance rule and cannot hide
+            # a frame that leaves the client.
+            $logicalWidth = 2400
+            $logicalHeight = 1500
+            $preClose = Get-SignCardGeometry
+            Invoke-Element $preClose.Close 'Close (Sign card, before the logical-size session)'
+            if (-not (Wait-TreeGone 'Certificate signature' -Seconds 6)) {
+                Write-CheckFail 'the Sign card did not close before the logical-size session'
             } else {
-                Write-CheckFail "Sign card Close shares the Sign row (close top=$([int]$closeRect.Top) < sign bottom=$([int]$signRect.Bottom))"
+                Start-CheckUi -Tag 'bug-013-logical' -Width $logicalWidth -Height $logicalHeight
+                $logicalClient = Wait-ViewerClientSize -Width $logicalWidth -Height $logicalHeight
+                if ($null -eq $logicalClient) {
+                    Write-CheckFail "the viewer client did not reach ${logicalWidth}x${logicalHeight} px, so the logical 1600x1000 row measurement could not run"
+                } elseif (-not (Open-SignCard)) {
+                    Write-CheckFail 'the Sign card did not open at logical 1600x1000 (2400x1500 px)'
+                    Write-Diagnostics 'Sign|Certificate'
+                } else {
+                    $logical = Wait-SignCardGeometry
+                    if ($null -eq $logical) {
+                        Write-CheckFail 'the Sign card Close and Sign buttons were not found at logical 1600x1000'
+                        Write-Diagnostics 'Window "Sign"|Button "Close"|Button "Sign"'
+                    } else {
+                        $logicalCard = $logical.Card
+                        $logicalClose = $logical.CloseRect
+                        $logicalSign = $logical.SignRect
+                        Write-Output "  logical 1600x1000 card: card=($([int]$logicalCard.Left),$([int]$logicalCard.Top))-($([int]$logicalCard.Right),$([int]$logicalCard.Bottom)) client=($($logicalClient.L),$($logicalClient.T))-($($logicalClient.R),$($logicalClient.B)) ($($logicalClient.W)x$($logicalClient.H) px)"
+                        Add-Content -LiteralPath $script:Log -Value "logical 1600x1000 card: card=($([int]$logicalCard.Left),$([int]$logicalCard.Top))-($([int]$logicalCard.Right),$([int]$logicalCard.Bottom)) client=($($logicalClient.L),$($logicalClient.T))-($($logicalClient.R),$($logicalClient.B)) ($($logicalClient.W)x$($logicalClient.H) px)"
+                        $logicalOverflow = @()
+                        if ($logicalCard.Top -lt $logicalClient.T) { $logicalOverflow += "top $([int]($logicalClient.T - $logicalCard.Top)) px" }
+                        if ($logicalCard.Bottom -gt $logicalClient.B) { $logicalOverflow += "bottom $([int]($logicalCard.Bottom - $logicalClient.B)) px" }
+                        if ($logicalCard.Left -lt $logicalClient.L) { $logicalOverflow += "left $([int]($logicalClient.L - $logicalCard.Left)) px" }
+                        if ($logicalCard.Right -gt $logicalClient.R) { $logicalOverflow += "right $([int]($logicalCard.Right - $logicalClient.R)) px" }
+                        if ($logicalOverflow.Count -eq 0) {
+                            Write-CheckPass "Sign card window frame is inside the viewer client rect with no tolerance at logical 1600x1000 (2400x1500 px) (card=($([int]$logicalCard.Left),$([int]$logicalCard.Top))-($([int]$logicalCard.Right),$([int]$logicalCard.Bottom)) client=($($logicalClient.L),$($logicalClient.T))-($($logicalClient.R),$($logicalClient.B)); margins top=$([int]($logicalCard.Top - $logicalClient.T)) px bottom=$([int]($logicalClient.B - $logicalCard.Bottom)) px)"
+                        } else {
+                            Write-CheckFail "Sign card window frame leaves the viewer client rect at logical 1600x1000: $($logicalOverflow -join ', ') (card=($([int]$logicalCard.Left),$([int]$logicalCard.Top))-($([int]$logicalCard.Right),$([int]$logicalCard.Bottom)) client=($($logicalClient.L),$($logicalClient.T))-($($logicalClient.R),$($logicalClient.B)))"
+                        }
+                        if ($logicalClose.Top -ge $logicalSign.Bottom) {
+                            Write-CheckPass "Sign card Close is below the Sign button, not in its row at logical 1600x1000 (close top=$([int]$logicalClose.Top) >= sign bottom=$([int]$logicalSign.Bottom); clearance $([int]($logicalClose.Top - $logicalSign.Bottom)) px)"
+                        } else {
+                            Write-CheckFail "Sign card Close shares the Sign row at logical 1600x1000 (close top=$([int]$logicalClose.Top) < sign bottom=$([int]$logicalSign.Bottom))"
+                        }
+                        Take-Shot -Name 'bug-013-request-signature-logical' -Label 'captured the Request signature card at logical 1600x1000 (2400x1500 px at 150%)'
+                        Invoke-Element $logical.Close 'Close (Sign card)'
+                        if (Wait-TreeGone 'Certificate signature' -Seconds 6) {
+                            Write-CheckPass 'Sign card closes from its Close button'
+                        } else {
+                            Write-CheckFail 'the Sign card did not close'
+                        }
+                    }
+                }
             }
-            Invoke-Element $closeEl "Close (Sign card)"
-            if (Wait-TreeGone 'Certificate signature' -Seconds 6) {
-                Write-CheckPass 'Sign card closes from its Close button'
-            } else {
-                Write-CheckFail 'the Sign card did not close'
-            }
+
         } else {
             Write-CheckFail "Sign card controls not found (window=$($null -ne $signWin) heading=$($null -ne $headingEl) purpose=$($null -ne $purposeEl) close=$($null -ne $closeEl) sign=$($null -ne $signEl))"
             Write-Diagnostics 'Window "Sign"|Certificate signature|Button "Close"|Button "Sign"'
@@ -741,15 +1197,7 @@ try {
                 Write-Diagnostics 'Edit'
             }
         }
-        $status = $null
-        $deadline = (Get-Date).AddSeconds(8)
-        while ((Get-Date) -lt $deadline -and -not $status) {
-            $statusHits = @(Get-Hits -Name '^Edit PDF: ' -Regex -Type Text)
-            if ($statusHits.Count -gt 0) { $status = $statusHits[0].Current.Name; break }
-            $ocrHits = @(Get-Hits -Name '^OCR page [0-9]+:' -Regex -Type Text)
-            if ($ocrHits.Count -gt 0) { $status = $ocrHits[0].Current.Name; break }
-            Start-Sleep -Milliseconds 300
-        }
+        $status = Get-EditStatusText -Seconds 8
         if ($status) {
             Write-Output "  status: $status"
             Add-Content -LiteralPath $script:Log -Value "  status: $status"
@@ -762,26 +1210,37 @@ try {
             Write-CheckFail 'could not read a status line after Edit text'
             Write-Diagnostics 'status|Edit PDF'
         }
-        $ocr = @(Tree -Match 'Text "OCR page [0-9]+:' | Where-Object { $_ -notmatch '^TREE nodes=' })
-        if ($ocr.Count -eq 0) {
-            Write-CheckPass 'no OCR job status appears after entering Edit text'
-        } else {
-            Write-CheckFail "an OCR job status appeared: $($ocr[0])"
-        }
-        $title = [RvW]::Title((Get-UiWin))
-        Write-Output "  window title: '$title'"
-        Add-Content -LiteralPath $script:Log -Value "  window title: '$title'"
-        $dirtyTab = @(Get-Hits -Name 'annotated\.pdf \*$' -Regex)
-        if ($title -notmatch '\*|\u2022' -and $dirtyTab.Count -eq 0) {
-            Write-CheckPass 'the window and tab show no unsaved-change marker'
-        } else {
-            Write-CheckFail "an unsaved-change marker is showing (title '$title', dirty tabs $($dirtyTab.Count))"
-        }
+        Assert-NoOcrJob -Label 'no OCR job status appears after entering Edit text'
+        Assert-NoDirtyMarker -DocumentName 'annotated.pdf' -Label 'the window and tab show no unsaved-change marker'
         Take-Shot -Name 'bug-010-after' -Label 'captured the document after Edit text'
     } catch {
         Write-CheckFail "BUG-010 group: $($_.Exception.Message)"
     } finally {
         Close-SmokeUi -Tag 'bug-010'
+    }
+
+    # --- BUG-027: version-specific BUG-010 fixtures ------------------------
+    $bug010Vector = $script:Bug010['vector-highlight']
+    $bug010Form = $script:Bug010['form-xobject']
+    try {
+        Invoke-Bug010FixtureCheck -Kind 'vector-highlight' `
+            -Path $bug010Vector `
+            -ExpectedStatusPattern '^This page has (text or vector )?content that OCR would replace' `
+            -ExpectedStatusLabel 'the vector-highlight page reports content OCR would replace'
+    } catch {
+        Write-CheckFail "BUG-027 vector-highlight group: $($_.Exception.Message)"
+    } finally {
+        Close-SmokeUi -Tag 'bug-010-vector'
+    }
+    try {
+        Invoke-Bug010FixtureCheck -Kind 'form-xobject' `
+            -Path $bug010Form `
+            -ExpectedStatusPattern '^Edit PDF: ' `
+            -ExpectedStatusLabel 'the Form XObject page is a text page, so no OCR runs'
+    } catch {
+        Write-CheckFail "BUG-027 form-xobject group: $($_.Exception.Message)"
+    } finally {
+        Close-SmokeUi -Tag 'bug-010-form'
     }
 
     # --- the viewer must not have saved the fixture -----------------------

@@ -1,0 +1,113 @@
+%PDF-1.4
+% PDFXI BUG-010 fixture (vector-highlight)
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 527 >>
+stream
+q
+1 1 0 rg
+72 656 420 24 re
+f
+Q
+q
+1 1 0 rg
+72 596 300 24 re
+f
+Q
+q
+0 0 0 rg
+76 664 28 3 re
+f
+Q
+q
+0 0 0 rg
+112 664 28 3 re
+f
+Q
+q
+0 0 0 rg
+150 664 28 3 re
+f
+Q
+q
+0 0 0 rg
+196 664 28 3 re
+f
+Q
+q
+0 0 0 rg
+240 664 28 3 re
+f
+Q
+q
+0 0 0 rg
+282 664 28 3 re
+f
+Q
+q
+0 0 0 rg
+324 664 28 3 re
+f
+Q
+q
+0 0 0 rg
+366 664 28 3 re
+f
+Q
+q
+0 0 0 rg
+410 664 28 3 re
+f
+Q
+q
+0 0 0 rg
+76 604 28 3 re
+f
+Q
+q
+0 0 0 rg
+120 604 28 3 re
+f
+Q
+q
+0 0 0 rg
+168 604 28 3 re
+f
+Q
+q
+0 0 0 rg
+214 604 28 3 re
+f
+Q
+q
+0 0 0 rg
+268 604 28 3 re
+f
+Q
+q
+0 0 0 rg
+316 604 28 3 re
+f
+Q
+endstream
+endobj
+xref
+0 5
+0000000000 65535 f 
+0000000052 00000 n 
+0000000101 00000 n 
+0000000158 00000 n 
+0000000262 00000 n 
+trailer
+<< /Size 5 /Root 1 0 R >>
+startxref
+839
+%%EOF

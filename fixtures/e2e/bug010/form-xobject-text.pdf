@@ -1,0 +1,53 @@
+%PDF-1.4
+% PDFXI BUG-010 fixture (form-xobject)
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Fm0 5 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 76 >>
+stream
+q
+1 1 0 rg
+72 656 420 24 re
+f
+Q
+q
+1 1 0 rg
+72 596 300 24 re
+f
+Q
+q
+/Fm0 Do
+Q
+endstream
+endobj
+5 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >> >> >> /Length 70 >>
+stream
+BT
+/F1 16 Tf
+76 662 Td
+(Net value for discussion purposes only)
+Tj
+ET
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000048 00000 n 
+0000000097 00000 n 
+0000000154 00000 n 
+0000000284 00000 n 
+0000000409 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+693
+%%EOF

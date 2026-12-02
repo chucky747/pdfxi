@@ -1,0 +1,24 @@
+{
+  "id": "T-0436",
+  "lane": "integrator",
+  "title": "Integrate and rebuild the Opus fix wave",
+  "priority": "P0",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "scripts/installed-0.1.11-check.ps1",
+    "fixtures/e2e/bug010/",
+    "docs/evidence/ui/T-0434.md",
+    "docs/evidence/release/T-0415-installed.md",
+    "orchestration/feature-updates/T-0434.toml",
+    "orchestration/tasks/T-0430.json",
+    "orchestration/tasks/T-0431.json",
+    "orchestration/tasks/T-0432.json",
+    "orchestration/tasks/T-0433.json",
+    "orchestration/tasks/T-0434.json",
+    "orchestration/tasks/T-0436.json"
+  ],
+  "acceptance": "The staged installed-check script is in scripts/, T-0434 evidence and fragment exist, the 0.1.11 viewer is rebuilt and reinstalled with the layout fix, and the installed check is ready to rerun.",
+  "notes": "Integrates the Opus fix wave before the final installed recheck and gate run. Claim refused: T-0436 owns scripts/installed-0.1.11-check.ps1, docs/evidence/ui/T-0434.md and orchestration/feature-updates/T-0434.toml, which overlap the app-lane claim T-0434. The T-0434 fix wave is complete (T-0430..T-0433 evidence and fragments present), so the integrator released that completed claim and took T-0436 through the documented bootstrap fallback; this refusal is recorded here per instruction.",
+  "evidence": "docs/evidence/ui/T-0434.md"
+}

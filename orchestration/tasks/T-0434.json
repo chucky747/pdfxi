@@ -1,0 +1,27 @@
+{
+    "id":  "T-0434",
+    "lane":  "app",
+    "title":  "Fix the 150 percent card bound, installed BUG-010 fixture and review minors",
+    "priority":  "P1",
+    "status":  "verified",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "crates/pdfxi-app/src/shell/signing.rs",
+                 "crates/pdfxi-app/src/shell/help.rs",
+                 "crates/pdfxi-app/src/shell/commands.rs",
+                 "crates/pdfxi-app/src/shell/document_view.rs",
+                 "crates/pdfxi-app/src/shell/comments.rs",
+                 "crates/pdfxi-app/src/shell/signature_place.rs",
+                 "crates/pdfxi-app/src/shell/edit_tool.rs",
+                 "crates/pdfxi-app/src/ui/widget_tests.rs",
+                 "scripts/installed-0.1.11-check.ps1",
+                 "docs/evidence/ui/T-0434.md",
+                 "docs/evidence/release/T-0415-installed.md",
+                 "orchestration/feature-updates/T-0434.toml"
+             ],
+    "acceptance":  "The Opus finding is fixed with a regression test that fails without the change, documented, evidenced, and lane-green (fmt, tests, clippy).",
+    "notes":  "BUG-026/027 and Opus minors 13-24: 150% card cap and falsifiable tests, real BUG-010 fixtures installed, clamp drag previews, bound delete scope, cap tooltips, cull offscreen overlays, arm default Type, clear help topic on all closes, rename residue/threshold, refusal UX text, evidence paths.",
+    "evidence":  "docs/evidence/ui/T-0434.md"
+}

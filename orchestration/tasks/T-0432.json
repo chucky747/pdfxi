@@ -1,0 +1,23 @@
+{
+    "id":  "T-0432",
+    "lane":  "app",
+    "title":  "Use one rotation- and offset-aware page mapping",
+    "priority":  "P1",
+    "status":  "verified",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "crates/pdfxi-app/src/shell/comments.rs",
+                 "crates/pdfxi-app/src/shell/document_view.rs",
+                 "crates/pdfxi-app/src/shell/signature_place.rs",
+                 "crates/pdfxi-app/src/ui/widget_tests.rs",
+                 "docs/evidence/ui/T-0432.md",
+                 "orchestration/feature-updates/T-0432.toml",
+                 "crates/pdfxi-app/src/canvas.rs",
+                 "crates/pdfxi-app/src/shell/session.rs"
+             ],
+    "acceptance":  "The Opus finding is fixed with a regression test that fails without the change, documented, evidenced, and lane-green (fmt, tests, clippy).",
+    "notes":  "BUG-024 (Opus major): shared inverse of page_rect_to_canvas including media origin and rotation; previews/ghosts/clamps match the committed result; tests at zoom != 1, /Rotate 90 and offset MediaBox.",
+    "evidence":  "docs/evidence/ui/T-0432.md"
+}

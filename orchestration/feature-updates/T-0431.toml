@@ -1,0 +1,85 @@
+# T-0431 - BUG-019..BUG-023: annotation identity, threads, click tolerance,
+# locks and comment press ownership
+#
+# Defect fixes only (BUG-019..BUG-023). No docs/features.toml row changes status:
+# the Commenting/Annotations rows already claim these gestures and controls;
+# this removes five wrong behaviours behind them.
+
+task = "T-0431"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/ui/T-0431.md"
+docs = [
+    "crates/pdfxi-edit/src/document_annotations.rs",
+    "crates/pdfxi-edit/tests/annotations.rs",
+    "crates/pdfxi-app/src/shell/comments.rs",
+    "crates/pdfxi-app/src/shell/document_view.rs",
+    "docs/evidence/ui/T-0431.md",
+]
+acceptance_items = ["BUG-019", "BUG-020", "BUG-021", "BUG-022", "BUG-023"]
+feature_rows = []
+promoted_rows = []
+notes = """
+No docs/features.toml row changes are expected; the matrix is unchanged.
+
+BUG-019: replies were independent entries. `/IRT` is exposed as
+`AnnotationView::parent_object`; thread resolution walks `/IRT` to the root
+(cycle-safe), the canvas draws one label per root with a `(+N reply)` suffix, a
+reply hit test returns the root, a root drag calls `move_annotation_object`
+which moves every thread member in one revision, and `delete_annotation_object`
+removes the whole thread (appearance streams and popups too).
+
+BUG-020: selection, movement and deletion are keyed by `ObjectId`
+(`AnnotationView::object`, `AnnotationEntry.object`, `comments.selected`), not
+`/NM`. `/NM` may be missing or duplicated; it is display text only.
+
+BUG-021: click versus drag is decided in screen space against
+`COMMENT_CLICK_TOLERANCE = 6.0`. A sub-tolerance wiggle selects only, writes no
+revision and leaves the tab clean; a drag past the tolerance writes exactly one
+move revision.
+
+BUG-022: `AnnotationView::is_visible` (Hidden | NoView) and
+`AnnotationView::is_immutable` (ReadOnly | Locked) drive hit testing, labels and
+refusals. Locked/read-only edits return `ImmutableAnnotation` and a status; the
+`pdfxi-signature-N` appearance is created with `F = Print | Locked` (132), so it
+cannot be moved or deleted after signing and the badge stays true.
+
+BUG-023: a comment press sets `comments.press_held`; the text-selection branch
+requires `!comment_press_owned` and form widgets are not built while the press is
+held, so one gesture selects/drags only the comment. Both flags clear on
+button-up.
+
+Tests: crates/pdfxi-app/src/shell/comments.rs
+thread_root_owns_the_hit_test_label_drag_and_delete,
+a_thread_label_appends_the_reply_count_only_when_replies_exist,
+reply_resolve_and_delete_follow_the_badge,
+nm_less_annotations_select_move_and_delete_independently,
+a_duplicated_nm_moves_the_clicked_object_not_the_first_match,
+a_one_point_screen_wiggle_selects_without_moving,
+hidden_and_no_view_annotations_are_neither_labeled_nor_hit_tested,
+locked_and_read_only_annotations_refuse_drag_and_delete_with_a_status,
+a_signed_document_locks_its_appearance_against_drag_and_delete (now runs in the
+default suite), a_comment_press_does_not_start_text_selection_under_it,
+a_comment_press_over_a_form_field_does_not_toggle_the_widget; crates/pdfxi-edit/
+tests/annotations.rs thread_replies_and_popup_move_with_the_root_and_delete_together,
+nm_less_annotations_move_and_delete_independently_by_object,
+object_move_uses_the_clicked_annotation_not_the_first_duplicate_nm,
+hidden_and_no_view_flags_suppress_visibility,
+locked_and_read_only_annotations_refuse_move_and_delete,
+the_certificate_signature_note_is_created_locked.
+
+Red/green: reverting each fix failed its tests - BUG-019 0/1, BUG-020 0/2,
+BUG-021 0/1, BUG-022 0/1 app + 0/1 library (plus visibility 0/1), BUG-023 0/1
+selection + 0/1 form. Fixed tree: pdfxi-edit 442 passed / 0 failed; app full
+suite 807 passed / 0 failed / 5 ignored; scoped comments 32 passed / 0 ignored;
+clippy -D warnings exit 0; fmt --check exit 0.
+
+Residual risks: only /F Print, Hidden, NoView, ReadOnly and Locked are modelled
+(no ToggleNoView/ToggleHidden/Invisible); rotated pages and offset MediaBoxes
+stay with BUG-024 / T-0432; the drawn label rect is hover-only, so a click on the
+text label beside the icon is not a comment press; threads do not cross pages;
+the side panel still lists replies and hidden annotations as rows.
+
+docs/bugs/TRACKER.md is integrator-owned. The installed 0.1.11 re-check stays
+with T-0415.
+"""

@@ -2020,7 +2020,11 @@ fn place_signature_tool_row_appears_with_a_document_and_opens_the_card() {
         .find(|row| row.command.label() == "place-signature")
         .expect("the Place signature row is offered for an open document");
     app.dispatch(row.command, None);
-    assert_eq!(app.status(), "Place signature: choose Type, Draw or Image");
+    assert_eq!(
+        app.status(),
+        "Place signature: click the page, or choose Draw or Image",
+        "opening arms the pre-selected Type mode, so the next step is a page click"
+    );
 }
 
 #[test]

@@ -1,0 +1,18 @@
+{
+    "id":  "T-0437",
+    "lane":  "qa",
+    "title":  "Final installed 0.1.11 check after the Opus fixes",
+    "priority":  "P0",
+    "status":  "verified",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "docs/evidence/release/T-0415-installed.md",
+                 "docs/evidence/release/T-0415/",
+                 "orchestration/tasks/T-0437.json"
+             ],
+    "acceptance":  "The rebuilt 0.1.11 passes the strict installed check: 0 FAIL, the Sign card frame is inside the client with no tolerance, the Help topics are visible on open, both BUG-027 fixtures refuse destructive OCR and keep their highlights, and the pointer/keyboard SKIPs remain explicit.",
+    "notes":  "Resolved and verified. The 2026-12-01 re-run on the T-0436 rebuild failed two strict checks (61 PASS, 2 FAIL, 4 SKIP, exit 1): the Sign card row at the 150% client and a stale OCR refusal literal. Both were closed without weakening an assertion: T-0439 matched the current refusal sentence, T-0438 measured the card footer and ended the body clip above it, T-0440 rebuilt and reinstalled 0.1.11 (viewer 4cf3fadfb3b6afe5c0f05d16f5d9f192bcef9d3b7fef5294ceddf200cab22357), and T-0441 moved the row assertion to a first open at logical 1600x1000 because the 1067x667-point client opens Sign below the fold and egui reports a clipped button\u0027s layout rect to UI Automation. Final run: 65 PASS, 0 FAIL, 4 SKIP, exit 0; frame inside the client with no tolerance at both sizes (margins 44/44 px); Help topics visible on open; both BUG-027 fixtures refuse destructive OCR and keep their highlights; the pointer/keyboard SKIPs remain explicit. Tracker promoted in T-0442. Evidence: docs/evidence/release/T-0415-installed.md.",
+    "evidence":  "docs/evidence/release/T-0415-installed.md"
+}

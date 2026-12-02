@@ -1589,13 +1589,29 @@ const REPLACEABLE_CONTENT_OPERATORS: [&str; 14] = [
     "Tj", "TJ", "'", "\"", "f", "F", "f*", "S", "s", "B", "B*", "b", "b*", "sh",
 ];
 
+/// Largest decoded page `/Contents` the automatic-OCR gate will scan.
+///
+/// A larger stream is treated as uninspectable and refuses automatic OCR.
+/// Automatic OCR is a convenience, so this can be conservative; the explicit
+/// **Make page editable** control is not gated by it.
+const MAX_CONTENT_SCAN_BYTES: usize = 64 * 1024 * 1024;
+
+/// Largest number of lexical tokens the automatic-OCR gate will scan.
+///
+/// This bounds CPU use on a hostile or pathological content stream, so the
+/// gate cannot stall the UI thread. Exceeding it fails closed.
+const MAX_CONTENT_SCAN_TOKENS: usize = 1_000_000;
+
 /// Status shown when automatic editable OCR is refused on a page that is not
 /// genuinely image-only.
 ///
-/// The explicit **Recognize text** / **Make page editable** controls stay the
-/// only destructive path, so the user is told which one to use.
-pub(crate) const AUTO_OCR_REFUSED_STATUS: &str =
-    "This page has content that OCR would replace. Use Make page editable to continue.";
+/// The explicit **Recognize text** section is the only destructive path, so the
+/// status names the visible control the user has to expand and the button
+/// inside it, and warns that the page content is replaced. A page with a real
+/// text layer never reaches this status: normal text editing handles it.
+pub(crate) const AUTO_OCR_REFUSED_STATUS: &str = "This page has text or vector content that OCR \
+     would replace. Expand Recognize text and choose Make page editable (this replaces the page \
+     content).";
 
 /// Why automatic editable OCR is allowed or refused.
 ///
@@ -1620,14 +1636,30 @@ enum AutoOcrGate {
 /// - `Do` is allowed when it names an XObject whose `/Subtype` is `Image`.
 ///   `Do` on a Form XObject, a missing XObject or a name that cannot be resolved
 ///   is refused: a form can paint anything, including text.
-/// - Inline images (`BI … ID … EI`) are skipped, so their binary payload is
-///   never mistaken for operators.
+/// - Any inline image (`BI`) is refused. Its binary payload can contain
+///   arbitrary bytes that look like operators, and a stream that omits `ID` or
+///   terminates the data with `~>EI` / `>EI` has no reliable boundary to skip.
+///   A page that paints only image XObjects still passes; an inline-image page
+///   must use the explicit **Make page editable** control.
 /// - [`REPLACEABLE_CONTENT_OPERATORS`] and any other non-image painting are
 ///   refused.
+///
+/// The walk is bounded: content longer than [`MAX_CONTENT_SCAN_BYTES`] or with
+/// more than [`MAX_CONTENT_SCAN_TOKENS`] tokens returns `false`, so a hostile
+/// stream cannot stall the UI thread.
 ///
 /// A page whose content cannot be read or decoded returns `false`: the caller
 /// must not destroy content it could not inspect. An empty content stream has
 /// nothing to lose and returns `true`.
+///
+/// # Threading and budget (accepted)
+///
+/// The scan runs synchronously on the UI thread. That is an accepted trade-off,
+/// not an oversight: the work is bounded to [`MAX_CONTENT_SCAN_BYTES`] decoded
+/// bytes and [`MAX_CONTENT_SCAN_TOKENS`] lexical tokens, performs no I/O or
+/// rendering, and fails closed at either bound. A hostile stream therefore
+/// cannot stall a frame beyond that fixed budget, so no worker thread or job
+/// handle is needed for this convenience gate.
 pub(crate) fn page_content_paints_only_images(document: &Document, page: usize) -> bool {
     let Ok(content) = document.page_content(page) else {
         return false;
@@ -1656,34 +1688,53 @@ fn page_resource_dictionary(document: &Document, page: usize) -> Option<Dictiona
 /// return `false`; the caller treats that as "not provably an image" and
 /// refuses automatic OCR.
 fn xobject_is_an_image(document: &Document, resources: &Dictionary, name: &str) -> bool {
-    let Some(xobjects) = resources.get("XObject") else {
-        return false;
+    with_xobject_dictionary(document, resources, |xobjects| {
+        xobjects
+            .get(name)
+            .is_some_and(|xobject| xobject_entry_is_image(document, xobject))
+    })
+    .unwrap_or(false)
+}
+
+/// Run `read` with the page's `/XObject` dictionary, resolving a reference.
+///
+/// The dictionary is borrowed rather than cloned, so a resource entry that is a
+/// stream (malformed, but a PDF may contain one) cannot copy its payload here.
+fn with_xobject_dictionary<R>(
+    document: &Document,
+    resources: &Dictionary,
+    read: impl FnOnce(&Dictionary) -> R,
+) -> Option<R> {
+    match resources.get("XObject") {
+        Some(Object::Reference(id)) => {
+            let object = document.object(*id).ok()?;
+            object.as_dictionary().map(read)
+        }
+        Some(object) => object.as_dictionary().map(read),
+        None => None,
+    }
+}
+
+/// Whether one `/XObject` entry names an image XObject.
+///
+/// An indirect entry is resolved and only its `/Subtype` is read; no stream
+/// object is cloned. A Form XObject, an unresolvable reference and a missing
+/// `/Subtype` all return `false`.
+fn xobject_entry_is_image(document: &Document, xobject: &Object) -> bool {
+    let subtype_is_image = |object: &Object| {
+        object
+            .as_dictionary()
+            .and_then(|dictionary| dictionary.get("Subtype"))
+            .and_then(Object::as_name)
+            == Some("Image")
     };
-    let xobjects = match xobjects {
-        Object::Reference(id) => match document.object(*id) {
-            Ok(object) => object,
-            Err(_) => return false,
-        },
-        other => other.clone(),
-    };
-    let Some(xobjects) = xobjects.as_dictionary() else {
-        return false;
-    };
-    let Some(xobject) = xobjects.get(name) else {
-        return false;
-    };
-    let xobject = match xobject {
-        Object::Reference(id) => match document.object(*id) {
-            Ok(object) => object,
-            Err(_) => return false,
-        },
-        other => other.clone(),
-    };
-    xobject
-        .as_dictionary()
-        .and_then(|dictionary| dictionary.get("Subtype"))
-        .and_then(Object::as_name)
-        == Some("Image")
+    match xobject {
+        Object::Reference(id) => document
+            .object(*id)
+            .ok()
+            .is_some_and(|resolved| subtype_is_image(&resolved)),
+        direct => subtype_is_image(direct),
+    }
 }
 
 /// One lexical token from a page content stream.
@@ -1702,9 +1753,17 @@ fn content_draws_only_images(
     resources: Option<&Dictionary>,
     content: &[u8],
 ) -> bool {
+    if content.len() > MAX_CONTENT_SCAN_BYTES {
+        return false;
+    }
     let mut cursor = 0usize;
+    let mut scanned_tokens = 0usize;
     let mut last_name: Option<String> = None;
     while let Some(token) = next_content_token(content, &mut cursor) {
+        scanned_tokens += 1;
+        if scanned_tokens > MAX_CONTENT_SCAN_TOKENS {
+            return false;
+        }
         match token {
             ContentToken::Name(name) => {
                 last_name = Some(name);
@@ -1714,10 +1773,10 @@ fn content_draws_only_images(
                     return false;
                 }
                 match keyword.as_str() {
-                    "BI" => {
-                        skip_inline_image(content, &mut cursor);
-                        last_name = None;
-                    }
+                    // An inline image cannot be skipped reliably: its payload
+                    // may contain operator look-alikes and `ID`/`EI` may be
+                    // missing or unterminated. Refusing is the only safe gate.
+                    "BI" => return false,
                     "Do" => {
                         let Some(name) = last_name.take() else {
                             return false;
@@ -1859,36 +1918,6 @@ fn read_name(content: &[u8], cursor: &mut usize) -> String {
         *cursor += 1;
     }
     String::from_utf8_lossy(&name).into_owned()
-}
-
-/// Advance past an inline image: its dictionary, the `ID` separator and the
-/// binary payload up to the white-space-delimited `EI`.
-fn skip_inline_image(content: &[u8], cursor: &mut usize) {
-    while let Some(token) = next_content_token(content, cursor) {
-        if let ContentToken::Keyword(keyword) = token
-            && keyword == "ID"
-        {
-            break;
-        }
-    }
-    // Exactly one white-space byte separates `ID` from the image data.
-    if *cursor < content.len() && is_content_whitespace(content[*cursor]) {
-        *cursor += 1;
-    }
-    let mut index = *cursor;
-    while index + 1 < content.len() {
-        let at_ei = content[index] == b'E' && content[index + 1] == b'I';
-        let left_bound = index == 0 || is_content_whitespace(content[index - 1]);
-        let right_bound = index + 2 >= content.len()
-            || is_content_whitespace(content[index + 2])
-            || is_content_delimiter(content[index + 2]);
-        if at_ei && left_bound && right_bound {
-            *cursor = index + 2;
-            return;
-        }
-        index += 1;
-    }
-    *cursor = content.len();
 }
 
 /// PDF white-space bytes (ISO 32000-1 table 1).
@@ -3209,16 +3238,51 @@ mod tests {
         );
     }
 
+    /// The Form-`Do` branch in isolation: no `re f` or text precedes it, so the
+    /// gate can only refuse because `Do` names a Form XObject.
     #[test]
-    fn the_content_gate_ignores_operators_inside_strings_and_inline_images() {
+    fn the_content_gate_refuses_a_form_xobject_do_on_an_otherwise_empty_page() {
+        let mut document = Document::from_bytes(blank_pdf_bytes()).expect("blank page parses");
+        document
+            .set_object(ObjectId::new(4, 0), content_stream("q\n/Fm0 Do\nQ\n"))
+            .expect("write the form Do content");
+        let mut forms = Dictionary::new();
+        let mut form = Dictionary::new();
+        form.insert("Type".to_owned(), Object::Name("XObject".to_owned()));
+        form.insert("Subtype".to_owned(), Object::Name("Form".to_owned()));
+        forms.insert("Fm0".to_owned(), Object::Dictionary(form));
+        let mut resources = Dictionary::new();
+        resources.insert("XObject".to_owned(), Object::Dictionary(forms));
+        let mut page = synthetic_page_dictionary(None, None);
+        page.insert("Resources".to_owned(), Object::Dictionary(resources));
+        document
+            .set_object(ObjectId::new(3, 0), Object::Dictionary(page))
+            .expect("replace the page dictionary");
+        let document = refreshed(&document);
+        assert!(
+            !page_content_paints_only_images(&document, 0),
+            "Do on a Form XObject is not provably an image, even with no other painting"
+        );
+    }
+
+    #[test]
+    fn the_auto_ocr_refusal_status_names_the_visible_control() {
+        assert!(AUTO_OCR_REFUSED_STATUS.contains("text or vector content"));
+        assert!(AUTO_OCR_REFUSED_STATUS.contains("Expand Recognize text"));
+        assert!(AUTO_OCR_REFUSED_STATUS.contains("Make page editable"));
+        assert!(AUTO_OCR_REFUSED_STATUS.contains("(this replaces the page content)"));
+    }
+
+    #[test]
+    fn the_content_gate_ignores_operators_inside_comments_and_strings() {
         let mut document = Document::from_bytes(blank_pdf_bytes()).expect("blank page parses");
         document
             .set_object(
                 ObjectId::new(4, 0),
                 content_stream(
-                    "% f S Tj in a comment\n\
+                    "% f S Tj sh in a comment\n\
                      q\n\
-                     BI /W 2 /H 2 /BPC 8 /CS /G ID \x00f\x01S\x02Tj EI\n\
+                     (BT /F1 12 Tf (f) Tj sh) \n\
                      /Im0 Do\n\
                      Q\n",
                 ),
@@ -3239,7 +3303,129 @@ mod tests {
         let document = refreshed(&document);
         assert!(
             page_content_paints_only_images(&document, 0),
-            "comment text, inline image data and image Do must all be allowed"
+            "operator look-alikes inside a comment or string are not painting"
+        );
+    }
+
+    #[test]
+    fn the_content_gate_refuses_a_well_formed_inline_image() {
+        // Even a valid `BI … ID … EI` page is refused: its binary payload can
+        // contain operator look-alikes, and the conservative rule avoids
+        // parsing image data in the first place.
+        let mut document = Document::from_bytes(blank_pdf_bytes()).expect("blank page parses");
+        document
+            .set_object(
+                ObjectId::new(4, 0),
+                content_stream(
+                    "q\n\
+                     BI /W 2 /H 2 /BPC 8 /CS /G ID \x00f\x01S\x02Tj EI\n\
+                     /Im0 Do\n\
+                     Q\n",
+                ),
+            )
+            .expect("write the inline image");
+        let mut images = Dictionary::new();
+        let mut image = Dictionary::new();
+        image.insert("Type".to_owned(), Object::Name("XObject".to_owned()));
+        image.insert("Subtype".to_owned(), Object::Name("Image".to_owned()));
+        images.insert("Im0".to_owned(), Object::Dictionary(image));
+        let mut resources = Dictionary::new();
+        resources.insert("XObject".to_owned(), Object::Dictionary(images));
+        let mut page = synthetic_page_dictionary(None, None);
+        page.insert("Resources".to_owned(), Object::Dictionary(resources));
+        document
+            .set_object(ObjectId::new(3, 0), Object::Dictionary(page))
+            .expect("replace the page dictionary");
+        let document = refreshed(&document);
+        assert!(
+            !page_content_paints_only_images(&document, 0),
+            "an inline image must not pass the automatic-OCR gate"
+        );
+    }
+
+    #[test]
+    fn the_content_gate_refuses_ascii85_inline_image_hiding_a_vector_fill() {
+        // The payload ends `~>EI`; the old boundary scan needed white space
+        // before `EI`, jumped to end of stream and returned `true`, hiding the
+        // following `re f`. Fails before the fix, passes after.
+        let mut document = Document::from_bytes(blank_pdf_bytes()).expect("blank page parses");
+        document
+            .set_object(
+                ObjectId::new(4, 0),
+                content_stream(
+                    "q\n\
+                     BI /W 2 /H 2 /BPC 8 /CS /G /F /ASCII85Decode ID \x00f\x01S\x02~\x3eEI\n\
+                     72 600 300 24 re\n\
+                     f\n\
+                     Q\n",
+                ),
+            )
+            .expect("write the truncated inline image");
+        let document = refreshed(&document);
+        assert!(
+            !page_content_paints_only_images(&document, 0),
+            "a vector fill after an ASCII85 inline image must not pass"
+        );
+    }
+
+    #[test]
+    fn the_content_gate_refuses_ahx_inline_image_hiding_a_shading() {
+        // The payload ends `>EI`; again the old boundary scan missed `EI` and
+        // skipped the `sh` shading that follows.
+        let mut document = Document::from_bytes(blank_pdf_bytes()).expect("blank page parses");
+        document
+            .set_object(
+                ObjectId::new(4, 0),
+                content_stream(
+                    "q\n\
+                     BI /W 2 /H 2 /BPC 8 /CS /G /F /AHx ID \x00f\x01S\x02\x3eEI\n\
+                     /Sh0 sh\n\
+                     Q\n",
+                ),
+            )
+            .expect("write the truncated inline image");
+        let document = refreshed(&document);
+        assert!(
+            !page_content_paints_only_images(&document, 0),
+            "a shading after an AHx inline image must not pass"
+        );
+    }
+
+    #[test]
+    fn the_content_gate_refuses_an_inline_image_without_id() {
+        // No `ID` at all: the old scan consumed the rest of the stream looking
+        // for it and returned `true`, hiding the vector fill.
+        let mut document = Document::from_bytes(blank_pdf_bytes()).expect("blank page parses");
+        document
+            .set_object(
+                ObjectId::new(4, 0),
+                content_stream(
+                    "q\n\
+                     BI /W 2 /H 2 /BPC 8 /CS /G\n\
+                     72 600 300 24 re\n\
+                     f\n\
+                     Q\n",
+                ),
+            )
+            .expect("write the malformed inline image");
+        let document = refreshed(&document);
+        assert!(
+            !page_content_paints_only_images(&document, 0),
+            "a BI dictionary without ID must not pass"
+        );
+    }
+
+    #[test]
+    fn the_content_gate_fails_closed_when_the_token_budget_is_exceeded() {
+        let content = "0 ".repeat(MAX_CONTENT_SCAN_TOKENS + 1);
+        let mut document = Document::from_bytes(blank_pdf_bytes()).expect("blank page parses");
+        document
+            .set_object(ObjectId::new(4, 0), content_stream(&content))
+            .expect("write the long content stream");
+        let document = refreshed(&document);
+        assert!(
+            !page_content_paints_only_images(&document, 0),
+            "a stream over the scan budget must fail closed"
         );
     }
 
@@ -3303,11 +3489,23 @@ mod tests {
             app.edit.ocr_job.is_none(),
             "vector content must not start editable OCR"
         );
-        assert!(
-            app.status().contains("content that OCR would replace"),
-            "status must explain the refusal: {}",
-            app.status()
+        assert_eq!(
+            app.status(),
+            AUTO_OCR_REFUSED_STATUS,
+            "the refusal status names the visible control and warns that content is replaced"
         );
+        for phrase in [
+            "text or vector content",
+            "Expand Recognize text",
+            "Make page editable",
+            "(this replaces the page content)",
+        ] {
+            assert!(
+                app.status().contains(phrase),
+                "the refusal status must contain {phrase:?}: {}",
+                app.status()
+            );
+        }
         assert!(
             !app.edit.edit_text_armed,
             "the user is not sent to a click that cannot select text"

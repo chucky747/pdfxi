@@ -103,10 +103,14 @@ impl HelpTopic {
                 "Open Edit PDF, choose Edit text, then click a line on the page; the words \
                  become an editable box and Apply text writes your replacement. Entering edit \
                  text changes nothing by itself: the original fonts, spacing, colours and \
-                 highlight annotations stay until you apply an edit. Automatic OCR runs only on \
-                 a genuinely image-only page; on a page that already has text, a form or vector \
-                 art it refuses and points you at Make page editable. Drag to move an object, \
-                 drag a corner to resize it, and Delete removes the selected object."
+                 highlight annotations stay until you apply an edit. A page with a real text \
+                 layer is edited directly and never sent to OCR. Automatic OCR runs only on a \
+                 page that paints just image XObjects: a scan wrapped in a form XObject, a page \
+                 with a background fill or other vector art, and a page whose content cannot be \
+                 inspected are refused, and the status names Recognize text and Make page \
+                 editable (that replaces the page content); a blank page has nothing to preserve. \
+                 Drag to move an object, drag a corner to resize it, and Delete removes the \
+                 selected object."
             }
             Self::Comments => {
                 "Choose the comment tool and move over the page: the pointer becomes a crosshair \
@@ -155,6 +159,17 @@ impl HelpTopic {
 }
 
 impl PdfxiApp {
+    /// Shut the Help window and forget its topic and pending scroll.
+    ///
+    /// Every close path uses this: the window's own X button, `CloseHelp`,
+    /// entering presentation mode and leaving it. Clearing the topic keeps a
+    /// later plain `F1`/OpenHelp at the top instead of re-opening an old task.
+    pub(crate) fn close_help(&mut self) {
+        self.help_open = false;
+        self.help_topic = None;
+        self.help_scroll_pending = false;
+    }
+
     /// Open the Help window with `topic` scrolled to and highlighted.
     ///
     /// This is the single entry point every dialog Help control uses. It sets
@@ -247,10 +262,10 @@ impl PdfxiApp {
                         }
                     });
             });
-        self.help_open = open;
         if !open {
-            self.help_topic = None;
-            self.help_scroll_pending = false;
+            self.close_help();
+        } else {
+            self.help_open = true;
         }
     }
 }
@@ -324,15 +339,21 @@ mod tests {
             }
         }
 
-        // BUG-010: edit text is non-destructive and OCR is gated to image-only pages.
+        // BUG-010: edit text is non-destructive; a text page is edited directly
+        // and only an image-only page may start automatic OCR.
         assert_phrases(
             HelpTopic::EditText,
             &[
                 "edit text",
                 "changes nothing by itself",
                 "highlight",
-                "image-only",
+                "real text layer",
+                "form xobject",
+                "background fill",
+                "blank page",
+                "recognize text",
                 "make page editable",
+                "replaces the page content",
                 "delete",
             ],
         );

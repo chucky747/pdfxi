@@ -1,0 +1,66 @@
+# T-0432 - BUG-024: comment and signature mapping assumes an unrotated page at
+# the origin
+#
+# Defect fix only (BUG-024). No docs/features.toml row changes status: the
+# Commenting/Annotations and Fill & Sign rows already claim placement and
+# preview; this makes the geometry correct on rotated pages and offset
+# MediaBoxes.
+
+task = "T-0432"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/ui/T-0432.md"
+docs = [
+    "crates/pdfxi-app/src/shell/session.rs",
+    "crates/pdfxi-app/src/shell/comments.rs",
+    "crates/pdfxi-app/src/shell/document_view.rs",
+    "crates/pdfxi-app/src/shell/signature_place.rs",
+    "docs/evidence/ui/T-0432.md",
+]
+acceptance_items = ["BUG-024"]
+feature_rows = []
+promoted_rows = []
+notes = """
+No docs/features.toml row changes are expected; the matrix is unchanged.
+
+One mapping layer: `PdfxiApp::page_media_rect` reads the active session's real
+`/MediaBox`, and `page_local_to_pdf`, `page_pdf_to_local`,
+`page_local_rect_to_pdf` and `page_pdf_rect_to_local` are the only conversions.
+`CanvasLayout::page_point` still unrotates into page-local points; the overlay
+still calls `page_rect_to_canvas` to rotate forward, so the two directions are
+exact inverses at every quarter turn.
+
+Consumers moved onto the layer: comment placement and the note ghost (shared
+`note_icon_local`, lower-left anchor), comment labels/selection/drag/popup, the
+drag clamp (`clamp_comment_delta` now takes the media box), markup quads from
+selected text, signature pointer/clamp/ghost and delete hit testing. The
+origin-blind public `note_point` was removed.
+
+Tests: crates/pdfxi-app/src/shell/session.rs
+page_mapping_round_trips_with_an_offset_media_box,
+the_synthetic_document_reports_the_offset_media_box; comments.rs
+note_ghost_and_saved_note_rect_match_on_a_offset_media_box,
+comment_drag_clamps_at_the_offset_media_edges,
+note_icon_is_anchored_at_its_lower_left_corner,
+drag_delta_is_clamped_inside_the_media_box; signature_place.rs
+a_canvas_click_places_the_typed_signature_under_the_rotated_offset_pointer,
+a_drawn_click_ghost_matches_the_committed_ink_rect,
+signature_preview_clamps_at_the_offset_media_edges.
+
+Red/green: ignoring the MediaBox origin in `page_local_to_pdf` failed the
+mapping round-trip (1 passed / 1 failed) and the typed placement (0 passed / 1
+failed), and the same tree failed the note, edge-clamp and drawn tests (771
+passed / 4 failed). Fixed tree: app full suite 776 passed / 0 failed / 5 ignored
+(lib, 781 discovered) plus 1 mcp_edit_verify and 37 ui_controls; default
+features 421 passed / 0 failed; clippy -p pdfxi-app --all-targets
+--all-features -D warnings exit 0; rustfmt --check exit 0.
+
+T-0430's pointer gates and T-0431's object/thread logic are untouched and their
+tests still pass. Residual: the certificate-signing E-signed chip in signing.rs
+(T-0430 owns that file) and form-widget overlays in forms.rs still derive their
+local block from page extents; both are display-only offsets on an offset
+MediaBox and stay outside this task.
+
+docs/bugs/TRACKER.md is integrator-owned. BUG-024 is fixed and ready for the
+task's tracker promotion; the installed 0.1.11 re-check stays with T-0415.
+"""

@@ -1,0 +1,22 @@
+{
+    "id":  "T-0430",
+    "lane":  "app",
+    "title":  "Fix the top-bar signing command and canvas layer occlusion",
+    "priority":  "P1",
+    "status":  "verified",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "crates/pdfxi-app/src/shell/capabilities.rs",
+                 "crates/pdfxi-app/src/shell/commands.rs",
+                 "crates/pdfxi-app/src/shell/signing.rs",
+                 "crates/pdfxi-app/src/shell/document_view.rs",
+                 "crates/pdfxi-app/src/ui/widget_tests.rs",
+                 "docs/evidence/ui/T-0430.md",
+                 "orchestration/feature-updates/T-0430.toml"
+             ],
+    "acceptance":  "The Opus finding is fixed with a regression test that fails without the change, documented, evidenced, and lane-green (fmt, tests, clippy).",
+    "notes":  "BUG-017 and BUG-018 (Opus blockers): the Request signature tile must dispatch RequestSignature, never start_signing; canvas press/hover/ghost must require the canvas layer to own the pointer so overlays cannot place/select/drag behind them.",
+    "evidence":  "docs/evidence/ui/T-0430.md"
+}

@@ -263,14 +263,16 @@ pub fn command_bar_features(capabilities: Capabilities) -> Vec<FeatureButton> {
             capability: Capability::Signing,
             // BUG-013: the button opens the card that holds the signature
             // request form, so it carries the same name as the Tools row
-            // instead of the old, ambiguous "Sign" tile. The command itself
-            // stays `AppCommand::Sign` (stable label "sign") because the same
-            // command also starts the certificate signing flow when the card
-            // is already open, and settings/deep links refer to it by label.
+            // instead of the old, ambiguous "Sign" tile. BUG-017: the tile is
+            // a navigation entry point, so it dispatches
+            // `AppCommand::RequestSignature` exactly like that Tools row.
+            // `AppCommand::Sign` stays the card's own Sign button (and the
+            // `--tool=sign` deep link): with the card already open it starts a
+            // certificate signature, which a top-bar tile must never do.
             label: "Request signature",
             icon: Icon::Sign,
             hover_text: Some("Request a signature from a recipient"),
-            command: AppCommand::Sign,
+            command: AppCommand::RequestSignature,
         },
         FeatureButton {
             capability: Capability::Export,
@@ -417,9 +419,12 @@ mod tests {
     use super::*;
 
     /// BUG-013: the top bar named the signature-request entry point "Sign",
-    /// which read as a certificate-signing action. The button now carries the
-    /// same name as the Tools row, a hover explanation, and still dispatches
-    /// the stable `sign` command.
+    /// which read as a certificate-signing action. BUG-017: the tile also
+    /// dispatched `AppCommand::Sign`, so with the card already open a click on
+    /// the top bar started a certificate signature. The tile now carries the
+    /// Tools row's name, the hover explanation, and the same
+    /// `request-signature` command; `AppCommand::Sign` belongs to the card's
+    /// own Sign button only.
     #[test]
     fn command_bar_sign_button_is_the_request_signature_action() {
         let buttons = command_bar_features(Capabilities::none().with(Capability::Signing));
@@ -434,8 +439,13 @@ mod tests {
             button.hover_text,
             Some("Request a signature from a recipient")
         );
-        assert_eq!(button.command, AppCommand::Sign);
-        assert_eq!(button.command.label(), "sign");
+        assert_eq!(
+            button.command,
+            AppCommand::RequestSignature,
+            "the top-bar tile must never dispatch the card's signing command"
+        );
+        assert_eq!(button.command.label(), "request-signature");
+        assert_ne!(button.command, AppCommand::Sign);
 
         // The old "Sign" tile must not come back in any capability set.
         for capabilities in [Capabilities::none(), Capabilities::available()] {
@@ -445,6 +455,23 @@ mod tests {
                     .all(|button| button.label != "Sign"),
                 "the ambiguous Sign tile must not be drawn"
             );
+        }
+    }
+
+    /// BUG-017: no top-bar feature button may dispatch `AppCommand::Sign`.
+    /// That command signs with a loaded certificate when the Sign card is
+    /// already open, which is only ever the card's own Sign button's job.
+    #[test]
+    fn no_command_bar_feature_dispatches_the_signing_command() {
+        for capabilities in [Capabilities::none(), Capabilities::available()] {
+            for button in command_bar_features(capabilities) {
+                assert_ne!(
+                    button.command,
+                    AppCommand::Sign,
+                    "the {} tile must not start a certificate signature",
+                    button.label
+                );
+            }
         }
     }
 

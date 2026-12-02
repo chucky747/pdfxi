@@ -1,0 +1,121 @@
+# T-0434 - BUG-026/BUG-027 and the remaining Opus minor corrections (TASK-029 13-23)
+#
+# Defect fixes BUG-026 (the 150% card-fit check measured the outer window with a
+# tolerance) and BUG-027 (the installed BUG-010 check could not distinguish
+# 0.1.11 from 0.1.10), plus the remaining review corrections. No
+# docs/features.toml row changes status: this is a correctness and evidence
+# wave behind the shipped Sign, Edit PDF and Comments controls.
+
+task = "T-0434"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/ui/T-0434.md"
+docs = [
+    "crates/pdfxi-app/src/shell/signing.rs",
+    "crates/pdfxi-app/src/shell/help.rs",
+    "crates/pdfxi-app/src/shell/commands.rs",
+    "crates/pdfxi-app/src/shell/document_view.rs",
+    "crates/pdfxi-app/src/shell/comments.rs",
+    "crates/pdfxi-app/src/shell/signature_place.rs",
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "crates/pdfxi-app/src/ui/widget_tests.rs",
+    "crates/pdfxi-edit/src/document_annotations.rs",
+    "crates/pdfxi-edit/tests/annotations.rs",
+    "scripts/installed-0.1.11-check.ps1",
+    "docs/evidence/ui/T-0434.md",
+]
+acceptance_items = ["BUG-026", "BUG-027", "TASK-029"]
+feature_rows = []
+promoted_rows = []
+notes = """
+No docs/features.toml row changes are expected; the matrix is unchanged.
+
+BUG-026: `sign_card_window_chrome` now measures the egui title bar, frame
+margins and separator from the live style and `sign_card_height` /
+`sign_card_body_height` subtract it from the screen, so the painted frame is
+inside the client at 150%. The kittest
+`sign_card_fits_a_150_percent_screen_and_scrolls_inside_the_clip_rect` runs at
+1067x667 points, asserts the frame is inside the screen with no tolerance, and
+scrolls every one of the 14 controls into the `ScrollArea` clip rect while the
+Close row stays pinned. The installed check compares the card's UIA rect with
+the viewer CLIENT rect, not the outer window, and keeps no tolerance. The
+pre-rebuild installed build still printed `FAIL Sign card window frame leaves
+the viewer client rect: top 3 px, bottom 3 px`; the rebuilt 0.1.11 is the
+post-fix run.
+
+BUG-027: `scripts/installed-0.1.11-check.ps1` now generates and drives two
+version-specific fixtures, `fixtures/e2e/bug010/vector-highlight.pdf`
+(SHA-256 325670A6...) and `fixtures/e2e/bug010/form-xobject-text.pdf`
+(SHA-256 869AABB2...). The vector page paints yellow `re f` bars and black
+`re f` rules with no `Tj`/`TJ`, so only the content-stream check can stop OCR;
+0.1.11 reports "This page has content that OCR would replace. Use Make page
+editable to continue." The Form-XObject page paints real Helvetica text inside
+a Form XObject, which the run model's own `/Contents` scan cannot see; 0.1.11
+reads the text layer and reports `Edit PDF: click the text to edit` instead of
+starting editable OCR. Both fixtures assert the yellow highlight is unchanged
+in the after capture and the file bytes are unchanged. Pre-rebuild installed
+run (`target/tmp/t0434-installed-2.log`): vector refusal and 9231 sampled
+pixels before/after, Form-XObject text status and 9199 sampled pixels
+before/after.
+
+TASK-029 items 13-23: malformed indirect `/QuadPoints`, `/Vertices`, `/L`,
+`/CL` and PDF 2.0 `/Path` fail closed before any write; drag previews and the
+note ghost are clamped and anchored bottom-left; Delete is scoped to a visible
+selection; tooltips are capped at 512 characters and off-screen pages are
+culled; note labels are placed above the icon and clamped inside the page; the
+Place signature card arms Type on open and states the image drag limit; CloseHelp
+and leaving presentation clear the help topic; the auto-OCR refusal names the
+visible `Make page editable` control; and the gate tests isolate Form `Do` and
+stop asserting constants only.
+
+Accepted rationales: the card window title stays `Sign` with the
+`Certificate signature` heading; the command bar keeps full labels from about
+1300 UI points and collapses to icons below that; inline images now refuse
+automatic OCR (T-0433); and the synchronous content scan is accepted because it
+is bounded to 64 MiB and 1,000,000 tokens with no I/O or rendering.
+
+Tests: crates/pdfxi-app/src/shell/signing.rs
+sign_card_window_chrome_includes_the_title_bar,
+sign_card_body_height_tracks_the_window_with_a_floor,
+signature_overlay_geometry_stays_inside_pages_of_different_sizes;
+crates/pdfxi-app/src/ui/widget_tests.rs
+sign_card_fits_a_150_percent_screen_and_scrolls_inside_the_clip_rect,
+delete_over_a_toolbar_does_not_delete_the_selected_comment;
+crates/pdfxi-app/src/shell/comments.rs
+delete_refuses_a_selection_on_a_page_that_is_not_visible,
+a_tab_switch_clears_a_stale_comment_selection,
+tooltip_preview_is_capped_at_512_characters_with_an_ellipsis,
+the_overlay_culls_an_offscreen_page_and_caps_a_long_tooltip,
+a_thread_label_prefers_the_space_above_the_icon,
+a_thread_label_moves_below_or_clamps_at_a_page_edge;
+crates/pdfxi-app/src/shell/signature_place.rs
+opening_the_card_arms_type_and_a_first_page_click_places,
+the_open_card_states_the_image_placement_limit;
+crates/pdfxi-app/src/ui.rs
+closing_help_forgets_the_topic_and_a_plain_reopen_starts_at_the_top,
+leaving_presentation_forgets_the_help_topic;
+crates/pdfxi-app/src/shell/edit_tool.rs
+the_content_gate_refuses_a_form_xobject_do_on_an_otherwise_empty_page,
+the_auto_ocr_refusal_status_names_the_visible_control;
+crates/pdfxi-edit/tests/annotations.rs
+indirect_geometry_references_are_translated_and_saved,
+indirect_geometry_that_cannot_be_resolved_is_malformed_and_mutates_nothing,
+flat_path_geometry_is_translated_but_segmented_paths_are_preserved.
+
+Red/green: the pre-rebuild installed build failed BUG-026 with `top 3 px,
+bottom 3 px` and scored 62 PASS / 1 FAIL / 4 SKIP on the new script once the
+Done-close timing was corrected; the fixed tree is green. Counts: pdfxi-edit
+446 passed (376 lib + 17 annotations + 5 object_render + 17
+real_document_annotations + 3 real_document_navigation + 27 redaction + 1
+text_render); pdfxi-app 829 passed / 5 ignored (791 lib + 1 mcp_edit_verify + 37
+ui_controls); clippy exit 0 for both crates; rustfmt clean.
+
+The installed re-check and the tracker promotion stay with T-0435/T-0415; this
+fragment does not claim the installed run.
+
+Claim widening: `crates/pdfxi-edit/src/document_annotations.rs` and
+`crates/pdfxi-edit/tests/annotations.rs` are T-0431's owns. T-0434 edited them
+for TASK-029 item 13 (malformed indirect annotation geometry), which cannot be
+closed from the app crate alone; the identity, reply and lock logic from T-0431
+is untouched.
+"""

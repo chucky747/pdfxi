@@ -8,8 +8,10 @@
 use std::path::{Path, PathBuf};
 
 use pdfxi_document::{DocumentSession, SessionError};
+use pdfxi_edit::{Point, Rect};
 use pdfxi_security::Permission;
 
+use crate::CanvasRect;
 use crate::OpenOutcome;
 use crate::tabs::{display_name_from_path, normalize_path_key};
 use crate::ui::PdfxiApp;
@@ -589,6 +591,77 @@ impl PdfxiApp {
             .find(|tab| tab.path_key().as_deref() == Some(key.as_str()))
             .map(|tab| tab.id())
     }
+
+    /// The active page's media box in PDF user space, if the page exists.
+    ///
+    /// This is the single source of the page origin used by every annotation
+    /// mapping below. A MediaBox that does not start at the origin (for example
+    /// `[20 30 632 822]`) shifts the whole page; treating it as `[0 0 w h]`
+    /// places comments and signatures tens of points away from the pointer.
+    pub(crate) fn page_media_rect(&self, page: usize) -> Option<Rect> {
+        let id = self.state.active_tab_id()?;
+        let media_box = self
+            .sessions
+            .get(&id)?
+            .document()
+            .page(page)
+            .ok()?
+            .media_box;
+        Some(Rect::saturating(
+            media_box.left as f32,
+            media_box.bottom as f32,
+            media_box.right as f32,
+            media_box.top as f32,
+        ))
+    }
+
+    /// Map a page-local point (top-left origin, `y` down) into PDF user space.
+    ///
+    /// [`crate::CanvasLayout::page_point`] already removes the page rotation and
+    /// reports the point in intrinsic points with the origin at the page's
+    /// top-left corner. This adds the real MediaBox origin, so the result is the
+    /// PDF coordinate the annotation library writes:
+    /// `(media.left + x_down, media.top - y_down)`.
+    pub(crate) fn page_local_to_pdf(&self, page: usize, x_down: f32, y_down: f32) -> Option<Point> {
+        let media = self.page_media_rect(page)?;
+        if !x_down.is_finite() || !y_down.is_finite() {
+            return None;
+        }
+        Some(Point::new(media.x0() + x_down, media.y1() - y_down))
+    }
+
+    /// Map a PDF user-space point back to page-local coordinates (`y` down).
+    ///
+    /// The inverse of [`Self::page_local_to_pdf`]; used to classify a stored
+    /// annotation against a page-local pointer without repeating the origin
+    /// arithmetic at each call site.
+    pub(crate) fn page_pdf_to_local(&self, page: usize, point: Point) -> Option<(f32, f32)> {
+        let media = self.page_media_rect(page)?;
+        Some((point.x - media.x0(), media.y1() - point.y))
+    }
+
+    /// Map a page-local rectangle (top-left origin) into a PDF user-space rect.
+    pub(crate) fn page_local_rect_to_pdf(&self, page: usize, local: CanvasRect) -> Option<Rect> {
+        let media = self.page_media_rect(page)?;
+        Rect::new(
+            media.x0() + local.x,
+            media.y1() - local.bottom(),
+            media.x0() + local.right(),
+            media.y1() - local.y,
+        )
+        .ok()
+    }
+
+    /// Map a PDF user-space annotation rectangle into page-local coordinates.
+    ///
+    /// `Rect` is bottom-left based while page-local geometry is top-left based,
+    /// so the stored annotation's top edge becomes the local `y`. The returned
+    /// rectangle feeds [`crate::CanvasLayout::page_rect_to_canvas`], which
+    /// applies the page's effective rotation.
+    pub(crate) fn page_pdf_rect_to_local(&self, page: usize, rect: Rect) -> Option<CanvasRect> {
+        let (x, y) = self.page_pdf_to_local(page, Point::new(rect.x0(), rect.y1()))?;
+        Some(CanvasRect::new(x, y, rect.width(), rect.height()))
+    }
 }
 
 #[cfg(test)]
@@ -936,5 +1009,198 @@ mod tests {
         assert!(!app.save_conflict_open());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Deterministic synthetic documents for the page-mapping tests.
+///
+/// The mapping helpers read the active session's real MediaBox, so the tests
+/// need a document whose page box does not start at the origin. These helpers
+/// build one in memory and open it in a tab without touching the filesystem.
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::*;
+    use crate::{PageSize, Rotation, Zoom};
+    use pdfxi_core::{Document, Object, ObjectId};
+
+    /// An offset MediaBox: 612x792 points starting at `(20, 30)`.
+    pub(crate) const OFFSET_MEDIA: [i64; 4] = [20, 30, 632, 822];
+
+    /// A self-written, blank one-page 612x792 PDF.
+    fn blank_pdf_bytes() -> Vec<u8> {
+        b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> /Contents 4 0 R >>\nendobj\n4 0 obj\n<< /Length 0 >>\nstream\nendstream\nendobj\nxref\n0 5\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000219 00000 n \ntrailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n267\n%%EOF\n".to_vec()
+    }
+
+    /// A blank one-page PDF whose `/MediaBox` is `media`.
+    pub(crate) fn pdf_with_media(media: [i64; 4]) -> Vec<u8> {
+        let mut document =
+            Document::from_bytes(blank_pdf_bytes()).expect("synthetic blank page parses");
+        let page_id = ObjectId::new(3, 0);
+        let mut page = document
+            .object(page_id)
+            .expect("the page object exists")
+            .as_dictionary()
+            .expect("the page object is a dictionary")
+            .clone();
+        page.insert(
+            "MediaBox".to_owned(),
+            Object::Array(media.iter().map(|value| Object::Integer(*value)).collect()),
+        );
+        document
+            .set_object(page_id, Object::Dictionary(page))
+            .expect("the page dictionary is replaced");
+        document.save().expect("the synthetic document saves")
+    }
+
+    /// The PDF-space rectangle of `media`.
+    pub(crate) fn media_rect(media: [i64; 4]) -> Rect {
+        Rect::saturating(
+            media[0] as f32,
+            media[1] as f32,
+            media[2] as f32,
+            media[3] as f32,
+        )
+    }
+
+    /// Open one synthetic page with `media`, at `zoom` and `rotation`.
+    ///
+    /// The tab is set up the way the canvas expects: one measured page size, one
+    /// open session and the requested view state. No renderer is involved.
+    pub(crate) fn app_with_media(
+        media: [i64; 4],
+        zoom: Zoom,
+        rotation: Rotation,
+    ) -> (PdfxiApp, crate::TabId) {
+        let mut app = PdfxiApp::new();
+        let id = app.state.open_tab("offset-media.pdf");
+        if let Some(tab) = app.state.active_tab_mut() {
+            tab.set_page_count(1);
+        }
+        let width_pt = (media[2] - media[0]) as f32;
+        let height_pt = (media[3] - media[1]) as f32;
+        app.page_sizes = vec![PageSize::new(width_pt, height_pt)];
+        let session = DocumentSession::open_bytes(&pdf_with_media(media))
+            .expect("the synthetic session opens");
+        app.sessions.insert(id, session);
+        app.state.set_zoom(zoom).expect("the tab accepts a zoom");
+        app.state
+            .set_rotation(rotation)
+            .expect("the tab accepts a rotation");
+        (app, id)
+    }
+}
+
+#[cfg(test)]
+mod mapping_tests {
+    use super::test_support::{OFFSET_MEDIA, app_with_media, media_rect};
+    use crate::canvas::CanvasPoint;
+    use crate::{CanvasRect, CanvasSize, Rotation, Zoom};
+
+    /// T-0432/BUG-024: `page_point` unrotates into intrinsic page points; adding
+    /// the MediaBox origin and mapping back through the overlay must return the
+    /// same canvas rectangle at zoom 1 and 1.75, rotation 0 and 90.
+    #[test]
+    fn page_mapping_round_trips_with_an_offset_media_box() {
+        let viewport = CanvasSize::new(1200.0, 900.0);
+        for zoom in [1.0_f32, 1.75] {
+            for rotation in [Rotation::Deg0, Rotation::Deg90] {
+                let (app, _id) = app_with_media(OFFSET_MEDIA, Zoom::custom(zoom), rotation);
+                let layout = crate::ui::layout_for_state(&app.state, viewport, &app.page_sizes)
+                    .expect("the synthetic page lays out");
+                let geometry = layout.page(0).expect("page 0");
+                let local = CanvasRect::new(40.0, 60.0, 30.0, 20.0);
+
+                // A canvas point in the displayed frame, computed with the same
+                // forward rotation the raster uses.
+                let (dx, dy) = crate::canvas::rotate_point(
+                    local.x,
+                    local.y,
+                    geometry.width_pt,
+                    geometry.height_pt,
+                    geometry.rotation,
+                );
+                let point = CanvasPoint::new(
+                    geometry.rect.x + dx * geometry.scale,
+                    geometry.rect.y + dy * geometry.scale,
+                );
+                let (page, x_down, y_down) = layout.page_point(point).expect("on the page");
+                assert_eq!(page, 0);
+                assert!((x_down - local.x).abs() < 0.01, "{zoom} {rotation:?}");
+                assert!((y_down - local.y).abs() < 0.01, "{zoom} {rotation:?}");
+
+                // Local -> PDF adds the offset origin and flips the axis.
+                let pdf = app
+                    .page_local_to_pdf(page, x_down, y_down)
+                    .expect("the media box is readable");
+                assert!((pdf.x - (20.0 + x_down)).abs() < 0.01);
+                assert!((pdf.y - (822.0 - y_down)).abs() < 0.01);
+
+                // PDF -> local is the exact inverse.
+                let (back_x, back_y) = app.page_pdf_to_local(page, pdf).expect("inverse");
+                assert!((back_x - x_down).abs() < 0.001);
+                assert!((back_y - y_down).abs() < 0.001);
+
+                // A full rectangle round-trip and the overlay transform.
+                let pdf_rect = app
+                    .page_local_rect_to_pdf(page, local)
+                    .expect("the local rect maps");
+                assert!((pdf_rect.x0() - (20.0 + local.x)).abs() < 0.01);
+                assert!((pdf_rect.y0() - (822.0 - local.bottom())).abs() < 0.01);
+                let local_again = app
+                    .page_pdf_rect_to_local(page, pdf_rect)
+                    .expect("the PDF rect maps back");
+                assert!((local_again.x - local.x).abs() < 0.001);
+                assert!((local_again.y - local.y).abs() < 0.001);
+                assert!((local_again.width - local.width).abs() < 0.001);
+                assert!((local_again.height - local.height).abs() < 0.001);
+
+                let original = layout
+                    .page_rect_to_canvas(page, local)
+                    .expect("the local rect maps to the canvas");
+                let round_tripped = layout
+                    .page_rect_to_canvas(page, local_again)
+                    .expect("the round-tripped rect maps to the canvas");
+                assert!(
+                    (original.x - round_tripped.x).abs() < 1.0,
+                    "{zoom} {rotation:?}"
+                );
+                assert!(
+                    (original.y - round_tripped.y).abs() < 1.0,
+                    "{zoom} {rotation:?}"
+                );
+                assert!(
+                    (original.width - round_tripped.width).abs() < 1.0,
+                    "{zoom} {rotation:?}"
+                );
+                assert!(
+                    (original.height - round_tripped.height).abs() < 1.0,
+                    "{zoom} {rotation:?}"
+                );
+            }
+        }
+    }
+
+    /// The media rect helper matches the document the session opened, for a
+    /// box that is neither at the origin nor a standard page size.
+    #[test]
+    fn the_synthetic_document_reports_a_non_trivial_offset_media_box() {
+        use pdfxi_edit::Point;
+        let media = [37, 91, 555, 1003];
+        let (app, _id) = app_with_media(media, Zoom::custom(1.0), Rotation::Deg0);
+        assert_eq!(app.page_media_rect(0), Some(media_rect(media)));
+        let page = app.page_sizes.first().expect("one measured page");
+        assert!((page.width_pt - 518.0).abs() < 0.001);
+        assert!((page.height_pt - 912.0).abs() < 0.001);
+
+        // Both corners go through the real offset and the y flip.
+        let top_left = app
+            .page_pdf_to_local(0, Point::new(37.0, 1003.0))
+            .expect("top-left corner maps");
+        assert!(top_left.0.abs() < 0.001 && top_left.1.abs() < 0.001);
+        let bottom_right = app
+            .page_pdf_to_local(0, Point::new(555.0, 91.0))
+            .expect("bottom-right corner maps");
+        assert!((bottom_right.0 - 518.0).abs() < 0.001);
+        assert!((bottom_right.1 - 912.0).abs() < 0.001);
     }
 }

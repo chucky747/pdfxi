@@ -937,7 +937,7 @@ impl PdfxiApp {
         self.presentation_model = None;
         self.tools_open = false;
         self.find_open = false;
-        self.help_open = false;
+        self.close_help();
     }
 
     /// Whether presentation mode is active.
@@ -1538,6 +1538,10 @@ impl PdfxiApp {
         self.restore_scroll_from_active();
         self.pending_scroll = false;
         self.pending_page_scroll = None;
+        // A comment selection belongs to the document that was showing. Object
+        // numbers can repeat across files, so `refresh_annotations` below could
+        // otherwise keep a selection that now names a different annotation.
+        self.clear_comment_selection();
         self.assistant_chat
             .sync_document(self.state.active_tab_id());
         self.refresh_renderer_for_active_tab();
@@ -2344,6 +2348,9 @@ impl PdfxiApp {
         }
         self.presentation_model = None;
         self.presentation = false;
+        // Presentation mode hides Help; leaving it must not resurrect the
+        // topic or its pending scroll on the next plain open.
+        self.close_help();
         ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
         self.fit_page();
     }
@@ -3237,7 +3244,7 @@ mod tests {
             "edit-document",
             "comment",
             "highlight",
-            "sign",
+            "request-signature",
             "organize",
             "export",
             "ai-assistant",
@@ -3251,7 +3258,10 @@ mod tests {
         let edit = labels(Capabilities::none().with(Capability::Edit));
         assert!(edit.contains(&"edit-document"));
         let signing = labels(Capabilities::none().with(Capability::Signing));
-        assert!(signing.contains(&"sign"));
+        // BUG-017: the top-bar tile is a navigation entry point for the
+        // signature-request form, not the card's certificate-signing action.
+        assert!(signing.contains(&"request-signature"));
+        assert!(!signing.contains(&"sign"));
         let export = labels(Capabilities::none().with(Capability::Export));
         assert!(export.contains(&"organize"));
         assert!(export.contains(&"export"));
@@ -3453,35 +3463,85 @@ mod tests {
     }
 
     #[test]
-    fn opening_and_closing_a_help_topic_through_the_shell_state() {
+    fn closing_help_forgets_the_topic_and_a_plain_reopen_starts_at_the_top() {
         let mut app = PdfxiApp::new();
-        assert_eq!(app.help_topic(), None);
+        assert_eq!(app.help_topic, None);
         app.open_help_topic(HelpTopic::RequestSignature);
         assert!(app.help_open(), "a topic opens the window");
-        assert_eq!(app.help_topic(), Some(HelpTopic::RequestSignature));
+        assert_eq!(app.help_topic, Some(HelpTopic::RequestSignature));
+        assert!(app.help_scroll_pending);
 
         app.dispatch(AppCommand::CloseHelp, None);
         assert!(!app.help_open());
         assert_eq!(
-            app.help_topic(),
-            None,
-            "a closed Help window reports no selected topic"
+            app.help_topic, None,
+            "CloseHelp must clear the selected topic, not just hide the window"
         );
+        assert!(!app.help_scroll_pending, "the pending scroll is dropped");
+
+        // A later plain open must not re-highlight the forgotten topic.
+        app.dispatch(AppCommand::OpenHelp, None);
+        assert!(app.help_open());
+        assert_eq!(app.help_topic, None, "a plain reopen starts at the top");
+        assert!(!app.help_scroll_pending);
     }
 
     #[test]
-    fn every_help_topic_has_a_unique_id_and_a_task_title() {
-        let mut ids = std::collections::BTreeSet::new();
-        for topic in HelpTopic::ALL {
-            assert!(ids.insert(topic.id()), "duplicate id {:?}", topic.id());
-            assert!(!topic.title().is_empty());
-            assert!(
-                topic.body().len() > 80,
-                "{:?} needs a real task paragraph",
-                topic.title()
+    fn leaving_presentation_forgets_the_help_topic() {
+        let mut app = PdfxiApp::new();
+        let ctx = egui::Context::default();
+        app.open_help_topic(HelpTopic::Comments);
+        app.presentation = true;
+        app.exit_presentation(&ctx);
+        assert!(!app.presentation);
+        assert!(!app.help_open());
+        assert_eq!(app.help_topic, None);
+        assert!(!app.help_scroll_pending);
+    }
+
+    /// BUG-014/F1: a focused text field must not swallow the global help key.
+    #[test]
+    fn f1_opens_help_while_a_text_field_has_focus() {
+        use egui_kittest::Harness;
+        let mut app = PdfxiApp::new();
+        app.signature_place.typed.clear();
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(500.0, 220.0))
+            .build_state(
+                |ctx, app| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let response = ui.add(
+                            egui::TextEdit::singleline(&mut app.signature_place.typed)
+                                .hint_text("Focused field"),
+                        );
+                        response.request_focus();
+                    });
+                    app.handle_keyboard(ctx);
+                },
+                app,
             );
-        }
-        assert_eq!(ids.len(), HelpTopic::ALL.len());
+        harness.run();
+        assert!(
+            harness.ctx.wants_keyboard_input(),
+            "the text field owns the keyboard before F1"
+        );
+        harness.event(egui::Event::Key {
+            key: Key::F1,
+            physical_key: Some(Key::F1),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+        assert!(
+            harness.state().help_open(),
+            "F1 still opens Help with a focused text field"
+        );
+        assert_eq!(
+            harness.state().help_topic,
+            None,
+            "F1 opens Help at the top, not at a stale topic"
+        );
     }
 
     #[test]

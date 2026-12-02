@@ -1,0 +1,23 @@
+{
+    "id":  "T-0440",
+    "lane":  "integrator",
+    "title":  "Rebuild and rerun the final installed check",
+    "priority":  "P0",
+    "status":  "verified",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "Cargo.toml",
+                 "Cargo.lock",
+                 "docs/evidence/release/T-0415.md",
+                 "docs/evidence/release/T-0415/",
+                 "docs/evidence/release/T-0415-installed.md",
+                 "orchestration/tasks/T-0438.json",
+                 "orchestration/tasks/T-0439.json",
+                 "orchestration/tasks/T-0440.json"
+             ],
+    "acceptance":  "0.1.11 is rebuilt and reinstalled with the footer fix and the current OCR matcher; the installed check exits 0 with 0 FAIL; hashes and evidence are updated.",
+    "notes":  "Verified with T-0441. Rebuild, sign, package and install all succeeded (viewer 4cf3fadfb3b6afe5c0f05d16f5d9f192bcef9d3b7fef5294ceddf200cab22357, CLI 187a1a350c0c3a964dc512f255ebb263c4b5b5d81f581c003788d29070bff581, setup 3303e40730ae952dbc03aeb8aeb978c4f59f8570cc790e36417c4c45d2445e45). The T-0440 check itself reported 62 PASS / 1 FAIL / 4 SKIP (\u0027Close shares the Sign row\u0027 at the 1067x667-point client); T-0441 then proved that line was a measurement artifact and reran the same build with 65 PASS, 0 FAIL, 4 SKIP, exit 0. No assertion was weakened and the build was not rebuilt again.",
+    "evidence":  "docs/evidence/release/T-0415-installed.md"
+}

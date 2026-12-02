@@ -1,14 +1,34 @@
-Rebuild date: 2026-12-01 (part B rebuild; supersedes the part A hashes below)
-setup    2784cc753391139233aa5c15de043e5dd4b20161a3c4eed9655b7f0bc37d6ffe  <repo>\target\package\pdfxi-setup-0.1.11-windows-x86_64.exe
-portable 1a86eec250b2d98a17257ffd66d3c89ec15ed2db6a614e8ed3d6ed04b011a1da  <repo>\target\package\pdfxi-portable-0.1.11-windows-x86_64.zip
-viewer   04959072cf3dab6a33edee984db8bb0be7321eeda82118ff141b8ff62bdc4d93  %LOCALAPPDATA%\Programs\PDFXI\pdfxi-ui.exe
-cli      c2d3e711349f60dbcef15f71f534c98f59a39b74d21e1e23368049f118d6071f  %LOCALAPPDATA%\Programs\PDFXI\pdfxi.exe
+Rebuild date: 2026-12-01 (T-0440 rebuild; current artifacts, supersedes T-0436)
+Built from the worktree at HEAD 439a1c9 with the uncommitted T-0438 Sign-card
+footer fix and the T-0439 installed-check OCR matcher.
+setup    3303e40730ae952dbc03aeb8aeb978c4f59f8570cc790e36417c4c45d2445e45  <repo>\target\package\pdfxi-setup-0.1.11-windows-x86_64.exe  (12405256 bytes)
+portable aac088830e2fd6dc3aad439360912510eb39df0edd206bde06cfdb9b5ac9a06e  <repo>\target\package\pdfxi-portable-0.1.11-windows-x86_64.zip  (14580650 bytes)
+viewer   4cf3fadfb3b6afe5c0f05d16f5d9f192bcef9d3b7fef5294ceddf200cab22357  %LOCALAPPDATA%\Programs\PDFXI\pdfxi-ui.exe  (13344160 bytes)
+cli      187a1a350c0c3a964dc512f255ebb263c4b5b5d81f581c003788d29070bff581  %LOCALAPPDATA%\Programs\PDFXI\pdfxi.exe  (11217312 bytes)
+pdfium   31d249b8535dd5f351ae7f4b714dc4bb1d76b6069b321a309bc99271dd65f566  %LOCALAPPDATA%\Programs\PDFXI\pdfium.dll  (7846912 bytes)
+
+T-0440: the signed staging binaries in target\integration\release match the
+installed binaries byte for byte:
+viewer   4cf3fadfb3b6afe5c0f05d16f5d9f192bcef9d3b7fef5294ceddf200cab22357  <repo>\target\integration\release\pdfxi-ui.exe
+cli      187a1a350c0c3a964dc512f255ebb263c4b5b5d81f581c003788d29070bff581  <repo>\target\integration\release\pdfxi.exe
+
+T-0440 build sizes before signing: viewer 13336576 bytes, CLI 11217312 bytes.
+Authenticode status for the setup, installed viewer and installed CLI: Valid,
+"Signature verified.", CN=PDFXI Local Build, O=PDFXI.
+
+T-0436 rebuild (superseded, 2026-12-01 21:35-21:41):
+setup    eb634a7d5e08ff2f97c37d8fdb50ba660f61dc7781125444174744dad8a6b29e  <repo>\target\package\pdfxi-setup-0.1.11-windows-x86_64.exe
+portable 5c4fd79c538667ca08bea1a5222aecfc1612427c7f16815327e97d1c2947a388  <repo>\target\package\pdfxi-portable-0.1.11-windows-x86_64.zip
+viewer   d3d5ec7d18999de8872474f812101f36bf46481222f1b26b851259f36cbf0e0a  %LOCALAPPDATA%\Programs\PDFXI\pdfxi-ui.exe
+cli      8e77d93e2a2ec7a2d939d77e4123d901841e5a0d844e7d0806e961316bb3d634  %LOCALAPPDATA%\Programs\PDFXI\pdfxi.exe
 pdfium   31d249b8535dd5f351ae7f4b714dc4bb1d76b6069b321a309bc99271dd65f566  %LOCALAPPDATA%\Programs\PDFXI\pdfium.dll
 
-The signed staging binaries in target\integration\release match the installed
-binaries byte for byte:
-viewer   04959072cf3dab6a33edee984db8bb0be7321eeda82118ff141b8ff62bdc4d93  <repo>\target\integration\release\pdfxi-ui.exe
-cli      c2d3e711349f60dbcef15f71f534c98f59a39b74d21e1e23368049f118d6071f  <repo>\target\integration\release\pdfxi.exe
+Part B (superseded, 2026-12-01 part B build):
+setup    2784cc753391139233aa5c15de043e5dd4b20161a3c4eed9655b7f0bc37d6ffe
+portable 1a86eec250b2d98a17257ffd66d3c89ec15ed2db6a614e8ed3d6ed04b011a1da
+viewer   04959072cf3dab6a33edee984db8bb0be7321eeda82118ff141b8ff62bdc4d93
+cli      c2d3e711349f60dbcef15f71f534c98f59a39b74d21e1e23368049f118d6071f
+pdfium   31d249b8535dd5f351ae7f4b714dc4bb1d76b6069b321a309bc99271dd65f566
 
 Part A (superseded, 2026-12-01 part A build):
 setup    dc5a609b9df56ee184bad56bdc98f61b79939b48d37e568af16cf71ec09d91ac

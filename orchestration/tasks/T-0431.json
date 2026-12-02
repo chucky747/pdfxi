@@ -1,0 +1,21 @@
+{
+    "id":  "T-0431",
+    "lane":  "app",
+    "title":  "Fix annotation identity, replies, click threshold, locks and press ownership",
+    "priority":  "P1",
+    "status":  "verified",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "crates/pdfxi-app/src/shell/comments.rs",
+                 "crates/pdfxi-app/src/shell/document_view.rs",
+                 "crates/pdfxi-edit/src/document_annotations.rs",
+                 "crates/pdfxi-edit/tests/annotations.rs",
+                 "docs/evidence/ui/T-0431.md",
+                 "orchestration/feature-updates/T-0431.toml"
+             ],
+    "acceptance":  "The Opus finding is fixed with a regression test that fails without the change, documented, evidenced, and lane-green (fmt, tests, clippy).",
+    "notes":  "BUG-019..BUG-023 (Opus majors): replies are thread handles only; key by ObjectId; click tolerance in screen space; honour /F Hidden/NoView/Locked/ReadOnly and lock the signature note; a comment press owns the gesture before text selection/form widgets.",
+    "evidence":  "docs/evidence/ui/T-0431.md"
+}

@@ -9,9 +9,10 @@
 use std::path::PathBuf;
 
 use pdfxi_core::{Dictionary, Document, Object, ObjectId};
+use pdfxi_edit::document_annotations::{delete_annotation_object, move_annotation_object};
 use pdfxi_edit::{
-    AnnotationEditError, AnnotationSubtype, Point, Rect, add_highlight, add_ink, add_line,
-    add_polygon, add_square, add_text_note, list_annotations, move_annotation,
+    AnnotationEditError, AnnotationSubtype, Point, Rect, add_callout, add_highlight, add_ink,
+    add_line, add_polygon, add_square, add_text_note, list_annotations, move_annotation, reply_to,
 };
 
 /// Read the deterministic one-page letter fixture.
@@ -350,4 +351,707 @@ fn move_rejects_an_unknown_annotation() {
         error,
         AnnotationEditError::AnnotationNotFound { .. }
     ));
+}
+/// Replace one annotation dictionary through a mutation callback.
+fn edit_annotation(
+    document: &mut Document,
+    object: ObjectId,
+    update: impl FnOnce(&mut Dictionary),
+) {
+    let mut dictionary = document
+        .object(object)
+        .expect("annotation object")
+        .as_dictionary()
+        .expect("annotation dictionary")
+        .clone();
+    update(&mut dictionary);
+    document
+        .set_object(object, Object::Dictionary(dictionary))
+        .expect("stage the annotation dictionary");
+}
+
+/// A rectangle as `[x0, y0, x1, y1]` numbers from a dictionary.
+fn rect_values(dictionary: &Dictionary) -> [f64; 4] {
+    let values = numbers(dictionary, "Rect");
+    [values[0], values[1], values[2], values[3]]
+}
+
+#[test]
+fn object_move_uses_the_clicked_annotation_not_the_first_duplicate_nm() {
+    let mut document = open();
+    add_text_note(
+        &mut document,
+        0,
+        Point::new(90.0, 90.0),
+        "First",
+        "Reviewer",
+        "first",
+    )
+    .expect("first note");
+    add_text_note(
+        &mut document,
+        0,
+        Point::new(300.0, 90.0),
+        "Second",
+        "Reviewer",
+        "second",
+    )
+    .expect("second note");
+    document = reopen(&document);
+    let views = list_annotations(&document, 0).expect("list");
+    let first = views[0].clone();
+    let second = views[1].clone();
+    edit_annotation(&mut document, first.object, |dictionary| {
+        dictionary.insert(
+            "NM".to_owned(),
+            pdfxi_core::Object::String(pdfxi_core::encode_text_string("duplicate")),
+        );
+    });
+    edit_annotation(&mut document, second.object, |dictionary| {
+        dictionary.insert(
+            "NM".to_owned(),
+            pdfxi_core::Object::String(pdfxi_core::encode_text_string("duplicate")),
+        );
+    });
+
+    move_annotation_object(&mut document, 0, second.object, 15.0, 5.0)
+        .expect("the clicked object moves");
+
+    let reopened = reopen(&document);
+    let after = list_annotations(&reopened, 0).expect("list");
+    let moved_first = after
+        .iter()
+        .find(|view| view.object == first.object)
+        .expect("first is still present");
+    let moved_second = after
+        .iter()
+        .find(|view| view.object == second.object)
+        .expect("second is still present");
+    assert_eq!(
+        (moved_first.rect.x0(), moved_first.rect.y0()),
+        (first.rect.x0(), first.rect.y0()),
+        "the first annotation with the same /NM must not move"
+    );
+    assert_eq!(
+        (moved_second.rect.x0(), moved_second.rect.y0()),
+        (second.rect.x0() + 15.0, second.rect.y0() + 5.0)
+    );
+}
+
+#[test]
+fn nm_less_annotations_move_and_delete_independently_by_object() {
+    let mut document = open();
+    add_text_note(
+        &mut document,
+        0,
+        Point::new(80.0, 80.0),
+        "Left",
+        "Reviewer",
+        "left",
+    )
+    .expect("left note");
+    add_text_note(
+        &mut document,
+        0,
+        Point::new(300.0, 80.0),
+        "Right",
+        "Reviewer",
+        "right",
+    )
+    .expect("right note");
+    document = reopen(&document);
+    let views = list_annotations(&document, 0).expect("list");
+    let left = views[0].clone();
+    let right = views[1].clone();
+    for object in [left.object, right.object] {
+        edit_annotation(&mut document, object, |dictionary| {
+            dictionary.remove("NM");
+        });
+    }
+    let views = list_annotations(&document, 0).expect("list");
+    assert!(views.iter().all(|view| view.id.is_empty()), "{views:?}");
+
+    move_annotation_object(&mut document, 0, left.object, 10.0, 0.0).expect("left moves by object");
+    let reopened = reopen(&document);
+    let after = list_annotations(&reopened, 0).expect("list");
+    let moved_left = after
+        .iter()
+        .find(|view| view.object == left.object)
+        .expect("left present");
+    let unmoved_right = after
+        .iter()
+        .find(|view| view.object == right.object)
+        .expect("right present");
+    assert_eq!(moved_left.rect.x0(), left.rect.x0() + 10.0);
+    assert_eq!(unmoved_right.rect.x0(), right.rect.x0());
+
+    delete_annotation_object(&mut document, 0, right.object).expect("right deletes by object");
+    let reopened = reopen(&document);
+    let remaining = list_annotations(&reopened, 0).expect("list");
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].object, left.object);
+}
+
+#[test]
+fn locked_and_read_only_annotations_refuse_move_and_delete() {
+    for flags in [1_i64 << 7, 1_i64 << 6] {
+        let mut document = open();
+        add_text_note(
+            &mut document,
+            0,
+            Point::new(100.0, 100.0),
+            "Immutable",
+            "Reviewer",
+            "immutable",
+        )
+        .expect("note");
+        document = reopen(&document);
+        let view = list_annotations(&document, 0).expect("list")[0].clone();
+        edit_annotation(&mut document, view.object, |dictionary| {
+            dictionary.insert("F".to_owned(), Object::Integer(flags));
+        });
+        let view = list_annotations(&document, 0).expect("list")[0].clone();
+        assert!(view.is_immutable(), "flags {flags} must be immutable");
+        assert!(view.is_visible(), "flags {flags} stay visible");
+
+        let error = move_annotation(&mut document, 0, "immutable", 5.0, 5.0)
+            .expect_err("a locked note refuses the move");
+        assert!(
+            matches!(error, AnnotationEditError::ImmutableAnnotation { .. }),
+            "unexpected move error: {error:?}"
+        );
+        let error = delete_annotation_object(&mut document, 0, view.object)
+            .expect_err("a locked note refuses deletion");
+        assert!(
+            matches!(error, AnnotationEditError::ImmutableAnnotation { .. }),
+            "unexpected delete error: {error:?}"
+        );
+        assert_eq!(list_annotations(&document, 0).expect("list").len(), 1);
+    }
+}
+
+#[test]
+fn hidden_and_no_view_flags_suppress_visibility() {
+    let mut document = open();
+    for id in ["hidden", "no-view", "visible"] {
+        add_text_note(&mut document, 0, Point::new(90.0, 90.0), id, "Reviewer", id).expect("note");
+    }
+    document = reopen(&document);
+    let views = list_annotations(&document, 0).expect("list");
+    edit_annotation(&mut document, views[0].object, |dictionary| {
+        dictionary.insert("F".to_owned(), Object::Integer(1 << 1));
+    });
+    edit_annotation(&mut document, views[1].object, |dictionary| {
+        dictionary.insert("F".to_owned(), Object::Integer(1 << 5));
+    });
+    let views = list_annotations(&document, 0).expect("list");
+    assert!(!views[0].is_visible(), "Hidden must not be visible");
+    assert!(!views[1].is_visible(), "NoView must not be visible");
+    assert!(views[2].is_visible());
+}
+
+#[test]
+fn thread_replies_and_popup_move_with_the_root_and_delete_together() {
+    let mut document = open();
+    let root = add_text_note(
+        &mut document,
+        0,
+        Point::new(90.0, 90.0),
+        "Root",
+        "Reviewer",
+        "root",
+    )
+    .expect("root note");
+    reply_to(&mut document, 0, "root", "Reply", "Reviewer").expect("reply");
+    document = reopen(&document);
+    let root_view = list_annotations(&document, 0)
+        .expect("list")
+        .into_iter()
+        .find(|view| view.object == root.object)
+        .expect("root view");
+    let reply_view = list_annotations(&document, 0)
+        .expect("list")
+        .into_iter()
+        .find(|view| view.parent_object == Some(root.object))
+        .expect("reply view");
+    assert_eq!(
+        reply_view.rect, root_view.rect,
+        "the reply shares the root rect"
+    );
+
+    // Attach a /Popup dictionary the way an interactive viewer does.
+    let popup_id = ObjectId::new(document.allocate_object_number().expect("object number"), 0);
+    let mut popup = Dictionary::new();
+    popup.insert("Type".to_owned(), Object::Name("Annot".to_owned()));
+    popup.insert("Subtype".to_owned(), Object::Name("Popup".to_owned()));
+    popup.insert(
+        "Rect".to_owned(),
+        Object::Array(vec![
+            Object::Real(400.0),
+            Object::Real(400.0),
+            Object::Real(600.0),
+            Object::Real(500.0),
+        ]),
+    );
+    popup.insert("Parent".to_owned(), Object::Reference(root.object));
+    document
+        .set_object(popup_id, Object::Dictionary(popup))
+        .expect("stage the popup");
+    edit_annotation(&mut document, root.object, |dictionary| {
+        dictionary.insert("Popup".to_owned(), Object::Reference(popup_id));
+    });
+
+    move_annotation_object(&mut document, 0, root.object, 12.0, -7.0)
+        .expect("the thread root moves its replies");
+
+    let reopened = reopen(&document);
+    let views = list_annotations(&reopened, 0).expect("list");
+    let moved_root = views
+        .iter()
+        .find(|view| view.object == root.object)
+        .expect("root present");
+    let moved_reply = views
+        .iter()
+        .find(|view| view.object == reply_view.object)
+        .expect("reply present");
+    assert_eq!(moved_root.rect.x0(), root_view.rect.x0() + 12.0);
+    assert_eq!(moved_root.rect.y0(), root_view.rect.y0() - 7.0);
+    assert_eq!(
+        (moved_reply.rect.x0(), moved_reply.rect.y0()),
+        (reply_view.rect.x0() + 12.0, reply_view.rect.y0() - 7.0),
+        "one root move must translate the reply by the same delta"
+    );
+    let popup_object = reopened.object(popup_id).expect("popup object");
+    let popup_dictionary = popup_object.as_dictionary().expect("popup dictionary");
+    assert_eq!(
+        rect_values(popup_dictionary),
+        [412.0, 393.0, 612.0, 493.0],
+        "the popup follows the thread root"
+    );
+    assert_eq!(views.len(), 2);
+
+    delete_annotation_object(&mut document, 0, root.object).expect("the thread deletes");
+    let reopened = reopen(&document);
+    assert!(
+        list_annotations(&reopened, 0).expect("list").is_empty(),
+        "deleting the root removes the reply too"
+    );
+    assert!(matches!(
+        reopened.object(popup_id).expect("popup object"),
+        Object::Null
+    ));
+}
+
+#[test]
+fn the_certificate_signature_note_is_created_locked() {
+    let mut document = open();
+    add_text_note(
+        &mut document,
+        0,
+        Point::new(100.0, 100.0),
+        "Digitally signed by PDFXI",
+        "Signer",
+        "pdfxi-signature-1",
+    )
+    .expect("signature note");
+    document = reopen(&document);
+    let view = list_annotations(&document, 0).expect("list")[0].clone();
+    assert!(
+        view.is_immutable(),
+        "the signature appearance must be locked"
+    );
+    assert!(view.is_visible(), "the signature appearance stays visible");
+    assert_eq!(view.flags, (1 << 2) | (1 << 7));
+    let error = move_annotation(&mut document, 0, "pdfxi-signature-1", 10.0, 0.0)
+        .expect_err("a signed appearance cannot move");
+    assert!(matches!(
+        error,
+        AnnotationEditError::ImmutableAnnotation { .. }
+    ));
+    let error = delete_annotation_object(&mut document, 0, view.object)
+        .expect_err("a signed appearance cannot be deleted");
+    assert!(matches!(
+        error,
+        AnnotationEditError::ImmutableAnnotation { .. }
+    ));
+}
+
+/// Clone the dictionary stored in an indirect object.
+fn dictionary_of(document: &Document, object: ObjectId) -> Dictionary {
+    document
+        .object(object)
+        .expect("indirect object")
+        .as_dictionary()
+        .expect("dictionary")
+        .clone()
+}
+
+/// Read an indirect array object as `f64` values.
+fn object_numbers(document: &Document, object: ObjectId) -> Vec<f64> {
+    document
+        .object(object)
+        .expect("indirect geometry object")
+        .as_array()
+        .expect("indirect geometry array")
+        .iter()
+        .map(|item| item.as_f64().expect("geometry entry is a number"))
+        .collect()
+}
+
+/// Replace one direct geometry array with a reference to a new array object.
+fn make_geometry_indirect(document: &mut Document, annotation: ObjectId, key: &str) -> ObjectId {
+    let mut dictionary = dictionary_of(document, annotation);
+    let items = dictionary
+        .get(key)
+        .and_then(Object::as_array)
+        .unwrap_or_else(|| panic!("/{key} must be a direct array"))
+        .to_vec();
+    let number = document.allocate_object_number().expect("object number");
+    let reference = ObjectId::new(number, 0);
+    document
+        .set_object(reference, Object::Array(items))
+        .expect("stage the indirect geometry");
+    dictionary.insert(key.to_owned(), Object::Reference(reference));
+    document
+        .set_object(annotation, Object::Dictionary(dictionary))
+        .expect("stage the annotation");
+    reference
+}
+
+/// Read an annotation's `/Rect` through the staged state, like the shell does.
+fn listed_rect(document: &Document, object: ObjectId) -> [f64; 4] {
+    let view = list_annotations(document, 0)
+        .expect("list annotations")
+        .into_iter()
+        .find(|view| view.object == object)
+        .expect("annotation view");
+    [
+        f64::from(view.rect.x0()),
+        f64::from(view.rect.y0()),
+        f64::from(view.rect.x1()),
+        f64::from(view.rect.y1()),
+    ]
+}
+
+#[test]
+fn indirect_geometry_references_are_translated_and_saved() {
+    let mut document = open();
+    let highlight = add_highlight(
+        &mut document,
+        0,
+        &[rect(100.0, 600.0, 200.0, 620.0)],
+        "Highlight",
+        "Reviewer",
+    )
+    .expect("add highlight");
+    let line = add_line(
+        &mut document,
+        0,
+        Point::new(100.0, 300.0),
+        Point::new(200.0, 350.0),
+        "Line",
+        "Reviewer",
+    )
+    .expect("add line");
+    let polygon = add_polygon(
+        &mut document,
+        0,
+        &[
+            Point::new(300.0, 400.0),
+            Point::new(360.0, 400.0),
+            Point::new(330.0, 460.0),
+        ],
+        "Polygon",
+        "Reviewer",
+    )
+    .expect("add polygon");
+    let callout = add_callout(
+        &mut document,
+        0,
+        rect(100.0, 500.0, 240.0, 540.0),
+        Point::new(260.0, 520.0),
+        "Callout",
+        12.0,
+        "Reviewer",
+    )
+    .expect("add callout");
+    document = reopen(&document);
+
+    let annotations = [
+        highlight.object,
+        line.object,
+        polygon.object,
+        callout.object,
+    ];
+    let keys = ["QuadPoints", "L", "Vertices", "CL"];
+    let mut references = Vec::new();
+    for (annotation, key) in annotations.iter().zip(keys) {
+        references.push(make_geometry_indirect(&mut document, *annotation, key));
+    }
+    document = reopen(&document);
+
+    let mut before = Vec::new();
+    for (index, reference) in references.iter().enumerate() {
+        before.push((
+            object_numbers(&document, *reference),
+            rect_values(&dictionary_of(&document, annotations[index])),
+        ));
+    }
+
+    let dx = 7.5_f32;
+    let dy = -3.25_f32;
+    for annotation in annotations {
+        move_annotation_object(&mut document, 0, annotation, dx, dy)
+            .expect("move an annotation with indirect geometry");
+    }
+
+    let reopened = reopen(&document);
+    for index in 0..annotations.len() {
+        let reference = references[index];
+        let key = keys[index];
+        let (old_values, old_rect) = &before[index];
+        let new_values = object_numbers(&reopened, reference);
+        assert_eq!(
+            new_values.len(),
+            old_values.len(),
+            "/{key} must keep its entry count"
+        );
+        for (position, (old, new)) in old_values.iter().zip(&new_values).enumerate() {
+            let shift = if position.is_multiple_of(2) {
+                f64::from(dx)
+            } else {
+                f64::from(dy)
+            };
+            assert!(
+                (new - (old + shift)).abs() < 1e-6,
+                "/{key} entry {position} must move from {old} to {}, got {new}",
+                old + shift
+            );
+        }
+        let dictionary = dictionary_of(&reopened, annotations[index]);
+        assert_eq!(
+            dictionary.get(key),
+            Some(&Object::Reference(reference)),
+            "/{key} must stay an indirect reference, not an inlined array"
+        );
+        let new_rect = rect_values(&dictionary);
+        for (position, value) in new_rect.iter().enumerate() {
+            let shift = if position.is_multiple_of(2) {
+                f64::from(dx)
+            } else {
+                f64::from(dy)
+            };
+            assert!(
+                (value - (old_rect[position] + shift)).abs() < 1e-6,
+                "/{key}: /Rect entry {position} must move with the annotation"
+            );
+        }
+    }
+}
+
+#[test]
+fn indirect_geometry_that_cannot_be_resolved_is_malformed_and_mutates_nothing() {
+    for key in ["QuadPoints", "Vertices", "L", "CL"] {
+        let mut document = open();
+        let annotation = match key {
+            "QuadPoints" => add_highlight(
+                &mut document,
+                0,
+                &[rect(100.0, 600.0, 200.0, 620.0)],
+                "Highlight",
+                "Reviewer",
+            )
+            .expect("add highlight"),
+            "Vertices" => add_polygon(
+                &mut document,
+                0,
+                &[
+                    Point::new(300.0, 400.0),
+                    Point::new(360.0, 400.0),
+                    Point::new(330.0, 460.0),
+                ],
+                "Polygon",
+                "Reviewer",
+            )
+            .expect("add polygon"),
+            "L" => add_line(
+                &mut document,
+                0,
+                Point::new(100.0, 300.0),
+                Point::new(200.0, 350.0),
+                "Line",
+                "Reviewer",
+            )
+            .expect("add line"),
+            "CL" => add_callout(
+                &mut document,
+                0,
+                rect(100.0, 500.0, 240.0, 540.0),
+                Point::new(260.0, 520.0),
+                "Callout",
+                12.0,
+                "Reviewer",
+            )
+            .expect("add callout"),
+            other => panic!("unexpected geometry key {other}"),
+        };
+        document = reopen(&document);
+        let before = listed_rect(&document, annotation.object);
+
+        // A reference to an object number that was never written.
+        edit_annotation(&mut document, annotation.object, |dictionary| {
+            dictionary.insert(key.to_owned(), Object::Reference(ObjectId::new(9000, 0)));
+        });
+        let error = move_annotation_object(&mut document, 0, annotation.object, 4.0, 4.0)
+            .expect_err("an unresolvable geometry reference is rejected");
+        assert!(
+            matches!(error, AnnotationEditError::MalformedAnnotation(object) if object == annotation.object),
+            "/{key}: unexpected error {error:?}"
+        );
+        assert_eq!(
+            listed_rect(&document, annotation.object),
+            before,
+            "/Rect must not move when /{key} cannot be resolved"
+        );
+
+        // A reference that resolves to a value that is not an array.
+        let number = document.allocate_object_number().expect("object number");
+        let scalar = ObjectId::new(number, 0);
+        document
+            .set_object(scalar, Object::Integer(1))
+            .expect("stage a scalar object");
+        edit_annotation(&mut document, annotation.object, |dictionary| {
+            dictionary.insert(key.to_owned(), Object::Reference(scalar));
+        });
+        let error = move_annotation_object(&mut document, 0, annotation.object, 4.0, 4.0)
+            .expect_err("a non-array geometry reference is rejected");
+        assert!(
+            matches!(error, AnnotationEditError::MalformedAnnotation(object) if object == annotation.object),
+            "/{key}: unexpected error {error:?}"
+        );
+        assert_eq!(
+            listed_rect(&document, annotation.object),
+            before,
+            "/Rect must not move when /{key} resolves to a scalar"
+        );
+    }
+}
+
+#[test]
+fn flat_path_geometry_is_translated_but_segmented_paths_are_preserved() {
+    let mut document = open();
+    let flat = add_square(
+        &mut document,
+        0,
+        rect(100.0, 100.0, 160.0, 140.0),
+        "Flat",
+        "Reviewer",
+    )
+    .expect("flat path square");
+    let segmented = add_square(
+        &mut document,
+        0,
+        rect(200.0, 100.0, 260.0, 140.0),
+        "Segmented",
+        "Reviewer",
+    )
+    .expect("segmented path square");
+    let indirect = add_square(
+        &mut document,
+        0,
+        rect(300.0, 100.0, 360.0, 140.0),
+        "Indirect",
+        "Reviewer",
+    )
+    .expect("indirect path square");
+    document = reopen(&document);
+
+    edit_annotation(&mut document, flat.object, |dictionary| {
+        dictionary.insert(
+            "Path".to_owned(),
+            Object::Array(vec![
+                Object::Real(10.0),
+                Object::Real(20.0),
+                Object::Real(30.0),
+                Object::Real(40.0),
+            ]),
+        );
+    });
+    let segmented_path = Object::Array(vec![
+        Object::Array(vec![Object::Real(1.0), Object::Real(2.0)]),
+        Object::Array(vec![Object::Real(3.0), Object::Real(4.0)]),
+    ]);
+    edit_annotation(&mut document, segmented.object, |dictionary| {
+        dictionary.insert("Path".to_owned(), segmented_path.clone());
+    });
+    let number = document.allocate_object_number().expect("object number");
+    let path_reference = ObjectId::new(number, 0);
+    document
+        .set_object(
+            path_reference,
+            Object::Array(vec![
+                Object::Real(5.0),
+                Object::Real(6.0),
+                Object::Real(7.0),
+                Object::Real(8.0),
+            ]),
+        )
+        .expect("stage an indirect flat path");
+    edit_annotation(&mut document, indirect.object, |dictionary| {
+        dictionary.insert("Path".to_owned(), Object::Reference(path_reference));
+    });
+
+    let dx = 5.0_f32;
+    let dy = -2.5_f32;
+    for annotation in [flat.object, segmented.object, indirect.object] {
+        move_annotation_object(&mut document, 0, annotation, dx, dy)
+            .expect("a /Path annotation moves");
+    }
+
+    let reopened = reopen(&document);
+    assert_eq!(
+        numbers(&dictionary_of(&reopened, flat.object), "Path"),
+        vec![15.0, 17.5, 35.0, 37.5],
+        "a direct flat /Path is translated"
+    );
+    assert_eq!(
+        dictionary_of(&reopened, segmented.object).get("Path"),
+        Some(&segmented_path),
+        "the segmented /Path form is preserved unchanged"
+    );
+    let indirect_dictionary = dictionary_of(&reopened, indirect.object);
+    assert_eq!(
+        indirect_dictionary.get("Path"),
+        Some(&Object::Reference(path_reference)),
+        "an indirect /Path stays a reference"
+    );
+    assert_eq!(
+        object_numbers(&reopened, path_reference),
+        vec![10.0, 3.5, 12.0, 5.5],
+        "an indirect flat /Path is translated"
+    );
+}
+
+#[test]
+fn move_does_not_clamp_to_the_media_box() {
+    let mut document = open();
+    let note = add_text_note(
+        &mut document,
+        0,
+        Point::new(100.0, 120.0),
+        "Corner",
+        "Reviewer",
+        "off-page",
+    )
+    .expect("add note");
+    move_annotation_object(&mut document, 0, note.object, 1000.0, 1000.0)
+        .expect("a programmatic move is not clamped to the page");
+
+    let reopened = reopen(&document);
+    let (_, dictionary) = annotation_object(&reopened, 0, "off-page");
+    assert_eq!(
+        rect_values(&dictionary),
+        [1100.0, 1120.0, 1124.0, 1144.0],
+        "the library does not clamp a move against the /MediaBox"
+    );
 }
