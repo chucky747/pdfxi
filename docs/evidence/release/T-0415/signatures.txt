@@ -1,4 +1,4 @@
-Rebuild date: 2026-12-01 (part B rebuild)
+Rebuild date: 2026-12-02 (T-0450 rebuild)
 
 File: <repo>\target\package\pdfxi-setup-0.1.11-windows-x86_64.exe
 Status: Valid

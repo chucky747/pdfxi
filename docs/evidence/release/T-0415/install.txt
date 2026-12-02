@@ -1,24 +1,28 @@
-Rebuild date: 2026-12-01 (part B rebuild; install completed 18:06:16 -05:00)
+Rebuild date: 2026-12-02 (T-0450 rebuild; install completed 01:16:19 -05:00)
 Setup: <repo>\target\package\pdfxi-setup-0.1.11-windows-x86_64.exe
 Command: pdfxi-setup-0.1.11-windows-x86_64.exe /VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER /NORESTART /TASKS=desktopicon
 TEMP: <repo>\target\tmp\setup-temp
 TMP:  <repo>\target\tmp\setup-temp
-Exit code: 0 (elapsed 2s)
+Exit code: 0 (elapsed 3s)
 
 Install directory: %LOCALAPPDATA%\Programs\PDFXI
 Installed files:
-  docs  <dir>  2026-12-01 18:06:16
-  pdfium-licenses  <dir>  2026-12-01 18:06:16
+  docs  <dir>  2026-12-02 01:16:18
+  pdfium-licenses  <dir>  2026-12-02 01:16:18
   deny.toml  1331  1980-01-02 00:00:00
   install.ps1  6430  1980-01-02 00:00:00
   LICENSE  1075  1980-01-02 00:00:00
   manifest.json  32211  1980-01-02 00:00:00
   NOTICE  1282  1980-01-02 00:00:00
   pdfium.dll  7846912  1980-01-02 00:00:00
-  pdfxi-ui.exe  13330336  1980-01-02 00:00:00
-  pdfxi.exe  11216800  1980-01-02 00:00:00
+  pdfxi-ui.exe  13379488  1980-01-02 00:00:00
+  pdfxi.exe  11217312  1980-01-02 00:00:00
   README.md  5773  1980-01-02 00:00:00
   THIRD_PARTY.md  5585  1980-01-02 00:00:00
-  unins000.dat  68179  2026-12-01 18:06:16
-  unins000.exe  4747010  2026-12-01 18:06:15
+  unins000.dat  90640  2026-12-02 01:16:19
+  unins000.exe  4747010  2026-12-02 01:16:17
   uninstall.ps1  3364  1980-01-02 00:00:00
+
+Installed binaries match the signed staging binaries byte for byte:
+  viewer 335625de305f13d8eaf8eddcfeeb9c09391798ac62d4613e4e6f9f659241051d
+  cli    bd2892efa45cb8f171cfc82ed0e96643e803ad29f354047bc7407bf43827e3a6
