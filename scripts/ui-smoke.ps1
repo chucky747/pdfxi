@@ -437,6 +437,12 @@ try {
     Assert-TreePattern -Label 'document opened for find' -Pattern 'microsoft-excel-2019-sample' | Out-Null
     Assert-NoUnnamedControls -Label 'document shell'
     Real-Chord -Vk 0x11, 0x46 | Out-Null
+    # The first chord can be lost while the shell is still settling after the
+    # open; retry once before treating the bar as broken (observed flaky in the
+    # 0.1.11 installer test and passing on rerun).
+    if (-not (Wait-TreePattern -Pattern 'Find:')) {
+        Real-Chord -Vk 0x11, 0x46 | Out-Null
+    }
     if (Wait-TreePattern -Pattern 'Find:') {
         Real-Type -Text 'orchestra' | Out-Null
         Real-Chord -Vk 0x0D | Out-Null
