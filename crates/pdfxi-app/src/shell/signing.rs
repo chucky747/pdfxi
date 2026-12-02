@@ -20,6 +20,7 @@ use pdfxi_security::{
 
 use super::capabilities::Capability;
 use super::sign_request::{SignRequestStatus, SignRequestTracker, open_mailto, request_mailto_url};
+use crate::design::{Icon, icon};
 use crate::ui::{AppCommand, HelpTopic, PdfxiApp};
 
 /// State of the Sign card and the last verification readout.
@@ -588,7 +589,7 @@ impl PdfxiApp {
             .page_sizes
             .get(page)
             .map_or(geometry.height_pt, |size| size.height_pt);
-        let block = signature_block_local(width_pt, height_pt);
+        let block = self.signature_block_on_page(page, width_pt, height_pt);
         let chip = signature_chip_local(block);
         let to_screen = |local: crate::canvas::CanvasRect| {
             layout.page_rect_to_canvas(page, local).map(|mapped| {
@@ -640,28 +641,93 @@ impl PdfxiApp {
                 )
             },
         );
-        painter.text(
-            block_rect.left_top() + egui::vec2(8.0, 7.0),
+        // The block is sized in page points, so its scale on screen is the
+        // block's width over its nominal width. Text and insets follow it and
+        // are clipped to the block, so a low zoom can never spill a fixed-size
+        // font outside the box (BUG-046).
+        let scale = (block_rect.width() / SIGNATURE_BLOCK_WIDTH_PT).clamp(0.0, 1.5);
+        let (title_font, detail_font) = signature_block_fonts(scale);
+        let text_painter = ui.painter().with_clip_rect(block_rect.intersect(clip));
+        text_painter.text(
+            block_rect.left_top() + egui::vec2(8.0 * scale, 7.0 * scale),
             egui::Align2::LEFT_TOP,
             truncate_label(&appearance, 36),
-            egui::FontId::proportional(10.0),
+            egui::FontId::proportional(title_font),
             text,
         );
-        painter.text(
-            block_rect.left_top() + egui::vec2(8.0, 28.0),
+        text_painter.text(
+            block_rect.left_top() + egui::vec2(8.0 * scale, 28.0 * scale),
             egui::Align2::LEFT_TOP,
             truncate_label(&format!("{signer} - {when}"), 40),
-            egui::FontId::proportional(8.5),
+            egui::FontId::proportional(detail_font),
             text,
         );
-        painter.rect_filled(chip_rect, 4.0, egui::Color32::from_rgb(0x1f, 0x7a, 0x3d));
-        painter.text(
-            chip_rect.center(),
-            egui::Align2::CENTER_CENTER,
-            "✓ E-signed",
-            egui::FontId::proportional(11.0),
-            egui::Color32::WHITE,
+        // The check mark is a vector path: the bundled font has no `✓`, so a
+        // text glyph painted an empty square (BUG-046).
+        let chip_painter = ui.painter().with_clip_rect(chip_rect.intersect(clip));
+        chip_painter.rect_filled(chip_rect, 4.0, egui::Color32::from_rgb(0x1f, 0x7a, 0x3d));
+        let chip_scale = (chip_rect.height() / SIGNATURE_CHIP_HEIGHT_PT).clamp(0.0, 1.5);
+        let check_side = (chip_rect.height() * 0.72).clamp(3.0, 13.0);
+        let check_rect = egui::Rect::from_min_size(
+            egui::pos2(
+                chip_rect.left() + check_side * 0.55,
+                chip_rect.center().y - check_side / 2.0,
+            ),
+            egui::vec2(check_side, check_side),
         );
+        icon(&chip_painter, check_rect, Icon::Check, egui::Color32::WHITE);
+        if chip_rect.width() > check_rect.width() + 24.0 {
+            chip_painter.text(
+                egui::pos2(check_rect.right() + 3.0, chip_rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                "E-signed",
+                egui::FontId::proportional((11.0 * chip_scale).clamp(5.0, 12.0)),
+                egui::Color32::WHITE,
+            );
+        }
+    }
+
+    /// The signature block for `page`, moved clear of the typed note's icon.
+    ///
+    /// The signing flow anchors the `/Text` appearance note in the same corner
+    /// as the block, and a page whose displayed frame puts them on top of each
+    /// other (an unusual CropBox or a rotated page) would hide the icon under
+    /// the block. The block is shifted inside the page instead (BUG-046).
+    fn signature_block_on_page(
+        &self,
+        page: usize,
+        width_pt: f32,
+        height_pt: f32,
+    ) -> crate::canvas::CanvasRect {
+        let block = signature_block_local(width_pt, height_pt);
+        match self.signature_note_local_rect(page) {
+            Some(note) => signature_block_clear_of(block, note, width_pt, height_pt),
+            None => block,
+        }
+    }
+
+    /// The typed appearance note's page-local rectangle, when it is listed.
+    fn signature_note_local_rect(&self, page: usize) -> Option<crate::canvas::CanvasRect> {
+        let entry = self.comments.entries.iter().find(|entry| {
+            entry.page == page
+                && entry.view.subtype == pdfxi_edit::AnnotationSubtype::Text
+                && entry.view.id.starts_with(SIGNATURE_NOTE_PREFIX)
+        })?;
+        self.page_pdf_rect_to_local(page, entry.view.rect)
+    }
+
+    /// Whether a note's canvas comment label must stay hidden.
+    ///
+    /// The signature block is painted over the signature note's corner, so the
+    /// note's opaque label chip would cover the block. The note icon itself
+    /// still shows and the block still names the signer (BUG-046).
+    pub(crate) fn signature_note_hides_comment_label(
+        &self,
+        entry: &super::comments::AnnotationEntry,
+    ) -> bool {
+        entry.view.subtype == pdfxi_edit::AnnotationSubtype::Text
+            && entry.view.id.starts_with(SIGNATURE_NOTE_PREFIX)
+            && self.signature_badge_visible()
     }
 
     /// Scroll offset that brings the signature block fully into the viewport.
@@ -674,7 +740,7 @@ impl PdfxiApp {
         let Some(geometry) = layout.page(page) else {
             return 0.0;
         };
-        let block = signature_block_local(geometry.width_pt, geometry.height_pt);
+        let block = self.signature_block_on_page(page, geometry.width_pt, geometry.height_pt);
         let Some(mapped) = layout.page_rect_to_canvas(page, block) else {
             return 0.0;
         };
@@ -1450,12 +1516,72 @@ fn signature_chip_local(block: crate::canvas::CanvasRect) -> crate::canvas::Canv
     )
 }
 
+/// Font sizes for the signature block at an on-screen scale.
+///
+/// The block is laid out in page points but its text is painted in screen
+/// points, so a fixed 10 pt title overflows a block that is only a few screen
+/// points tall at low zoom (BUG-046). Both sizes follow `scale`, with a
+/// legibility floor; the painter also clips every run to the block.
+fn signature_block_fonts(scale: f32) -> (f32, f32) {
+    let scale = scale.clamp(0.0, 1.0);
+    ((10.0 * scale).max(1.0), (8.5 * scale).max(1.0))
+}
+
+/// Move `block` inside the page so it never overlaps `avoid`.
+///
+/// The preferred positions are directly above the avoided rectangle, then to
+/// its left, then to its right, each kept wholly inside the page. The block is
+/// returned unchanged when it already clears the rectangle or when no candidate
+/// fits on a page too small for the shift.
+fn signature_block_clear_of(
+    block: crate::canvas::CanvasRect,
+    avoid: crate::canvas::CanvasRect,
+    width_pt: f32,
+    height_pt: f32,
+) -> crate::canvas::CanvasRect {
+    let to_rect = |rect: crate::canvas::CanvasRect| {
+        egui::Rect::from_min_size(
+            egui::pos2(rect.x, rect.y),
+            egui::vec2(rect.width, rect.height),
+        )
+    };
+    let (block_rect, avoid_rect) = (to_rect(block), to_rect(avoid));
+    if !block_rect.intersects(avoid_rect) {
+        return block;
+    }
+    const GAP: f32 = 8.0;
+    let candidates = [
+        egui::pos2(block.x, avoid_rect.top() - GAP - block.height),
+        egui::pos2(avoid_rect.left() - GAP - block.width, block.y),
+        egui::pos2(avoid_rect.right() + GAP, block.y),
+    ];
+    for candidate in candidates {
+        let fits = candidate.x >= 0.0
+            && candidate.y >= 0.0
+            && candidate.x + block.width <= width_pt
+            && candidate.y + block.height <= height_pt;
+        if fits {
+            return crate::canvas::CanvasRect::new(
+                candidate.x,
+                candidate.y,
+                block.width,
+                block.height,
+            );
+        }
+    }
+    block
+}
+
 /// `/F` bit 8 (ISO 32000-1, Table 165): the annotation is locked against
 /// movement and deletion.
 const ANNOT_FLAG_LOCKED: u32 = 1 << 7;
 
 /// Prefix of the typed certificate-signature appearance note.
-const SIGNATURE_NOTE_PREFIX: &str = "pdfxi-signature-";
+///
+/// One definition, owned by the comments module and shared here; the shell
+/// refuses writes to a note with this prefix even when an older build left `/F`
+/// unlocked.
+use super::comments::SIGNATURE_NOTE_PREFIX;
 
 /// Read the typed signature note's contents from a reopened document.
 ///
@@ -1528,6 +1654,7 @@ fn now_unix() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::shell::comments::annotation_handle;
     use egui_kittest::Harness;
     use egui_kittest::kittest::{NodeT, Queryable};
     use pdfxi_document::DocumentSession;
@@ -1963,6 +2090,7 @@ mod tests {
         let identity = SigningIdentity::from_pfx(&identity_bytes, "pdfxi-test-pfx")
             .expect("the pinned PFX imports");
         let mut session = DocumentSession::open(&pdf).expect("the fixture opens");
+        #[cfg(feature = "pdfium")]
         let original_pages = session
             .document()
             .page_count()
@@ -2465,5 +2593,514 @@ mod tests {
             "the signed state is saved to disk"
         );
         let _ = std::fs::remove_file(&path);
+    }
+
+    // -----------------------------------------------------------------------
+    // T-0462 / BUG-040 and BUG-046
+    // -----------------------------------------------------------------------
+
+    /// A signing appearance that is longer than both the block's 36-character
+    /// first line and the label's 41-character preview, so the two painted
+    /// strings can never be confused.
+    const LONG_APPEARANCE: &str = "Digitally signed by PDFXI geometry check for BUG-046 layout";
+
+    /// Sign a synthetic one-page document and return the written file.
+    ///
+    /// `rotation` is the page's own `/Rotate`; the signing flow places the
+    /// typed appearance note in the bottom-right corner of the MediaBox exactly
+    /// as [`PdfxiApp::sign_document`] does.
+    fn signed_synthetic_document(tag: &str, rotation: Option<i64>) -> PathBuf {
+        use crate::ui::shell::session::test_support;
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let pfx = root.join("../pdfxi-security/tests/fixtures/pfx/leaf-aes256.pfx");
+        let identity = SigningIdentity::from_pfx(
+            &std::fs::read(&pfx).expect("the PFX fixture is readable"),
+            "pdfxi-test-pfx",
+        )
+        .expect("the pinned PFX imports");
+        let bytes = test_support::pdf_with_boxes([0, 0, 612, 792], None, rotation);
+        let mut session = DocumentSession::open_bytes(&bytes).expect("the synthetic page opens");
+        let mut candidate = session.document().clone();
+        add_text_note(
+            &mut candidate,
+            0,
+            Point::new(552.0, 36.0),
+            LONG_APPEARANCE,
+            "PDFXI test",
+            "pdfxi-signature-1",
+        )
+        .expect("the typed appearance is added");
+        session
+            .edit(|document| {
+                *document = candidate;
+                Ok(())
+            })
+            .expect("the appearance is one revision");
+        session
+            .sign(
+                &identity,
+                &SignOptions {
+                    page_index: 0,
+                    field_name: "Signature-1".to_owned(),
+                    ..SignOptions::default()
+                },
+            )
+            .expect("the session signs");
+        let dir = root.join("../../target/tmp/signing");
+        std::fs::create_dir_all(&dir).expect("create the signing temp directory");
+        let path = dir.join(format!("t0462-{tag}-{}.pdf", std::process::id()));
+        std::fs::write(&path, session.bytes()).expect("write the signed file");
+        path
+    }
+
+    /// The canvas preview a comment label draws for `contents`, mirroring the
+    /// comments overlay's truncation.
+    fn snippet_of(contents: &str) -> String {
+        let flat = contents.split_whitespace().collect::<Vec<_>>().join(" ");
+        if flat.chars().count() <= 42 {
+            return flat;
+        }
+        let mut trimmed: String = flat.chars().take(41).collect();
+        trimmed.push('…');
+        trimmed
+    }
+
+    /// Open a signed synthetic document and return the app and the file path.
+    fn app_with_signed_synthetic(tag: &str, rotation: Option<i64>) -> (PdfxiApp, PathBuf) {
+        let path = signed_synthetic_document(tag, rotation);
+        let mut app = PdfxiApp::new();
+        app.open_document(&path);
+        assert!(
+            app.signing.verification.is_some(),
+            "the signed file verifies"
+        );
+        assert!(app.signature_badge_visible(), "the E-signed badge is shown");
+        (app, path)
+    }
+
+    /// Sign a synthetic page whose typed appearance note already has a reply.
+    ///
+    /// A reply under a locked root cannot be created through the shell (replying
+    /// is refused once the root is locked), so the fixture builds it in the
+    /// document before signing.
+    fn signed_synthetic_with_reply(tag: &str) -> (PdfxiApp, PathBuf) {
+        use crate::ui::shell::session::test_support;
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let pfx = root.join("../pdfxi-security/tests/fixtures/pfx/leaf-aes256.pfx");
+        let identity = SigningIdentity::from_pfx(
+            &std::fs::read(&pfx).expect("the PFX fixture is readable"),
+            "pdfxi-test-pfx",
+        )
+        .expect("the pinned PFX imports");
+        let bytes = test_support::pdf_with_boxes([0, 0, 612, 792], None, None);
+        let mut session = DocumentSession::open_bytes(&bytes).expect("the synthetic page opens");
+        let mut candidate = session.document().clone();
+        add_text_note(
+            &mut candidate,
+            0,
+            Point::new(552.0, 36.0),
+            LONG_APPEARANCE,
+            "PDFXI test",
+            "pdfxi-signature-1",
+        )
+        .expect("the typed appearance is added");
+        pdfxi_edit::reply_to(
+            &mut candidate,
+            0,
+            "pdfxi-signature-1",
+            "a reply under the locked root",
+            "Reviewer",
+        )
+        .expect("the reply is added");
+        session
+            .edit(|document| {
+                *document = candidate;
+                Ok(())
+            })
+            .expect("the appearance and reply are one revision");
+        session
+            .sign(
+                &identity,
+                &SignOptions {
+                    page_index: 0,
+                    field_name: "Signature-1".to_owned(),
+                    ..SignOptions::default()
+                },
+            )
+            .expect("the session signs");
+        let dir = root.join("../../target/tmp/signing");
+        std::fs::create_dir_all(&dir).expect("create the signing temp directory");
+        let path = dir.join(format!("t0462-{tag}-{}.pdf", std::process::id()));
+        std::fs::write(&path, session.bytes()).expect("write the signed file");
+        let mut app = PdfxiApp::new();
+        app.open_document(&path);
+        assert!(app.signature_badge_visible(), "the signed file verifies");
+        (app, path)
+    }
+
+    /// The canvas layout an overlay test draws through.
+    fn overlay_layout(width_pt: f32, height_pt: f32, zoom: f32) -> crate::canvas::CanvasLayout {
+        crate::canvas::CanvasLayout::standard(
+            crate::ViewMode::SinglePage,
+            crate::Zoom::custom(zoom),
+            crate::canvas::CanvasSize::new(1000.0, 900.0),
+            &[crate::PageSize::new(width_pt, height_pt)],
+        )
+    }
+
+    /// Every text run painted through a canvas overlay, with its galley rect.
+    fn painted_texts(harness: &Harness<'_, PdfxiApp>) -> Vec<(String, egui::Rect)> {
+        harness
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => Some((
+                    text.galley.job.text.clone(),
+                    egui::Rect::from_min_size(text.pos, text.galley.size()),
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Every text run whose painter clip is not inside `rect`.
+    #[cfg(feature = "pdfium")]
+    fn texts_escaping_clip(harness: &Harness<'_, PdfxiApp>, rect: egui::Rect) -> Vec<String> {
+        harness
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text)
+                    if !rect.contains_rect(clipped.clip_rect)
+                        || !clipped.clip_rect.contains_rect(rect) =>
+                {
+                    Some(format!(
+                        "{:?} clip {:?} outside {rect:?}",
+                        text.galley.job.text, clipped.clip_rect
+                    ))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A harness that paints one canvas overlay pass at the page origin.
+    fn overlay_harness(
+        app: PdfxiApp,
+        layout: crate::canvas::CanvasLayout,
+        badge: bool,
+        overlay: bool,
+    ) -> Harness<'static, PdfxiApp> {
+        Harness::builder()
+            .with_size(egui::vec2(1000.0, 900.0))
+            .build_state(
+                move |ctx, app| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(ctx, |ui| {
+                            if overlay {
+                                app.comment_overlay_ui(ui, &layout, egui::Pos2::ZERO, 0.0);
+                            }
+                            if badge {
+                                app.signature_badge_ui(ui, &layout, egui::Pos2::ZERO, 0.0);
+                            }
+                        });
+                },
+                app,
+            )
+    }
+
+    /// BUG-040: a `/Widget` signature field is not a review comment and must
+    /// not be a Comments row, while the typed appearance note is.
+    #[test]
+    fn a_signed_document_lists_only_comment_rows() {
+        let (app, path) = app_with_signed_synthetic("comment-rows", None);
+        let widgets = app
+            .annotations()
+            .iter()
+            .filter(|entry| {
+                entry
+                    .view
+                    .subtype
+                    .as_pdf_name()
+                    .eq_ignore_ascii_case("Widget")
+            })
+            .count();
+        assert_eq!(widgets, 0, "a /Widget field must not be a comment row");
+        assert_eq!(
+            app.annotation_count(),
+            1,
+            "only the typed note is a comment"
+        );
+        assert_eq!(app.comments_badge(), Some(1));
+        let note = app
+            .annotations()
+            .iter()
+            .find(|entry| entry.view.id.starts_with(SIGNATURE_NOTE_PREFIX))
+            .expect("the typed appearance note is listed");
+        assert!(
+            note.view.is_immutable(),
+            "the signature note is locked at creation"
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// BUG-040: ticking Resolved on a locked signature row must refuse with a
+    /// status, append no revision, leave the signed bytes alone and keep the
+    /// E-signed badge. The refusal must not need a frame: no harness is built
+    /// here, so the per-frame `lock_legacy_signature_notes` hook never runs.
+    #[test]
+    fn resolved_on_a_signed_document_refuses_and_keeps_the_badge() {
+        let (mut app, path) = app_with_signed_synthetic("resolved", None);
+        let id = app.state.active_tab_id().expect("the signed file opened");
+        let before_bytes = app.sessions[&id].bytes().to_vec();
+        let before_revisions = app.sessions[&id].revision_count();
+        let before_undo = app.can_undo();
+        let before_dirty = app.sessions[&id].is_dirty();
+        let note = app
+            .annotations()
+            .iter()
+            .find(|entry| entry.view.id.starts_with(SIGNATURE_NOTE_PREFIX))
+            .cloned()
+            .expect("the typed appearance note is listed");
+        let handle = annotation_handle(note.page, note.object);
+
+        app.set_annotation_resolved(note.page, &handle, true);
+        assert_eq!(
+            app.status(),
+            "Locked comments cannot be changed",
+            "a locked row must refuse Resolved with a clear status"
+        );
+        assert!(
+            app.comments_error()
+                .is_some_and(|message| message.to_lowercase().contains("locked")),
+            "the refusal explains itself: {:?}",
+            app.comments_error()
+        );
+        assert_eq!(app.sessions[&id].bytes(), before_bytes, "bytes unchanged");
+        assert_eq!(
+            app.sessions[&id].revision_count(),
+            before_revisions,
+            "no revision appended"
+        );
+        assert_eq!(app.can_undo(), before_undo, "undo state unchanged");
+        assert_eq!(
+            app.sessions[&id].is_dirty(),
+            before_dirty,
+            "the document stays clean"
+        );
+        assert!(
+            app.signature_badge_visible(),
+            "the E-signed badge survives a refused Resolved"
+        );
+
+        // A content edit and a reply are refused the same way.
+        app.update_annotation_contents(note.page, &handle, "changed by a test");
+        assert_eq!(app.status(), "Locked comments cannot be changed");
+        assert_eq!(app.sessions[&id].bytes(), before_bytes, "bytes unchanged");
+        app.reply_to_annotation(note.page, &handle, "a reply that must not land");
+        assert_eq!(app.sessions[&id].revision_count(), before_revisions);
+        assert!(app.signature_badge_visible());
+
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// BUG-040: a legacy `pdfxi-signature-N` note written without `/F` Locked
+    /// must still refuse a Resolved tick before any frame has drawn the lock.
+    #[test]
+    fn a_legacy_signature_note_refuses_resolved_before_a_frame() {
+        let (mut app, path) = app_with_unlocked_legacy_signature_note("resolved-no-frame");
+        let id = app.state.active_tab_id().expect("an active tab");
+        let before_bytes = app.sessions[&id].bytes().to_vec();
+        let before_revisions = app.sessions[&id].revision_count();
+        let note = app
+            .annotations()
+            .iter()
+            .find(|entry| entry.view.id.starts_with(SIGNATURE_NOTE_PREFIX))
+            .cloned()
+            .expect("the legacy signature note is listed");
+        assert!(
+            !note.view.is_immutable(),
+            "precondition: the per-frame lock has not run yet"
+        );
+        let handle = annotation_handle(note.page, note.object);
+
+        app.set_annotation_resolved(note.page, &handle, true);
+
+        assert_eq!(app.status(), "Locked comments cannot be changed");
+        assert_eq!(app.sessions[&id].bytes(), before_bytes, "bytes unchanged");
+        assert_eq!(app.sessions[&id].revision_count(), before_revisions);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// BUG-046: the chip must draw its check mark with vector lines. The
+    /// bundled font has no `✓`, so a text glyph showed as an empty square.
+    #[test]
+    fn the_signature_chip_draws_a_vector_check_mark() {
+        let (app, path) = app_with_signed_synthetic("chip-glyph", None);
+        let layout = overlay_layout(612.0, 792.0, 1.0);
+        let mut harness = overlay_harness(app, layout, true, false);
+        harness.run_steps(2);
+
+        let texts = painted_texts(&harness);
+        assert!(
+            texts.iter().all(|(text, _)| !text.contains('✓')),
+            "no missing-glyph character may be painted: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|(text, _)| text.contains("E-signed")),
+            "the chip keeps its readable label: {texts:?}"
+        );
+        let check_lines = harness
+            .output()
+            .shapes
+            .iter()
+            .filter(|clipped| {
+                matches!(&clipped.shape, egui::Shape::Path(path) if path.points.len() == 3)
+            })
+            .count();
+        assert!(
+            check_lines >= 1,
+            "the check mark is drawn as a vector path, not a font glyph"
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// BUG-046: the canvas label of the signature note covered the signature
+    /// block. While the block is drawn, the note's comment label stays hidden.
+    #[test]
+    fn the_signature_note_does_not_get_a_comment_label_over_the_block() {
+        let (app, path) = app_with_signed_synthetic("label-hidden", None);
+        let label = snippet_of(LONG_APPEARANCE);
+        let layout = overlay_layout(612.0, 792.0, 1.0);
+        let mut harness = overlay_harness(app, layout, true, true);
+        harness.run_steps(2);
+
+        let texts = painted_texts(&harness);
+        assert!(
+            texts.iter().all(|(text, _)| text != &label),
+            "the signature note's comment label {label:?} must not be painted"
+        );
+        // The block itself still shows the appearance, truncated to its line.
+        assert!(
+            texts
+                .iter()
+                .any(|(text, _)| text.starts_with("Digitally signed by PDFXI")),
+            "the signature block keeps its appearance line: {texts:?}"
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// BUG-046: the block moves off a signature note icon that shares its
+    /// corner, and stays put when the note is elsewhere.
+    #[test]
+    fn the_signature_block_shifts_clear_of_the_note_icon() {
+        let (width, height) = (612.0_f32, 792.0_f32);
+        let block = signature_block_local(width, height);
+        let to_rect = |rect: crate::canvas::CanvasRect| {
+            egui::Rect::from_min_size(
+                egui::pos2(rect.x, rect.y),
+                egui::vec2(rect.width, rect.height),
+            )
+        };
+        let note = crate::canvas::CanvasRect::new(block.x + 20.0, block.y + 10.0, 24.0, 24.0);
+        let moved = signature_block_clear_of(block, note, width, height);
+        assert_ne!(moved, block, "an overlapping note forces a shift");
+        assert!(
+            !to_rect(moved).intersects(to_rect(note)),
+            "the shifted block {moved:?} still covers the note {note:?}"
+        );
+        assert!(
+            moved.x >= 0.0
+                && moved.y >= 0.0
+                && moved.x + moved.width <= width
+                && moved.y + moved.height <= height,
+            "the shifted block stays inside the page: {moved:?}"
+        );
+
+        let far = crate::canvas::CanvasRect::new(0.0, 0.0, 24.0, 24.0);
+        assert_eq!(
+            signature_block_clear_of(block, far, width, height),
+            block,
+            "a note away from the block never moves it"
+        );
+    }
+
+    /// BUG-046: the block's fonts follow the on-screen scale, so a low zoom
+    /// cannot paint a full-size title into a few-point-tall box.
+    #[test]
+    fn signature_block_fonts_follow_the_screen_scale() {
+        assert_eq!(signature_block_fonts(1.0), (10.0, 8.5));
+        let (title, detail) = signature_block_fonts(0.25);
+        assert!(title < 10.0 && detail < 8.5, "low zoom shrinks the text");
+        assert!(title >= 1.0 && detail >= 1.0, "the text keeps a floor");
+        let (clamped_title, _) = signature_block_fonts(4.0);
+        assert_eq!(clamped_title, 10.0, "a zoomed-in block never grows past 1x");
+    }
+
+    /// BUG-040 review: every row of a locked thread refuses Resolved, including
+    /// a reply row whose own flags are clear but whose thread root is locked.
+    #[test]
+    fn a_reply_row_under_a_locked_root_cannot_be_resolved_from_the_panel() {
+        let (app, path) = signed_synthetic_with_reply("panel-locked-reply");
+        assert_eq!(
+            app.annotation_count(),
+            2,
+            "the locked root and its reply are comment rows"
+        );
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(900.0, 700.0))
+            .build_ui_state(
+                |ui, app| app.comments_panel_ui(ui, crate::design::Palette::for_mode(app.theme)),
+                app,
+            );
+        harness.run_steps(2);
+        let boxes: Vec<_> = harness
+            .query_all_by_role(egui::accesskit::Role::CheckBox)
+            .collect();
+        assert_eq!(boxes.len(), 2, "one Resolved control per comment row");
+        assert!(
+            boxes.iter().all(|node| node.accesskit_node().is_disabled()),
+            "every row of a locked thread must refuse Resolved"
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// BUG-046: at low zoom the fixed-size block fonts overflowed the block.
+    /// Every painted run must be scaled or clipped to the block, on a rotated
+    /// page too. Needs the native renderer for the measured page size.
+    #[cfg(feature = "pdfium")]
+    #[test]
+    fn signature_block_text_stays_inside_the_block_at_low_zoom() {
+        for rotation in [None, Some(90)] {
+            let tag = match rotation {
+                None => "low-zoom",
+                Some(_) => "low-zoom-rotated",
+            };
+            let (app, path) = app_with_signed_synthetic(tag, rotation);
+            let page = app.signing.page;
+            let page_size = app.page_sizes[page];
+            let zoom = 0.25;
+            let layout = overlay_layout(page_size.width_pt, page_size.height_pt, zoom);
+            let block = signature_block_local(page_size.width_pt, page_size.height_pt);
+            let mapped = layout
+                .page_rect_to_canvas(page, block)
+                .expect("the block maps through the page");
+            let block_rect = egui::Rect::from_min_size(
+                egui::pos2(mapped.x, mapped.y),
+                egui::vec2(mapped.width, mapped.height),
+            );
+            let mut harness = overlay_harness(app, layout, true, false);
+            harness.run_steps(2);
+
+            let escaping = texts_escaping_clip(&harness, block_rect);
+            assert!(
+                escaping.is_empty(),
+                "rotation {rotation:?}: block text escapes the block {block_rect:?}: {escaping:?}"
+            );
+            let _ = std::fs::remove_file(&path);
+        }
     }
 }

@@ -1,6 +1,6 @@
 # PDFXI Bug Tracker
 
-Last updated: Wed 2026-12-02 - TASK-038 hands-on check of installed 0.1.11 recorded; BUG-039..BUG-047 are new and pending.
+Last updated: Wed 2026-12-02 - the BUG-039..BUG-047 and BUG-049 fixes are `fixed` in 0.1.12; installed re-check is pending.
 
 Prior update: Wed 2026-12-02 — the final regression wave is committed. The Opus
 confirmation review of the 0.1.11 install returned **REVISE**; its four shipped
@@ -38,8 +38,8 @@ removed the unnamed canvas control and routed text selection and redaction throu
 the shared CropBox/rotation frame, and T-0454 fixed the reply-row routing, the
 rotation-correct drag preview, unique note names after reopen and the Request
 signature refocus. All six keep the installed re-check pending under T-0457.
-TASK-005 stays `blocked` under ADR 0015; the 0.1.10 entries BUG-001..BUG-016 are
-unchanged.
+TASK-005 is `in_progress` because ADR 0016 supersedes ADR 0015 and its two
+real-mouse runs are pending; the 0.1.10 entries BUG-001..BUG-016 are unchanged.
 
 The four SKIPs are the host's pointer and keyboard limits, each carried by a
 named widget test: BUG-011 note select/drag/Delete, BUG-015 card body scroll,
@@ -96,7 +96,7 @@ T-0410..T-0414. BUG-014 reworded to
 extend the shipped Help window and guide (title-bar Help exists; no `F1`, no
 per-dialog Help control, no task topics) and BUG-012 noted as having no report
 screenshot.
-Next ID: BUG-048
+Next ID: BUG-051
 
 This file is the durable record of user-reported defects and defect-driven
 tasks. It is required for acceptance: a bug is not accepted until its entry here
@@ -125,21 +125,24 @@ is updated with evidence and a verified status.
 
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
-| BUG-039 | P1 | pending | app/ui, comments | A comment window left open follows you into the next file you open |
-| BUG-040 | P1 | pending | app/ui, signatures | Ticking Resolved on a signature changes the signed file |
-| BUG-041 | P2 | pending | app/ui, signatures | Image signature refuses a PNG with transparency |
-| BUG-042 | P2 | pending | app/ui, signatures | Typed signature is sideways on a rotated page |
-| BUG-043 | P2 | pending | app/ui, find | Search highlight stays after Find is closed and shows in other files |
-| BUG-044 | P3 | pending | app/ui, signatures | Signature preview text is almost invisible |
-| BUG-045 | P3 | pending | app/ui, comments | Add comment box does not take the keyboard |
-| BUG-046 | P3 | pending | app/ui, signatures | Signed block looks broken |
-| BUG-047 | P3 | pending | app/ui, title bar | Many open tabs run over the window buttons |
-| TASK-005 | P1 | blocked | qa / app | Human-like e2e framework: Round B evidence retained; BUG-004 pointer criteria deferred under accepted ADR 0015 |
+| BUG-050 | P3 | pending | app / build | The ui-only build (no pdfium) has 22 lint errors and 10 failing tests |
+| TASK-048 | P1 | in_progress | qa / tooling | Computer-use skill and human-tester agent; all human checks go through it |
+| TASK-005 | P1 | in_progress | qa / app | Human-like e2e framework: Round B evidence retained; ADR 0016 supersedes ADR 0015 and the real-mouse runs are pending |
 
 ## Recently fixed
 
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
+| BUG-039 | P1 | fixed | app/ui, comments | A comment window left open follows you into the next file you open (fix T-0462; installed re-check pending) |
+| BUG-040 | P1 | fixed | app/ui, signatures | Ticking Resolved on a signature changes the signed file (fix T-0462; installed re-check pending) |
+| BUG-041 | P2 | fixed | app/ui, signatures | Image signature refuses a PNG with transparency (fix T-0463; installed re-check pending) |
+| BUG-042 | P2 | fixed | app/ui, signatures | Typed signature is sideways on a rotated page (fix T-0463; installed re-check pending) |
+| BUG-043 | P2 | fixed | app/ui, find | Search highlight stays after Find is closed and shows in other files (fix T-0462; installed re-check pending) |
+| BUG-044 | P3 | fixed | app/ui, signatures | Signature preview text is almost invisible (fix T-0463; installed re-check pending) |
+| BUG-045 | P3 | fixed | app/ui, comments | Add comment box does not take the keyboard (fix T-0462; installed re-check pending) |
+| BUG-046 | P3 | fixed | app/ui, signatures | Signed block looks broken (fix T-0462; installed re-check pending) |
+| BUG-047 | P3 | fixed | app/ui, title bar | Many open tabs run over the window buttons (fix T-0464; installed re-check pending) |
+| BUG-049 | P3 | fixed | app / build | The app does not compile with the ui feature but without pdfium (fix T-0462; installed re-check pending) |
 | TASK-038 | P1 | verified | qa / release | Run the pointer and keyboard checklist on the installed 0.1.11 with real input; the owner accepts the agent run as the human check |
 | BUG-032 | P0 | fixed | app/ui, canvas input | Canvas input is not gated to the visible canvas: presses over the bottom bar, command bar and thumbnails land on a hidden page (fix T-0443; T-0453 removed the gate's unnamed canvas node; installed re-check pending T-0457) |
 | BUG-033 | P1 | fixed | app/ui, comments | Comments panel and thread popup still act by `/NM`, so missing or duplicate names delete or edit the wrong thread (fix T-0444; T-0454 scopes reply-row actions to the reply; installed re-check pending T-0457) |
@@ -198,10 +201,11 @@ Round B evidence (three consecutive green smoke runs
 `e2e-smoke-20261129-215332`, `e2e-smoke-20261129-220323`,
 `e2e-smoke-20261129-220450`, each 14 PASS / 2 environmental SKIP / 0 FAIL with
 exit 0; 15 `Capability` variants mapped; e2e gate wired into `cargo xtask ci`
-without OS input injection) still stands, but two pointer-dependent acceptance
-criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
-(accepted 2026-11-29), not `verified`. Evidence: `docs/evidence/qa/T-0401.md`,
-`docs/decisions/0015-bug-004-pointer-waiver.md`.
+without OS input injection) still stands. ADR 0016 (accepted 2026-12-02)
+supersedes ADR 0015, so TASK-005 is `in_progress` until its two real-mouse runs
+are recorded; it is not `verified`. Evidence: `docs/evidence/qa/T-0401.md`,
+`docs/evidence/qa/T-0465.md`, `docs/decisions/0015-bug-004-pointer-waiver.md`,
+`docs/decisions/0016-real-input-for-human-checks.md`.
 
 The 0.1.11 entries — BUG-010, BUG-013..BUG-017, BUG-025, BUG-026, BUG-027,
 BUG-030, TASK-028, TASK-029 and TASK-031 — are `verified` on the T-0440 rebuilt
@@ -540,13 +544,12 @@ corrects.
 
 - Reported: 2026-11-29
 - Priority: P1
-- Status: blocked
+- Status: in_progress
 - Area: qa / app; release gate
-- Waiver (ADR 0015, accepted 2026-11-29 after review): the BUG-004 pre-fix
-  failing journey and the installed manual "normal click still selects the image"
-  check are deferred on this host, not passed. An interactive pointer-capable
-  desktop closes the waiver by running these exact two commands and recording
-  both artifacts:
+- ADR 0016 (accepted 2026-12-02) supersedes ADR 0015: real mouse and keyboard
+  input does reach the installed viewer, so the BUG-004 pointer criteria are no
+  longer waived. The two real-mouse runs below are still pending; recording both
+  artifacts closes TASK-005.
 
   ```powershell
   cargo xtask e2e --journey bug-004-line-selection --pointer-input --exe "<path to a preserved 0.1.9 pdfxi-ui.exe>"
@@ -555,7 +558,8 @@ corrects.
 
   The first must show the sanity/line-selection failure; the second must PASS.
   Scope: installed auto-OCR line selection and deterministic hit-test tests
-  remain verified; see `docs/decisions/0015-bug-004-pointer-waiver.md`.
+  remain verified; see `docs/decisions/0015-bug-004-pointer-waiver.md` and
+  `docs/decisions/0016-real-input-for-human-checks.md`.
 - Goal: Catch UI and workflow regressions like BUG-001, BUG-003, and BUG-004
   automatically by driving the real installed build through scripted user
   journeys, rather than relying only on unit and widget tests.
@@ -1726,106 +1730,141 @@ corrects.
 
 - Reported: 2026-12-02
 - Priority: P1
-- Status: pending
+- Status: fixed
 - Area: app/ui, comments
 - Source: TASK-038 hands-on check
 - Observed and repro: Open a comment from the Comments list, then open another file that has comments. The window stays, shows a comment of the new file, and blocks dragging notes until Escape.
 - Expected: Opening a file closes the comment window and clears the selection, like a tab switch.
 - Acceptance: a regression test that fails before the fix, plus the same steps passing by hand on the installed build.
-- Evidence: `docs/evidence/qa/TASK-038.md`.
+- Evidence: `docs/evidence/qa/TASK-038.md`; fix evidence `docs/evidence/app/T-0462.md`.
 
 ## BUG-040 - Ticking Resolved on a signature changes the signed file
 
 - Reported: 2026-12-02
 - Priority: P1
-- Status: pending
+- Status: fixed
 - Area: app/ui, signatures
 - Source: TASK-038 hands-on check
 - Observed and repro: In the Comments list of a signed file, tick Resolved on "Digitally signed by". The app says "Comment resolved", marks the file unsaved and drops the E-signed badge. Drag and Delete are refused correctly.
 - Expected: Locked rows refuse Resolved, Reply and Edit, or hide those controls. The signature field is not listed as a comment.
 - Acceptance: a regression test that fails before the fix, plus the same steps passing by hand on the installed build.
-- Evidence: `docs/evidence/qa/TASK-038.md`.
+- Evidence: `docs/evidence/qa/TASK-038.md`; fix evidence `docs/evidence/app/T-0462.md`.
 
 ## BUG-041 - Image signature refuses a PNG with transparency
 
 - Reported: 2026-12-02
 - Priority: P2
-- Status: pending
+- Status: fixed
 - Area: app/ui, signatures
 - Source: TASK-038 hands-on check
 - Observed and repro: Place signature, Image, choose a 32-bit PNG, click the page. Error: "unsupported PNG image: unsupported scanline filter 255". A 24-bit PNG works.
 - Expected: Transparent PNGs place correctly, or the message says what to do.
 - Acceptance: a regression test that fails before the fix, plus the same steps passing by hand on the installed build.
-- Evidence: `docs/evidence/qa/TASK-038.md`.
+- Evidence: `docs/evidence/qa/TASK-038.md`; fix evidence `docs/evidence/app/T-0463.md`.
 
 ## BUG-042 - Typed signature is sideways on a rotated page
 
 - Reported: 2026-12-02
 - Priority: P2
-- Status: pending
+- Status: fixed
 - Area: app/ui, signatures
 - Source: TASK-038 hands-on check
 - Observed and repro: On a /Rotate 90 page the placed name reads sideways. The preview text is upright and spills outside its box.
 - Expected: The signature reads upright as the page is viewed and the preview matches.
 - Acceptance: a regression test that fails before the fix, plus the same steps passing by hand on the installed build.
-- Evidence: `docs/evidence/qa/TASK-038.md`.
+- Evidence: `docs/evidence/qa/TASK-038.md`; fix evidence `docs/evidence/app/T-0463.md`.
 
 ## BUG-043 - Search highlight stays after Find is closed and shows in other files
 
 - Reported: 2026-12-02
 - Priority: P2
-- Status: pending
+- Status: fixed
 - Area: app/ui, find
 - Source: TASK-038 hands-on check
 - Observed and repro: Search a word, press Escape, open another file with that word: both keep the orange highlight. Opening Find again keeps the old word unselected, so typing adds to it ("orchestralantern").
 - Expected: Closing Find clears the highlight; results stay with their file; Ctrl+F selects the old word.
 - Acceptance: a regression test that fails before the fix, plus the same steps passing by hand on the installed build.
-- Evidence: `docs/evidence/qa/TASK-038.md`.
+- Evidence: `docs/evidence/qa/TASK-038.md`; fix evidence `docs/evidence/app/T-0462.md`.
 
 ## BUG-044 - Signature preview text is almost invisible
 
 - Reported: 2026-12-02
 - Priority: P3
-- Status: pending
+- Status: fixed
 - Area: app/ui, signatures
 - Source: TASK-038 hands-on check
 - Observed and repro: In the dark theme the preview draws pale text or strokes on pale yellow.
 - Expected: The preview is easy to read in both themes.
 - Acceptance: a regression test that fails before the fix, plus the same steps passing by hand on the installed build.
-- Evidence: `docs/evidence/qa/TASK-038.md`.
+- Evidence: `docs/evidence/qa/TASK-038.md`; fix evidence `docs/evidence/app/T-0463.md`.
 
 ## BUG-045 - Add comment box does not take the keyboard
 
 - Reported: 2026-12-02
 - Priority: P3
-- Status: pending
+- Status: fixed
 - Area: app/ui, comments
 - Source: TASK-038 hands-on check
 - Observed and repro: After clicking the page, typing does nothing until the text box is clicked.
 - Expected: The box is focused when it opens.
 - Acceptance: a regression test that fails before the fix, plus the same steps passing by hand on the installed build.
-- Evidence: `docs/evidence/qa/TASK-038.md`.
+- Evidence: `docs/evidence/qa/TASK-038.md`; fix evidence `docs/evidence/app/T-0462.md`.
 
 ## BUG-046 - Signed block looks broken
 
 - Reported: 2026-12-02
 - Priority: P3
-- Status: pending
+- Status: fixed
 - Area: app/ui, signatures
 - Source: TASK-038 hands-on check
 - Observed and repro: The E-signed badge shows an empty square, and a note icon and label cover the signature block.
 - Expected: A real check mark shows and nothing covers the block.
 - Acceptance: a regression test that fails before the fix, plus the same steps passing by hand on the installed build.
-- Evidence: `docs/evidence/qa/TASK-038.md`.
+- Evidence: `docs/evidence/qa/TASK-038.md`; fix evidence `docs/evidence/app/T-0462.md`.
 
 ## BUG-047 - Many open tabs run over the window buttons
 
 - Reported: 2026-12-02
 - Priority: P3
-- Status: pending
+- Status: fixed
 - Area: app/ui, title bar
 - Source: TASK-038 hands-on check
 - Observed and repro: With 11 tabs the last tab draws under the settings, theme and Help icons.
 - Expected: Tabs shrink or scroll before the buttons.
 - Acceptance: a regression test that fails before the fix, plus the same steps passing by hand on the installed build.
-- Evidence: `docs/evidence/qa/TASK-038.md`.
+- Evidence: `docs/evidence/qa/TASK-038.md`; fix evidence `docs/evidence/app/T-0464.md`.
+
+## TASK-048 - Computer-use skill and human-tester agent
+
+- Reported: 2026-12-02
+- Priority: P1
+- Status: in_progress
+- Area: qa / tooling
+- Expected: a skill for using the computer like a person, and a vision subagent that must load it. That agent runs every human check.
+- Acceptance: other tools are refused before the skill loads and allowed after, shown in the running app; the agent completes a real installed check.
+- Plan: `2026-12-02-pdfxi-bug-039-047-human-tester-dd6a26da`.
+
+## BUG-049 - The app does not compile with the ui feature but without pdfium
+
+- Reported: 2026-12-02
+- Priority: P3
+- Status: fixed
+- Area: app / build
+- Source: T-0462 review; already present at 80eabe7
+- Observed: `cargo check -p pdfxi-app --features ui` fails. ui.rs calls `ensure_presentation_raster`, which exists only with pdfium.
+- Expected: the ui-only build compiles.
+- Progress: `cargo check` now passes with no warnings. `cargo clippy` with only ui still fails on older code; that part is BUG-050.
+- Acceptance: `cargo check` with only the ui feature passes; clippy is tracked in BUG-050. The shipped build uses pdfium and is not affected.
+- Evidence: `docs/evidence/app/T-0462.md`.
+
+## BUG-050 - The ui-only build has 22 lint errors and 10 failing tests
+
+- Reported: 2026-12-02
+- Priority: P3
+- Status: pending
+- Area: app / build
+- Source: BUG-049 check
+- Observed: with only the ui feature, clippy reports 22 errors (18 in ocr.rs, others in print_dialog.rs and signature_place.rs) and 10 tests need pdfium but are not gated (edit_tool 6, export_card 2, organize_card 1, redact_card 1). They were hidden because this build did not compile. The shipped build uses pdfium and passes.
+- Expected: unused items and pdfium tests are gated.
+- Acceptance: clippy and tests pass with only the ui feature.
+- Evidence: `docs/evidence/app/T-0462.md`.

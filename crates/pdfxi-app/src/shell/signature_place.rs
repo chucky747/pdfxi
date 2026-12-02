@@ -15,12 +15,89 @@ use pdfxi_edit::{ImageFormat, Point, Rect};
 
 use super::capabilities::Capability;
 use super::document_view::canvas_owns_canvas_pointer;
-use crate::design::Palette;
+use crate::design::{Palette, ThemeMode};
 use crate::ui::{AppCommand, HelpTopic, PdfxiApp};
-use crate::{CanvasLayout, CanvasRect, TabId};
+use crate::{CanvasLayout, CanvasRect, Rotation, TabId};
 
-/// Width and height, in PDF points, of a placed signature.
+/// Width and height, in PDF points, of a placed signature as the page is viewed.
 pub(crate) const SIGNATURE_SIZE_PT: (f32, f32) = (220.0, 56.0);
+
+/// Padding inside the typed stamp, in PDF points; the ghost text uses the same
+/// inset so its fitted size matches the committed label.
+const SIGNATURE_TEXT_PADDING_PT: f32 = 6.0;
+
+/// Ink colours for the on-page placement ghost.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct SignaturePreviewInk {
+    /// Typed name label: matches the committed stamp colour.
+    typed: egui::Color32,
+    /// Freehand stroke: dark ink, like the committed annotation.
+    drawn: egui::Color32,
+    /// Image placeholder label.
+    label: egui::Color32,
+}
+
+/// Preview ink for the page ghost.
+///
+/// The page raster is always light, so the ghost must not borrow the shell's
+/// themed text colour: in the dark theme that is pale and almost invisible on
+/// the pale yellow ghost fill. The theme is accepted so tests can prove both
+/// modes paint identically and readably.
+fn signature_preview_ink(_theme: ThemeMode) -> SignaturePreviewInk {
+    // The page raster is light in both themes: use the committed stamp red for
+    // the typed name, the committed black ink for the stroke, and a dark label.
+    SignaturePreviewInk {
+        typed: egui::Color32::from_rgb(191, 26, 26),
+        drawn: egui::Color32::BLACK,
+        label: egui::Color32::from_rgb(26, 26, 26),
+    }
+}
+
+/// The pale yellow fill the placement ghost paints over the light page.
+fn signature_ghost_fill() -> egui::Color32 {
+    egui::Color32::from_rgba_unmultiplied(255, 209, 26, 40)
+}
+
+/// The viewed signature size expressed in PDF page space.
+///
+/// A quarter-turn page swaps the displayed axes, so a 220x56 box as viewed is
+/// 56x220 in PDF user space. The annotation and image are written in PDF space
+/// and the viewer applies `/Rotate` afterwards.
+fn pdf_space_signature_size(rotation: Rotation) -> (f32, f32) {
+    if rotation.swaps_dimensions() {
+        (SIGNATURE_SIZE_PT.1, SIGNATURE_SIZE_PT.0)
+    } else {
+        SIGNATURE_SIZE_PT
+    }
+}
+
+/// Show the plain placement hint instead of the library's error prefix.
+fn signature_image_error(error: pdfxi_edit::TextEditError) -> String {
+    match error {
+        pdfxi_edit::TextEditError::Png(message)
+            if message.starts_with("This PNG uses a format PDFXI cannot place.") =>
+        {
+            message
+        }
+        other => other.to_string(),
+    }
+}
+
+/// Ghost text size in screen pixels, using the committed stamp's fit formula.
+///
+/// The committed label is sized from the viewed 220x56 box with a 6 pt inset,
+/// capped at 24 pt. Scaling that point size by the ghost's displayed height
+/// keeps the preview and the written stamp the same size at every zoom.
+fn signature_preview_font_px(text: &str, ghost_height: f32) -> f32 {
+    let chars = text.chars().count().max(1) as f32;
+    let (width, height) = SIGNATURE_SIZE_PT;
+    let available = (width - 2.0 * SIGNATURE_TEXT_PADDING_PT).max(1.0);
+    let font_pt = (height * 0.35)
+        .min(available / (chars * 0.55))
+        .clamp(4.0, 24.0);
+    let scale = (ghost_height / height).max(0.0);
+    (font_pt * scale).max(1.0)
+}
 
 /// The rectangle a signature click at `pointer` would occupy.
 ///
@@ -70,15 +147,26 @@ pub fn signature_placement_owns_press(armed: bool, inside_window: bool) -> bool 
     armed && !inside_window
 }
 
-/// The fixed bottom-right rectangle the card's Place buttons use.
-fn default_placement_rect(visible: Rect) -> Result<Rect, String> {
-    Rect::new(
-        (visible.x1() - 36.0 - SIGNATURE_SIZE_PT.0).max(visible.x0()),
-        visible.y0() + 36.0,
-        visible.x1() - 36.0,
-        visible.y0() + 36.0 + SIGNATURE_SIZE_PT.1,
-    )
-    .map_err(|error| error.to_string())
+/// The fixed bottom-right rectangle the card's Place buttons use, in the viewed
+/// page frame (`y` down, origin at the displayed top-left).
+///
+/// The 36 pt margins are measured on the viewed page for every `/Rotate`, not
+/// on the PDF axes, so a turned page still anchors at its viewed bottom-right.
+/// `placement_target` maps the result back with `page_local_rect_to_pdf`. The
+/// signature size is the viewed 220x56; a page too small to hold it anchors at
+/// the viewed origin through [`signature_preview_rect`].
+fn default_placement_viewed_rect(visible: Rect, rotation: Rotation) -> Rect {
+    let (view_width, view_height) = if rotation.swaps_dimensions() {
+        (visible.height(), visible.width())
+    } else {
+        (visible.width(), visible.height())
+    };
+    let page = Rect::saturating(0.0, 0.0, view_width, view_height);
+    let pointer = Point::new(
+        view_width - 36.0 - SIGNATURE_SIZE_PT.0 / 2.0,
+        view_height - 36.0 - SIGNATURE_SIZE_PT.1 / 2.0,
+    );
+    signature_preview_rect(page, pointer, SIGNATURE_SIZE_PT)
 }
 
 /// How the Place signature card builds the signature.
@@ -233,7 +321,17 @@ impl PdfxiApp {
     /// Shared writable target at the card's default bottom-right rectangle.
     fn placement_target(&self) -> Result<(TabId, usize, Rect, pdfxi_core::Document), String> {
         let (id, page, visible, document) = self.placement_document()?;
-        Ok((id, page, default_placement_rect(visible)?, document))
+        let rotation = self
+            .page_display_frame(page)
+            .map_or(Rotation::Deg0, |frame| frame.rotation);
+        let viewed = default_placement_viewed_rect(visible, rotation);
+        let rect = self
+            .page_local_rect_to_pdf(
+                page,
+                CanvasRect::new(viewed.x0(), viewed.y0(), viewed.width(), viewed.height()),
+            )
+            .ok_or_else(|| "The page frame is not readable".to_owned())?;
+        Ok((id, page, rect, document))
     }
 
     /// Shared writable target at an explicit page and rectangle (canvas click).
@@ -285,9 +383,12 @@ impl PdfxiApp {
         let (page, x_down, y_down) = layout.page_point(point)?;
         let visible = self.page_crop_rect(page)?;
         let pointer = self.page_local_to_pdf(page, x_down, y_down)?;
+        let rotation = self
+            .page_display_frame(page)
+            .map_or(Rotation::Deg0, |frame| frame.rotation);
         Some((
             page,
-            signature_preview_rect(visible, pointer, SIGNATURE_SIZE_PT),
+            signature_preview_rect(visible, pointer, pdf_space_signature_size(rotation)),
         ))
     }
 
@@ -395,6 +496,7 @@ impl PdfxiApp {
             return;
         };
         let palette = Palette::for_mode(self.theme);
+        let ink = signature_preview_ink(self.theme);
         let clip = self
             .page_screen_rect(layout, origin, pad_x, page)
             .intersect(ui.clip_rect());
@@ -402,7 +504,7 @@ impl PdfxiApp {
         painter.rect(
             ghost,
             3.0,
-            egui::Color32::from_rgba_unmultiplied(255, 209, 26, 40),
+            signature_ghost_fill(),
             egui::Stroke::new(1.5_f32, palette.accent),
             egui::StrokeKind::Outside,
         );
@@ -410,13 +512,13 @@ impl PdfxiApp {
             PlaceMode::Typed => {
                 let typed = self.signature_place.typed.trim();
                 let text = if typed.is_empty() { "Signature" } else { typed };
-                let size = (ghost.height() * 0.5).clamp(7.0, 42.0);
+                let size = signature_preview_font_px(text, ghost.height());
                 painter.text(
-                    egui::pos2(ghost.left() + 10.0, ghost.center().y),
-                    egui::Align2::LEFT_CENTER,
+                    ghost.center(),
+                    egui::Align2::CENTER_CENTER,
                     text,
                     egui::FontId::proportional(size),
-                    palette.text,
+                    ink.typed,
                 );
             }
             PlaceMode::Drawn => {
@@ -440,7 +542,7 @@ impl PdfxiApp {
                 if points.len() >= 2 {
                     painter.add(egui::Shape::line(
                         points,
-                        egui::Stroke::new(1.5_f32, palette.text),
+                        egui::Stroke::new(1.5_f32, ink.drawn),
                     ));
                 }
             }
@@ -450,7 +552,7 @@ impl PdfxiApp {
                     egui::Align2::CENTER_CENTER,
                     "Image signature",
                     egui::FontId::proportional((ghost.height() * 0.3).clamp(7.0, 20.0)),
-                    palette.text,
+                    ink.label,
                 );
             }
         }
@@ -604,8 +706,17 @@ impl PdfxiApp {
             Some((page, rect)) => self.placement_target_at(page, rect)?,
             None => self.placement_target()?,
         };
-        pdfxi_edit::add_image(&mut candidate, page, rect, &bytes, format)
-            .map_err(|error| error.to_string())?;
+        let rotation = self
+            .page_display_frame(page)
+            .map_or(Rotation::Deg0, |frame| frame.rotation);
+        let degrees = match rotation {
+            Rotation::Deg0 => 0,
+            Rotation::Deg90 => 90,
+            Rotation::Deg180 => 180,
+            Rotation::Deg270 => 270,
+        };
+        pdfxi_edit::add_image_rotated(&mut candidate, page, rect, &bytes, format, degrees)
+            .map_err(signature_image_error)?;
         self.commit_placement(id, candidate)?;
         Ok(page)
     }
@@ -800,7 +911,20 @@ mod tests {
     use super::*;
     use egui_kittest::kittest::Queryable;
     use pdfxi_document::DocumentSession;
-    use pdfxi_edit::{AnnotationKind, AnnotationView, list_annotations};
+    use pdfxi_edit::{AnnotationKind, AnnotationView, ObjectKind, list_annotations, list_objects};
+    #[cfg(feature = "pdfium")]
+    use pdfxi_render::pdfium_backend::PdfiumRenderer;
+    #[cfg(feature = "pdfium")]
+    use pdfxi_render::{CancellationToken, PageIndex, RenderedPage, Renderer};
+
+    /// Valid 1x1 RGBA PNG with a fully opaque pixel.
+    const TINY_PNG: &[u8] = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
+        0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00,
+        0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
 
     fn excel_fixture() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -1042,7 +1166,6 @@ mod tests {
         let viewport = crate::CanvasSize::new(1200.0, 900.0);
         let origin = egui::Pos2::ZERO;
         let media = test_support::media_rect(test_support::OFFSET_MEDIA);
-        let default = default_placement_rect(media).expect("default rect");
         for (zoom, rotation) in [
             (1.0_f32, crate::Rotation::Deg0),
             (1.75, crate::Rotation::Deg0),
@@ -1058,6 +1181,9 @@ mod tests {
             app.signature_place.typed = "Ada Lovelace".to_owned();
             app.signature_place.armed = true;
             app.signature_place.window_rect = None;
+            let (_, _, default, _) = app
+                .placement_target()
+                .expect("the card has a default placement");
 
             let layout = crate::ui::layout_for_state(app.state(), viewport, &app.page_sizes)
                 .expect("the page lays out");
@@ -1186,9 +1312,9 @@ mod tests {
         let expected = signature_preview_rect(
             test_support::visible_rect(Some(crop), media),
             Point::new(350.0, 260.0),
-            SIGNATURE_SIZE_PT,
+            pdf_space_signature_size(Rotation::Deg90),
         );
-        assert_eq!(expected, Rect::saturating(240.0, 232.0, 460.0, 288.0));
+        assert_eq!(expected, Rect::saturating(322.0, 150.0, 378.0, 370.0));
         assert!(
             near(ghost.x0(), expected.x0())
                 && near(ghost.y0(), expected.y0())
@@ -1397,7 +1523,9 @@ mod tests {
         app.place_typed_signature_at(0, typed_rect)
             .expect("the typed signature is placed");
 
-        let default = default_placement_rect(letter()).expect("default rect");
+        let (_, _, default, _) = app
+            .placement_target()
+            .expect("the card has a default placement");
         let views = list_annotations(app.sessions.get(&id).expect("session").document(), 0)
             .expect("annotations read");
         let stamp = first_of_kind(&views, AnnotationKind::Stamp);
@@ -1618,15 +1746,6 @@ mod tests {
 
     #[test]
     fn image_signature_adds_page_content_and_persists() {
-        // Valid 1x1 RGBA PNG.
-        const TINY_PNG: &[u8] = &[
-            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48,
-            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00,
-            0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78,
-            0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
-            0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
-        ];
-
         let mut app = PdfxiApp::new();
         app.open_document(&excel_fixture());
         let id = app.state.active_tab_id().expect("the fixture opens");
@@ -1658,5 +1777,773 @@ mod tests {
             "the image paint operator is present"
         );
         let _ = std::fs::remove_file(&target);
+    }
+
+    /// BUG-044: the ghost is painted on the always-light page raster, so every
+    /// preview ink must clear 4.5:1 against the ghost fill over white in both
+    /// themes rather than borrowing the themed text colour.
+    #[test]
+    fn preview_ink_stays_readable_on_the_light_ghost_in_both_themes() {
+        let fill = signature_ghost_fill();
+        let alpha = f64::from(fill.a()) / 255.0;
+        let blend =
+            |channel: u8| (f64::from(channel) * alpha + 255.0 * (1.0 - alpha)).round() as u8;
+        let paper_fill = egui::Color32::from_rgb(blend(fill.r()), blend(fill.g()), blend(fill.b()));
+        for theme in [ThemeMode::Light, ThemeMode::Dark] {
+            let ink = signature_preview_ink(theme);
+            for (kind, color) in [
+                ("typed", ink.typed),
+                ("drawn", ink.drawn),
+                ("image", ink.label),
+            ] {
+                let ratio = crate::design::contrast_ratio(color, paper_fill);
+                assert!(
+                    ratio >= 4.5,
+                    "{kind} preview ink contrast {ratio:.2} is below 4.5 on the ghost in {theme:?}"
+                );
+            }
+        }
+    }
+
+    /// The ghost label uses the committed stamp's fit formula, so it stays
+    /// inside the 220x56 box for short and long names.
+    #[test]
+    fn preview_font_fits_the_signature_box() {
+        for text in [
+            "Signature",
+            "Ada Lovelace",
+            "A long signer name that needs every point of the box",
+        ] {
+            let size = signature_preview_font_px(text, SIGNATURE_SIZE_PT.1);
+            let width = text.chars().count() as f32 * size * 0.55;
+            assert!(
+                width <= SIGNATURE_SIZE_PT.0 - 2.0 * SIGNATURE_TEXT_PADDING_PT + 0.01,
+                "{text:?} is {width:.2} pt wide and spills out of the ghost"
+            );
+            assert!(
+                size * 0.7 <= SIGNATURE_SIZE_PT.1 + 0.01,
+                "{text:?} is {size:.2} pt tall and spills out of the ghost"
+            );
+        }
+    }
+
+    /// BUG-042: on a /Rotate 90 page the ghost is 220x56 as viewed, so its PDF
+    /// box is transposed to 56x220 and the committed stamp maps back onto it.
+    #[test]
+    fn a_rotate_90_page_ghost_and_stamp_share_the_viewed_signature_box() {
+        use crate::ui::shell::session::test_support;
+        let viewport = crate::CanvasSize::new(1200.0, 900.0);
+        let origin = egui::Pos2::ZERO;
+        let (mut app, id) = test_support::app_with_boxes(
+            [0, 0, 612, 792],
+            None,
+            90,
+            crate::Zoom::custom(1.0),
+            Rotation::Deg0,
+        );
+        app.open_place_signature_dialog();
+        app.signature_place.typed = "Ada Lovelace".to_owned();
+        app.signature_place.armed = true;
+        app.signature_place.window_rect = None;
+
+        let layout = crate::ui::layout_for_state(app.state(), viewport, &app.page_sizes)
+            .expect("the page lays out");
+        let pad_x = crate::ui::canvas_pad_x(&layout, viewport);
+        let geometry = layout.page(0).expect("page 0");
+        let (dx, dy) = crate::canvas::rotate_point(
+            200.0,
+            300.0,
+            geometry.width_pt,
+            geometry.height_pt,
+            geometry.rotation,
+        );
+        let screen = egui::pos2(
+            origin.x + geometry.rect.x + dx * geometry.scale - app.scroll_x + pad_x,
+            origin.y + geometry.rect.y + dy * geometry.scale - app.scroll_y,
+        );
+
+        let (page, ghost) = app
+            .signature_target_at(&layout, origin, pad_x, screen)
+            .expect("the pointer is over the page");
+        assert!(
+            near(ghost.width(), 56.0) && near(ghost.height(), 220.0),
+            "the PDF box must be transposed on /Rotate 90: {ghost:?}"
+        );
+        let local_ghost = app
+            .page_pdf_rect_to_local(page, ghost)
+            .expect("the ghost maps to the displayed page");
+        assert!(
+            near(local_ghost.width, 220.0) && near(local_ghost.height, 56.0),
+            "the ghost is 220x56 as viewed: {local_ghost:?}"
+        );
+
+        assert!(app.signature_place_press(&layout, origin, pad_x, Some(screen)));
+        let views = list_annotations(app.sessions.get(&id).expect("session").document(), 0)
+            .expect("annotations read");
+        let stamp = first_of_kind(&views, AnnotationKind::Stamp);
+        assert!(
+            near(stamp.rect.x0(), ghost.x0())
+                && near(stamp.rect.y0(), ghost.y0())
+                && near(stamp.rect.x1(), ghost.x1())
+                && near(stamp.rect.y1(), ghost.y1()),
+            "committed {:?} != ghost {:?}",
+            stamp.rect,
+            ghost
+        );
+        let local_stamp = app
+            .page_pdf_rect_to_local(page, stamp.rect)
+            .expect("the stamp maps to the displayed page");
+        assert!(
+            near(local_stamp.width, 220.0) && near(local_stamp.height, 56.0),
+            "the committed stamp is 220x56 as viewed: {local_stamp:?}"
+        );
+    }
+
+    /// BUG-042: an image signature is page content, so its placement matrix
+    /// must pre-rotate against the page's `/Rotate` to read upright as viewed.
+    #[test]
+    fn image_signature_on_a_rotate_90_page_is_upright_as_viewed() {
+        use crate::ui::shell::session::test_support;
+        let (mut app, id) = test_support::app_with_boxes(
+            [0, 0, 612, 792],
+            None,
+            90,
+            crate::Zoom::custom(1.0),
+            Rotation::Deg0,
+        );
+        let image = temp_dir().join("rotated-signature.png");
+        std::fs::write(&image, TINY_PNG).expect("write the png");
+        app.open_place_signature_dialog();
+        app.signature_place.mode = PlaceMode::Image;
+        app.signature_place.image_path = Some(image);
+        app.place_image_signature_at(0, Rect::saturating(272.0, 90.0, 328.0, 310.0))
+            .expect("place the image");
+        let content = app
+            .sessions
+            .get(&id)
+            .expect("session")
+            .document()
+            .page_content(0)
+            .expect("page content");
+        let content = String::from_utf8_lossy(&content);
+        assert!(
+            content.contains("0.0000 220.0000 -56.0000 0.0000 328.0000 90.0000"),
+            "the image paint must be pre-rotated on /Rotate 90: {content}"
+        );
+    }
+
+    /// A 16-bit PNG must surface the plain placement hint on the card, without
+    /// the library's internal error prefix.
+    #[test]
+    fn a_16_bit_png_reports_the_plain_place_message() {
+        let mut app = PdfxiApp::new();
+        app.open_document(&excel_fixture());
+        let image = temp_dir().join("deep-signature.png");
+        let mut bytes = TINY_PNG.to_vec();
+        bytes[24] = 16;
+        std::fs::write(&image, &bytes).expect("write the 16-bit png");
+        app.open_place_signature_dialog();
+        app.signature_place.mode = PlaceMode::Image;
+        app.signature_place.image_path = Some(image);
+        let error = app
+            .place_image_signature_at(0, Rect::saturating(72.0, 500.0, 292.0, 556.0))
+            .expect_err("a 16-bit PNG must not place");
+        assert_eq!(
+            error,
+            "This PNG uses a format PDFXI cannot place. Save it as a normal 8-bit PNG and try again."
+        );
+    }
+
+    // ------------------------------------------------------------------
+    // PDFium render proof: the committed appearance reads upright
+    // ------------------------------------------------------------------
+
+    /// A viewed signature spot well inside both the letter page and its crop.
+    #[cfg(feature = "pdfium")]
+    fn viewed_signature_rect() -> CanvasRect {
+        CanvasRect::new(100.0, 150.0, 220.0, 56.0)
+    }
+
+    /// A 2x1 RGBA PNG: red left, blue right.
+    #[cfg(feature = "pdfium")]
+    fn asymmetric_png() -> Vec<u8> {
+        let raw = [0u8, 255, 0, 0, 255, 0, 0, 255, 255];
+        let mut zlib = vec![0x78, 0x01, 1];
+        zlib.extend_from_slice(&(raw.len() as u16).to_le_bytes());
+        zlib.extend_from_slice(&(!(raw.len() as u16)).to_le_bytes());
+        zlib.extend_from_slice(&raw);
+        zlib.extend_from_slice(&png_adler32(&raw).to_be_bytes());
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(&2u32.to_be_bytes());
+        ihdr.extend_from_slice(&1u32.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
+        png_chunk(&mut png, b"IHDR", &ihdr);
+        png_chunk(&mut png, b"IDAT", &zlib);
+        png_chunk(&mut png, b"IEND", &[]);
+        png
+    }
+
+    #[cfg(feature = "pdfium")]
+    fn png_chunk(png: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+        png.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        png.extend_from_slice(kind);
+        png.extend_from_slice(data);
+        png.extend_from_slice(&[0, 0, 0, 0]);
+    }
+
+    #[cfg(feature = "pdfium")]
+    fn png_adler32(data: &[u8]) -> u32 {
+        let mut a = 1u32;
+        let mut b = 0u32;
+        for byte in data {
+            a = (a + u32::from(*byte)) % 65_521;
+            b = (b + a) % 65_521;
+        }
+        (b << 16) | a
+    }
+
+    #[cfg(feature = "pdfium")]
+    fn render_saved_page(path: &std::path::Path) -> RenderedPage {
+        let bytes = std::fs::read(path).expect("read the saved PDF");
+        let renderer = PdfiumRenderer::from_bytes(bytes).expect("PDFium opens the saved PDF");
+        renderer
+            .render_page(
+                PageIndex::new(0),
+                1.0,
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+            .expect("PDFium renders the saved page")
+    }
+
+    /// Crop one viewed page-local rectangle out of the rendered page.
+    #[cfg(feature = "pdfium")]
+    fn crop_viewed_rect(
+        page: &RenderedPage,
+        display_width: f32,
+        display_height: f32,
+        local: CanvasRect,
+    ) -> (usize, usize, Vec<u8>) {
+        let scale_x = page.width() as f32 / display_width.max(1.0);
+        let scale_y = page.height() as f32 / display_height.max(1.0);
+        let page_width = page.width() as usize;
+        let page_height = page.height() as usize;
+        let x = ((local.x * scale_x).round() as isize).clamp(0, page_width as isize) as usize;
+        let y = ((local.y * scale_y).round() as isize).clamp(0, page_height as isize) as usize;
+        let width = ((local.width * scale_x).round() as usize).max(1);
+        let height = ((local.height * scale_y).round() as usize).max(1);
+        let x1 = (x + width).min(page_width);
+        let y1 = (y + height).min(page_height);
+        let crop_width = x1.saturating_sub(x);
+        let crop_height = y1.saturating_sub(y);
+        let mut pixels = Vec::with_capacity(crop_width * crop_height * 4);
+        if crop_width > 0 {
+            for row in y..y1 {
+                let start = (row * page_width + x) * 4;
+                pixels.extend_from_slice(&page.pixels()[start..start + crop_width * 4]);
+            }
+        }
+        (crop_width, crop_height, pixels)
+    }
+
+    #[cfg(feature = "pdfium")]
+    fn save_and_render_crop(
+        app: &mut PdfxiApp,
+        id: TabId,
+        local: CanvasRect,
+        tag: &str,
+    ) -> (usize, usize, Vec<u8>) {
+        let path = temp_dir().join(format!("render-{tag}-{}.pdf", std::process::id()));
+        app.sessions
+            .get_mut(&id)
+            .expect("session")
+            .save_as(&path)
+            .expect("save the placed signature");
+        let reopened = DocumentSession::open(&path).expect("reopen the saved signature");
+        assert_eq!(
+            reopened.document().page_count().expect("page count"),
+            1,
+            "the saved signature reopens as one page"
+        );
+        let rendered = render_saved_page(&path);
+        let size = app.page_sizes[0];
+        let crop = crop_viewed_rect(&rendered, size.width_pt, size.height_pt, local);
+        let _ = std::fs::remove_file(&path);
+        crop
+    }
+
+    #[cfg(feature = "pdfium")]
+    fn place_typed_and_crop(
+        rotate: i32,
+        crop: Option<[i64; 4]>,
+        local: CanvasRect,
+        tag: &str,
+    ) -> (usize, usize, Vec<u8>) {
+        use crate::ui::shell::session::test_support;
+        let (mut app, id) = test_support::app_with_boxes(
+            [0, 0, 612, 792],
+            crop,
+            rotate,
+            crate::Zoom::custom(1.0),
+            Rotation::Deg0,
+        );
+        app.open_place_signature_dialog();
+        app.signature_place.typed = "Ada Lovelace".to_owned();
+        let page_rect = app
+            .page_local_rect_to_pdf(0, local)
+            .expect("the viewed spot maps to PDF");
+        app.place_typed_signature_at(0, page_rect)
+            .expect("place the typed stamp");
+        let views = list_annotations(app.sessions.get(&id).expect("session").document(), 0)
+            .expect("annotations read");
+        let stamp = views
+            .iter()
+            .find(|view| view.kind == Some(AnnotationKind::Stamp))
+            .expect("the stamp is listed");
+        let placed_local = app
+            .page_pdf_rect_to_local(0, stamp.rect)
+            .expect("the stamp maps back to the viewed page");
+        save_and_render_crop(&mut app, id, placed_local, tag)
+    }
+
+    #[cfg(feature = "pdfium")]
+    fn place_image_and_crop(
+        rotate: i32,
+        crop: Option<[i64; 4]>,
+        local: CanvasRect,
+        tag: &str,
+    ) -> (usize, usize, Vec<u8>) {
+        use crate::ui::shell::session::test_support;
+        let (mut app, id) = test_support::app_with_boxes(
+            [0, 0, 612, 792],
+            crop,
+            rotate,
+            crate::Zoom::custom(1.0),
+            Rotation::Deg0,
+        );
+        let image = temp_dir().join(format!("asymmetric-{tag}.png"));
+        std::fs::write(&image, asymmetric_png()).expect("write the asymmetric png");
+        app.open_place_signature_dialog();
+        app.signature_place.mode = PlaceMode::Image;
+        app.signature_place.image_path = Some(image);
+        let page_rect = app
+            .page_local_rect_to_pdf(0, local)
+            .expect("the viewed spot maps to PDF");
+        app.place_image_signature_at(0, page_rect)
+            .expect("place the image signature");
+        let placed_local = app
+            .page_pdf_rect_to_local(0, page_rect)
+            .expect("the image rect maps back to the viewed page");
+        save_and_render_crop(&mut app, id, placed_local, tag)
+    }
+
+    /// Fraction of pixels whose largest channel difference exceeds `tolerance`.
+    #[cfg(feature = "pdfium")]
+    fn mismatch_fraction(first: &[u8], second: &[u8], tolerance: u8) -> f64 {
+        assert_eq!(first.len(), second.len(), "crops must have equal size");
+        let pixels = first.len() / 4;
+        let differing = first
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(second.as_chunks::<4>().0.iter())
+            .filter(|(a, b)| {
+                a.iter()
+                    .zip(b.iter())
+                    .map(|(x, y)| u16::from(*x).abs_diff(u16::from(*y)))
+                    .max()
+                    .unwrap_or(0)
+                    > u16::from(tolerance)
+            })
+            .count();
+        differing as f64 / pixels.max(1) as f64
+    }
+
+    /// Fraction of pixels that are not near paper white.
+    #[cfg(feature = "pdfium")]
+    fn ink_fraction(rgba: &[u8]) -> f64 {
+        let pixels = rgba.len() / 4;
+        let inked = rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|pixel| pixel[..3].iter().any(|channel| *channel < 245))
+            .count();
+        inked as f64 / pixels.max(1) as f64
+    }
+
+    #[cfg(feature = "pdfium")]
+    fn turn_180(rgba: &[u8], width: usize, height: usize) -> Vec<u8> {
+        let mut out = Vec::with_capacity(rgba.len());
+        for index in (0..width * height).rev() {
+            out.extend_from_slice(&rgba[index * 4..index * 4 + 4]);
+        }
+        out
+    }
+
+    #[cfg(feature = "pdfium")]
+    fn turn_90(rgba: &[u8], width: usize, height: usize) -> (usize, usize, Vec<u8>) {
+        let out_width = height;
+        let out_height = width;
+        let mut out = vec![0u8; rgba.len()];
+        for y in 0..height {
+            for x in 0..width {
+                let source = (y * width + x) * 4;
+                let target = ((x * out_width) + (height - 1 - y)) * 4;
+                out[target..target + 4].copy_from_slice(&rgba[source..source + 4]);
+            }
+        }
+        (out_width, out_height, out)
+    }
+
+    /// Centre a signature crop in a square white tile so a quarter turn is comparable.
+    const RENDER_TILE: usize = 220;
+
+    #[cfg(feature = "pdfium")]
+    fn pad_tile(rgba: &[u8], width: usize, height: usize) -> Vec<u8> {
+        assert!(width <= RENDER_TILE && height <= RENDER_TILE);
+        let mut out = vec![255u8; RENDER_TILE * RENDER_TILE * 4];
+        let left = (RENDER_TILE - width) / 2;
+        let top = (RENDER_TILE - height) / 2;
+        for row in 0..height {
+            let source = row * width * 4;
+            let target = ((top + row) * RENDER_TILE + left) * 4;
+            out[target..target + width * 4].copy_from_slice(&rgba[source..source + width * 4]);
+        }
+        out
+    }
+
+    #[cfg(feature = "pdfium")]
+    fn assert_rendered_match(
+        label: &str,
+        reference: &(usize, usize, Vec<u8>),
+        actual: &(usize, usize, Vec<u8>),
+    ) {
+        assert_eq!(
+            (actual.0, actual.1),
+            (reference.0, reference.1),
+            "{label}: crop size"
+        );
+        assert!(
+            ink_fraction(&reference.2) > 0.002,
+            "{label}: the reference crop must contain the signature"
+        );
+        let fraction = mismatch_fraction(&reference.2, &actual.2, 24);
+        assert!(
+            fraction <= 0.02,
+            "{label}: {:.2}% of pixels differ from the upright /Rotate 0 crop",
+            fraction * 100.0
+        );
+    }
+
+    #[cfg(feature = "pdfium")]
+    fn assert_not_upright_when_turned(
+        label: &str,
+        reference: &(usize, usize, Vec<u8>),
+        actual: &(usize, usize, Vec<u8>),
+    ) {
+        let upside_down = turn_180(&actual.2, actual.0, actual.1);
+        let fraction = mismatch_fraction(&reference.2, &upside_down, 24);
+        assert!(
+            fraction > 0.05,
+            "{label}: turning the crop 180 degrees overlapped the upright crop ({:.2}%)",
+            fraction * 100.0
+        );
+
+        let reference_tile = pad_tile(&reference.2, reference.0, reference.1);
+        let actual_tile = pad_tile(&actual.2, actual.0, actual.1);
+        let (width, height, quarter_turned) = turn_90(&actual_tile, RENDER_TILE, RENDER_TILE);
+        assert_eq!((width, height), (RENDER_TILE, RENDER_TILE));
+        let fraction = mismatch_fraction(&reference_tile, &quarter_turned, 24);
+        assert!(
+            fraction > 0.05,
+            "{label}: turning the crop 90 degrees overlapped the upright crop ({:.2}%)",
+            fraction * 100.0
+        );
+    }
+
+    #[cfg(feature = "pdfium")]
+    #[test]
+    fn a_typed_stamp_renders_upright_on_every_page_rotation() {
+        let local = viewed_signature_rect();
+        let base = place_typed_and_crop(0, None, local, "typed-0");
+        for rotate in [90, 180, 270] {
+            let actual = place_typed_and_crop(rotate, None, local, &format!("typed-{rotate}"));
+            assert_rendered_match(&format!("typed /Rotate {rotate}"), &base, &actual);
+            assert_not_upright_when_turned(&format!("typed /Rotate {rotate}"), &base, &actual);
+        }
+    }
+
+    #[cfg(feature = "pdfium")]
+    #[test]
+    fn an_image_signature_renders_upright_on_every_page_rotation() {
+        let local = viewed_signature_rect();
+        let base = place_image_and_crop(0, None, local, "image-0");
+        for rotate in [90, 180, 270] {
+            let actual = place_image_and_crop(rotate, None, local, &format!("image-{rotate}"));
+            assert_rendered_match(&format!("image /Rotate {rotate}"), &base, &actual);
+            assert_not_upright_when_turned(&format!("image /Rotate {rotate}"), &base, &actual);
+        }
+    }
+
+    #[cfg(feature = "pdfium")]
+    #[test]
+    fn a_moved_typed_stamp_stays_upright_after_save_and_reopen() {
+        use crate::ui::shell::session::test_support;
+        let local = viewed_signature_rect();
+        let base = place_typed_and_crop(0, None, local, "moved-base");
+        let (mut app, id) = test_support::app_with_boxes(
+            [0, 0, 612, 792],
+            None,
+            90,
+            crate::Zoom::custom(1.0),
+            Rotation::Deg0,
+        );
+        app.open_place_signature_dialog();
+        app.signature_place.typed = "Ada Lovelace".to_owned();
+        let page_rect = app
+            .page_local_rect_to_pdf(0, local)
+            .expect("the viewed spot maps to PDF");
+        app.place_typed_signature_at(0, page_rect)
+            .expect("place the typed stamp");
+        drag_placed_annotation(&mut app, id, AnnotationKind::Stamp);
+        let views = list_annotations(app.sessions.get(&id).expect("session").document(), 0)
+            .expect("annotations read");
+        let moved = views
+            .iter()
+            .find(|view| view.kind == Some(AnnotationKind::Stamp))
+            .expect("the moved stamp is listed");
+        let moved_local = app
+            .page_pdf_rect_to_local(0, moved.rect)
+            .expect("the moved stamp maps back to the viewed page");
+        let actual = save_and_render_crop(&mut app, id, moved_local, "moved-90");
+        assert_rendered_match("moved typed /Rotate 90", &base, &actual);
+        assert_not_upright_when_turned("moved typed /Rotate 90", &base, &actual);
+    }
+
+    #[cfg(feature = "pdfium")]
+    #[test]
+    fn a_cropped_rotate_90_page_stamp_renders_upright() {
+        let local = viewed_signature_rect();
+        let base = place_typed_and_crop(0, None, local, "crop-base");
+        let actual = place_typed_and_crop(90, Some([50, 60, 562, 732]), local, "crop-90");
+        assert_rendered_match("cropped typed /Rotate 90", &base, &actual);
+        assert_not_upright_when_turned("cropped typed /Rotate 90", &base, &actual);
+    }
+
+    /// Map a PDF rectangle to the viewed page and assert the card's 36 pt
+    /// bottom-right margins and 220x56 size.
+    fn assert_viewed_default(app: &PdfxiApp, page: usize, pdf_rect: Rect) -> CanvasRect {
+        let viewed = app
+            .page_pdf_rect_to_local(page, pdf_rect)
+            .expect("the default rectangle maps to the viewed page");
+        let size = app.page_sizes[page];
+        assert!(
+            near(viewed.width, SIGNATURE_SIZE_PT.0) && near(viewed.height, SIGNATURE_SIZE_PT.1),
+            "the default rectangle must be 220x56 as viewed, got {viewed:?}"
+        );
+        assert!(
+            near(size.width_pt - (viewed.x + viewed.width), 36.0),
+            "right margin must be 36 pt on {size:?}, got {viewed:?}"
+        );
+        assert!(
+            near(size.height_pt - (viewed.y + viewed.height), 36.0),
+            "bottom margin must be 36 pt on {size:?}, got {viewed:?}"
+        );
+        viewed
+    }
+
+    #[test]
+    fn the_card_default_rect_sits_on_the_viewed_bottom_right_on_every_rotation() {
+        use crate::ui::shell::session::test_support;
+        for (media, crop) in [
+            ([0, 0, 612, 792], None),
+            ([0, 0, 612, 792], Some([50, 60, 562, 732])),
+            ([20, 30, 632, 822], None),
+            ([20, 30, 632, 822], Some([40, 50, 602, 802])),
+        ] {
+            for rotate in [0, 90, 180, 270] {
+                let (mut app, _id) = test_support::app_with_boxes(
+                    media,
+                    crop,
+                    rotate,
+                    crate::Zoom::custom(1.0),
+                    Rotation::Deg0,
+                );
+                app.open_place_signature_dialog();
+                let (_, page, pdf_rect, _) = app
+                    .placement_target()
+                    .expect("the card has a default placement");
+                assert_viewed_default(&app, page, pdf_rect);
+            }
+        }
+    }
+
+    /// Rotation 0 keeps the exact PDF rectangle the card used before the
+    /// viewed-space rewrite.
+    #[test]
+    fn the_card_default_rect_on_rotation_zero_is_unchanged() {
+        use crate::ui::shell::session::test_support;
+        for (media, crop, expected) in [
+            (
+                [0, 0, 612, 792],
+                None,
+                Rect::saturating(356.0, 36.0, 576.0, 92.0),
+            ),
+            (
+                [0, 0, 612, 792],
+                Some([50, 60, 562, 732]),
+                Rect::saturating(306.0, 96.0, 526.0, 152.0),
+            ),
+            (
+                [20, 30, 632, 822],
+                None,
+                Rect::saturating(376.0, 66.0, 596.0, 122.0),
+            ),
+            (
+                [20, 30, 632, 822],
+                Some([40, 50, 602, 802]),
+                Rect::saturating(346.0, 86.0, 566.0, 142.0),
+            ),
+        ] {
+            let (mut app, _id) = test_support::app_with_boxes(
+                media,
+                crop,
+                0,
+                crate::Zoom::custom(1.0),
+                Rotation::Deg0,
+            );
+            app.open_place_signature_dialog();
+            let (_, _, actual, _) = app
+                .placement_target()
+                .expect("the card has a default placement");
+            assert!(
+                near(actual.x0(), expected.x0())
+                    && near(actual.y0(), expected.y0())
+                    && near(actual.x1(), expected.x1())
+                    && near(actual.y1(), expected.y1()),
+                "rotation 0 default {actual:?} != pre-fix {expected:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_card_default_rect_clamps_on_a_small_page() {
+        use crate::ui::shell::session::test_support;
+        for (media, expected_y) in [([0, 0, 180, 80], 0.0), ([0, 0, 200, 120], 28.0)] {
+            let (mut app, _id) = test_support::app_with_boxes(
+                media,
+                None,
+                0,
+                crate::Zoom::custom(1.0),
+                Rotation::Deg0,
+            );
+            app.open_place_signature_dialog();
+            let (_, page, pdf_rect, _) = app
+                .placement_target()
+                .expect("the card has a default placement");
+            let viewed = app
+                .page_pdf_rect_to_local(page, pdf_rect)
+                .expect("the default rectangle maps to the viewed page");
+            assert!(
+                near(viewed.x, 0.0),
+                "the short width anchors at 0: {viewed:?}"
+            );
+            assert!(
+                near(viewed.y, expected_y),
+                "the short page clamps vertically to {expected_y}: {viewed:?}"
+            );
+            assert!(near(viewed.width, 220.0) && near(viewed.height, 56.0));
+        }
+    }
+
+    #[test]
+    fn the_card_place_buttons_use_the_viewed_bottom_right_for_all_modes() {
+        use crate::ui::shell::session::test_support;
+        let media = [20, 30, 632, 822];
+        let crop = Some([40, 50, 602, 802]);
+        for rotate in [0, 90, 180, 270] {
+            // Typed: the committed stamp is the default rectangle.
+            let (mut app, id) = test_support::app_with_boxes(
+                media,
+                crop,
+                rotate,
+                crate::Zoom::custom(1.0),
+                Rotation::Deg0,
+            );
+            app.open_place_signature_dialog();
+            app.signature_place.typed = "Ada Lovelace".to_owned();
+            app.place_typed_signature();
+            let views = list_annotations(app.sessions.get(&id).expect("session").document(), 0)
+                .expect("annotations read");
+            let stamp = first_of_kind(&views, AnnotationKind::Stamp);
+            let typed_viewed = assert_viewed_default(&app, 0, stamp.rect);
+
+            // Drawn: the ink bounds sit inside the same default rectangle.
+            let (mut app, id) = test_support::app_with_boxes(
+                media,
+                crop,
+                rotate,
+                crate::Zoom::custom(1.0),
+                Rotation::Deg0,
+            );
+            app.open_place_signature_dialog();
+            app.signature_place.mode = PlaceMode::Drawn;
+            app.signature_place.draw_points = vec![(0.0, 0.0), (1.0, 1.0)];
+            app.place_drawn_signature();
+            let views = list_annotations(app.sessions.get(&id).expect("session").document(), 0)
+                .expect("annotations read");
+            let ink = first_of_kind(&views, AnnotationKind::Pencil);
+            let ink_viewed = app
+                .page_pdf_rect_to_local(0, ink.rect)
+                .expect("ink maps to the viewed page");
+            assert!(
+                ink_viewed.x >= typed_viewed.x - 2.0
+                    && ink_viewed.y >= typed_viewed.y - 2.0
+                    && ink_viewed.x + ink_viewed.width <= typed_viewed.x + typed_viewed.width + 2.0
+                    && ink_viewed.y + ink_viewed.height
+                        <= typed_viewed.y + typed_viewed.height + 2.0,
+                "drawn ink {ink_viewed:?} must sit inside the default {typed_viewed:?}"
+            );
+            assert!(
+                (ink_viewed.x + ink_viewed.width / 2.0
+                    - (typed_viewed.x + typed_viewed.width / 2.0))
+                    .abs()
+                    < 2.0
+                    && (ink_viewed.y + ink_viewed.height / 2.0
+                        - (typed_viewed.y + typed_viewed.height / 2.0))
+                        .abs()
+                        < 2.0,
+                "drawn ink must be centred in the default rectangle"
+            );
+
+            // Image: the placed image XObject is page content in the same box.
+            let (mut app, id) = test_support::app_with_boxes(
+                media,
+                crop,
+                rotate,
+                crate::Zoom::custom(1.0),
+                Rotation::Deg0,
+            );
+            let image = temp_dir().join(format!("default-image-{rotate}.png"));
+            std::fs::write(&image, TINY_PNG).expect("write the png");
+            app.open_place_signature_dialog();
+            app.signature_place.mode = PlaceMode::Image;
+            app.signature_place.image_path = Some(image);
+            app.place_image_signature();
+            assert!(
+                app.signature_place.error.is_none(),
+                "image placement failed: {:?}",
+                app.signature_place.error
+            );
+            let objects = list_objects(app.sessions.get(&id).expect("session").document(), 0)
+                .expect("objects read");
+            let placed = objects
+                .iter()
+                .find(|object| object.kind == ObjectKind::Image)
+                .expect("the placed image is listed");
+            assert_viewed_default(&app, 0, placed.rect);
+        }
     }
 }

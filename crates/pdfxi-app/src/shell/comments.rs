@@ -246,6 +246,12 @@ pub(crate) struct CommentsUiState {
     pub(crate) editing: bool,
     pub(crate) edit_text: String,
     pub(crate) note_draft: Option<NoteDraft>,
+    /// One-shot request for the note draft's text box to take the keyboard.
+    ///
+    /// Set when a draft opens and consumed by the card on the next frame, so a
+    /// shortcut or a canvas click focuses the box once instead of stealing
+    /// focus on every frame.
+    pub(crate) note_draft_focus: bool,
     pub(crate) note_tool: bool,
     pub(crate) drag: Option<CommentDrag>,
     /// Pages that reached the visible canvas in the last frame.
@@ -269,6 +275,7 @@ impl CommentsUiState {
         self.editing = false;
         self.edit_text.clear();
         self.note_draft = None;
+        self.note_draft_focus = false;
         self.note_tool = false;
         self.drag = None;
         self.visible_pages.clear();
@@ -355,6 +362,37 @@ fn is_visible_entry(entry: &AnnotationEntry) -> bool {
 /// Whether the annotation is a thread reply rather than a root.
 fn is_reply_entry(entry: &AnnotationEntry) -> bool {
     entry.view.parent_object.is_some()
+}
+
+/// Prefix of the typed certificate-signature appearance note.
+///
+/// The only durable marker on a note written by an older build without `/F`
+/// Locked. Shared with the signing module so there is one definition.
+pub(crate) const SIGNATURE_NOTE_PREFIX: &str = "pdfxi-signature-";
+
+/// Status reported when a write is refused because the comment is locked.
+pub(crate) const LOCKED_COMMENT_STATUS: &str = "Locked comments cannot be changed";
+
+/// Explanation shown on a disabled control and in the comment error line.
+const LOCKED_COMMENT_HINT: &str = "Locked comments cannot be changed.";
+
+/// Whether the entry is the certificate-signature typed appearance note.
+fn is_signature_note(entry: &AnnotationEntry) -> bool {
+    entry.view.subtype == AnnotationSubtype::Text
+        && entry.view.id.starts_with(SIGNATURE_NOTE_PREFIX)
+}
+
+/// Whether a listed annotation is a review comment the panel shows.
+///
+/// `/Link` and `/Widget` annotations are page furniture: navigation targets and
+/// form fields, including a signature field's widget. `/Popup` is a thread's
+/// own window, not a comment. None of them is a Comments row, so none of them
+/// reaches the badge count (BUG-040).
+fn is_comment_entry(view: &AnnotationView) -> bool {
+    !matches!(&view.subtype, AnnotationSubtype::Other(name)
+        if name.eq_ignore_ascii_case("Widget")
+            || name.eq_ignore_ascii_case("Link")
+            || name.eq_ignore_ascii_case("Popup"))
 }
 
 /// Screen-space movement, in points, below which a press is a click, not a drag.
@@ -884,11 +922,15 @@ impl PdfxiApp {
         let mut entries = Vec::new();
         for page in 0..page_count {
             match list_annotations(session.document(), page) {
-                Ok(views) => entries.extend(views.into_iter().map(|view| AnnotationEntry {
-                    page,
-                    object: view.object,
-                    view,
-                })),
+                Ok(views) => {
+                    entries.extend(views.into_iter().filter(is_comment_entry).map(|view| {
+                        AnnotationEntry {
+                            page,
+                            object: view.object,
+                            view,
+                        }
+                    }))
+                }
                 Err(error) => {
                     self.comments.error = Some(error.to_string());
                 }
@@ -934,6 +976,7 @@ impl PdfxiApp {
             y,
             text: String::new(),
         });
+        self.comments.note_draft_focus = true;
         self.comments.note_tool = false;
         self.comments.hint = None;
     }
@@ -1044,6 +1087,27 @@ impl PdfxiApp {
         }
     }
 
+    /// Whether writes to this comment must be refused.
+    ///
+    /// A `/F` ReadOnly or Locked flag refuses every write. A legacy
+    /// `pdfxi-signature-N` note written without the flag is refused the same
+    /// way: rewriting the signed bytes to add the flag would append a revision
+    /// after the signature and clear the E-signed badge. The id test runs at
+    /// action time, so the refusal never depends on a frame having drawn
+    /// `lock_legacy_signature_notes` (BUG-040).
+    fn entry_is_locked(entry: &AnnotationEntry) -> bool {
+        entry.view.is_immutable() || is_signature_note(entry)
+    }
+
+    /// Whether `object` or its thread root is locked against writes.
+    fn comment_target_locked(&self, page: usize, object: ObjectId) -> bool {
+        let root = self.thread_root_object(page, object);
+        [object, root].into_iter().any(|object| {
+            self.entry_by_object(page, object)
+                .is_some_and(Self::entry_is_locked)
+        })
+    }
+
     /// Resolve a command handle to one annotation object on `page`.
     ///
     /// An object handle from [`annotation_handle`] wins and is never allowed to
@@ -1096,6 +1160,11 @@ impl PdfxiApp {
             return;
         };
         let root = self.thread_root_object(page, object);
+        if self.comment_target_locked(page, object) {
+            self.comments.error = Some(LOCKED_COMMENT_HINT.to_owned());
+            self.status = LOCKED_COMMENT_STATUS.to_owned();
+            return;
+        }
         match self.reply_to_object(page, root, contents) {
             Ok(()) => {
                 self.comments.reply_text.clear();
@@ -1121,6 +1190,11 @@ impl PdfxiApp {
             self.comments.error = Some("The comment is no longer in the document".to_owned());
             return;
         };
+        if self.comment_target_locked(page, object) {
+            self.comments.error = Some(LOCKED_COMMENT_HINT.to_owned());
+            self.status = LOCKED_COMMENT_STATUS.to_owned();
+            return;
+        }
         let result = (|| -> Result<(), String> {
             let (tab, mut candidate) = self.annotation_target()?;
             set_state_object(&mut candidate, object, state)?;
@@ -1145,6 +1219,11 @@ impl PdfxiApp {
             self.comments.error = Some("The comment is no longer in the document".to_owned());
             return;
         };
+        if self.comment_target_locked(page, object) {
+            self.comments.error = Some(LOCKED_COMMENT_HINT.to_owned());
+            self.status = LOCKED_COMMENT_STATUS.to_owned();
+            return;
+        }
         let root = self.thread_root_object(page, object);
         let result = (|| -> Result<(), String> {
             let (tab, mut candidate) = self.annotation_target()?;
@@ -1174,10 +1253,7 @@ impl PdfxiApp {
             self.comments.error = Some("The comment is no longer in the document".to_owned());
             return;
         };
-        if self
-            .entry_by_object(page, object)
-            .is_some_and(|entry| entry.view.is_immutable())
-        {
+        if self.comment_target_locked(page, object) {
             self.comments.error = Some("This comment is locked and cannot be deleted.".to_owned());
             self.status = "Locked comments cannot be deleted".to_owned();
             return;
@@ -1213,7 +1289,7 @@ impl PdfxiApp {
         let Some(entry) = self.entry_by_object(page, root) else {
             return Err("The comment is no longer in the document".to_owned());
         };
-        if entry.view.is_immutable() {
+        if Self::entry_is_locked(entry) {
             return Err("This comment is locked and cannot be replied to.".to_owned());
         }
         let rect = entry.view.rect;
@@ -1493,7 +1569,7 @@ impl PdfxiApp {
         let Some(entry) = self.entry_by_object(drag.page, drag.object) else {
             return false;
         };
-        if entry.view.is_immutable() {
+        if Self::entry_is_locked(entry) {
             self.comments.selected = Some((drag.page, drag.object));
             self.comments.error = Some("This comment is locked and cannot be moved.".to_owned());
             self.status = "Locked comments cannot be moved".to_owned();
@@ -1534,6 +1610,28 @@ impl PdfxiApp {
         self.clear_comment_selection();
     }
 
+    /// Drop every piece of comment UI that belongs to the document that was
+    /// showing before the active document changed.
+    ///
+    /// A comment window, a drag, a reply or edit draft, a note draft and the
+    /// armed note tool all name a page and an object of one document. Object
+    /// numbers repeat across files, so re-reading the new document's
+    /// annotations would otherwise re-resolve them onto a different annotation
+    /// (BUG-039). The listed entries themselves are rebuilt by
+    /// [`Self::refresh_annotations`], so this never touches them.
+    pub(crate) fn clear_comment_for_document_change(&mut self) {
+        self.comments.selected = None;
+        self.comments.popup_open = false;
+        self.comments.drag = None;
+        self.comments.press_held = false;
+        self.comments.editing = false;
+        self.comments.edit_text.clear();
+        self.comments.reply_text.clear();
+        self.comments.note_draft = None;
+        self.comments.note_draft_focus = false;
+        self.comments.note_tool = false;
+    }
+
     /// Delete the canvas-selected comment thread through its object.
     ///
     /// Mutates when the selection belongs to a page the canvas currently shows:
@@ -1563,10 +1661,7 @@ impl PdfxiApp {
             self.status = "Delete removes only a comment on a visible page".to_owned();
             return false;
         }
-        if self
-            .entry_by_object(page, object)
-            .is_some_and(|entry| entry.view.is_immutable())
-        {
+        if self.comment_target_locked(page, object) {
             self.comments.error = Some("This comment is locked and cannot be deleted.".to_owned());
             self.status = "Locked comments cannot be deleted".to_owned();
             return true;
@@ -1879,8 +1974,16 @@ impl PdfxiApp {
             });
             ui.horizontal(|ui| {
                 ui.add_space(18.0);
+                let locked = self.comment_target_locked(entry.page, entry.object);
                 let mut resolved = is_resolved(&entry.view);
-                if ui.checkbox(&mut resolved, "Resolved").changed() {
+                let checkbox =
+                    ui.add_enabled(!locked, egui::Checkbox::new(&mut resolved, "Resolved"));
+                let checkbox = if locked {
+                    checkbox.on_disabled_hover_text(LOCKED_COMMENT_HINT)
+                } else {
+                    checkbox
+                };
+                if checkbox.changed() {
                     self.dispatch(
                         AppCommand::SetAnnotationResolved {
                             page: entry.page,
@@ -1919,12 +2022,22 @@ impl PdfxiApp {
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ctx, |ui| {
                 ui.label(format!("Page {}", draft.page + 1));
-                ui.add(
+                let text_box = ui.add(
                     egui::TextEdit::multiline(&mut draft.text)
                         .hint_text("Write a comment")
                         .desired_rows(4)
                         .desired_width(280.0),
                 );
+                // BUG-045: a shortcut or a canvas click opens this card, and the
+                // box must take the keyboard on that frame so typing lands in
+                // it without a second click. The request is one-shot: a later
+                // focus change is never stolen back.
+                text_box.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Comment text")
+                });
+                if std::mem::take(&mut self.comments.note_draft_focus) {
+                    text_box.request_focus();
+                }
                 if let Some(error) = &self.comments.error {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
@@ -2082,6 +2195,11 @@ impl PdfxiApp {
                 );
             }
             if !is_note_entry(entry) {
+                continue;
+            }
+            if self.signature_note_hides_comment_label(entry) {
+                // The certificate-signature block owns this corner: its own
+                // label would cover the block (BUG-046).
                 continue;
             }
             let replies = self.reply_count(entry.page, entry.object);
@@ -2265,19 +2383,30 @@ impl PdfxiApp {
                     .weak(),
                 );
                 ui.separator();
+                let locked = self.comment_target_locked(page, view.object);
                 for reply in &replies {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(egui::RichText::new(&reply.author).strong());
                         ui.label(egui::RichText::new(&reply.contents));
                     });
                 }
-                ui.add(
+                let reply_field = ui.add_enabled(
+                    !locked,
                     egui::TextEdit::singleline(&mut self.comments.reply_text)
                         .hint_text("Reply")
                         .desired_width(ui.available_width()),
                 );
+                if locked {
+                    let _ = reply_field.on_disabled_hover_text(LOCKED_COMMENT_HINT);
+                }
                 ui.horizontal(|ui| {
-                    if ui.button("Reply").clicked() {
+                    let reply_button = ui.add_enabled(!locked, egui::Button::new("Reply"));
+                    let reply_button = if locked {
+                        reply_button.on_disabled_hover_text(LOCKED_COMMENT_HINT)
+                    } else {
+                        reply_button
+                    };
+                    if reply_button.clicked() {
                         self.dispatch(
                             AppCommand::ReplyToAnnotation {
                                 page,
@@ -2288,10 +2417,16 @@ impl PdfxiApp {
                         );
                     }
                     let resolved = is_resolved(&view);
-                    if ui
-                        .button(if resolved { "Reopen" } else { "Resolve" })
-                        .clicked()
-                    {
+                    let resolve_button = ui.add_enabled(
+                        !locked,
+                        egui::Button::new(if resolved { "Reopen" } else { "Resolve" }),
+                    );
+                    let resolve_button = if locked {
+                        resolve_button.on_disabled_hover_text(LOCKED_COMMENT_HINT)
+                    } else {
+                        resolve_button
+                    };
+                    if resolve_button.clicked() {
                         self.dispatch(
                             AppCommand::SetAnnotationResolved {
                                 page,
@@ -2301,7 +2436,13 @@ impl PdfxiApp {
                             Some(ui.ctx()),
                         );
                     }
-                    if ui.button("Edit").clicked() {
+                    let edit_button = ui.add_enabled(!locked, egui::Button::new("Edit"));
+                    let edit_button = if locked {
+                        edit_button.on_disabled_hover_text(LOCKED_COMMENT_HINT)
+                    } else {
+                        edit_button
+                    };
+                    if edit_button.clicked() {
                         self.comments.editing = true;
                         self.comments.edit_text = view.contents.clone();
                     }
@@ -2987,6 +3128,205 @@ mod tests {
             "a selection never follows a tab switch"
         );
         assert!(app.selected_annotation().is_none());
+    }
+
+    /// Copy the annotation fixture to a unique temp file and return the path.
+    ///
+    /// The copy keeps the source object numbers, so two copies model two files
+    /// whose comment objects collide: the exact BUG-039 repro.
+    fn annotation_fixture_copy(tag: &str, name: &str) -> std::path::PathBuf {
+        let source = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/authoring/authoring-annotations.pdf");
+        let dir = std::env::temp_dir().join(format!("pdfxi-t0462-{}-{tag}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join(name);
+        std::fs::copy(&source, &path).expect("copy the annotation fixture");
+        path
+    }
+
+    /// The first sticky note in the active document.
+    fn first_note_entry(app: &PdfxiApp) -> AnnotationEntry {
+        app.annotations()
+            .iter()
+            .find(|entry| is_note_entry(entry))
+            .cloned()
+            .expect("the fixture carries a sticky note")
+    }
+
+    /// BUG-039: a comment window left open followed you into the next file you
+    /// opened. Opening a document must drop every piece of comment UI that
+    /// belongs to the document that was showing: the thread popup, the
+    /// selection, reply and edit text, an in-flight drag, the note draft and
+    /// the armed note tool.
+    #[test]
+    fn opening_a_document_clears_the_comment_popup_reply_edit_and_drag() {
+        let first = annotation_fixture_copy("open-popup", "first.pdf");
+        let second = annotation_fixture_copy("open-popup", "second.pdf");
+        let mut app = PdfxiApp::new();
+        assert!(matches!(
+            app.open_document(&first),
+            crate::OpenOutcome::Opened { .. }
+        ));
+        let entry = first_note_entry(&app);
+        let handle = annotation_handle(entry.page, entry.object);
+        assert!(app.begin_comment_drag_object(entry.page, entry.object, 110.0, 110.0));
+        app.open_annotation_popup(entry.page, &handle);
+        app.comments.reply_text = "half-typed reply".to_owned();
+        app.comments.editing = true;
+        app.comments.edit_text = "half-typed edit".to_owned();
+        assert!(app.comments.popup_open, "the popup opens for the fixture");
+        assert!(app.comment_drag_active(), "the drag is in flight");
+
+        assert!(matches!(
+            app.open_document(&second),
+            crate::OpenOutcome::Opened { .. }
+        ));
+
+        assert!(
+            !app.comments.popup_open,
+            "the thread window must close with its document"
+        );
+        assert!(app.selected_annotation().is_none());
+        assert!(
+            !app.comment_drag_active(),
+            "an in-flight drag must not follow the file"
+        );
+        assert!(
+            app.comments.reply_text.is_empty(),
+            "no reply text carries over"
+        );
+        assert!(
+            !app.comments.editing,
+            "the edit box closes with its document"
+        );
+        assert!(
+            app.comments.edit_text.is_empty(),
+            "no edit text carries over"
+        );
+        let _ = std::fs::remove_dir_all(first.parent().unwrap_or(std::path::Path::new(".")));
+    }
+
+    /// BUG-039: a note draft has a page but no document, and the armed note tool
+    /// belongs to the file the user was pointing at. Opening another document
+    /// must drop both.
+    #[test]
+    fn opening_a_document_clears_the_note_draft_and_armed_tool() {
+        let first = annotation_fixture_copy("open-draft", "first.pdf");
+        let second = annotation_fixture_copy("open-draft", "second.pdf");
+        let mut app = PdfxiApp::new();
+        assert!(matches!(
+            app.open_document(&first),
+            crate::OpenOutcome::Opened { .. }
+        ));
+        app.begin_note_draft_at(0, 60.0, 60.0);
+        app.set_note_draft_text("draft for the first file".to_owned());
+        assert!(app.note_draft_open());
+
+        assert!(matches!(
+            app.open_document(&second),
+            crate::OpenOutcome::Opened { .. }
+        ));
+        assert!(!app.note_draft_open(), "a draft has a page but no document");
+        assert_eq!(app.note_draft_text(), None);
+
+        app.start_note_tool();
+        assert!(app.note_tool_active());
+        let third = annotation_fixture_copy("open-draft", "third.pdf");
+        assert!(matches!(
+            app.open_document(&third),
+            crate::OpenOutcome::Opened { .. }
+        ));
+        assert!(
+            !app.note_tool_active(),
+            "the armed note tool belongs to the file it was armed on"
+        );
+        let _ = std::fs::remove_dir_all(first.parent().unwrap_or(std::path::Path::new(".")));
+    }
+
+    /// BUG-039: closing a background tab must not clear the active tab's open
+    /// comment window; closing the active tab must.
+    #[test]
+    fn closing_a_background_tab_keeps_the_active_tabs_comment_popup() {
+        let first = annotation_fixture_copy("close-background", "first.pdf");
+        let second = annotation_fixture_copy("close-background", "second.pdf");
+        let mut app = PdfxiApp::new();
+        assert!(matches!(
+            app.open_document(&first),
+            crate::OpenOutcome::Opened { .. }
+        ));
+        assert!(matches!(
+            app.open_document(&second),
+            crate::OpenOutcome::Opened { .. }
+        ));
+        let active = app.state.active_tab_id().expect("the second tab is active");
+        let background = app
+            .tab_strip_snapshot()
+            .iter()
+            .map(|entry| entry.0)
+            .find(|id| *id != active)
+            .expect("two tabs are open");
+        let entry = first_note_entry(&app);
+        app.open_annotation_popup(entry.page, &annotation_handle(entry.page, entry.object));
+        app.comments.reply_text = "half-typed reply".to_owned();
+        app.comments.editing = true;
+        app.comments.edit_text = "half-typed edit".to_owned();
+        assert!(app.comments.popup_open);
+
+        assert!(app.close_tab_by_id(background), "the background tab closes");
+        assert!(
+            app.comments.popup_open,
+            "a background close must not touch the active tab's popup"
+        );
+        assert!(app.selected_annotation().is_some());
+        assert_eq!(
+            app.comments.reply_text, "half-typed reply",
+            "a background close must not drop the active tab's reply text"
+        );
+
+        assert!(app.close_tab_by_id(active), "the active tab closes");
+        assert!(
+            !app.comments.popup_open,
+            "closing the active tab closes the popup with it"
+        );
+        assert!(app.selected_annotation().is_none());
+        assert!(
+            app.comments.reply_text.is_empty(),
+            "no reply text survives the document that owned it"
+        );
+        assert!(!app.comments.editing);
+        assert!(app.comments.edit_text.is_empty());
+        let _ = std::fs::remove_dir_all(first.parent().unwrap_or(std::path::Path::new(".")));
+    }
+
+    /// BUG-040: `/Link` and `/Widget` annotations are page furniture, not
+    /// review comments. They must not appear as Comments-panel rows or in the
+    /// badge count, while the real note and highlight stay.
+    #[test]
+    fn link_and_widget_annotations_are_not_comment_rows() {
+        let path = annotation_fixture_copy("widget-rows", "annotations.pdf");
+        let mut app = PdfxiApp::new();
+        assert!(matches!(
+            app.open_document(&path),
+            crate::OpenOutcome::Opened { .. }
+        ));
+        let subtypes: Vec<String> = app
+            .annotations()
+            .iter()
+            .map(|entry| entry.view.subtype.as_pdf_name().to_owned())
+            .collect();
+        assert!(
+            subtypes.iter().all(|name| {
+                !name.eq_ignore_ascii_case("Widget") && !name.eq_ignore_ascii_case("Link")
+            }),
+            "no /Widget or /Link row may be listed: {subtypes:?}"
+        );
+        assert_eq!(
+            app.annotation_count(),
+            2,
+            "the fixture holds one note and one highlight: {subtypes:?}"
+        );
+        assert_eq!(app.comments_badge(), Some(2));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap_or(std::path::Path::new(".")));
     }
 }
 

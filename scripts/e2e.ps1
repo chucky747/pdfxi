@@ -1,10 +1,12 @@
 # Human-like end-to-end journey runner for PDFXI (Windows, UI Automation).
 #
 # Drives the real installed or built viewer through JSON journeys using UI
-# Automation and posted window messages only. It never injects OS-level input:
-# the SendInput-based helpers in ui-harness.ps1 are deliberately not called.
-# The static check below scans only this runner, its selftest and scripts/e2e/**
-# for call sites; the harness definitions are allowed to exist.
+# Automation and posted window messages by default. With -PointerInput it uses
+# real OS input through scripts/ui-harness.ps1 (SendInput), because the app
+# ignores posted pointer messages (see ADR 0016). Real input is confined to the
+# marked block below and is only reachable when -PointerInput is set.
+# The static check rejects SendInput call sites and Real-* call sites outside
+# that marked block, so a stray injection path cannot be added silently.
 #
 # Usage:
 #   powershell -NoProfile -File scripts/e2e.ps1 -List
@@ -16,7 +18,14 @@
 # Pointer input (click/drag/wheel) is opt-in: -PointerInput is off by default.
 # A journey declaring requires: "pointer_input", or containing a pointer step,
 # reports SKIP (pointer_input_unavailable) instead of a failure when the switch
-# is off. Pass -PointerInput only on an interactive desktop that can click.
+# is off. With the switch on, a pointer step that cannot prove the viewer is
+# foreground and owns the target point reports SKIP (pointer_focus_unavailable)
+# for the journey; it is never a PASS and never a product FAIL. Pass
+# -PointerInput only from the human-tester agent or an interactive desktop.
+#
+# Process isolation: only the viewer process this run started is targeted.
+# Get-UiProc/Get-UiWin below are pinned to $script:E2ePid, so another viewer
+# from the same executable path is never clicked or closed.
 #
 # Artifacts (default target/e2e/<run-id>/): report.json, report.md, triage.md,
 # journey copies, isolated profile/, screenshots/ and logs/.
@@ -36,7 +45,9 @@ param(
     [switch]$PointerInput,
     [string]$ProfileDir = '',
     [int]$TimeoutSec = 240,
-    [switch]$SelfCheckOnly
+    [switch]$SelfCheckOnly,
+    # Viewer-free checks for the opt-in real pointer input path.
+    [switch]$PointerSelfTestOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -52,12 +63,16 @@ function Resolve-E2ePath {
     return [System.IO.Path]::GetFullPath((Join-Path $script:Root $Path))
 }
 
-# Refuse forbidden call sites. The two patterns are assembled from fragments so
-# this checker's own source does not match them. Definitions in the shared
-# harness are outside the scanned set and are therefore allowed.
+# Refuse forbidden call sites. SendInput is never called in the runner, its
+# selftest or scripts/e2e/**. Real-* calls are allowed only inside the marked
+# opt-in block in this file, which is reachable only when -PointerInput is set.
+# The patterns are assembled from fragments so this checker's own source does
+# not match them. Definitions in the shared harness are outside the scanned set
+# and are therefore allowed.
 function Test-NoInputInjection {
     $realPattern = 'Real-' + '(Click|Drag|Chord|Type|ClickType|Seq)\s*\('
     $sendPattern = 'Send' + 'Input\s*\('
+    $blockPattern = '(?s)# BEGIN OPT-IN REAL POINTER INPUT.*?# END OPT-IN REAL POINTER INPUT'
     $files = @(
         (Join-Path $PSScriptRoot 'e2e.ps1'),
         (Join-Path $PSScriptRoot 'e2e-selftest.ps1')
@@ -71,15 +86,15 @@ function Test-NoInputInjection {
     foreach ($file in $files) {
         if (-not (Test-Path -LiteralPath $file)) { continue }
         $text = Get-Content -LiteralPath $file -Raw
-        if ($text -match $realPattern -or $text -match $sendPattern) {
-            $bad += $file
-        }
+        if ($text -match $sendPattern) { $bad += "$file (SendInput)" }
+        $scanText = [regex]::Replace($text, $blockPattern, '')
+        if ($scanText -match $realPattern) { $bad += "$file (Real-* outside the opt-in block)" }
     }
     if ($bad.Count) {
         $script:StaticCheckDetail = "FORBIDDEN INPUT CALL SITE: $($bad -join ', ')"
         return $false
     }
-    $script:StaticCheckDetail = 'STATIC CHECK OK: no OS-level input injection call sites'
+    $script:StaticCheckDetail = 'STATIC CHECK OK: no OS-level input injection outside the opt-in block'
     return $true
 }
 
@@ -453,6 +468,215 @@ function Post-Chord {
     Write-Output ("POSTCHORD " + (($Keys | ForEach-Object { '0x{0}' -f $_ }) -join '+'))
 }
 
+# ---- Pointer ownership and opt-in real input -------------------------------
+# Only the viewer process this run started may receive input. The helpers below
+# are pure so the selftest can prove the refusal rules with no viewer running.
+
+# Return the subset of process-like objects whose Id matches the runner-started
+# viewer. An unknown expected pid matches nothing: there is no safe default.
+function Select-OwnedProcess {
+    param($Processes, [int]$ExpectedPid)
+    if ($ExpectedPid -le 0) { return @() }
+    return @($Processes | Where-Object { [int]$_.Id -eq $ExpectedPid })
+}
+
+# Empty string means real pointer input is ready. Any other value explains why
+# it must be refused. Every refusal is reported as SKIP pointer_focus_unavailable
+# by the caller; none may become a PASS or a product FAIL.
+function Get-PointerAbortReason {
+    param(
+        [int]$ExpectedPid,
+        [int]$CandidatePid,
+        [IntPtr]$Hwnd,
+        [IntPtr]$ForegroundHwnd,
+        [bool]$PointIsUi
+    )
+    if ($ExpectedPid -le 0) { return 'the runner-started viewer pid is unknown' }
+    if ($CandidatePid -le 0) { return 'the target window has no process id' }
+    if ($CandidatePid -ne $ExpectedPid) {
+        return "window pid $CandidatePid is not the runner-started pid $ExpectedPid"
+    }
+    if ($Hwnd -eq [IntPtr]::Zero) { return 'the viewer window handle is empty' }
+    if ($ForegroundHwnd -ne $Hwnd) { return 'the viewer is not the foreground window' }
+    if (-not $PointIsUi) { return 'the point does not belong to the viewer' }
+    return ''
+}
+
+# Build the SKIP record a refused pointer step returns. Kept separate from the
+# Win32 calls so the selftest can assert the status and reason directly.
+function Get-PointerRefusal {
+    param(
+        [int]$ExpectedPid,
+        [int]$CandidatePid,
+        [IntPtr]$Hwnd,
+        [IntPtr]$ForegroundHwnd,
+        [bool]$PointIsUi,
+        [int]$Index = 0,
+        [string]$Kind = 'pointer',
+        [string]$Description = ''
+    )
+    $why = Get-PointerAbortReason -ExpectedPid $ExpectedPid -CandidatePid $CandidatePid `
+        -Hwnd $Hwnd -ForegroundHwnd $ForegroundHwnd -PointIsUi $PointIsUi
+    if (-not $why) { return $null }
+    [pscustomobject]@{
+        index       = $Index
+        kind        = $Kind
+        description = $Description
+        status      = 'SKIP'
+        reason      = 'pointer_focus_unavailable'
+        detail      = $why
+        screenshot  = ''
+    }
+}
+
+function New-PointerSkipRecord {
+    param([int]$Index, [string]$Kind, [string]$Description, [string]$Why)
+    [pscustomobject]@{
+        index       = $Index
+        kind        = $Kind
+        description = $Description
+        status      = 'SKIP'
+        reason      = 'pointer_focus_unavailable'
+        detail      = $Why
+        screenshot  = ''
+    }
+}
+
+function Get-WindowProcessId {
+    param([IntPtr]$Hwnd)
+    if ($Hwnd -eq [IntPtr]::Zero) { return 0 }
+    $processId = [uint32]0
+    [void][RvW]::GetWindowThreadProcessId($Hwnd, [ref]$processId)
+    return [int]$processId
+}
+
+# Require that the pinned viewer is foreground and owns this screen point.
+# Returns a refusal record or $null. Callers then run the real action.
+function Test-RealPointerTarget {
+    param(
+        [IntPtr]$Hwnd,
+        [int]$ScreenX,
+        [int]$ScreenY,
+        [int]$Index = 0,
+        [string]$Kind = 'pointer'
+    )
+    $onUi = Test-PointIsUi -Sx $ScreenX -Sy $ScreenY -Hwnd $Hwnd
+    return (Get-PointerRefusal -ExpectedPid $script:E2ePid `
+        -CandidatePid (Get-WindowProcessId $Hwnd) -Hwnd $Hwnd `
+        -ForegroundHwnd ([RvW]::GetForegroundWindow()) -PointIsUi $onUi `
+        -Index $Index -Kind $Kind)
+}
+
+# BEGIN OPT-IN REAL POINTER INPUT
+# The only Real-* call sites in this runner. Each helper enters one focus
+# session, proves the viewer owns the point and is foreground, performs the
+# requested real action, then restores the cursor and the previous foreground
+# window. A refused guard returns @{ Skip = '<why>' } and sends no input.
+function Invoke-RealClickAt {
+    param([int]$X, [int]$Y, [IntPtr]$Hwnd, [int]$SettleMs = 600)
+    $origin = Get-WinOrigin $Hwnd
+    $fg = Enter-Real $Hwnd
+    try {
+        $refusal = Test-RealPointerTarget -Hwnd $Hwnd -ScreenX ($origin[0] + $X) `
+            -ScreenY ($origin[1] + $Y) -Kind 'click'
+        if ($refusal) { return @{ Skip = $refusal.detail } }
+        $line = Real-Click -X $X -Y $Y -Hwnd $Hwnd -SettleMs $SettleMs
+        $text = (@($line) -join ' ')
+        if ($text -match 'ABORTED') { return @{ Skip = $text } }
+        return @{ Detail = "foreground=$fg $text" }
+    } finally { Exit-Real }
+}
+
+function Invoke-RealWheelAt {
+    param([int]$X, [int]$Y, [int]$Notches, [IntPtr]$Hwnd, [int]$SettleMs = 600)
+    $origin = Get-WinOrigin $Hwnd
+    $fg = Enter-Real $Hwnd
+    try {
+        $refusal = Test-RealPointerTarget -Hwnd $Hwnd -ScreenX ($origin[0] + $X) `
+            -ScreenY ($origin[1] + $Y) -Kind 'wheel'
+        if ($refusal) { return @{ Skip = $refusal.detail } }
+        [void][RvW]::SetCursorPos(($origin[0] + $X), ($origin[1] + $Y))
+        Start-Sleep -Milliseconds 150
+        [RvW]::MouseWheel($Notches * 120)
+        Start-Sleep -Milliseconds $SettleMs
+        return @{ Detail = "REALWHEEL ($X,$Y) notches=$Notches foreground=$fg" }
+    } finally { Exit-Real }
+}
+
+function Invoke-RealDragAt {
+    param([int]$X1, [int]$Y1, [int]$X2, [int]$Y2, [IntPtr]$Hwnd, [int]$SettleMs = 600)
+    $origin = Get-WinOrigin $Hwnd
+    $fg = Enter-Real $Hwnd
+    try {
+        $refusal = Test-RealPointerTarget -Hwnd $Hwnd -ScreenX ($origin[0] + $X1) `
+            -ScreenY ($origin[1] + $Y1) -Kind 'drag'
+        if ($refusal) { return @{ Skip = $refusal.detail } }
+        $line = Real-DragSession -X1 $X1 -Y1 $Y1 -X2 $X2 -Y2 $Y2 `
+            -Foreground (([RvW]::GetForegroundWindow()) -eq $Hwnd) `
+            -Hwnd $Hwnd -SettleMs $SettleMs
+        $text = (@($line) -join ' ')
+        if ($text -match 'ABORTED') { return @{ Skip = $text } }
+        return @{ Detail = "foreground=$fg $text" }
+    } finally { Exit-Real }
+}
+# END OPT-IN REAL POINTER INPUT
+
+# Viewer-free proof of the refusal and ownership rules. Printed by
+# -PointerSelfTestOnly and asserted by scripts/e2e-selftest.ps1.
+function Invoke-PointerSelfTest {
+    $say = { param([string]$Name, [bool]$Ok)
+        if ($Ok) { Write-Output "PASS pointer selftest: $Name" }
+        else { Write-Output "FAIL pointer selftest: $Name"; $script:PointerSelfTestFailures++ }
+        $script:PointerSelfTestChecks++
+    }
+    $script:PointerSelfTestChecks = 0
+    $script:PointerSelfTestFailures = 0
+
+    $fgRefusal = Get-PointerRefusal -ExpectedPid 200 -CandidatePid 200 `
+        -Hwnd ([IntPtr]1) -ForegroundHwnd ([IntPtr]2) -PointIsUi $true
+    & $say 'not-foreground gives SKIP pointer_focus_unavailable' `
+        ($null -ne $fgRefusal -and $fgRefusal.status -eq 'SKIP' -and
+         $fgRefusal.reason -eq 'pointer_focus_unavailable')
+
+    $pointRefusal = Get-PointerRefusal -ExpectedPid 200 -CandidatePid 200 `
+        -Hwnd ([IntPtr]1) -ForegroundHwnd ([IntPtr]1) -PointIsUi $false
+    & $say 'point-not-on-viewer gives SKIP' `
+        ($null -ne $pointRefusal -and $pointRefusal.status -eq 'SKIP' -and
+         $pointRefusal.reason -eq 'pointer_focus_unavailable')
+
+    $pidRefusal = Get-PointerRefusal -ExpectedPid 200 -CandidatePid 100 `
+        -Hwnd ([IntPtr]1) -ForegroundHwnd ([IntPtr]1) -PointIsUi $true
+    & $say 'PID match rejects another window' `
+        ($null -ne $pidRefusal -and $pidRefusal.status -eq 'SKIP' -and
+         $pidRefusal.detail -match 'not the runner-started pid')
+
+    $unknownPid = Get-PointerRefusal -ExpectedPid 0 -CandidatePid 0 `
+        -Hwnd ([IntPtr]1) -ForegroundHwnd ([IntPtr]1) -PointIsUi $true
+    & $say 'unknown runner pid is refused' `
+        ($null -ne $unknownPid -and $unknownPid.status -eq 'SKIP')
+
+    $ready = Get-PointerRefusal -ExpectedPid 200 -CandidatePid 200 `
+        -Hwnd ([IntPtr]1) -ForegroundHwnd ([IntPtr]1) -PointIsUi $true
+    & $say 'owned foreground point is allowed' ($null -eq $ready)
+
+    $processes = @(
+        [pscustomobject]@{ Id = 100 },
+        [pscustomobject]@{ Id = 200 }
+    )
+    $owned = @(Select-OwnedProcess -Processes $processes -ExpectedPid 200)
+    & $say 'PID selection keeps only the runner-started process' `
+        ($owned.Count -eq 1 -and [int]$owned[0].Id -eq 200)
+    $none = @(Select-OwnedProcess -Processes $processes -ExpectedPid 0)
+    & $say 'unknown PID selects no process' ($none.Count -eq 0)
+
+    if ($script:PointerSelfTestFailures -gt 0) {
+        Write-Output ("POINTER SELFTEST FAILED: checks={0} failures={1}" -f `
+            $script:PointerSelfTestChecks, $script:PointerSelfTestFailures)
+        return
+    }
+    Write-Output ("POINTER SELFTEST OK: {0} checks" -f $script:PointerSelfTestChecks)
+}
+
 function Invoke-CliText {
     param([string]$File)
     if (-not $script:CliPath -or -not (Test-Path -LiteralPath $script:CliPath)) {
@@ -533,9 +757,19 @@ function Invoke-E2eStep {
             $detail = ($line -join ' ')
         }
         'click' {
-            $line = Post-ClickFrames -X ([int]$Step.x) -Y ([int]$Step.y) -Hwnd $Hwnd `
-                -SettleMs (StepInt $Step 'settle_ms' 600)
-            $detail = ($line -join ' ')
+            if ($PointerInput) {
+                $real = Invoke-RealClickAt -X ([int]$Step.x) -Y ([int]$Step.y) -Hwnd $Hwnd `
+                    -SettleMs (StepInt $Step 'settle_ms' 600)
+                if ($real.Skip) {
+                    return (New-PointerSkipRecord -Index $Index -Kind $kind `
+                        -Description $description -Why $real.Skip)
+                }
+                $detail = $real.Detail
+            } else {
+                $line = Post-ClickFrames -X ([int]$Step.x) -Y ([int]$Step.y) -Hwnd $Hwnd `
+                    -SettleMs (StepInt $Step 'settle_ms' 600)
+                $detail = ($line -join ' ')
+            }
         }
         'click_el' {
             $hit = @(Get-ElsByName -Name ([string]$Step.name) -Type ([string]$Step.type) -Regex:$([bool]$Step.regex)) |
@@ -544,8 +778,19 @@ function Invoke-E2eStep {
             $r = $hit.Current.BoundingRectangle
             if ($r.IsEmpty) { throw "click_el target '$($Step.name)' has an empty rectangle" }
             $cx = [int]($r.X + $r.Width / 2.0); $cy = [int]($r.Y + $r.Height / 2.0)
-            $line = Click-Screen -X $cx -Y $cy -Hwnd $Hwnd -SettleMs (StepInt $Step 'settle_ms' 600)
-            $detail = "target='$($Step.name)' screen=($cx,$cy) $($line -join ' ')"
+            if ($PointerInput) {
+                $origin = Get-WinOrigin $Hwnd
+                $real = Invoke-RealClickAt -X ($cx - $origin[0]) -Y ($cy - $origin[1]) `
+                    -Hwnd $Hwnd -SettleMs (StepInt $Step 'settle_ms' 600)
+                if ($real.Skip) {
+                    return (New-PointerSkipRecord -Index $Index -Kind $kind `
+                        -Description $description -Why $real.Skip)
+                }
+                $detail = "target='$($Step.name)' screen=($cx,$cy) $($real.Detail)"
+            } else {
+                $line = Click-Screen -X $cx -Y $cy -Hwnd $Hwnd -SettleMs (StepInt $Step 'settle_ms' 600)
+                $detail = "target='$($Step.name)' screen=($cx,$cy) $($line -join ' ')"
+            }
         }
         'harness_click' {
             try { [void][RvW]::SetForegroundWindow($Hwnd) } catch { }
@@ -563,8 +808,18 @@ function Invoke-E2eStep {
             if (-not $bounds) { throw "could not detect the white page rectangle in $png" }
             $x = [int]($bounds[0] + $bounds[2] * [double]$Step.fx)
             $y = [int]($bounds[1] + $bounds[3] * [double]$Step.fy)
-            $line = Post-ClickFrames -X $x -Y $y -Hwnd $Hwnd -SettleMs (StepInt $Step 'settle_ms' 700)
-            $detail = "page=($($bounds[0]),$($bounds[1]),$($bounds[2])x$($bounds[3])) click=($x,$y) $($line -join ' ')"
+            if ($PointerInput) {
+                $real = Invoke-RealClickAt -X $x -Y $y -Hwnd $Hwnd `
+                    -SettleMs (StepInt $Step 'settle_ms' 700)
+                if ($real.Skip) {
+                    return (New-PointerSkipRecord -Index $Index -Kind $kind `
+                        -Description $description -Why $real.Skip)
+                }
+                $detail = "page=($($bounds[0]),$($bounds[1]),$($bounds[2])x$($bounds[3])) click=($x,$y) $($real.Detail)"
+            } else {
+                $line = Post-ClickFrames -X $x -Y $y -Hwnd $Hwnd -SettleMs (StepInt $Step 'settle_ms' 700)
+                $detail = "page=($($bounds[0]),$($bounds[1]),$($bounds[2])x$($bounds[3])) click=($x,$y) $($line -join ' ')"
+            }
         }
         'type' {
             $line = Post-Text -Text ([string]$Step.text) -Hwnd $Hwnd
@@ -577,14 +832,36 @@ function Invoke-E2eStep {
             $detail = ($line -join ' ')
         }
         'wheel' {
-            $line = Wheel-Pt -X ([int]$Step.x) -Y ([int]$Step.y) -Notches (StepInt $Step 'notches' -3) `
-                -Hwnd $Hwnd -SettleMs (StepInt $Step 'settle_ms' 600)
-            $detail = ($line -join ' ')
+            $notches = StepInt $Step 'notches' -3
+            if ($PointerInput) {
+                $real = Invoke-RealWheelAt -X ([int]$Step.x) -Y ([int]$Step.y) -Notches $notches `
+                    -Hwnd $Hwnd -SettleMs (StepInt $Step 'settle_ms' 600)
+                if ($real.Skip) {
+                    return (New-PointerSkipRecord -Index $Index -Kind $kind `
+                        -Description $description -Why $real.Skip)
+                }
+                $detail = $real.Detail
+            } else {
+                $line = Wheel-Pt -X ([int]$Step.x) -Y ([int]$Step.y) -Notches $notches `
+                    -Hwnd $Hwnd -SettleMs (StepInt $Step 'settle_ms' 600)
+                $detail = ($line -join ' ')
+            }
         }
         'drag' {
-            $line = Post-DragFrames -X1 ([int]$Step.x1) -Y1 ([int]$Step.y1) -X2 ([int]$Step.x2) -Y2 ([int]$Step.y2) `
-                -Hwnd $Hwnd -SettleMs (StepInt $Step 'settle_ms' 600)
-            $detail = ($line -join ' ')
+            if ($PointerInput) {
+                $real = Invoke-RealDragAt -X1 ([int]$Step.x1) -Y1 ([int]$Step.y1) `
+                    -X2 ([int]$Step.x2) -Y2 ([int]$Step.y2) -Hwnd $Hwnd `
+                    -SettleMs (StepInt $Step 'settle_ms' 600)
+                if ($real.Skip) {
+                    return (New-PointerSkipRecord -Index $Index -Kind $kind `
+                        -Description $description -Why $real.Skip)
+                }
+                $detail = $real.Detail
+            } else {
+                $line = Post-DragFrames -X1 ([int]$Step.x1) -Y1 ([int]$Step.y1) -X2 ([int]$Step.x2) -Y2 ([int]$Step.y2) `
+                    -Hwnd $Hwnd -SettleMs (StepInt $Step 'settle_ms' 600)
+                $detail = ($line -join ' ')
+            }
         }
         'assert_uia' {
             $pattern = [string]$Step.pattern
@@ -785,7 +1062,13 @@ function Invoke-Journey {
                 $arguments += $resolved
             }
         }
+        # Pin every window lookup to the process this run starts. The owner may
+        # have another viewer from the same executable open; that one is never
+        # clicked, focused or closed.
+        $script:E2ePid = 0
         $startLine = Start-Ui -ArgList $arguments -WaitMs 2500 -Width 1600 -Height 1000
+        $pidMatch = [regex]::Match((@($startLine) -join ' '), 'pid=(\d+)')
+        if ($pidMatch.Success) { $script:E2ePid = [int]$pidMatch.Groups[1].Value }
         Add-Content -LiteralPath (Join-Path $script:JourneyDir 'logs\journey.log') -Value ($startLine -join ' ')
         # The child inherited the isolated environment during Start-Ui; restore
         # the parent variables immediately afterwards.
@@ -847,6 +1130,12 @@ function Invoke-Journey {
             $record | Add-Member -NotePropertyName elapsed_ms -NotePropertyValue ([int]$sw.ElapsedMilliseconds) -Force
             $steps += $record
             if ($record.screenshot) { $screenshots += $record.screenshot }
+            if ($record.status -eq 'SKIP') {
+                # A refused real pointer step is an environmental skip, never a
+                # pass and never a product failure.
+                $skipReason = if ($record.reason) { [string]$record.reason } else { 'pointer_focus_unavailable' }
+                break
+            }
             if ($record.status -eq 'FAIL') { break }
         }
         } # end if (-not $skipReason)
@@ -947,6 +1236,11 @@ if (-not (Test-NoInputInjection)) {
 }
 Write-Output $script:StaticCheckDetail
 if ($SelfCheckOnly) { exit 0 }
+if ($PointerSelfTestOnly) {
+    Invoke-PointerSelfTest
+    if ($script:PointerSelfTestFailures -gt 0) { exit 1 }
+    exit 0
+}
 
 Load-Journeys
 $journeys = $script:AllJourneys
@@ -993,8 +1287,40 @@ if (-not $Cli) {
 }
 $script:CliPath = if ($Cli) { (Resolve-Path -LiteralPath $Cli).Path } else { '' }
 
+# ui-harness.ps1 resets $script:RvDir/$script:RvUi/$script:RvCli when it is
+# dot-sourced. Save and restore the runner's own values so a later harness
+# default cannot redirect screenshots or the viewer path.
+$rvDirBeforeHarness = $script:RvDir
+$rvCliBeforeHarness = $script:RvCli
 . (Join-Path $PSScriptRoot 'ui-harness.ps1')
+if ($rvDirBeforeHarness) { $script:RvDir = $rvDirBeforeHarness }
+if ($rvCliBeforeHarness) { $script:RvCli = $rvCliBeforeHarness }
 $script:RvUi = $script:ViewerPath
+$script:E2ePid = 0
+
+# Replace the harness lookups with pid-pinned versions. Only the process this
+# run started may be focused, clicked, screenshotted or closed.
+function Get-UiProc {
+    $procs = @(Get-Process pdfxi-ui -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -eq $script:RvUi })
+    return @(Select-OwnedProcess -Processes $procs -ExpectedPid $script:E2ePid)
+}
+
+function Get-UiWin {
+    $procs = @(Get-UiProc)
+    if (-not $procs.Count) { throw 'the runner-started pdfxi-ui is not running' }
+    $best = [IntPtr]::Zero; $area = 0
+    foreach ($process in $procs) {
+        foreach ($h in [RvW]::WindowsOf([uint32]$process.Id)) {
+            $r = New-Object RvW+RECT
+            [void][RvW]::GetWindowRect($h, [ref]$r)
+            $a = ($r.R - $r.L) * ($r.B - $r.T)
+            if ($a -gt $area) { $area = $a; $best = $h }
+        }
+    }
+    if ($best -eq [IntPtr]::Zero) { throw 'no visible window for the runner-started viewer' }
+    return $best
+}
 
 $script:StartedUtc = (Get-Date).ToUniversalTime().ToString('o')
 $baseOut = Resolve-E2ePath $OutDir

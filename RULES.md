@@ -109,6 +109,10 @@ git branch <new-branch>
   packaging/install step), verify the shortcut target is the new binary, and
   record the shortcut path and target in the task evidence. A build without the
   shortcut is not complete.
+- Every human, hands-on, or installed-build check is run by the `human-tester`
+  agent, which must load the `computer-use` skill first and use real input;
+  results record that an agent ran it. Real input outside that agent is allowed
+  only in opt-in `--pointer-input` journeys (ADR 0016).
 
 ## 6. Documentation
 

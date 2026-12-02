@@ -1,0 +1,79 @@
+# T-0463 - BUG-041, BUG-042, BUG-044: transparent PNG placement, upright
+# signatures on turned pages, and readable preview ink
+#
+# Defect fixes only. No docs/features.toml row changes status: EDIT-004 already
+# claims image placement and REVIEW-003 already claims stamp annotations and
+# Fill & Sign; these fixes make the existing claims correct for alpha PNGs and
+# /Rotate 90/180/270 pages. New regression tests are listed for the integrator
+# to append to those rows when the tracker is promoted.
+
+task = "T-0463"
+lane = "author"
+status = "fixed"
+evidence = "docs/evidence/app/T-0463.md"
+docs = [
+    "crates/pdfxi-edit/src/content_edit.rs",
+    "crates/pdfxi-edit/src/document_annotations.rs",
+    "crates/pdfxi-edit/src/lib.rs",
+    "crates/pdfxi-app/src/shell/signature_place.rs",
+    "docs/evidence/app/T-0463.md",
+]
+acceptance_items = ["BUG-041", "BUG-042", "BUG-044"]
+feature_rows = []
+promoted_rows = []
+notes = """
+BUG-041: `ImageData::from_png` now decodes PNG colour types 0, 2, 3, 4 and 6
+at eight bits. Rows unfilter with the real bytes-per-pixel (2 for grey+alpha, 4
+for RGBA), colour and alpha are split, and non-opaque alpha is written as a
+DeviceGray 8-bit `/SMask` image XObject of the same size by both `add_image` and
+`replace_image`. Opaque alpha writes no `/SMask`; palette, grey and RGB `tRNS`
+become alpha. Stride/size use `checked_mul`; 16-bit and interlaced inputs return
+the plain hint "This PNG uses a format PDFXI cannot place. Save it as a normal
+8-bit PNG and try again.", which `signature_place.rs` shows without the library
+prefix. New tests: PNG RGBA all filters 0-4, grey+alpha, opaque alpha, palette
+tRNS, grey/RGB tRNS, truncated input, saved-PDF `/SMask` bytes, and a PDFium
+render check that a transparent corner shows the page behind.
+
+BUG-042: `stamp_appearance` takes the effective page rotation. The form BBox is
+the viewed 220x56 box and `/Matrix` cancels `/Rotate` (identity at 0,
+`[0 1 -1 0 x1 y0]` at 90, `[-1 0 0 -1 x1 y1]` at 180, `[0 -1 1 0 x0 y1]` at
+270), so the spec BBox-through-Matrix fit paints upright text. Font sizing uses
+the viewed width and height. Rotation 0 is byte-identical (content stream and
+identity BBox/Matrix asserted). `signature_place.rs` transposes the PDF-space
+signature rectangle (56x220) for 90/270 so the ghost and committed stamp are
+220x56 as viewed and clamp inside CropBox∩MediaBox; the default card rectangle
+uses the same clamp. The typed ghost uses the committed stamp's font formula
+and centre. Image signatures call `add_image_rotated`, whose placement matrix
+pre-rotates the image unit square; drawn ink mapping is unchanged. New tests:
+stamp appearance at 0/90/180/270, unrotated byte-identical, rotate-90 ghost and
+stamp share the viewed box and crop clamp, rotated image signature matrix, and
+preview-font fit. PDFium render proof places typed and asymmetric-image
+signatures at the same viewed spot for /Rotate 0/90/180/270, saves/reopens,
+crops the rendered 220x56 box and requires a match with the 0-degree crop while
+the 90/180 turned crop must differ; it also covers a moved stamp on 90 and a
+CropBox plus /Rotate 90 page. Forcing the stamp Matrix to identity failed those
+tests at 28.20% differing pixels; with the real Matrix all four pass.
+
+Review follow-up: the card's default Place-button rectangle is now computed in
+viewed space (220x56, 36 pt from the viewed right and bottom) and mapped back
+with `page_local_rect_to_pdf`; rotation 0 is pinned to the pre-fix PDF
+rectangles, small pages anchor at the viewed origin, and typed, drawn and image
+Place buttons are all covered at /Rotate 0/90/180/270 with and without a
+CropBox on plain and offset MediaBoxes. Forcing the old PDF-anchored formula
+failed the rotation test with the right margin at the viewed left.
+Evidence: docs/evidence/app/T-0463.md.
+
+BUG-044: the placement ghost paints on the always-light page raster, so
+`signature_preview_ink` uses fixed dark ink in both themes: committed stamp red
+(191,26,26) for typed, committed black for drawn, dark grey (26,26,26) for the
+image label. New test composites the pale yellow ghost over white and requires
+>= 4.5:1 for every preview ink in Light and Dark.
+
+Verification: `cargo test -p pdfxi-edit` 458 passed / 0 failed; `cargo test -p
+pdfxi-app` default 423 passed / 0 failed; `cargo test -p pdfxi-app --features
+ui,pdfium` 881 lib + 1 integration + 37 ui-controls = 919 passed / 0 failed /
+5 ignored, including all 34 signature_place tests, the four PDFium render tests
+and the four viewed-default-placement tests. `cargo clippy -p pdfxi-app
+--all-targets --all-features -- -D warnings` exit 0; rustfmt --check OK.
+Red/green output is pasted in docs/evidence/app/T-0463.md.
+"""

@@ -827,13 +827,19 @@ impl PageDisplayFrame {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "pdfium")]
     use crate::ui::{AppCommand, PdfxiApp};
+    #[cfg(feature = "pdfium")]
     use pdfxi_text::TextExtractor;
 
+    /// A fixture path for a pdfium-only session test.
+    #[cfg(feature = "pdfium")]
     fn fixture(relative: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(relative)
     }
 
+    /// A clean temp directory for a pdfium-only session test.
+    #[cfg(feature = "pdfium")]
     fn temp_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("pdfxi-t0222-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

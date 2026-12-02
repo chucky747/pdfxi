@@ -1050,6 +1050,32 @@ pub fn add_image(
     image_bytes: &[u8],
     format: ImageFormat,
 ) -> Result<ImagePlacement, TextEditError> {
+    add_image_rotated(document, page_index, rect, image_bytes, format, 0)
+}
+
+/// Decode an image and place it in `rect`, pre-rotated for a page `/Rotate`.
+///
+/// This is [`add_image`] for a page whose own `/Rotate` is not zero. The
+/// viewer rotates the whole page afterwards, so the image placement matrix is
+/// pre-rotated by the inverse turn to keep the picture upright as viewed. On a
+/// 90 or 270 degree page callers pass the PDF-space rectangle with the viewed
+/// width and height transposed.
+///
+/// PNG alpha is written as a DeviceGray `/SMask` image XObject; a fully opaque
+/// image writes none. JPEG bytes are embedded unchanged with `/Filter
+/// /DCTDecode`.
+///
+/// # Errors
+///
+/// Returns the same decoded-image, rectangle and core errors as [`add_image`].
+pub fn add_image_rotated(
+    document: &mut Document,
+    page_index: usize,
+    rect: Rect,
+    image_bytes: &[u8],
+    format: ImageFormat,
+    rotation: u16,
+) -> Result<ImagePlacement, TextEditError> {
     if rect.width() <= 1.0 || rect.height() <= 1.0 {
         return Err(TextEditError::InvalidRect("rectangle is degenerate"));
     }
@@ -1067,11 +1093,21 @@ pub fn add_image(
         ImageFormat::Png => ImageData::from_png(image_bytes)?,
         ImageFormat::Jpeg => ImageData::from_jpeg(image_bytes)?,
     };
-    let dictionary = image_stream_dictionary(&image);
-    let image_id = allocate_ids(document, 1)?
-        .first()
-        .copied()
-        .ok_or(TextEditError::ObjectSpaceExhausted)?;
+    let (pixel_width, pixel_height) = (image.width, image.height);
+    let extra = usize::from(image.alpha.is_some());
+    let ids = allocate_ids(document, 2 + extra)?;
+    let image_id = ids[0];
+    let smask_id = image.alpha.as_ref().map(|_| ids[1]);
+    let dictionary = image_stream_dictionary(&image, smask_id);
+    if let (Some(alpha), Some(smask_id)) = (image.alpha.as_ref(), smask_id) {
+        document.set_object(
+            smask_id,
+            Object::Stream {
+                dictionary: alpha_stream_dictionary(&image),
+                data: alpha.clone(),
+            },
+        )?;
+    }
     document.set_object(
         image_id,
         Object::Stream {
@@ -1082,18 +1118,8 @@ pub fn add_image(
 
     let mut editor = PageEditor::new(&effective, page_index)?;
     let resource = editor.ensure_xobject(image_id)?;
-    let content = format!(
-        "q\n{:.4} 0 0 {:.4} {:.4} {:.4} cm\n/{} Do\nQ\n",
-        rect.width(),
-        rect.height(),
-        rect.x0(),
-        rect.y0(),
-        resource
-    );
-    let stream_id = allocate_ids(document, 1)?
-        .first()
-        .copied()
-        .ok_or(TextEditError::ObjectSpaceExhausted)?;
+    let content = image_placement_content(rect, &resource, rotation);
+    let stream_id = ids[1 + extra];
     document.set_object(
         stream_id,
         Object::Stream {
@@ -1109,8 +1135,8 @@ pub fn add_image(
     Ok(ImagePlacement {
         page_index,
         rect,
-        pixel_width: image.width,
-        pixel_height: image.height,
+        pixel_width,
+        pixel_height,
         resource,
     })
 }
@@ -2297,10 +2323,25 @@ fn replace_image(
         });
     }
 
+    let extra = usize::from(image_data.alpha.is_some());
+    let smask_id = if image_data.alpha.is_some() {
+        allocate_ids(document, extra)?.first().copied()
+    } else {
+        None
+    };
+    if let (Some(alpha), Some(smask_id)) = (image_data.alpha.as_ref(), smask_id) {
+        document.set_object(
+            smask_id,
+            Object::Stream {
+                dictionary: alpha_stream_dictionary(&image_data),
+                data: alpha.clone(),
+            },
+        )?;
+    }
     document.set_object(
         image_id,
         Object::Stream {
-            dictionary: image_stream_dictionary(&image_data),
+            dictionary: image_stream_dictionary(&image_data, smask_id),
             data: image_data.data,
         },
     )?;
@@ -2308,7 +2349,7 @@ fn replace_image(
 }
 
 /// Build the image XObject dictionary for decoded image bytes.
-fn image_stream_dictionary(image: &ImageData) -> Dictionary {
+fn image_stream_dictionary(image: &ImageData, smask: Option<ObjectId>) -> Dictionary {
     let mut dictionary = Dictionary::new();
     dictionary.insert("Type".to_owned(), Object::Name("XObject".to_owned()));
     dictionary.insert("Subtype".to_owned(), Object::Name("Image".to_owned()));
@@ -2325,7 +2366,66 @@ fn image_stream_dictionary(image: &ImageData) -> Dictionary {
     if image.jpeg {
         dictionary.insert("Filter".to_owned(), Object::Name("DCTDecode".to_owned()));
     }
+    if let Some(smask) = smask {
+        dictionary.insert("SMask".to_owned(), Object::Reference(smask));
+    }
     dictionary
+}
+
+/// Build the DeviceGray, eight-bit `/SMask` image dictionary.
+fn alpha_stream_dictionary(image: &ImageData) -> Dictionary {
+    let mut dictionary = Dictionary::new();
+    dictionary.insert("Type".to_owned(), Object::Name("XObject".to_owned()));
+    dictionary.insert("Subtype".to_owned(), Object::Name("Image".to_owned()));
+    dictionary.insert("Width".to_owned(), Object::Integer(i64::from(image.width)));
+    dictionary.insert(
+        "Height".to_owned(),
+        Object::Integer(i64::from(image.height)),
+    );
+    dictionary.insert(
+        "ColorSpace".to_owned(),
+        Object::Name("DeviceGray".to_owned()),
+    );
+    dictionary.insert("BitsPerComponent".to_owned(), Object::Integer(8));
+    dictionary
+}
+
+/// Build the image paint content for a page `/Rotate`.
+fn image_placement_content(rect: Rect, resource: &str, rotation: u16) -> String {
+    if rotation.is_multiple_of(360) {
+        return format!(
+            "q\n{:.4} 0 0 {:.4} {:.4} {:.4} cm\n/{} Do\nQ\n",
+            rect.width(),
+            rect.height(),
+            rect.x0(),
+            rect.y0(),
+            resource
+        );
+    }
+    let matrix = image_placement_matrix(rect, rotation);
+    format!(
+        "q\n{:.4} {:.4} {:.4} {:.4} {:.4} {:.4} cm\n/{} Do\nQ\n",
+        matrix[0], matrix[1], matrix[2], matrix[3], matrix[4], matrix[5], resource
+    )
+}
+
+/// The matrix that maps the image unit square onto `rect` as viewed.
+///
+/// The viewer applies the page `/Rotate` after page content, so a quarter turn
+/// swaps the image axes and the caller passes the transposed PDF rectangle.
+fn image_placement_matrix(rect: Rect, rotation: u16) -> [f64; 6] {
+    let width = f64::from(rect.width());
+    let height = f64::from(rect.height());
+    let x0 = f64::from(rect.x0());
+    let y0 = f64::from(rect.y0());
+    let x1 = f64::from(rect.x1());
+    let y1 = f64::from(rect.y1());
+    match rotation % 360 {
+        90 => [0.0, height, -width, 0.0, x1, y0],
+        180 => [-width, 0.0, 0.0, -height, x1, y1],
+        270 => [0.0, -height, width, 0.0, x0, y1],
+        _ => [width, 0.0, 0.0, height, x0, y0],
+    }
 }
 
 /// A byte replacement in a content stream.
@@ -4978,11 +5078,22 @@ struct ImageData {
     height: u32,
     color_space: &'static str,
     data: Vec<u8>,
+    /// Eight-bit alpha plane for `/SMask`, absent when every sample is opaque.
+    alpha: Option<Vec<u8>>,
     jpeg: bool,
 }
 
+/// Hint shown by the Place signature card when a PNG cannot be decoded.
+const PNG_PLACE_FORMAT_HINT: &str =
+    "This PNG uses a format PDFXI cannot place. Save it as a normal 8-bit PNG and try again.";
+
 impl ImageData {
-    /// Decode an eight-bit PNG into greyscale or RGB samples.
+    /// Decode an eight-bit PNG into greyscale or RGB samples plus alpha.
+    ///
+    /// Colour types 0, 2, 3, 4 and 6 are supported at eight bits. Palette,
+    /// grey and RGB `tRNS` transparency becomes the alpha plane, which is
+    /// dropped again when every sample is opaque so no unnecessary `/SMask` is
+    /// written.
     fn from_png(bytes: &[u8]) -> Result<Self, TextEditError> {
         if bytes.len() < 8 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" {
             return Err(TextEditError::Png("missing signature".to_owned()));
@@ -4993,6 +5104,7 @@ impl ImageData {
         let mut depth = 0u8;
         let mut color_type = 0u8;
         let mut palette: Vec<[u8; 3]> = Vec::new();
+        let mut transparency: Option<Vec<u8>> = None;
         let mut idat = Vec::new();
         let mut saw_header = false;
         while position + 8 <= bytes.len() {
@@ -5020,9 +5132,12 @@ impl ImageData {
                     height = u32::from_be_bytes([payload[4], payload[5], payload[6], payload[7]]);
                     depth = payload[8];
                     color_type = payload[9];
-                    if payload[10] != 0 || payload[11] != 0 || payload[12] != 0 {
+                    if payload[12] != 0 {
+                        return Err(TextEditError::Png(PNG_PLACE_FORMAT_HINT.to_owned()));
+                    }
+                    if payload[10] != 0 || payload[11] != 0 {
                         return Err(TextEditError::Png(
-                            "unsupported compression, filter or interlace".to_owned(),
+                            "unsupported PNG compression or filter method".to_owned(),
                         ));
                     }
                     saw_header = true;
@@ -5034,6 +5149,7 @@ impl ImageData {
                         .map(|chunk| [chunk[0], chunk[1], chunk[2]])
                         .collect();
                 }
+                b"tRNS" => transparency = Some(payload.to_vec()),
                 b"IDAT" => idat.extend_from_slice(payload),
                 b"IEND" => break,
                 _ => {}
@@ -5047,55 +5163,119 @@ impl ImageData {
             return Err(TextEditError::Png("unsupported dimensions".to_owned()));
         }
         if depth != 8 {
-            return Err(TextEditError::Png(format!(
-                "unsupported bit depth {depth}; only 8 is supported"
-            )));
+            return Err(TextEditError::Png(PNG_PLACE_FORMAT_HINT.to_owned()));
         }
-        let (components, color_space, palette_indexed) = match color_type {
-            0 => (1usize, "DeviceGray", false),
-            2 => (3usize, "DeviceRGB", false),
-            3 => (1usize, "DeviceRGB", true),
-            4 => (1usize, "DeviceGray", false),
-            6 => (3usize, "DeviceRGB", false),
+        let (components, color_space) = match color_type {
+            0 => (1usize, "DeviceGray"),
+            2 => (3usize, "DeviceRGB"),
+            3 => (1usize, "DeviceRGB"),
+            4 => (2usize, "DeviceGray"),
+            6 => (4usize, "DeviceRGB"),
             other => {
                 return Err(TextEditError::Png(format!(
                     "unsupported color type {other}"
                 )));
             }
         };
+        let palette_indexed = color_type == 3;
         if palette_indexed && palette.is_empty() {
             return Err(TextEditError::Png("palette image has no PLTE".to_owned()));
         }
+        let pixels = (width as usize)
+            .checked_mul(height as usize)
+            .ok_or_else(|| TextEditError::Png("image size overflow".to_owned()))?;
         let stride = (width as usize)
             .checked_mul(components)
             .ok_or_else(|| TextEditError::Png("row stride overflow".to_owned()))?;
-        let expected = (stride + 1)
-            .checked_mul(height as usize)
+        let expected = stride
+            .checked_add(1)
+            .and_then(|row| row.checked_mul(height as usize))
             .ok_or_else(|| TextEditError::Png("image size overflow".to_owned()))?;
         let raw = decode_stream(&idat, &[Filter::FlateDecode(FlateParams::default())])?;
         if raw.len() < expected {
             return Err(TextEditError::Png("inflated data is truncated".to_owned()));
         }
-        let mut samples = vec![0u8; stride * height as usize];
+        let mut samples = vec![
+            0u8;
+            stride.checked_mul(height as usize).ok_or_else(|| {
+                TextEditError::Png("image size overflow".to_owned())
+            })?
+        ];
         unfilter_png(&raw, &mut samples, stride, height as usize, components)?;
-        let data = if palette_indexed {
-            let mut rgb = Vec::with_capacity(width as usize * height as usize * 3);
-            for index in samples {
-                let entry = palette
-                    .get(usize::from(index))
-                    .copied()
-                    .unwrap_or([0, 0, 0]);
-                rgb.extend_from_slice(&entry);
+        let (data, alpha) = match color_type {
+            0 => {
+                let mut alpha = vec![255u8; pixels];
+                if let Some(key) = transparency.as_deref().and_then(gray_trns_key) {
+                    for (index, sample) in samples.iter().enumerate() {
+                        if *sample == key {
+                            alpha[index] = 0;
+                        }
+                    }
+                }
+                (samples, opaque_or_none(alpha))
             }
-            rgb
-        } else {
-            samples
+            2 => {
+                let mut alpha = vec![255u8; pixels];
+                if let Some(key) = transparency.as_deref().and_then(rgb_trns_key) {
+                    for (index, pixel) in samples.as_chunks::<3>().0.iter().enumerate() {
+                        if pixel[0] == key[0] && pixel[1] == key[1] && pixel[2] == key[2] {
+                            alpha[index] = 0;
+                        }
+                    }
+                }
+                (samples, opaque_or_none(alpha))
+            }
+            3 => {
+                let mut rgb = Vec::with_capacity(
+                    pixels
+                        .checked_mul(3)
+                        .ok_or_else(|| TextEditError::Png("image size overflow".to_owned()))?,
+                );
+                let mut alpha = vec![255u8; pixels];
+                for (index, sample) in samples.iter().enumerate() {
+                    let entry = palette
+                        .get(usize::from(*sample))
+                        .copied()
+                        .unwrap_or([0, 0, 0]);
+                    rgb.extend_from_slice(&entry);
+                    if let Some(value) = transparency
+                        .as_ref()
+                        .and_then(|trns| trns.get(usize::from(*sample)))
+                    {
+                        alpha[index] = *value;
+                    }
+                }
+                (rgb, opaque_or_none(alpha))
+            }
+            4 => {
+                let mut gray = Vec::with_capacity(pixels);
+                let mut alpha = Vec::with_capacity(pixels);
+                for pixel in samples.as_chunks::<2>().0 {
+                    gray.push(pixel[0]);
+                    alpha.push(pixel[1]);
+                }
+                (gray, opaque_or_none(alpha))
+            }
+            _ => {
+                let mut rgb = Vec::with_capacity(
+                    pixels
+                        .checked_mul(3)
+                        .ok_or_else(|| TextEditError::Png("image size overflow".to_owned()))?,
+                );
+                let mut alpha = Vec::with_capacity(pixels);
+                for pixel in samples.as_chunks::<4>().0 {
+                    rgb.extend_from_slice(&pixel[..3]);
+                    alpha.push(pixel[3]);
+                }
+                (rgb, opaque_or_none(alpha))
+            }
         };
         Ok(Self {
             width,
             height,
             color_space,
             data,
+            alpha,
             jpeg: false,
         })
     }
@@ -5152,6 +5332,7 @@ impl ImageData {
                     height,
                     color_space,
                     data: bytes.to_vec(),
+                    alpha: None,
                     jpeg: true,
                 });
             }
@@ -5160,6 +5341,32 @@ impl ImageData {
         Err(TextEditError::Jpeg(
             "no frame header (SOF) found".to_owned(),
         ))
+    }
+}
+
+/// The eight-bit grey sample that `tRNS` makes transparent, when it fits.
+fn gray_trns_key(bytes: &[u8]) -> Option<u8> {
+    let high = *bytes.first()?;
+    let low = *bytes.get(1)?;
+    u8::try_from(u16::from_be_bytes([high, low])).ok()
+}
+
+/// The RGB triple that `tRNS` makes transparent.
+fn rgb_trns_key(bytes: &[u8]) -> Option<[u8; 3]> {
+    if bytes.len() < 6 {
+        return None;
+    }
+    let channel =
+        |offset: usize| u8::try_from(u16::from_be_bytes([bytes[offset], bytes[offset + 1]])).ok();
+    Some([channel(0)?, channel(2)?, channel(4)?])
+}
+
+/// Drop a fully opaque alpha plane so no `/SMask` is written.
+fn opaque_or_none(alpha: Vec<u8>) -> Option<Vec<u8>> {
+    if alpha.iter().all(|value| *value == 255) {
+        None
+    } else {
+        Some(alpha)
     }
 }
 
@@ -5511,6 +5718,297 @@ mod tests {
             ImageData::from_jpeg(b"not jpeg"),
             Err(TextEditError::Jpeg(_))
         ));
+    }
+
+    /// Add a PNG on page 1 so the written image dictionary can be inspected.
+    fn place_test_png(png: &[u8]) -> (Document, ImagePlacement) {
+        let mut document = fixture("microsoft-excel-2019-sample.pdf");
+        let placement = add_image(
+            &mut document,
+            1,
+            Rect::saturating(72.0, 300.0, 172.0, 400.0),
+            png,
+            ImageFormat::Png,
+        )
+        .expect("the PNG decodes and places");
+        (document, placement)
+    }
+
+    fn stream_parts(object: Object) -> (Dictionary, Vec<u8>) {
+        match object {
+            Object::Stream { dictionary, data } => (dictionary, data),
+            other => panic!("expected an image stream, got {other:?}"),
+        }
+    }
+
+    type ImageAndSmask = (Dictionary, Vec<u8>, Option<(Dictionary, Vec<u8>)>);
+
+    /// Pull the image and its optional soft mask out of a document.
+    fn image_and_smask(document: &Document, page: usize, resource: &str) -> ImageAndSmask {
+        // The staged objects live in the appended revision, so read through the
+        // effective view the same way the edit API does.
+        let effective = effective_document(document).expect("effective document");
+        let id = image_object_id_for(&effective, page, resource).expect("image object reference");
+        let (dictionary, data) = stream_parts(effective.object(id).expect("image object"));
+        let smask = dictionary
+            .get("SMask")
+            .and_then(Object::as_reference)
+            .map(|smask| stream_parts(effective.object(smask).expect("smask object")));
+        (dictionary, data, smask)
+    }
+
+    fn rgba_rows() -> Vec<Vec<u8>> {
+        vec![
+            vec![10, 20, 30, 255, 40, 50, 60, 128, 70, 80, 90, 0],
+            vec![11, 21, 31, 250, 41, 51, 61, 100, 71, 81, 91, 10],
+            vec![12, 22, 32, 200, 42, 52, 62, 50, 72, 82, 92, 255],
+        ]
+    }
+
+    fn rgba_expected(rows: &[Vec<u8>]) -> (Vec<u8>, Vec<u8>) {
+        let rgb = rows
+            .iter()
+            .flat_map(|row| {
+                row.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .flat_map(|pixel| pixel[..3].to_vec())
+            })
+            .collect();
+        let alpha = rows
+            .iter()
+            .flat_map(|row| row.as_chunks::<4>().0.iter().map(|pixel| pixel[3]))
+            .collect();
+        (rgb, alpha)
+    }
+
+    #[test]
+    fn png_rgba_decodes_with_every_scanline_filter_and_writes_an_smask() {
+        let rows = rgba_rows();
+        let (expected_rgb, expected_alpha) = rgba_expected(&rows);
+        for filter in 0u8..=4 {
+            let png = encode_test_png(3, 3, 6, 4, &rows, &[filter; 3], None, None);
+            let (document, placement) = place_test_png(&png);
+            let (dictionary, data, smask) = image_and_smask(&document, 1, &placement.resource);
+            assert_eq!(
+                dictionary.get("ColorSpace").and_then(Object::as_name),
+                Some("DeviceRGB")
+            );
+            assert_eq!(dictionary.get("Width").and_then(Object::as_i64), Some(3));
+            assert_eq!(dictionary.get("Height").and_then(Object::as_i64), Some(3));
+            assert_eq!(data, expected_rgb, "RGB samples after filter {filter}");
+            let (smask_dictionary, alpha) =
+                smask.unwrap_or_else(|| panic!("RGBA filter {filter} must write an /SMask"));
+            assert_eq!(
+                smask_dictionary.get("ColorSpace").and_then(Object::as_name),
+                Some("DeviceGray")
+            );
+            assert_eq!(
+                smask_dictionary
+                    .get("BitsPerComponent")
+                    .and_then(Object::as_i64),
+                Some(8)
+            );
+            assert_eq!(
+                smask_dictionary.get("Width").and_then(Object::as_i64),
+                Some(3)
+            );
+            assert_eq!(alpha, expected_alpha, "alpha samples after filter {filter}");
+        }
+    }
+
+    #[test]
+    fn png_gray_alpha_splits_colour_and_alpha() {
+        let rows = vec![
+            vec![40, 255, 80, 128, 120, 0],
+            vec![41, 250, 81, 100, 121, 10],
+        ];
+        let png = encode_test_png(3, 2, 4, 2, &rows, &[0, 0], None, None);
+        let (document, placement) = place_test_png(&png);
+        let (dictionary, data, smask) = image_and_smask(&document, 1, &placement.resource);
+        assert_eq!(
+            dictionary.get("ColorSpace").and_then(Object::as_name),
+            Some("DeviceGray")
+        );
+        assert_eq!(data, vec![40, 80, 120, 41, 81, 121]);
+        let (_, alpha) = smask.expect("gray+alpha writes an /SMask");
+        assert_eq!(alpha, vec![255, 128, 0, 250, 100, 10]);
+    }
+
+    #[test]
+    fn opaque_alpha_does_not_write_an_smask() {
+        let rows = vec![vec![1, 2, 3, 255, 4, 5, 6, 255]];
+        let png = encode_test_png(2, 1, 6, 4, &rows, &[0], None, None);
+        let (document, placement) = place_test_png(&png);
+        let (dictionary, data, smask) = image_and_smask(&document, 1, &placement.resource);
+        assert!(
+            smask.is_none(),
+            "fully opaque alpha must not write an /SMask"
+        );
+        assert!(!dictionary.contains_key("SMask"));
+        assert_eq!(data, vec![1, 2, 3, 4, 5, 6]);
+    }
+
+    #[test]
+    fn png_palette_trns_becomes_an_smask() {
+        let palette = [[1u8, 2, 3], [4, 5, 6], [7, 8, 9]];
+        let png = encode_test_png(
+            3,
+            1,
+            3,
+            1,
+            &[vec![0, 1, 2]],
+            &[0],
+            Some(&palette),
+            Some(&[0, 128]),
+        );
+        let (document, placement) = place_test_png(&png);
+        let (dictionary, data, smask) = image_and_smask(&document, 1, &placement.resource);
+        assert_eq!(
+            dictionary.get("ColorSpace").and_then(Object::as_name),
+            Some("DeviceRGB")
+        );
+        assert_eq!(data, vec![1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        let (_, alpha) = smask.expect("palette tRNS writes an /SMask");
+        assert_eq!(alpha, vec![0, 128, 255]);
+    }
+
+    #[test]
+    fn png_gray_and_rgb_trns_become_smasks() {
+        let gray = encode_test_png(3, 1, 0, 1, &[vec![5, 10, 5]], &[0], None, Some(&[0, 5]));
+        let (document, placement) = place_test_png(&gray);
+        let (dictionary, data, smask) = image_and_smask(&document, 1, &placement.resource);
+        assert_eq!(
+            dictionary.get("ColorSpace").and_then(Object::as_name),
+            Some("DeviceGray")
+        );
+        assert_eq!(data, vec![5, 10, 5]);
+        let (_, alpha) = smask.expect("gray tRNS writes an /SMask");
+        assert_eq!(alpha, vec![0, 255, 0]);
+
+        let rgb = encode_test_png(
+            2,
+            1,
+            2,
+            3,
+            &[vec![1, 2, 3, 4, 5, 6]],
+            &[0],
+            None,
+            Some(&[0, 1, 0, 2, 0, 3]),
+        );
+        let (document, placement) = place_test_png(&rgb);
+        let (_, data, smask) = image_and_smask(&document, 1, &placement.resource);
+        assert_eq!(data, vec![1, 2, 3, 4, 5, 6]);
+        let (_, alpha) = smask.expect("RGB tRNS writes an /SMask");
+        assert_eq!(alpha, vec![0, 255]);
+    }
+
+    #[test]
+    fn saved_pdf_keeps_the_alpha_soft_mask() {
+        let rows = rgba_rows();
+        let (expected_rgb, expected_alpha) = rgba_expected(&rows);
+        let png = encode_test_png(3, 3, 6, 4, &rows, &[4; 3], None, None);
+        let (document, placement) = place_test_png(&png);
+        let saved = document.save().expect("save");
+        let reparse = Document::from_bytes(saved).expect("reparse");
+        let (_, data, smask) = image_and_smask(&reparse, 1, &placement.resource);
+        assert_eq!(data, expected_rgb);
+        let (dictionary, alpha) = smask.expect("the reopened image keeps its /SMask");
+        assert_eq!(alpha, expected_alpha);
+        assert_eq!(
+            dictionary.get("Width").and_then(Object::as_i64),
+            Some(3),
+            "the /SMask is the same pixel size"
+        );
+        assert_eq!(dictionary.get("Height").and_then(Object::as_i64), Some(3));
+    }
+
+    #[test]
+    fn truncated_png_is_an_error_not_a_panic() {
+        let png = test_png(8, 8, [10, 20, 30]);
+        let cut = &png[..png.len().min(40)];
+        assert!(
+            ImageData::from_png(cut).is_err(),
+            "a truncated PNG must return an error, never panic"
+        );
+    }
+
+    #[test]
+    fn unsupported_png_formats_report_a_plain_place_message() {
+        const PLAIN: &str = "This PNG uses a format PDFXI cannot place. Save it as a normal 8-bit PNG and try again.";
+        let mut deep = test_png(1, 1, [1, 2, 3]);
+        deep[24] = 16;
+        match ImageData::from_png(&deep) {
+            Err(TextEditError::Png(message)) => assert_eq!(message, PLAIN),
+            Err(other) => panic!("16-bit PNG must report the plain format message, got {other:?}"),
+            Ok(_) => panic!("16-bit PNG must be rejected"),
+        }
+        let mut interlaced = test_png(1, 1, [1, 2, 3]);
+        interlaced[28] = 1;
+        match ImageData::from_png(&interlaced) {
+            Err(TextEditError::Png(message)) => assert_eq!(message, PLAIN),
+            Err(other) => {
+                panic!("interlaced PNG must report the plain format message, got {other:?}")
+            }
+            Ok(_) => panic!("interlaced PNG must be rejected"),
+        }
+    }
+
+    /// A transparent corner must show the page raster behind the placed image.
+    #[test]
+    fn a_transparent_png_corner_shows_the_page_behind() {
+        use pdfxi_render::pdfium_backend::PdfiumRenderer;
+        use pdfxi_render::{CancellationToken, PageIndex, Renderer};
+
+        let rows = vec![
+            vec![0, 0, 0, 0, 220, 40, 90, 255],
+            vec![0, 0, 0, 0, 220, 40, 90, 255],
+        ];
+        let png = encode_test_png(2, 2, 6, 4, &rows, &[0, 0], None, None);
+        let mut document = fixture("microsoft-excel-2019-sample.pdf");
+        let original = document.save().expect("save the fixture");
+        add_image(
+            &mut document,
+            1,
+            Rect::saturating(72.0, 500.0, 172.0, 600.0),
+            &png,
+            ImageFormat::Png,
+        )
+        .expect("place the transparent PNG");
+        let edited = document.save().expect("save the edited fixture");
+
+        let render = |bytes: &[u8]| {
+            let renderer =
+                PdfiumRenderer::from_bytes(bytes.to_vec()).expect("PDFium must open the document");
+            renderer
+                .render_page(
+                    PageIndex::new(1),
+                    1.0,
+                    &CancellationToken::new(),
+                    &mut |_| {},
+                )
+                .expect("PDFium must rasterize the page")
+        };
+        let before = render(&original);
+        let after = render(&edited);
+        let width = after.width() as usize;
+        let sample = |page: &pdfxi_render::RenderedPage, x: usize, y: usize| -> [u8; 4] {
+            let index = (y * width + x) * 4;
+            page.pixels()[index..index + 4]
+                .try_into()
+                .expect("four channels per pixel")
+        };
+        // The image top-left corner is transparent; the top-right is opaque red.
+        assert_eq!(
+            sample(&before, 76, 196),
+            sample(&after, 76, 196),
+            "a transparent corner must leave the page untouched"
+        );
+        assert_ne!(
+            sample(&before, 168, 196),
+            sample(&after, 168, 196),
+            "the opaque half must paint"
+        );
     }
 
     #[test]
@@ -6442,6 +6940,74 @@ mod tests {
                 raw.extend_from_slice(&color);
             }
         }
+        let zlib = zlib_stored(&raw);
+
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(&width.to_be_bytes());
+        ihdr.extend_from_slice(&height.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+        push_chunk(&mut png, b"IHDR", &ihdr);
+        push_chunk(&mut png, b"IDAT", &zlib);
+        push_chunk(&mut png, b"IEND", &[]);
+        png
+    }
+
+    /// Encode a PNG whose scanlines use the requested PNG filters.
+    ///
+    /// `rows` are the unfiltered samples (palette indices for colour type 3);
+    /// `filters` selects one filter per row, defaulting to 0. A `PLTE` chunk is
+    /// written before `tRNS`, matching the order the decoder expects.
+    #[allow(clippy::too_many_arguments)]
+    fn encode_test_png(
+        width: u32,
+        height: u32,
+        color_type: u8,
+        channels: usize,
+        rows: &[Vec<u8>],
+        filters: &[u8],
+        palette: Option<&[[u8; 3]]>,
+        trns: Option<&[u8]>,
+    ) -> Vec<u8> {
+        assert_eq!(rows.len(), height as usize, "one row per pixel row");
+        let stride = width as usize * channels;
+        let mut raw = Vec::new();
+        let mut previous = vec![0u8; stride];
+        for (row_index, row) in rows.iter().enumerate() {
+            assert_eq!(
+                row.len(),
+                stride,
+                "row {row_index} has the declared channels"
+            );
+            let filter = filters.get(row_index).copied().unwrap_or(0);
+            raw.push(filter);
+            raw.extend(filtered_png_row(row, &previous, channels, filter));
+            previous = row.clone();
+        }
+        let zlib = zlib_stored(&raw);
+
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(&width.to_be_bytes());
+        ihdr.extend_from_slice(&height.to_be_bytes());
+        ihdr.extend_from_slice(&[8, color_type, 0, 0, 0]);
+        push_chunk(&mut png, b"IHDR", &ihdr);
+        if let Some(palette) = palette {
+            let mut plte = Vec::new();
+            for entry in palette {
+                plte.extend_from_slice(entry);
+            }
+            push_chunk(&mut png, b"PLTE", &plte);
+        }
+        if let Some(trns) = trns {
+            push_chunk(&mut png, b"tRNS", trns);
+        }
+        push_chunk(&mut png, b"IDAT", &zlib);
+        push_chunk(&mut png, b"IEND", &[]);
+        png
+    }
+
+    fn zlib_stored(raw: &[u8]) -> Vec<u8> {
         let mut zlib = vec![0x78, 0x01];
         let mut offset = 0usize;
         while offset < raw.len() {
@@ -6453,17 +7019,41 @@ mod tests {
             zlib.extend_from_slice(&raw[offset..offset + length]);
             offset += length;
         }
-        zlib.extend_from_slice(&adler32(&raw).to_be_bytes());
+        zlib.extend_from_slice(&adler32(raw).to_be_bytes());
+        zlib
+    }
 
-        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
-        let mut ihdr = Vec::new();
-        ihdr.extend_from_slice(&width.to_be_bytes());
-        ihdr.extend_from_slice(&height.to_be_bytes());
-        ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
-        push_chunk(&mut png, b"IHDR", &ihdr);
-        push_chunk(&mut png, b"IDAT", &zlib);
-        push_chunk(&mut png, b"IEND", &[]);
-        png
+    fn filtered_png_row(
+        row: &[u8],
+        previous: &[u8],
+        bytes_per_pixel: usize,
+        filter: u8,
+    ) -> Vec<u8> {
+        row.iter()
+            .enumerate()
+            .map(|(index, value)| {
+                let left = if index >= bytes_per_pixel {
+                    row[index - bytes_per_pixel]
+                } else {
+                    0
+                };
+                let up = previous[index];
+                let upper_left = if index >= bytes_per_pixel {
+                    previous[index - bytes_per_pixel]
+                } else {
+                    0
+                };
+                let predictor = match filter {
+                    0 => 0,
+                    1 => left,
+                    2 => up,
+                    3 => ((u16::from(left) + u16::from(up)) / 2) as u8,
+                    4 => paeth(left, up, upper_left),
+                    other => panic!("unsupported test filter {other}"),
+                };
+                value.wrapping_sub(predictor)
+            })
+            .collect()
     }
 
     fn push_chunk(png: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {

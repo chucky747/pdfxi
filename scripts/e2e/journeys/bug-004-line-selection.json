@@ -84,16 +84,8 @@
       "name": "bug-004-after-ocr"
     },
     {
-      "kind": "click_page_fraction",
-      "description": "Click a known recognized line on the page",
-      "timeout_ms": 10000,
-      "fx": 0.30,
-      "fy": 0.15,
-      "settle_ms": 900
-    },
-    {
       "kind": "invoke",
-      "description": "Choose Edit text on the clicked line",
+      "description": "Choose Edit text after manual OCR (nothing selected, searchable text layer present)",
       "timeout_ms": 10000,
       "name": "Edit text",
       "type": "Button",
@@ -101,7 +93,22 @@
     },
     {
       "kind": "assert_uia",
-      "description": "Inline editor opens on the recognized line instead of the whole-page image",
+      "description": "The app arms the next click with 'click the text to edit' on both builds",
+      "timeout_ms": 10000,
+      "pattern": "click the text to edit",
+      "min_hits": 1
+    },
+    {
+      "kind": "click_page_fraction",
+      "description": "Click the first recognized line with Edit text armed",
+      "timeout_ms": 10000,
+      "fx": 0.30,
+      "fy": 0.15,
+      "settle_ms": 900
+    },
+    {
+      "kind": "assert_uia",
+      "description": "Current build opens the line editor; 0.1.9 reports only text objects can be edited and selects nothing",
       "timeout_ms": 15000,
       "pattern": "editing text line|Text line [0-9]",
       "min_hits": 1

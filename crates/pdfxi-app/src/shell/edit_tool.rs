@@ -177,6 +177,27 @@ impl Default for EditToolState {
     }
 }
 
+impl EditToolState {
+    /// Drop everything tied to the previous document.
+    ///
+    /// An edit selection names a page and an object of one document, a drag
+    /// holds the same, and the text drafts hold content the user typed for that
+    /// document. None of them may follow the user into the next file (BUG-039),
+    /// so the active-document change clears them and leaves the tool mode and
+    /// its running OCR job alone.
+    pub(crate) fn reset_document(&mut self) {
+        self.selection = None;
+        self.drag = None;
+        self.error = None;
+        self.text_editing = false;
+        self.edit_text.clear();
+        self.edit_text_armed = false;
+        self.placing_text = false;
+        self.placing_image = None;
+        self.draft_text = "New text".to_owned();
+    }
+}
+
 impl PdfxiApp {
     /// Handle [`crate::shell::commands::AppCommand::EditDocument`]: toggle the
     /// tool, explaining when no document is open.
@@ -2357,6 +2378,53 @@ mod tests {
             .clone()
     }
 
+    /// BUG-039: an edit selection, a drag and the text drafts name a page and an
+    /// object of one document. Opening another file must drop them, and a tab
+    /// switch must too.
+    #[test]
+    fn a_document_change_clears_the_edit_selection_drag_and_text_draft() {
+        let mut app = app_with_fixture();
+        app.edit.selection = Some(EditSelection {
+            page: 0,
+            object: 3,
+            rect: [10.0, 20.0, 110.0, 60.0],
+            line: Some(0),
+            line_rect: Some([10.0, 20.0, 110.0, 30.0]),
+            block_text: Some("draft from the first file".to_owned()),
+            label: "Text".to_owned(),
+        });
+        app.edit.drag = Some(DragMode::Move);
+        app.edit.text_editing = true;
+        app.edit.edit_text = "half-typed replacement".to_owned();
+        app.edit.draft_text = "text placed for the first file".to_owned();
+        app.edit.placing_text = true;
+        app.edit.error = Some("old error".to_owned());
+
+        let other = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/minimal.pdf");
+        assert!(matches!(
+            app.open_document(&other),
+            crate::OpenOutcome::Opened { .. }
+        ));
+
+        assert!(
+            app.edit.selection.is_none(),
+            "an edit selection must not follow the file"
+        );
+        assert!(app.edit.drag.is_none(), "an in-flight drag must not follow");
+        assert!(!app.edit.text_editing, "the inline editor closes");
+        assert!(
+            app.edit.edit_text.is_empty(),
+            "no replacement text carries over"
+        );
+        assert_eq!(
+            app.edit.draft_text, "New text",
+            "the placed-text draft resets to the tool default"
+        );
+        assert!(!app.edit.placing_text);
+        assert!(app.edit.error.is_none());
+        assert!(app.edit.active, "the tool mode itself stays on");
+    }
+
     /// A self-written, blank one-page 612x792 PDF used for synthetic fixtures.
     fn blank_pdf_bytes() -> Vec<u8> {
         b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> /Contents 4 0 R >>\nendobj\n4 0 obj\n<< /Length 0 >>\nstream\nendstream\nendobj\nxref\n0 5\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000219 00000 n \ntrailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n267\n%%EOF\n".to_vec()
@@ -3203,6 +3271,7 @@ mod tests {
     use egui_kittest::Harness;
     use egui_kittest::kittest::{NodeT, Queryable};
     use std::sync::atomic::{AtomicU64, Ordering};
+    #[cfg(feature = "pdfium")]
     use std::time::Instant;
 
     /// BUG-014: the Edit PDF card carries a named Help control.

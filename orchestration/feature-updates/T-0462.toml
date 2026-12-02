@@ -1,0 +1,147 @@
+# T-0462 - BUG-039, BUG-040, BUG-043, BUG-045, BUG-046
+#
+# Defect fixes on already-verified rows. No feature-row status changes: every
+# row keeps `verified` and gains the T-0462 evidence file and new regression
+# tests. Review round 2 adds the same-tab regression, the thread-root lock for
+# a reply row and one shared signature-note prefix.
+
+task = "T-0462"
+lane = "app"
+status = "verified"
+evidence = "docs/evidence/app/T-0462.md"
+docs = [
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/shell/comments.rs",
+    "crates/pdfxi-app/src/shell/signing.rs",
+    "crates/pdfxi-app/src/shell/find_bar.rs",
+    "crates/pdfxi-app/src/shell/document_view.rs",
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "crates/pdfxi-app/src/ui/widget_tests.rs",
+    "docs/evidence/app/T-0462.md",
+]
+notes = """
+BUG-039 (P1): every path that changes the active document clears the
+document-scoped shell state through one helper,
+`PdfxiApp::clear_document_ui_state`: `finish_new_tab` (open, reopen, document
+created without a session), `on_active_tab_changed` (tab switch, focus
+existing, Ctrl+Tab), and the close paths (`close_tab_by_id`,
+`force_close_tab`, the unsaved-changes prompt, window close) when the closed tab
+was the active one. It clears the comment thread window and selection, an
+in-flight comment drag, reply and edit text, the note draft and its one-shot
+focus request, the armed note tool, the edit-tool selection/drag/text drafts
+(edit_tool.rs is in this task), an armed signature placement and the find
+results. Closing a background tab keeps the active tab's window.
+`forget_tab_state` refreshes the newly active document's bookmarks (annotations
+and forms were already refreshed), and `close_other_tabs` forgets each closed
+tab's session, dialog and read-only state.
+
+Review round 2: `PdfxiApp::shell_document` records the tab id the shell's
+per-document state describes, and `on_active_tab_changed` clears only when that
+id really changes. Clicking the already-active tab, opening a path that is
+already open (Focused) and Ctrl+Tab with one tab therefore keep the document's
+text, text selection, Find results, comment window, note draft, reply/edit text
+and armed signature. `clear_document_ui_state` also drops the renderer's
+(path, revision) key on pdfium builds, so cleared text is always re-extracted
+instead of leaving an open document with no text.
+
+BUG-040 (P1): locked write targets are refused at action time, not after a frame
+drew the lock. `entry_is_locked` treats `/F` ReadOnly or Locked and a legacy
+`pdfxi-signature-N` note the same way; `comment_target_locked` also checks a
+reply's thread root. `set_annotation_resolved` reports its refusal in
+`self.status` as "Locked comments cannot be changed" (and in the comment error),
+appends no revision and leaves undo/redo/dirty and the E-signed badge untouched;
+`update_annotation_contents` and `reply_to_annotation` refuse the same way.
+`/Widget`, `/Link` and `/Popup` annotations are no longer Comments rows or part
+of the badge count, so a signature field's widget never appears as a comment. In
+the panel the Resolved checkbox and in the popup the reply field, Reply,
+Resolve/Reopen and Edit are disabled for locked rows with a hover explanation;
+the panel's Resolved control and the Delete control use the thread-root-aware
+predicate, so a reply row under a locked root is refused as well. Delete stays
+enabled for a locked row or such a reply and refuses with "Locked comments
+cannot be deleted" and no revision. `SIGNATURE_NOTE_PREFIX` is defined once, in
+shell::comments, and imported by shell::signing.
+
+BUG-049 (P1): the `ui` build without `pdfium` now compiles. A
+`#[cfg(not(feature = "pdfium"))]` no-op counterpart for
+`ensure_presentation_raster` removes the ungated call, the `OwnedSpan` and
+`Rotation` imports are gated to the configurations that use them,
+`renderer_revision` and `sync_find_pages` are pdfium-only, and the pdfium-only
+test helpers/imports in session, edit_tool and signing are gated. `cargo check
+-p pdfxi-app --features ui` is exit 0 with no warnings. Remaining `--features
+ui` lint/test findings are pre-existing and outside this task (dead code in
+shell/ocr.rs, shell/print_dialog.rs and shell/signature_place.rs under clippy
+-D warnings, and ten ungated text/raster tests in edit_tool, export_card,
+organize_card and redact_card); they are listed in the evidence and were not
+fixed here.
+BUG-049 follow-up (P1): the renderer cache key is now
+`renderer_key: Option<(TabId, Option<PathBuf>, usize)>` plus an explicit
+`renderer_stale` flag, replacing the `renderer_path`/`renderer_revision` pair.
+`None` remains a real state (a path-less tab, or no tab), so invalidation can no
+longer be confused with it; the tab id in the key makes two path-less sessions
+at the same revision reload. The refresh clears the renderer, textures, raster
+cache, page sizes, text, find pages, thumbnails and selection before loading, so
+switching to a path-less tab or closing the last tab never leaves the previous
+document live. Tests: a_pathless_tab_drops_the_previous_documents_renderer_and_pages,
+closing_the_only_tab_releases_the_renderer_and_pages,
+two_pathless_sessions_reload_by_tab_identity (red before the fix),
+returning_from_a_pathless_tab_keeps_find_on_the_file (guard).
+BUG-043 (P2): closing Find (Escape or the Close button, same command) clears the
+result list and every canvas highlight while the query text stays in the field;
+opening Find re-runs it on the active document. Highlights are drawn only while
+the bar is open, and a document change drops the previous file's results and
+text pages, so no other file's match can appear. Ctrl+F focuses the field and
+selects the existing query through `TextEditState`, so typing replaces it. The
+field is named "Find text" and the button "Close find" for assistive
+technology.
+
+BUG-045 (P3): the Add comment text box takes the keyboard on the frame the card
+opens through a one-shot `note_draft_focus` request set by
+`begin_note_draft_at` (shortcut or canvas click) and consumed by `note_draft_ui`,
+so no later frame steals focus. The field has the accessible name "Comment
+text".
+
+BUG-046 (P3): the E-signed chip draws a vector check mark with
+`design::icon(Icon::Check)` instead of a `✓` the bundled font lacks, and its
+label is scaled and clipped to the chip. The signature note's canvas comment
+label is not drawn while the block is shown, and the block is shifted clear of
+the note icon by `signature_block_clear_of` (tested at 0 and 90 degrees). Block
+title and detail fonts follow the on-screen block scale and every run is clipped
+to the block, so low zoom can no longer overflow it.
+
+Regression tests, red before the fix: opening_a_document_clears_the_comment_popup_reply_edit_and_drag,
+opening_a_document_clears_the_note_draft_and_armed_tool,
+closing_a_background_tab_keeps_the_active_tabs_comment_popup,
+a_document_change_clears_the_edit_selection_drag_and_text_draft,
+link_and_widget_annotations_are_not_comment_rows,
+a_signed_document_lists_only_comment_rows,
+resolved_on_a_signed_document_refuses_and_keeps_the_badge,
+a_legacy_signature_note_refuses_resolved_before_a_frame,
+the_signature_chip_draws_a_vector_check_mark,
+the_signature_note_does_not_get_a_comment_label_over_the_block,
+signature_block_text_stays_inside_the_block_at_low_zoom,
+find_results_are_closed_with_the_bar_and_follow_the_document,
+the_add_comment_box_takes_the_keyboard_once,
+clicking_the_active_tab_keeps_text_find_selection_and_comment_state,
+reopening_the_active_document_keeps_text_and_find,
+ctrl_tab_with_one_tab_keeps_text_and_find,
+a_reply_row_under_a_locked_root_cannot_be_resolved_from_the_panel.
+Guards added with the fixes: the_signature_block_shifts_clear_of_the_note_icon,
+signature_block_fonts_follow_the_screen_scale,
+switching_a_to_b_to_a_finds_on_a,
+closing_a_background_tab_keeps_find_on_the_active_document,
+close_others_keeps_find_on_the_kept_tab,
+force_closing_the_active_tab_keeps_the_next_documents_text,
+tabs_without_a_path_do_not_strip_a_real_documents_text.
+
+Gates (CARGO_TARGET_DIR=target/lanes/app):
+- cargo test -p pdfxi-app --features ui,pdfium -> 885 lib passed (5 ignored),
+  1 bin/doc passed, 37 ui_controls passed, 0 failed.
+- cargo test -p pdfxi-app -> 423 passed, 0 failed.
+- cargo clippy -p pdfxi-app --all-targets --all-features -- -D warnings -> exit 0.
+- rustfmt on the changed files -> exit 0.
+- Note: `cargo check -p pdfxi-app --features ui` builds after BUG-049 and BUG-049
+  follow-up (exit 0). Its 18 dead-code warnings come from shell/ocr.rs and
+  shell/print_dialog.rs, and `clippy --features ui -D warnings` still fails on
+  those plus one item in shell/signature_place.rs; all three files are outside
+  this task and their lint debt predates it.
+"""

@@ -2509,3 +2509,618 @@ fn opening_find_focuses_the_query_field() {
         "the find query field must take keyboard focus when the bar opens"
     );
 }
+
+/// The full product shell with the real keyboard handler in front of it.
+///
+/// `shell_ui` alone never sees a key: [`PdfxiApp::update`] runs
+/// `handle_keyboard` before drawing, so a key-driven test must do the same.
+fn shell_harness_with_keys(app: PdfxiApp) -> Harness<'static, PdfxiApp> {
+    Harness::builder()
+        .with_size(egui::vec2(1600.0, 1000.0))
+        .build_state(
+            |ctx, app| {
+                app.handle_keyboard(ctx);
+                app.shell_ui(ctx);
+            },
+            app,
+        )
+}
+
+/// Type `text` into whichever text field currently owns the keyboard.
+///
+/// This is the real key path: the characters go to the focused widget, so a
+/// field that never took focus receives nothing.
+fn type_into_focused_field(harness: &mut Harness<'_, PdfxiApp>, text: &str) {
+    harness
+        .query_all_by_role(egui::accesskit::Role::TextInput)
+        .find(|node| node.is_focused())
+        .unwrap_or_else(|| panic!("no text field owns the keyboard"))
+        .type_text(text);
+}
+
+/// BUG-043: closing Find must drop the canvas highlights and the result list,
+/// the results belong to the document that produced them, Ctrl+F selects the
+/// old query so typing replaces it, and reopening Find shows the old query's
+/// results for the active file again.
+#[test]
+fn find_results_are_closed_with_the_bar_and_follow_the_document() {
+    let excel = fixture("../../fixtures/realworld/microsoft-excel-2019-sample.pdf");
+    let copy = std::env::temp_dir().join(format!("pdfxi-t0462-find-{}.pdf", std::process::id()));
+    std::fs::copy(&excel, &copy).expect("copy the find fixture");
+    let mut app = PdfxiApp::new();
+    assert!(matches!(
+        app.open_document(&excel),
+        OpenOutcome::Opened { .. }
+    ));
+    let page_count = app
+        .state()
+        .active_tab()
+        .map(crate::DocumentTab::page_count)
+        .unwrap_or(0);
+    let mut harness = shell_harness_with_keys(app);
+    harness.run_steps(2);
+    harness.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::F);
+    harness.run_steps(2);
+    assert!(harness.state().is_find_open(), "Ctrl+F opens the bar");
+    type_into_focused_field(&mut harness, "lighthouse");
+    harness.run_steps(2);
+    assert!(
+        !harness.state().find_state().matches().is_empty(),
+        "the typed query finds the fixture's word"
+    );
+
+    // Escape closes the bar and removes every highlight.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert!(!harness.state().is_find_open(), "Escape closes the bar");
+    assert!(
+        harness.state().find_state().matches().is_empty(),
+        "closing Find must drop the highlights and the result list"
+    );
+    assert_eq!(
+        harness.state().find_query,
+        "lighthouse",
+        "the typed query stays for the next open"
+    );
+
+    // Another document must not inherit the previous file's matches, even when
+    // it contains the same word.
+    harness.state_mut().open_document(&copy);
+    harness.run_steps(2);
+    assert!(
+        harness.state().find_state().matches().is_empty(),
+        "no highlights from another document"
+    );
+    assert!(
+        harness
+            .state()
+            .state()
+            .active_tab()
+            .is_some_and(|tab| tab.page_count() == page_count),
+        "precondition: the copy opened as the active document"
+    );
+
+    // Reopening Find shows the old query's results for the active file, with
+    // the text selected so typing replaces it instead of appending.
+    harness.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::F);
+    harness.run_steps(2);
+    assert!(harness.state().is_find_open(), "Ctrl+F reopens the bar");
+    assert!(
+        !harness.state().find_state().matches().is_empty(),
+        "the old query runs on the active file's pages again"
+    );
+    assert!(
+        harness
+            .state()
+            .find_state()
+            .matches()
+            .iter()
+            .all(|hit| hit.page() < page_count),
+        "every result belongs to the active document"
+    );
+    type_into_focused_field(&mut harness, "m");
+    harness.run_steps(2);
+    assert_eq!(
+        harness.state().find_query,
+        "m",
+        "Ctrl+F selects the old query, so typing replaces it"
+    );
+    assert!(
+        !harness.state().find_state().matches().is_empty(),
+        "the replacement query searches the active file"
+    );
+
+    // The Close button behaves exactly like Escape.
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Close find")
+        .click();
+    harness.run_steps(2);
+    assert!(
+        !harness.state().is_find_open(),
+        "the Close button closes the bar like Escape"
+    );
+    assert!(
+        harness.state().find_state().matches().is_empty(),
+        "the Close button drops the highlights like Escape"
+    );
+
+    // A tab switch with the bar closed leaves no highlight either.
+    let other_tab = harness
+        .state()
+        .tab_strip_snapshot()
+        .iter()
+        .map(|entry| entry.0)
+        .find(|id| harness.state().state().active_tab_id() != Some(*id))
+        .expect("two tabs are open");
+    harness.state_mut().activate_tab(other_tab);
+    harness.run_steps(2);
+    assert!(
+        harness.state().find_state().matches().is_empty(),
+        "switching tabs with Find closed leaves no highlights"
+    );
+    let _ = std::fs::remove_file(&copy);
+}
+
+/// BUG-045: the Add comment box must take the keyboard on the frame the card
+/// opens, once. Typing goes into the box without a click, and a later focus
+/// change is not stolen back.
+#[test]
+fn the_add_comment_box_takes_the_keyboard_once() {
+    let mut app = PdfxiApp::new();
+    app.begin_note_draft_at(0, 72.0, 500.0);
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(900.0, 600.0))
+        .build_state(|ctx, app| app.note_draft_ui(ctx), app);
+    harness.run_steps(2);
+
+    let field = harness.get_by_role_and_label(egui::accesskit::Role::TextInput, "Comment text");
+    assert!(
+        field.is_focused(),
+        "the Add comment box must take the keyboard on the frame it opens"
+    );
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::TextInput, "Comment text")
+        .type_text("typed without a click");
+    harness.run_steps(1);
+    assert_eq!(
+        harness.state().note_draft_text(),
+        Some("typed without a click"),
+        "the typed text lands in the open draft"
+    );
+
+    // The request is one-shot: the opening frame consumes it, so no later frame
+    // calls `request_focus` again and cannot steal the keyboard from whatever
+    // the user focuses next.
+    assert!(
+        !harness.state().comments.note_draft_focus,
+        "the focus request must be consumed by the opening frame"
+    );
+    assert!(
+        harness.ctx.wants_keyboard_input(),
+        "the box keeps the keyboard on later frames"
+    );
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::TextInput, "Comment text")
+        .type_text("!");
+    harness.run_steps(1);
+    assert_eq!(
+        harness.state().note_draft_text(),
+        Some("typed without a click!"),
+        "later frames still deliver keys to the same box"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// T-0462 review: re-activating the tab that is already active must not reset
+// the shell's document state (BUG-039 regression).
+// ---------------------------------------------------------------------------
+
+/// The text fixture the same-tab tests search.
+fn text_fixture() -> PathBuf {
+    fixture("../../fixtures/realworld/microsoft-excel-2019-sample.pdf")
+}
+
+/// A viewer with the text document open and its real page text extracted.
+fn app_with_text_document() -> PdfxiApp {
+    let mut app = PdfxiApp::new();
+    assert!(matches!(
+        app.open_document(&text_fixture()),
+        OpenOutcome::Opened { .. }
+    ));
+    assert!(
+        !app.text_pages.is_empty(),
+        "precondition: the fixture's text is extracted"
+    );
+    app
+}
+
+/// Open Find with `query` and return the number of matches.
+///
+/// The matches are computed from `text_pages`, so a non-zero count proves the
+/// active document's text is still loaded after the gesture under test.
+fn find_matches(app: &mut PdfxiApp, query: &str) -> usize {
+    app.open_find();
+    app.set_find_query(query);
+    app.find_state().match_count()
+}
+
+/// A non-empty text selection over page 0 of the active document.
+fn select_first_characters(app: &mut PdfxiApp) {
+    use crate::selection::TextAnchor;
+    app.selection
+        .drag(TextAnchor::new(0, 0), TextAnchor::new(0, 12));
+}
+
+/// BUG-039 regression: clicking the tab that is already active used to reset
+/// the whole document-scoped shell state while the renderer early-returned, so
+/// the text, Find results, selection, comment window, note draft, reply text,
+/// edit draft and armed signature were all lost.
+#[test]
+fn clicking_the_active_tab_keeps_text_find_selection_and_comment_state() {
+    let mut app = app_with_text_document();
+    app.open_place_signature_dialog();
+    assert!(app.signature_placement_armed(), "precondition: armed card");
+    app.dispatch(
+        AppCommand::AddNote {
+            page: 0,
+            x: 100.0,
+            y: 500.0,
+            contents: "Keep this thread".to_owned(),
+        },
+        None,
+    );
+    let entry = app.annotations()[0].clone();
+    app.open_annotation_popup(
+        entry.page,
+        &super::shell::comments::annotation_handle(entry.page, entry.object),
+    );
+    app.comments.reply_text = "half-typed reply".to_owned();
+    app.comments.editing = true;
+    app.comments.edit_text = "half-typed edit".to_owned();
+    app.begin_note_draft_at(0, 60.0, 60.0);
+    app.set_note_draft_text("draft for this file".to_owned());
+    select_first_characters(&mut app);
+    assert!(!app.selected_text().is_empty(), "precondition: selection");
+    assert!(
+        find_matches(&mut app, "lighthouse") > 0,
+        "precondition: find"
+    );
+    app.close_find();
+    let title = app.tab_strip_snapshot()[0].1.clone();
+
+    let mut harness = shell_harness(app);
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, &title)
+        .click();
+    harness.run_steps(2);
+
+    let app = harness.state();
+    assert!(
+        !app.selected_text().is_empty(),
+        "the text selection must survive re-activating the active tab"
+    );
+    assert!(
+        find_matches(harness.state_mut(), "lighthouse") > 0,
+        "Find must still match the document's text"
+    );
+    let app = harness.state();
+    assert!(app.comments.popup_open, "the comment window stays open");
+    assert!(app.note_draft_open(), "the note draft must not be dropped");
+    assert_eq!(app.comments.reply_text, "half-typed reply");
+    assert!(app.comments.editing && app.comments.edit_text == "half-typed edit");
+    assert!(
+        app.signature_placement_armed(),
+        "the armed signature card still targets this document"
+    );
+}
+
+/// BUG-039 regression: opening a path that is already the active tab takes the
+/// Focused path, which must not reset the shell's document state either.
+#[test]
+fn reopening_the_active_document_keeps_text_and_find() {
+    let mut app = app_with_text_document();
+    select_first_characters(&mut app);
+    assert!(!app.selected_text().is_empty(), "precondition: selection");
+    let expected = find_matches(&mut app, "lighthouse");
+    assert!(expected > 0, "precondition: find");
+    app.close_find();
+
+    assert!(matches!(
+        app.open_document(&text_fixture()),
+        OpenOutcome::Focused { .. }
+    ));
+
+    assert!(!app.selected_text().is_empty(), "the selection survives");
+    assert_eq!(
+        find_matches(&mut app, "lighthouse"),
+        expected,
+        "the text is still loaded after re-focusing the active tab"
+    );
+}
+
+/// BUG-039 regression: Activate next tab (Ctrl+Tab) with a single tab
+/// re-activates the same tab. egui's own Tab focus traversal consumes a bare
+/// Tab before the shell sees it, so this drives the exact command the Ctrl+Tab
+/// shortcut builds (`AppCommand::ActivateNextTab`).
+#[test]
+fn ctrl_tab_with_one_tab_keeps_text_and_find() {
+    let mut app = app_with_text_document();
+    let expected = find_matches(&mut app, "lighthouse");
+    assert!(expected > 0, "precondition: find");
+    app.close_find();
+    select_first_characters(&mut app);
+    assert!(!app.selected_text().is_empty(), "precondition: selection");
+
+    assert!(
+        app.activate_next_tab(),
+        "the command reports success with one tab"
+    );
+    let mut harness = shell_harness(app);
+    harness.run_steps(2);
+
+    assert_eq!(
+        harness.state().state().tab_count(),
+        1,
+        "precondition: one tab"
+    );
+    assert_eq!(
+        find_matches(harness.state_mut(), "lighthouse"),
+        expected,
+        "Ctrl+Tab on one tab keeps the document's text"
+    );
+    assert!(
+        !harness.state().selected_text().is_empty(),
+        "Ctrl+Tab on one tab keeps the text selection"
+    );
+}
+
+/// BUG-039 regression: A to B to A must find on A again.
+#[test]
+fn switching_a_to_b_to_a_finds_on_a() {
+    let other = fixture("../../fixtures/text.pdf");
+    let mut app = app_with_text_document();
+    assert!(
+        find_matches(&mut app, "lighthouse") > 0,
+        "precondition: find"
+    );
+    app.close_find();
+    let a = app.state().active_tab_id().expect("A is active");
+    assert!(matches!(
+        app.open_document(&other),
+        OpenOutcome::Opened { .. }
+    ));
+    let b = app.state().active_tab_id().expect("B is active");
+    assert_ne!(a, b);
+    app.activate_tab(a);
+    assert_eq!(app.state().active_tab_id(), Some(a));
+    assert!(
+        find_matches(&mut app, "lighthouse") > 0,
+        "the text comes back with tab A"
+    );
+    app.close_find();
+    app.activate_tab(b);
+    app.activate_tab(a);
+    assert!(
+        find_matches(&mut app, "lighthouse") > 0,
+        "A to B to A still finds on A"
+    );
+}
+
+/// BUG-039 regression: closing a background tab must keep the active document's
+/// text and Find results.
+#[test]
+fn closing_a_background_tab_keeps_find_on_the_active_document() {
+    let other = fixture("../../fixtures/text.pdf");
+    let mut app = app_with_text_document();
+    let a = app.state().active_tab_id().expect("A is active");
+    assert!(matches!(
+        app.open_document(&other),
+        OpenOutcome::Opened { .. }
+    ));
+    let b = app.state().active_tab_id().expect("B is active");
+    app.activate_tab(a);
+    assert!(
+        find_matches(&mut app, "lighthouse") > 0,
+        "precondition: find"
+    );
+    app.close_find();
+
+    assert!(app.close_tab_by_id(b), "the background tab closes");
+    assert_eq!(app.state().active_tab_id(), Some(a));
+    assert!(
+        find_matches(&mut app, "lighthouse") > 0,
+        "closing a background tab keeps the active document's text"
+    );
+}
+
+/// BUG-039 regression: Close others keeps the active tab's text and Find.
+#[test]
+fn close_others_keeps_find_on_the_kept_tab() {
+    let other = fixture("../../fixtures/text.pdf");
+    let mut app = app_with_text_document();
+    let a = app.state().active_tab_id().expect("A is active");
+    assert!(matches!(
+        app.open_document(&other),
+        OpenOutcome::Opened { .. }
+    ));
+    app.activate_tab(a);
+    assert!(
+        find_matches(&mut app, "lighthouse") > 0,
+        "precondition: find"
+    );
+    app.close_find();
+
+    let outcome = app.close_other_tabs();
+    assert_eq!(outcome.closed.len(), 1);
+    assert_eq!(app.state().active_tab_id(), Some(a));
+    assert!(
+        find_matches(&mut app, "lighthouse") > 0,
+        "the kept tab keeps its text after Close others"
+    );
+}
+
+/// BUG-039 regression: force-closing the active tab (the discard path) leaves
+/// the next document with its text and Find results.
+#[test]
+fn force_closing_the_active_tab_keeps_the_next_documents_text() {
+    let other = fixture("../../fixtures/text.pdf");
+    let mut app = app_with_text_document();
+    let a = app.state().active_tab_id().expect("A is active");
+    assert!(matches!(
+        app.open_document(&other),
+        OpenOutcome::Opened { .. }
+    ));
+    let b = app.state().active_tab_id().expect("B is active");
+    assert_ne!(a, b);
+
+    assert!(app.force_close_tab(b), "the active tab force-closes");
+    assert_eq!(app.state().active_tab_id(), Some(a));
+    assert!(
+        find_matches(&mut app, "lighthouse") > 0,
+        "the next document's text is re-extracted after a force close"
+    );
+}
+
+/// BUG-039 regression: tabs without a path (Home/design previews) have no text,
+/// and visiting them must not leave a real document without text afterwards.
+#[test]
+fn tabs_without_a_path_do_not_strip_a_real_documents_text() {
+    let mut app = app_with_text_document();
+    let text_tab = app.state().active_tab_id().expect("the text tab is active");
+    let first = app.state.open_tab("untitled-one");
+    app.finish_new_tab(first);
+    let second = app.state.open_tab("untitled-two");
+    app.finish_new_tab(second);
+
+    app.activate_tab(first);
+    app.activate_tab(second);
+    app.activate_tab(text_tab);
+
+    assert!(
+        find_matches(&mut app, "lighthouse") > 0,
+        "returning from path-less tabs re-extracts the real document's text"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// BUG-049 review: the renderer key must distinguish "no document" from "a
+// document without a path", and must identify the tab.
+// ---------------------------------------------------------------------------
+
+/// (a) Activating a path-less tab must drop the previous document's renderer,
+/// page sizes and text, not keep them live behind an "unchanged" key.
+#[test]
+fn a_pathless_tab_drops_the_previous_documents_renderer_and_pages() {
+    let mut app = app_with_text_document();
+    assert!(
+        app.pdfium_renderer.is_some(),
+        "precondition: a live renderer"
+    );
+    assert!(!app.page_sizes.is_empty(), "precondition: measured pages");
+    assert!(!app.text_pages.is_empty(), "precondition: extracted text");
+
+    let pathless = app.state.open_tab("untitled-preview");
+    app.activate_tab(pathless);
+
+    assert!(
+        app.pdfium_renderer.is_none(),
+        "a path-less tab has no document to render"
+    );
+    assert!(
+        app.page_sizes.is_empty(),
+        "the previous document's page geometry must not stay live"
+    );
+    assert!(
+        app.text_pages.is_empty(),
+        "the previous document's text must not stay live"
+    );
+    assert!(
+        app.find_state().matches().is_empty(),
+        "no Find result may survive into the empty preview"
+    );
+    assert!(app.textures.is_empty(), "no page texture may stay live");
+}
+
+/// (b) Closing the only tab leaves nothing bound: no renderer, no page sizes,
+/// no text.
+#[test]
+fn closing_the_only_tab_releases_the_renderer_and_pages() {
+    let mut app = app_with_text_document();
+    let id = app.state.active_tab_id().expect("one tab is active");
+    assert!(
+        app.pdfium_renderer.is_some(),
+        "precondition: a live renderer"
+    );
+
+    assert!(app.close_tab_by_id(id), "the only tab closes");
+    assert!(app.state.active_tab_id().is_none());
+    assert!(app.pdfium_renderer.is_none(), "no tab, no renderer");
+    assert!(app.page_sizes.is_empty(), "no tab, no page sizes");
+    assert!(app.text_pages.is_empty(), "no tab, no text");
+    assert!(app.textures.is_empty());
+}
+
+/// (c) Two tab sessions without a path at the same revision must still reload:
+/// the cache key identifies the tab, not only the path and revision.
+#[test]
+fn two_pathless_sessions_reload_by_tab_identity() {
+    use crate::ui::shell::session::test_support;
+    let mut app = PdfxiApp::new();
+    let first = app.state.open_tab("preview-one");
+    let one_page =
+        DocumentSession::open_bytes(&test_support::pdf_with_boxes([0, 0, 612, 792], None, None))
+            .expect("the one-page synthetic document opens");
+    let first_pages = one_page.document().page_count().expect("page count");
+    app.sessions.insert(first, one_page);
+
+    let second = app.state.open_tab("preview-two");
+    let many = DocumentSession::open(fixture("../../fixtures/multipage-2.pdf"))
+        .expect("the multi-page fixture opens");
+    let second_pages = many.document().page_count().expect("page count");
+    assert_ne!(first_pages, second_pages, "the fixtures differ in length");
+    app.sessions.insert(second, many);
+    assert_eq!(
+        app.sessions[&first].revision_count(),
+        app.sessions[&second].revision_count(),
+        "precondition: equal revisions"
+    );
+
+    app.activate_tab(first);
+    assert_eq!(
+        app.state.active_tab().map(crate::DocumentTab::page_count),
+        Some(first_pages),
+        "the first path-less session shows its own page count"
+    );
+    assert_eq!(app.page_sizes.len(), first_pages);
+
+    app.activate_tab(second);
+    assert_eq!(
+        app.state.active_tab().map(crate::DocumentTab::page_count),
+        Some(second_pages),
+        "switching to the other path-less session reloads it"
+    );
+    assert_eq!(app.page_sizes.len(), second_pages);
+}
+
+/// (d) Visiting a path-less tab and coming back must restore the file's text
+/// and Find results.
+#[test]
+fn returning_from_a_pathless_tab_keeps_find_on_the_file() {
+    let mut app = app_with_text_document();
+    let text_tab = app.state.active_tab_id().expect("the text tab is active");
+    let expected = find_matches(&mut app, "lighthouse");
+    assert!(expected > 0, "precondition: find");
+    app.close_find();
+
+    let pathless = app.state.open_tab("untitled-preview");
+    app.activate_tab(pathless);
+    app.activate_tab(text_tab);
+
+    assert_eq!(
+        find_matches(&mut app, "lighthouse"),
+        expected,
+        "the file's text comes back after a path-less tab"
+    );
+}

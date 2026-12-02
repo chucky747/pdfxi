@@ -73,12 +73,16 @@ use crate::presentation::{
 use crate::settings::{self, LaunchOptions, LaunchPanel, ThemePreference, WindowControlStyle};
 use egui::Key;
 
+#[cfg(feature = "pdfium")]
+use crate::OwnedSpan;
+#[cfg(any(test, feature = "pdfium"))]
+use crate::Rotation;
 use crate::{
     AppState, CanvasHit, CanvasLayout, CanvasPoint, CanvasRect, CanvasSize, CloseDecision,
     DEFAULT_SPLIT_RATIO, DEFAULT_ZOOM, DocumentTab, FindMatch, FindOptions, FindState, OpenOutcome,
-    OwnedSpan, OwnedTextPage, PageSize, Rotation, SelectionModel, ShortcutKey, ShortcutModifiers,
-    SplitDirection, SplitLayout, TabId, ThumbnailPaneState, Toolset, ViewCommand, ViewMode, Zoom,
-    app_name, map_shortcut,
+    OwnedTextPage, PageSize, SelectionModel, ShortcutKey, ShortcutModifiers, SplitDirection,
+    SplitLayout, TabId, ThumbnailPaneState, Toolset, ViewCommand, ViewMode, Zoom, app_name,
+    map_shortcut,
 };
 
 #[cfg(feature = "pdfium")]
@@ -682,6 +686,12 @@ pub struct PdfxiApp {
     identity_open: bool,
     /// One editing session per open tab, keyed by tab id.
     pub(super) sessions: BTreeMap<TabId, DocumentSession>,
+    /// The document the shell's per-document state currently describes.
+    ///
+    /// Compared before every activation so re-activating the tab that is
+    /// already active never resets text, selection, Find results or drafts
+    /// (BUG-039 regression).
+    shell_document: Option<TabId>,
     /// Tabs whose document permissions deny modification.
     pub(super) read_only_tabs: BTreeSet<TabId>,
     /// Open password prompt, if any.
@@ -728,17 +738,21 @@ pub struct PdfxiApp {
     export_ui: shell::export_card::ExportUiState,
     /// Pre-print panel, progress and worker state.
     print_ui: shell::print_dialog::PrintUiState,
-    /// Revision of the active session bound to the renderer.
+    /// Cache key of the document bound to the renderer: its tab, its path and
+    /// its session revision, so edits, undo and redo reload the canvas. `None`
+    /// means no document is bound (a path-less tab, or no tab at all).
+    #[cfg(feature = "pdfium")]
+    renderer_key: Option<(TabId, Option<PathBuf>, usize)>,
+    /// Set when the bound renderer state must be rebuilt on the next refresh.
     ///
-    /// Alongside `renderer_path` this key notices edits, undo and redo so the
-    /// canvas is re-rasterized from the session's current bytes.
-    renderer_revision: usize,
+    /// A no-op refresh is a legitimate early return, so invalidation needs an
+    /// explicit flag instead of a sentinel key: `None` is itself a real state
+    /// (a path-less tab, or no tab at all).
+    #[cfg(feature = "pdfium")]
+    renderer_stale: bool,
     /// Monotonic count of renderer loads; a change means the canvas source is
     /// newer than any raster or texture built from the previous document state.
     render_generation: u64,
-    /// Path currently bound to the PDFium renderer.
-    #[cfg(feature = "pdfium")]
-    renderer_path: Option<PathBuf>,
     /// Theme last installed on the egui context.
     applied_theme: Option<ThemeMode>,
     scroll_x: f32,
@@ -1084,6 +1098,13 @@ impl PdfxiApp {
     /// selection, and thumbnails start empty and are populated only from real
     /// document data.
     fn finish_new_tab(&mut self, id: TabId) {
+        // The new document replaces the previous one in the whole shell: a
+        // comment window, an edit selection, a find result or an armed tool
+        // from the old file may never re-resolve onto this one (BUG-039).
+        self.clear_document_ui_state();
+        // This tab is now the document the shell's state describes, so later
+        // re-activations of it are not treated as a document change.
+        self.shell_document = Some(id);
         if let Some(tab) = self.state.tab_mut(id) {
             tab.set_page_count(0);
         }
@@ -1129,6 +1150,7 @@ impl PdfxiApp {
     pub fn close_tab_by_id(&mut self, id: TabId) -> bool {
         let policy = self.close_policy;
         let title = self.state.tab_title(id).unwrap_or_default();
+        let was_active = self.state.active_tab_id() == Some(id);
         let outcome = match self
             .state
             .close_tab_with_policy(id, |tab| policy.decide(tab))
@@ -1144,6 +1166,12 @@ impl PdfxiApp {
                 self.forget_tab_state(id);
                 self.status = format!("Closed tab {id}");
                 self.restore_scroll_from_active();
+                if was_active {
+                    // The closed tab was the document that was showing, so its
+                    // comment window, drafts and find results go with it.
+                    self.clear_document_ui_state();
+                }
+                self.shell_document = self.state.active_tab_id();
                 self.refresh_renderer_for_active_tab();
                 true
             }
@@ -1231,11 +1259,18 @@ impl PdfxiApp {
     /// the prompt. Model policy is not consulted, so a discarded dirty tab
     /// actually closes.
     pub(crate) fn force_close_tab(&mut self, id: TabId) -> bool {
+        let was_active = self.state.active_tab_id() == Some(id);
         match self.state.close_tab(id) {
             Ok(_) => {
                 self.forget_tab_state(id);
                 self.status = format!("Closed tab {id}");
                 self.restore_scroll_from_active();
+                if was_active {
+                    // The document that was showing is gone, so the comment
+                    // window, drafts and find results that name it go too.
+                    self.clear_document_ui_state();
+                }
+                self.shell_document = self.state.active_tab_id();
                 self.refresh_renderer_for_active_tab();
                 true
             }
@@ -1266,6 +1301,9 @@ impl PdfxiApp {
         }
         self.refresh_annotations();
         self.refresh_forms();
+        // The tab that is active now may have a different outline, so the
+        // bookmark panel is rebuilt for it (BUG-039 close path).
+        self.refresh_bookmarks();
     }
 
     /// Make the tab with the given id active, if it exists.
@@ -1457,6 +1495,11 @@ impl PdfxiApp {
         let outcome = self
             .state
             .close_other_tabs_with_policy(|tab| policy.decide(tab));
+        // The active tab keeps showing, but every closed tab's session, dialog,
+        // permission and read-only state must be dropped with it.
+        for id in &outcome.closed {
+            self.forget_tab_state(*id);
+        }
         let kept = outcome.kept.len();
         self.status = if kept == 0 {
             format!("Closed {} other tab(s)", outcome.closed.len())
@@ -1534,18 +1577,59 @@ impl PdfxiApp {
         }
     }
 
+    /// Drop every piece of shell state that belongs to the document that was
+    /// showing before the active document changed.
+    ///
+    /// Object numbers, page indices and text drafts repeat across files, so a
+    /// tab switch, an open and a close all have to clear the same set: the
+    /// comment thread window and selection, an in-flight comment drag, reply and
+    /// edit text, the note draft and armed note tool, the edit-tool selection
+    /// and drafts, an armed signature placement, and the find results.
+    ///
+    /// Call this only when the active tab id really changes (or a new document
+    /// replaces the old one). Re-activating the tab that is already active must
+    /// keep its text, selection, Find results and drafts.
+    fn clear_document_ui_state(&mut self) {
+        self.clear_comment_for_document_change();
+        self.clear_signature_placement();
+        self.edit.reset_document();
+        self.text_pages.clear();
+        self.pending_text_pages.clear();
+        // `set_pages` recomputes and therefore drops every match. The query
+        // text itself lives in `find_query` and is re-applied when Find opens,
+        // so reopening the bar shows the old query's results for the active
+        // file (BUG-043).
+        self.find.set_pages(Vec::new());
+        if !self.find_open {
+            self.find.set_query("");
+        }
+        // The cleared text must be re-extracted on the next canvas frame. The
+        // renderer reloads only when its key changes, and a no-op reload is a
+        // legitimate early return, so the bound state is marked stale; the next
+        // refresh consumes the flag. `None` cannot be the marker because a tab
+        // without a path (or no tab at all) legitimately has no renderer key.
+        #[cfg(feature = "pdfium")]
+        {
+            self.renderer_stale = true;
+        }
+    }
+
     /// Restore per-tab view state and drop navigation requests aimed at the
     /// tab that was just left.
     fn on_active_tab_changed(&mut self) {
         self.restore_scroll_from_active();
         self.pending_scroll = false;
         self.pending_page_scroll = None;
-        // A comment selection belongs to the document that was showing. Object
-        // numbers can repeat across files, so `refresh_annotations` below could
-        // otherwise keep a selection that now names a different annotation.
-        self.clear_comment_selection();
-        self.assistant_chat
-            .sync_document(self.state.active_tab_id());
+        // Only a real document change clears the document-scoped state.
+        // Re-activating the tab that is already active (a click on the active
+        // tab, opening a file that is already open, Ctrl+Tab with one tab) must
+        // keep its text, selection, Find results and drafts.
+        let active = self.state.active_tab_id();
+        if self.shell_document != active {
+            self.clear_document_ui_state();
+            self.shell_document = active;
+        }
+        self.assistant_chat.sync_document(active);
         self.refresh_renderer_for_active_tab();
         self.refresh_annotations();
         self.refresh_forms();
@@ -1566,20 +1650,41 @@ impl PdfxiApp {
             .and_then(|tab| tab.path())
             .map(Path::to_path_buf);
         // Edits, undo and redo change the session bytes without changing the
-        // path, so the revision is part of the cache key.
-        let revision = id
-            .and_then(|id| self.sessions.get(&id))
-            .map_or(0, DocumentSession::revision_count);
-        if path == self.renderer_path && revision == self.renderer_revision {
+        // path, so the revision is part of the cache key. The tab id is part of
+        // it too: two tabs without a path at the same revision are different
+        // documents. A `None` key means no document is bound (a path-less tab or
+        // no tab), which is a real state, so invalidation uses `renderer_stale`
+        // instead of that sentinel.
+        let key = id.map(|id| {
+            (
+                id,
+                path.clone(),
+                self.sessions
+                    .get(&id)
+                    .map_or(0, DocumentSession::revision_count),
+            )
+        });
+        if !self.renderer_stale && self.renderer_key == key {
             return;
         }
-        self.renderer_path = path.clone();
-        self.renderer_revision = revision;
+        self.renderer_stale = false;
+        self.renderer_key = key;
         self.raster_cancel.cancel();
         self.raster_cancel = CancellationToken::new();
         self.raster_cache.invalidate_all();
         self.textures.clear();
         self.pdfium_renderer = None;
+        // Nothing measured or extracted from the previous document may survive
+        // a rebind. A path-less tab (or no tab) renders no page at all, so the
+        // sizes, text and find pages are dropped here, before the early return
+        // in the no-document arm below.
+        self.page_sizes.clear();
+        self.text_pages.clear();
+        self.pending_text_pages.clear();
+        self.find.set_pages(Vec::new());
+        self.thumbs.reset(0);
+        self.thumb_textures.clear();
+        self.selection.clear();
         let loaded = match id.and_then(|id| self.sessions.get(&id)) {
             // Render the session's current bytes so a saved or undone edit is
             // what the canvas shows.
@@ -1643,11 +1748,12 @@ impl PdfxiApp {
 
     /// Force the canvas to rebuild from the active session's current bytes.
     ///
-    /// Clearing the path defeats the `(path, revision)` early-return, and the
-    /// reload drops the raster cache and every GPU texture the canvas holds.
+    /// The explicit stale flag defeats the cache-key early return even when the
+    /// tab, path and revision are unchanged, and the reload drops the raster
+    /// cache and every GPU texture the canvas holds.
     #[cfg(feature = "pdfium")]
     pub(crate) fn force_canvas_reload(&mut self) {
-        self.renderer_path = None;
+        self.renderer_stale = true;
         self.refresh_renderer_for_active_tab();
     }
 
@@ -1790,16 +1896,26 @@ impl PdfxiApp {
     }
 
     /// Show the find bar (bound to Ctrl+F).
+    ///
+    /// The stored query is re-run against the active document's pages, so
+    /// reopening Find after closing it shows the old query's results again for
+    /// the file that is showing now (BUG-043).
     pub fn open_find(&mut self) {
         self.find_open = true;
         self.find_focus = true;
+        self.find.set_query(&self.find_query);
         self.status = "Find".to_string();
     }
 
     /// Hide the find bar (bound to Escape while it is open).
+    ///
+    /// Closing Find removes the canvas highlights and the result list. The
+    /// query text stays in [`Self::find_query`], so the next Ctrl+F re-runs it
+    /// against the active file.
     pub fn close_find(&mut self) {
         self.find_open = false;
         self.find_focus = false;
+        self.find.set_query("");
     }
 
     /// Whether the find bar is currently visible.
@@ -2539,6 +2655,10 @@ impl PdfxiApp {
     }
 
     /// Push the extracted pages into the find model.
+    ///
+    /// Only the PDFium text extractor produces pages, so the non-pdfium build
+    /// has nothing to push and does not compile this helper.
+    #[cfg(feature = "pdfium")]
     fn sync_find_pages(&mut self) {
         let pages: Vec<(usize, String)> = self
             .text_pages

@@ -1,0 +1,60 @@
+# T-0464 - BUG-047: title-bar tabs must not run over the window controls
+#
+# The tab row now measures the right-hand controls and the New tab button
+# first, shrinks tabs evenly to 72 pt, then clips a scrollable strip that ends
+# before New tab. Wheel scrolling, active-tab reveal and elided-label tooltips
+# are included. No feature-row status changes are required; the rows that cite
+# the title bar do not change status. The integrator may add the new test names
+# and evidence path to the "Tabbed multi-document interface" row docs/tests.
+
+task = "T-0464"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/app/T-0464.md"
+docs = [
+    "crates/pdfxi-app/src/shell/title_bar.rs",
+    "docs/evidence/app/T-0464.md",
+    "orchestration/feature-updates/T-0464.toml",
+]
+notes = """
+BUG-047: with about 11 tabs the tabs painted under Settings, Switch theme, Help,
+Notifications, the avatar and the caption buttons, and the controls could be
+pushed out of the window. title_bar_ui now reserves the width of the five
+right-hand buttons (including the unread badge) and the New tab button, then
+gives the tab strip the remainder.
+
+Pure maths: tab_strip_layout(available, natural) clamps each width to
+132..232 pt, shrinks all tabs evenly toward the 72 pt minimum, and returns
+needs_scroll when even the minimum widths overflow. Non-finite inputs are
+treated as the minimum. clamp_tab_offset bounds the scroll offset.
+
+Rendering: the strip is drawn inside a UI clipped to its reserved rectangle, so
+scrolled-out tabs neither paint over nor receive clicks from New tab or the
+right controls; the parent cursor is advanced over the whole strip afterwards.
+The active tab scrolls fully into view when the active id changes; a mouse wheel
+over the strip scrolls it horizontally; hovering an elided tab shows its full
+title. The full title stays the accessible name and the close button stays
+"Close tab <title>". Empty strip space still starts the window drag. Both
+Windows and macOS control styles are covered.
+
+Verification (CARGO_TARGET_DIR=target/lanes/app2):
+- cargo test -p pdfxi-app --features ui,pdfium shell::title_bar::tests
+  -> 14 passed, 0 failed. The overlap test covers 1, 6, 11 and 30 tabs at
+     1067x667 and 2560x1400 pt in both control styles, asserts every control is
+     fully inside the window, and checks Settings opens with 30 tabs; the active
+     first/last tab stays visible; wheel scrolling and the window drag are
+     exercised.
+- cargo test -p pdfxi-app --features ui,pdfium
+  -> 864 passed, 0 failed, 5 ignored (lib); 1 passed (mcp_edit_verify);
+     37 passed (ui_controls incl. the no-dead-controls scanner).
+- cargo test -p pdfxi-app -> 423 passed, 0 failed (prescribed plain suite).
+- cargo clippy -p pdfxi-app --all-targets --all-features -- -D warnings
+  -> clean.
+- rustfmt --edition 2024 --check crates/pdfxi-app/src/shell/title_bar.rs
+  -> exit 0.
+No unwrap/expect/panic/todo/unimplemented in the non-test part of the file.
+
+Red evidence is in docs/evidence/app/T-0464.md: the four acceptance tests failed
+before the fix (no bounded strip existed). The installed-build hands-on re-check
+is still the bug owner's step; this lane did not launch or close the viewer.
+"""

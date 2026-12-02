@@ -1,22 +1,28 @@
 # Selftest for the PDFXI e2e runner.
 #
-# Drives no OS input itself. It launches e2e.ps1 as a child process six times:
+# Drives no OS input itself. It launches e2e.ps1 as a child process for:
 #  1. static check only (no viewer needed) -> exit 0
-#  2. a deliberately passing journey      -> exit 0, report + screenshot exist
-#  3. a deliberately failing journey      -> exit 1, triage + failure screenshot exist
-#  4. a pointer_input journey             -> exit 0, SKIP with a skip reason
-#  5. coverage with an injected extra     -> exit 1, "unmapped capabilities"
-#  6. coverage with the real enum         -> exit 0, "E2E COVERAGE OK"
+#  2. opt-in pointer refusal/ownership rules (no viewer needed) -> exit 0
+#  3. a deliberately passing journey      -> exit 0, report + screenshot exist
+#  4. a deliberately failing journey      -> exit 1, triage + failure screenshot exist
+#  5. a pointer_input journey             -> exit 0, SKIP with a skip reason
+#  6. coverage with an injected extra     -> exit 1, "unmapped capabilities"
+#  7. coverage with the real enum         -> exit 0, "E2E COVERAGE OK"
 #
 # Usage:
 #   powershell -NoProfile -File scripts/e2e-selftest.ps1
+#   powershell -NoProfile -File scripts/e2e-selftest.ps1 -ViewerFree
 #   powershell -NoProfile -File scripts/e2e-selftest.ps1 -Exe <viewer.exe> -Cli <cli.exe>
+#
+# -ViewerFree runs only checks 1, 2, 6 and 7: no viewer is launched, so it is
+# safe while a person is using the installed app.
 
 [CmdletBinding()]
 param(
     [string]$Exe = '',
     [string]$Cli = '',
-    [string]$OutDir = ''
+    [string]$OutDir = '',
+    [switch]$ViewerFree
 )
 
 $ErrorActionPreference = 'Stop'
@@ -58,12 +64,26 @@ function Invoke-E2eChild {
 # 1. Static check.
 $static = Invoke-E2eChild -Arguments @('-SelfCheckOnly')
 if ($static.ExitCode -eq 0 -and $static.Output -match 'STATIC CHECK OK') {
-    Write-SelftestPass 'static check rejects OS-level input injection call sites'
+    Write-SelftestPass 'static check allows real input only in the opt-in block'
 } else {
     Write-SelftestFail "static check exit=$($static.ExitCode): $($static.Output.Trim())"
 }
 
-# 2. Passing journey.
+# 2. Opt-in pointer refusal and ownership rules. Viewer-free: the child runs
+# the pure guard functions and prints one line per case.
+$pointerRules = Invoke-E2eChild -Arguments @('-PointerSelfTestOnly')
+$pointerRulesOk = $pointerRules.ExitCode -eq 0 -and
+    $pointerRules.Output -match 'POINTER SELFTEST OK' -and
+    $pointerRules.Output -match 'not-foreground gives SKIP pointer_focus_unavailable' -and
+    $pointerRules.Output -match 'PID match rejects another window'
+if ($pointerRulesOk) {
+    Write-SelftestPass 'pointer refusal gives SKIP and PID match rejects another window'
+} else {
+    Write-SelftestFail "pointer rules exit=$($pointerRules.ExitCode): $($pointerRules.Output.Trim())"
+}
+
+if (-not $ViewerFree) {
+# 3. Passing journey.
 $passOut = Join-Path $OutDir 'pass'
 $pass = Invoke-E2eChild -Arguments @('-Suite', 'selftest', '-Journey', 'selftest-pass', '-Exe', $Exe, '-Cli', $Cli, '-OutDir', $passOut)
 if ($pass.ExitCode -eq 0) {
@@ -87,7 +107,7 @@ if ($passShots.Count -gt 0) {
     Write-SelftestFail 'passing journey wrote no screenshots'
 }
 
-# 3. Failing journey.
+# 4. Failing journey.
 $failOut = Join-Path $OutDir 'fail'
 $fail = Invoke-E2eChild -Arguments @('-Suite', 'selftest', '-Journey', 'selftest-fail', '-Exe', $Exe, '-Cli', $Cli, '-OutDir', $failOut)
 if ($fail.ExitCode -eq 1) {
@@ -119,7 +139,7 @@ if ($failRuns.Count) {
     }
 }
 
-# 4. Pointer-input capability skip: default off must skip, not fail.
+# 5. Pointer-input capability skip: default off must skip, not fail.
 $pointerOut = Join-Path $OutDir 'pointer-skip'
 $pointer = Invoke-E2eChild -Arguments @('-Suite', 'selftest', '-Journey', 'selftest-pointer-skip', '-Exe', $Exe, '-Cli', $Cli, '-OutDir', $pointerOut)
 if ($pointer.ExitCode -eq 0 -and $pointer.Output -match 'SKIP \(pointer_input_unavailable\)') {
@@ -150,8 +170,9 @@ if ($pointerRuns.Count) {
 } else {
     Write-SelftestFail 'pointer_input skip did not create a run directory'
 }
+} # end if (-not $ViewerFree)
 
-# 5. Coverage negative path: inject an enum variant with no journey. This must
+# 6. Coverage negative path: inject an enum variant with no journey. This must
 # fail with the exact "unmapped capabilities" message, without a viewer.
 $covBad = Invoke-E2eChild -Arguments @('-Coverage', '-CoverageExpectExtra', 'SelftestUnmapped')
 if ($covBad.ExitCode -eq 1 -and $covBad.Output -match 'unmapped capabilities') {
@@ -160,7 +181,7 @@ if ($covBad.ExitCode -eq 1 -and $covBad.Output -match 'unmapped capabilities') {
     Write-SelftestFail "coverage failure exit=$($covBad.ExitCode): $($covBad.Output.Trim())"
 }
 
-# 6. Coverage positive path: every real Capability variant is mapped.
+# 7. Coverage positive path: every real Capability variant is mapped.
 $covOk = Invoke-E2eChild -Arguments @('-Coverage')
 if ($covOk.ExitCode -eq 0 -and $covOk.Output -match 'E2E COVERAGE OK') {
     Write-SelftestPass 'full capability coverage exits 0'

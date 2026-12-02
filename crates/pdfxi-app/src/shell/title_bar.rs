@@ -9,6 +9,191 @@ use crate::design::{Icon, ThemeMode, TitlePalette, icon};
 use crate::settings::{ThemePreference, WindowControlStyle};
 use crate::ui::{AppCommand, PdfxiApp};
 
+/// Widest a title-bar tab grows before its label is elided.
+const TAB_MAX_WIDTH: f32 = 232.0;
+/// Narrowest a tab shrinks to before the strip becomes scrollable.
+const TAB_MIN_WIDTH: f32 = 72.0;
+/// Width a tab takes when there is room to spare.
+const TAB_COMFORT_WIDTH: f32 = 132.0;
+/// Horizontal gap between adjacent tabs.
+const TAB_GAP: f32 = 6.0;
+/// Left inset of a tab's label, after the file glyph.
+const TAB_LABEL_LEFT: f32 = 26.0;
+/// Right inset that keeps a label clear of the active tab's close button.
+const TAB_LABEL_RIGHT: f32 = 26.0;
+/// Longest title prefix a tab shows before adding an ellipsis.
+const TAB_LABEL_CHARS: usize = 28;
+/// Side of the square icon buttons on the title bar, in points.
+const TITLE_BUTTON: f32 = 26.0;
+/// Side of the New tab button, in points.
+const NEW_TAB_WIDTH: f32 = 26.0;
+
+/// Widths and overflow state for one row of title-bar tabs.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct TabStripLayout {
+    /// Width of each tab, in tab order.
+    pub widths: Vec<f32>,
+    /// Total width of the tabs plus the gaps between them.
+    pub content_width: f32,
+    /// `true` when even the minimum widths overflow and the strip must scroll.
+    pub needs_scroll: bool,
+}
+
+/// Lay out `natural` tab widths inside `available` points.
+///
+/// Tabs keep their natural width when they fit, shrink evenly toward
+/// [`TAB_MIN_WIDTH`] when the row is tight, and all fall back to the minimum
+/// width (with [`TabStripLayout::needs_scroll`] set) when even that is too wide.
+/// Non-finite inputs are treated as the minimum width so a hostile title can
+/// never produce a NaN rectangle.
+pub(crate) fn tab_strip_layout(available: f32, natural: &[f32]) -> TabStripLayout {
+    if natural.is_empty() {
+        return TabStripLayout {
+            widths: Vec::new(),
+            content_width: 0.0,
+            needs_scroll: false,
+        };
+    }
+    let available = if available.is_finite() {
+        available.max(0.0)
+    } else {
+        0.0
+    };
+    let natural_widths: Vec<f32> = natural
+        .iter()
+        .map(|width| {
+            if width.is_finite() {
+                width.clamp(TAB_MIN_WIDTH, TAB_MAX_WIDTH)
+            } else {
+                TAB_MIN_WIDTH
+            }
+        })
+        .collect();
+    let count = natural_widths.len();
+    let gaps = TAB_GAP * (count.saturating_sub(1)) as f32;
+    let natural_total: f32 = natural_widths.iter().sum::<f32>() + gaps;
+    if natural_total <= available {
+        return TabStripLayout {
+            widths: natural_widths,
+            content_width: natural_total,
+            needs_scroll: false,
+        };
+    }
+
+    let minimum_total = TAB_MIN_WIDTH * count as f32;
+    if available >= minimum_total + gaps {
+        let room = available - gaps - minimum_total;
+        let shrinkable = natural_total - gaps - minimum_total;
+        let factor = if shrinkable > f32::EPSILON {
+            (room / shrinkable).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let widths: Vec<f32> = natural_widths
+            .iter()
+            .map(|width| TAB_MIN_WIDTH + (width - TAB_MIN_WIDTH) * factor)
+            .collect();
+        return TabStripLayout {
+            content_width: widths.iter().sum::<f32>() + gaps,
+            widths,
+            needs_scroll: false,
+        };
+    }
+
+    TabStripLayout {
+        widths: vec![TAB_MIN_WIDTH; count],
+        content_width: minimum_total + gaps,
+        needs_scroll: true,
+    }
+}
+
+/// Clamp a tab-strip scroll offset to the scrollable range.
+fn clamp_tab_offset(offset: f32, content_width: f32, viewport_width: f32) -> f32 {
+    let max_offset = (content_width - viewport_width).max(0.0);
+    if offset.is_finite() {
+        offset.clamp(0.0, max_offset)
+    } else {
+        0.0
+    }
+}
+
+/// Scroll offset and last active tab of the title-bar strip.
+///
+/// Stored in `egui` temporary data so the layout keeps no extra app state.
+#[derive(Debug, Clone, Copy, Default)]
+struct TabStripMemory {
+    offset: f32,
+    active: Option<TabId>,
+}
+
+/// Font shared by a tab's label and its width measurement.
+fn tab_font() -> egui::FontId {
+    egui::FontId::proportional(11.5)
+}
+
+/// Elide `title` to `max_width`, returning the painted label and whether it
+/// was shortened. The ellipsis is part of the returned string so a label can
+/// never paint into the close-button inset.
+fn elide_tab_label(
+    ui: &egui::Ui,
+    title: &str,
+    max_width: f32,
+    color: egui::Color32,
+) -> (String, bool) {
+    let font = tab_font();
+    let mut chars: Vec<char> = title.chars().take(TAB_LABEL_CHARS).collect();
+    let mut elided = chars.len() < title.chars().count();
+    loop {
+        let mut candidate: String = chars.iter().collect();
+        if elided {
+            candidate.push('\u{2026}');
+        }
+        let width = ui
+            .painter()
+            .layout_no_wrap(candidate.clone(), font.clone(), color)
+            .size()
+            .x;
+        if width <= max_width || chars.is_empty() {
+            return (candidate, elided);
+        }
+        chars.pop();
+        elided = true;
+    }
+}
+
+/// Natural width of a tab with `title`, before the strip is compressed.
+fn natural_tab_width(ui: &egui::Ui, title: &str) -> f32 {
+    let label: String = title.chars().take(TAB_LABEL_CHARS).collect();
+    let width = ui
+        .painter()
+        .layout_no_wrap(label, tab_font(), egui::Color32::WHITE)
+        .size()
+        .x;
+    (width + 54.0).clamp(TAB_COMFORT_WIDTH, TAB_MAX_WIDTH)
+}
+
+/// Width the fixed right-hand title-bar controls need, including the unread
+/// badge when it is shown.
+fn right_controls_width(ui: &egui::Ui, unread: usize) -> f32 {
+    let spacing = ui.spacing().item_spacing.x;
+    // Avatar, notifications, help, theme and settings: five buttons and the
+    // four gaps between them.
+    let mut width = 5.0 * TITLE_BUTTON + 4.0 * spacing;
+    if unread > 0 {
+        let badge = ui
+            .painter()
+            .layout_no_wrap(
+                unread.to_string(),
+                egui::FontId::proportional(10.0),
+                egui::Color32::WHITE,
+            )
+            .size()
+            .x;
+        width += spacing + badge;
+    }
+    width
+}
+
 /// What a click on a title-bar tab means.
 enum TabAction {
     /// Nothing was clicked.
@@ -172,14 +357,95 @@ impl PdfxiApp {
                 let tabs = self.tab_strip_snapshot();
                 let mut activate = None;
                 let mut close_tab = None;
-                for (index, (id, title, active)) in tabs.iter().enumerate() {
-                    match self.title_tab(ui, palette, index, *id, title, *active) {
-                        TabAction::None => {}
-                        TabAction::Activate => activate = Some(*id),
-                        TabAction::Close => close_tab = Some(*id),
+                let unread = self.notification_badge_count();
+                let spacing = ui.spacing().item_spacing.x;
+                // Reserve the right-hand controls and the New tab button before
+                // giving the tabs what is left. Without this reservation the
+                // right-to-left controls and a long tab row paint over each
+                // other (BUG-047).
+                let strip_width = (ui.available_width()
+                    - right_controls_width(ui, unread)
+                    - spacing
+                    - NEW_TAB_WIDTH
+                    - spacing)
+                    .max(0.0);
+                let natural: Vec<f32> = tabs
+                    .iter()
+                    .map(|(_, title, _)| natural_tab_width(ui, title))
+                    .collect();
+                let layout = tab_strip_layout(strip_width, &natural);
+                let (strip_rect, strip_response) =
+                    ui.allocate_exact_size(egui::vec2(strip_width, 32.0), egui::Sense::hover());
+                strip_response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::Other, true, "Tab strip")
+                });
+
+                let strip_id = egui::Id::new("shell-title-tab-strip");
+                let mut memory = ui
+                    .ctx()
+                    .data(|data| data.get_temp::<TabStripMemory>(strip_id))
+                    .unwrap_or_default();
+                let active_id = tabs
+                    .iter()
+                    .find(|(_, _, active)| *active)
+                    .map(|(id, _, _)| *id);
+                if memory.active != active_id
+                    && let Some(index) = tabs.iter().position(|(id, _, _)| Some(*id) == active_id)
+                    && let Some(width) = layout.widths.get(index)
+                {
+                    let prefix: f32 =
+                        layout.widths[..index].iter().sum::<f32>() + TAB_GAP * index as f32;
+                    let right = prefix + width;
+                    if prefix < memory.offset {
+                        memory.offset = prefix;
+                    } else if right > memory.offset + strip_width {
+                        memory.offset = right - strip_width;
                     }
                 }
-                if title_icon_button(ui, palette, Icon::Plus, 26.0, "New tab")
+                memory.active = active_id;
+                if strip_width > 0.0 && layout.needs_scroll && ui.rect_contains_pointer(strip_rect)
+                {
+                    // A plain mouse wheel reports a vertical delta; over the
+                    // strip it scrolls the tab row horizontally.
+                    let scroll = ui.input(|input| input.smooth_scroll_delta);
+                    memory.offset -= scroll.x + scroll.y;
+                }
+                memory.offset = clamp_tab_offset(memory.offset, layout.content_width, strip_width);
+                ui.ctx().data_mut(|data| data.insert_temp(strip_id, memory));
+
+                if strip_width > 0.0 {
+                    let mut x = strip_rect.left() - memory.offset;
+                    let strip_ui = egui::UiBuilder::new().max_rect(strip_rect);
+                    ui.scope_builder(strip_ui, |ui| {
+                        // Everything painted and clicked by the tab row is
+                        // clipped to the strip, so a scrolled-out tab can
+                        // neither paint over nor steal clicks from the New tab
+                        // button or the right-hand controls.
+                        ui.set_clip_rect(strip_rect);
+                        for (index, (id, title, active)) in tabs.iter().enumerate() {
+                            let Some(width) = layout.widths.get(index).copied() else {
+                                break;
+                            };
+                            let rect = egui::Rect::from_min_size(
+                                egui::pos2(x, strip_rect.center().y - 16.0),
+                                egui::vec2(width, 32.0),
+                            );
+                            match self.title_tab(ui, palette, rect, *id, title, *active) {
+                                TabAction::None => {}
+                                TabAction::Activate => activate = Some(*id),
+                                TabAction::Close => close_tab = Some(*id),
+                            }
+                            x += width + TAB_GAP;
+                        }
+                    });
+                    // The scope only allocates the space its widgets used, and
+                    // the tab row is positioned by hand. Restore the cursor to
+                    // the end of the reserved strip so New tab and the
+                    // right-hand controls follow it instead of overlapping it.
+                    ui.advance_cursor_after_rect(strip_rect);
+                }
+
+                if title_icon_button(ui, palette, Icon::Plus, NEW_TAB_WIDTH, "New tab")
                     .on_hover_text("Open a PDF")
                     .clicked()
                 {
@@ -197,8 +463,7 @@ impl PdfxiApp {
                     if avatar.clicked() {
                         self.identity_open = !self.identity_open;
                     }
-                    let unread = self.notification_badge_count();
-                    if title_icon_button(ui, palette, Icon::Bell, 26.0, "Notifications")
+                    if title_icon_button(ui, palette, Icon::Bell, TITLE_BUTTON, "Notifications")
                         .on_hover_text("Notifications")
                         .clicked()
                     {
@@ -213,7 +478,7 @@ impl PdfxiApp {
                         )
                         .on_hover_text("Unread notifications");
                     }
-                    if title_icon_button(ui, palette, Icon::Help, 26.0, "Help")
+                    if title_icon_button(ui, palette, Icon::Help, TITLE_BUTTON, "Help")
                         .on_hover_text("Help")
                         .clicked()
                     {
@@ -223,13 +488,13 @@ impl PdfxiApp {
                         ThemeMode::Light => Icon::Moon,
                         ThemeMode::Dark => Icon::Sun,
                     };
-                    if title_icon_button(ui, palette, theme_glyph, 26.0, "Switch theme")
+                    if title_icon_button(ui, palette, theme_glyph, TITLE_BUTTON, "Switch theme")
                         .on_hover_text("Switch light/dark")
                         .clicked()
                     {
                         self.dispatch(AppCommand::ToggleTheme, Some(ui.ctx()));
                     }
-                    let gear = title_icon_button(ui, palette, Icon::Gear, 26.0, "Settings")
+                    let gear = title_icon_button(ui, palette, Icon::Gear, TITLE_BUTTON, "Settings")
                         .on_hover_text("Settings");
                     let mut theme_choice = None;
                     let mut controls_choice = None;
@@ -308,27 +573,25 @@ impl PdfxiApp {
         );
     }
 
+    /// Paint one tab at `rect` and report what the user clicked.
+    ///
+    /// The caller owns the row geometry so the strip can compress, scroll and
+    /// clip tabs without letting them reach the fixed title-bar controls. The
+    /// label is elided to the space left of the close button, and the response
+    /// keeps the full title as its accessible name.
     fn title_tab(
         &mut self,
         ui: &mut egui::Ui,
         palette: TitlePalette,
-        index: usize,
-        _id: TabId,
+        rect: egui::Rect,
+        id: TabId,
         title: &str,
         active: bool,
     ) -> TabAction {
-        let mut label: String = title.chars().take(28).collect();
-        if title.chars().count() > 28 {
-            label.push('\u{2026}');
-        }
-        let font = egui::FontId::proportional(11.5);
-        let galley = ui
-            .painter()
-            .layout_no_wrap(label.clone(), font.clone(), palette.text);
-        let width = (galley.size().x + 54.0).clamp(132.0, 232.0);
-        let (rect, response) =
-            ui.allocate_exact_size(egui::vec2(width, 32.0), egui::Sense::click());
+        let response = ui.interact(rect, egui::Id::new(("title-tab", id)), egui::Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, title));
+        let max_label_width = (rect.width() - TAB_LABEL_LEFT - TAB_LABEL_RIGHT).max(0.0);
+        let (label, elided) = elide_tab_label(ui, title, max_label_width, palette.text);
         if active {
             ui.painter().rect_filled(rect, 8.0, palette.surface);
             ui.painter().rect_stroke(
@@ -354,10 +617,10 @@ impl PdfxiApp {
             },
         );
         ui.painter().text(
-            egui::pos2(rect.left() + 26.0, rect.center().y),
+            egui::pos2(rect.left() + TAB_LABEL_LEFT, rect.center().y),
             egui::Align2::LEFT_CENTER,
             label,
-            font,
+            tab_font(),
             if active {
                 palette.text
             } else {
@@ -371,7 +634,7 @@ impl PdfxiApp {
             );
             let close_response = ui.interact(
                 close_rect,
-                egui::Id::new(("tab-close", index)),
+                egui::Id::new(("tab-close", id)),
                 egui::Sense::click(),
             );
             close_response.widget_info(|| {
@@ -395,6 +658,13 @@ impl PdfxiApp {
                 return TabAction::Close;
             }
         }
+        // A compressed tab shows an ellipsis, so hovering it reveals the full
+        // title. Wide tabs do not need a tooltip.
+        let response = if elided {
+            response.on_hover_text(title)
+        } else {
+            response
+        };
         if response.clicked() {
             return TabAction::Activate;
         }
@@ -485,7 +755,8 @@ impl PdfxiApp {
 
 /// Small circular avatar showing the local initials.
 fn avatar_button(ui: &mut egui::Ui, palette: TitlePalette, initials: &str) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::click());
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(TITLE_BUTTON, TITLE_BUTTON), egui::Sense::click());
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Local display name")
     });
@@ -499,4 +770,373 @@ fn avatar_button(ui: &mut egui::Ui, palette: TitlePalette, initials: &str) -> eg
         palette.text,
     );
     response.on_hover_text("Local display name")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::design::ThemeMode;
+    use crate::design::metrics;
+    use egui::{Pos2, Rect, Vec2};
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+
+    /// Every tab count the acceptance check names, at both target window sizes.
+    const TAB_COUNTS: [usize; 4] = [1, 6, 11, 30];
+    /// Both shipped window sizes, in UI points.
+    const WINDOW_SIZES: [Vec2; 2] = [Vec2::new(1067.0, 667.0), Vec2::new(2560.0, 1400.0)];
+    /// Title-bar controls that must stay clear of every tab.
+    const CONTROL_LABELS: [&str; 9] = [
+        "New tab",
+        "Settings",
+        "Switch theme",
+        "Help",
+        "Notifications",
+        "Local display name",
+        "Minimize",
+        "Maximize",
+        "Close",
+    ];
+
+    /// Open `count` model-only tabs (no file is read) with distinct long titles.
+    fn app_with_tabs(count: usize, style: WindowControlStyle) -> PdfxiApp {
+        let mut app = PdfxiApp::new();
+        app.set_window_controls(style);
+        for index in 0..count {
+            let path = format!(
+                "C:/PDFXI title bar tests/Report {index:02} of {count:02} with a long descriptive title.pdf"
+            );
+            app.open_document(std::path::Path::new(&path));
+        }
+        app
+    }
+
+    /// Render the real title bar in a window of `size`.
+    fn title_harness(app: PdfxiApp, size: Vec2) -> Harness<'static, PdfxiApp> {
+        Harness::builder().with_size(size).build_state(
+            |ctx, app: &mut PdfxiApp| {
+                let palette = TitlePalette::for_mode(ThemeMode::Light);
+                egui::TopBottomPanel::top("title-bar-test")
+                    .exact_height(metrics::TITLE_BAR)
+                    .frame(egui::Frame::new().fill(palette.background))
+                    .show(ctx, |ui| app.title_bar_ui(ui, palette));
+            },
+            app,
+        )
+    }
+
+    fn screen_rect(size: Vec2) -> Rect {
+        Rect::from_min_size(Pos2::ZERO, size)
+    }
+
+    /// No visible part of any tab may sit on top of a title-bar control.
+    fn assert_no_control_overlap(
+        harness: &Harness<'_, PdfxiApp>,
+        size: Vec2,
+        count: usize,
+        style: WindowControlStyle,
+    ) {
+        let screen = screen_rect(size);
+        let strip = harness.get_by_label("Tab strip").rect();
+        assert!(
+            strip.width() > 0.0,
+            "{count} tabs {style:?}: the tab strip has no width at {size:?}"
+        );
+        let controls: Vec<(&str, Rect)> = CONTROL_LABELS
+            .iter()
+            .map(|label| (*label, harness.get_by_label(label).rect()))
+            .collect();
+        for (label, rect) in &controls {
+            assert!(
+                rect.width() > 0.0
+                    && rect.left() >= screen.left() - 0.5
+                    && rect.right() <= screen.right() + 0.5,
+                "{count} tabs {style:?} at {size:?}: control {label:?} is not fully visible \
+                 (rect {rect:?}, screen {screen:?})"
+            );
+        }
+        let titles: Vec<String> = harness
+            .state()
+            .tab_strip_snapshot()
+            .into_iter()
+            .map(|(_, title, _)| title)
+            .collect();
+        for title in titles {
+            let rect = harness.get_by_label(&title).rect();
+            let visible = rect.intersect(strip).intersect(screen);
+            for (label, control) in &controls {
+                let overlap = visible.intersect(*control);
+                assert!(
+                    overlap.width() <= 0.5 || overlap.height() <= 0.5,
+                    "{count} tabs {style:?} at {size:?}: tab {title:?} paints over {label:?} \
+                     (tab rect {rect:?}, control rect {control:?}, strip {strip:?})"
+                );
+            }
+        }
+    }
+
+    /// The active tab is fully inside the visible tab strip.
+    fn assert_active_tab_visible(harness: &Harness<'_, PdfxiApp>, size: Vec2, step: &str) {
+        let screen = screen_rect(size);
+        let strip = harness.get_by_label("Tab strip").rect();
+        let (_, title, _) = harness
+            .state()
+            .tab_strip_snapshot()
+            .into_iter()
+            .find(|(_, _, active)| *active)
+            .expect("one active tab");
+        let rect = harness.get_by_label(&title).rect();
+        let visible = rect.intersect(strip);
+        assert!(
+            (visible.width() - rect.width()).abs() <= 0.5
+                && (visible.height() - rect.height()).abs() <= 0.5,
+            "{step}: active tab {title:?} is not fully visible (rect {rect:?}, clip {strip:?})"
+        );
+        assert!(
+            rect.left() >= screen.left() - 0.5 && rect.right() <= screen.right() + 0.5,
+            "{step}: active tab {title:?} is off screen {screen:?} (rect {rect:?})"
+        );
+    }
+
+    /// BUG-047: tabs never overlap the New tab button, the right-hand controls
+    /// or the caption buttons, at either window size and control style.
+    #[test]
+    fn tabs_never_overlap_the_title_bar_controls() {
+        for style in [WindowControlStyle::Windows, WindowControlStyle::MacOs] {
+            for size in WINDOW_SIZES {
+                for count in TAB_COUNTS {
+                    let mut harness = title_harness(app_with_tabs(count, style), size);
+                    harness.run();
+                    assert_no_control_overlap(&harness, size, count, style);
+                }
+            }
+        }
+    }
+
+    /// The active tab stays scrolled into view when the selection changes.
+    #[test]
+    fn active_tab_stays_visible_with_thirty_tabs() {
+        for style in [WindowControlStyle::Windows, WindowControlStyle::MacOs] {
+            for size in WINDOW_SIZES {
+                let mut app = app_with_tabs(30, style);
+                let ids: Vec<TabId> = app
+                    .tab_strip_snapshot()
+                    .into_iter()
+                    .map(|(id, _, _)| id)
+                    .collect();
+                let first = *ids.first().expect("30 tabs");
+                let last = *ids.last().expect("30 tabs");
+                app.activate_tab(first);
+                let mut harness = title_harness(app, size);
+                harness.run();
+                assert_active_tab_visible(&harness, size, "first tab active");
+
+                harness.state_mut().activate_tab(last);
+                harness.run();
+                assert_active_tab_visible(&harness, size, "last tab active");
+
+                harness.state_mut().activate_tab(first);
+                harness.run();
+                assert_active_tab_visible(&harness, size, "first tab active again");
+            }
+        }
+    }
+
+    /// Settings stays clickable with thirty tabs.
+    #[test]
+    fn settings_opens_with_thirty_tabs() {
+        for style in [WindowControlStyle::Windows, WindowControlStyle::MacOs] {
+            for size in WINDOW_SIZES {
+                let mut harness = title_harness(app_with_tabs(30, style), size);
+                harness.run();
+                harness.get_by_label("Settings").click();
+                harness.run();
+                harness.get_by_label("Window controls");
+            }
+        }
+    }
+
+    /// Every tab keeps its full accessible name and close-button name.
+    #[test]
+    fn tabs_keep_full_accessible_names() {
+        for count in TAB_COUNTS {
+            let mut harness = title_harness(
+                app_with_tabs(count, WindowControlStyle::Windows),
+                WINDOW_SIZES[0],
+            );
+            harness.run();
+            let tabs = harness.state().tab_strip_snapshot();
+            for (_, title, active) in &tabs {
+                harness.get_by_label(title);
+                if *active {
+                    harness.get_by_label(&format!("Close tab {title}"));
+                }
+            }
+        }
+    }
+
+    /// The mouse wheel over the strip scrolls it horizontally.
+    #[test]
+    fn mouse_wheel_over_the_strip_scrolls_it() {
+        let mut harness = title_harness(
+            app_with_tabs(30, WindowControlStyle::Windows),
+            WINDOW_SIZES[0],
+        );
+        harness.run();
+        let strip = harness.get_by_label("Tab strip").rect();
+        let (_, last_title, _) = harness
+            .state()
+            .tab_strip_snapshot()
+            .into_iter()
+            .last()
+            .expect("30 tabs");
+        let before = harness.get_by_label(&last_title).rect();
+        harness.hover_at(strip.center());
+        harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, 1.0),
+            modifiers: egui::Modifiers::NONE,
+        });
+        // Hovering an elided tab shows a tooltip, which keeps requesting
+        // repaints; step a fixed number of frames instead of `run`.
+        harness.run_steps(2);
+        let after = harness.get_by_label(&last_title).rect();
+        assert!(
+            after.left() > before.left() + 1.0,
+            "wheel up over the strip must reveal earlier tabs and move the last tab right \
+             (before {before:?}, after {after:?}, strip {strip:?})"
+        );
+    }
+
+    /// The window drag area still wins over empty strip space.
+    #[test]
+    fn window_drag_still_starts_in_free_tab_strip_space() {
+        let mut harness = title_harness(
+            app_with_tabs(1, WindowControlStyle::Windows),
+            WINDOW_SIZES[0],
+        );
+        harness.run();
+        let strip = harness.get_by_label("Tab strip").rect();
+        let point = egui::pos2(strip.right() - 20.0, strip.center().y);
+        harness.hover_at(point);
+        harness.run_steps(1);
+        harness.event(egui::Event::PointerButton {
+            pos: point,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run_steps(1);
+        harness.event(egui::Event::PointerMoved(point + egui::vec2(18.0, 0.0)));
+        harness.run_steps(1);
+        let commands = harness
+            .output()
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .map_or_else(Vec::new, |viewport| viewport.commands.clone());
+        assert!(
+            commands.contains(&egui::ViewportCommand::StartDrag),
+            "dragging free tab-strip space must still start a window drag; commands {commands:?}"
+        );
+    }
+
+    /// An elided label fits the space left of the close button.
+    #[test]
+    fn elided_tab_label_fits_before_the_close_button() {
+        let title = "A very long quarterly report title with plenty of words";
+        let mut harness = Harness::builder()
+            .with_size(Vec2::new(400.0, 100.0))
+            .build_ui_state(
+                |ui, out: &mut Option<(String, bool)>| {
+                    *out = Some(elide_tab_label(ui, title, 30.0, egui::Color32::WHITE));
+                },
+                None,
+            );
+        harness.run();
+        let (label, elided) = harness.state().clone().expect("label was measured");
+        assert!(elided, "a long title must be marked elided");
+        let width = harness.ctx.fonts_mut(|fonts| {
+            fonts
+                .layout_no_wrap(label.clone(), tab_font(), egui::Color32::WHITE)
+                .size()
+                .x
+        });
+        assert!(
+            width <= 30.0,
+            "elided label {label:?} is {width} pt wide, over the 30 pt text area"
+        );
+        assert!(label.ends_with('\u{2026}'));
+    }
+
+    #[test]
+    fn tab_strip_layout_handles_zero_width() {
+        let layout = tab_strip_layout(0.0, &[200.0, 200.0, 200.0]);
+        assert_eq!(layout.widths, vec![TAB_MIN_WIDTH; 3]);
+        assert!(layout.needs_scroll, "zero width can never fit three tabs");
+        assert!((layout.content_width - (3.0 * TAB_MIN_WIDTH + 2.0 * TAB_GAP)).abs() < 0.01);
+
+        let empty = tab_strip_layout(500.0, &[]);
+        assert!(empty.widths.is_empty());
+        assert_eq!(empty.content_width, 0.0);
+        assert!(!empty.needs_scroll);
+    }
+
+    #[test]
+    fn tab_strip_layout_keeps_one_tab_at_its_natural_width() {
+        let layout = tab_strip_layout(300.0, &[180.0]);
+        assert_eq!(layout.widths, vec![180.0]);
+        assert_eq!(layout.content_width, 180.0);
+        assert!(!layout.needs_scroll);
+    }
+
+    #[test]
+    fn tab_strip_layout_clamps_natural_widths() {
+        assert_eq!(
+            tab_strip_layout(400.0, &[999.0]).widths,
+            vec![TAB_MAX_WIDTH]
+        );
+        assert_eq!(tab_strip_layout(400.0, &[1.0]).widths, vec![TAB_MIN_WIDTH]);
+    }
+
+    #[test]
+    fn tab_strip_layout_shrinks_many_tabs_evenly() {
+        let layout = tab_strip_layout(400.0, &[200.0, 200.0, 200.0]);
+        assert!(!layout.needs_scroll);
+        assert!((layout.content_width - 400.0).abs() < 0.01);
+        for width in &layout.widths {
+            assert!(*width >= TAB_MIN_WIDTH, "a tab shrank below the minimum");
+            assert!(*width <= TAB_MAX_WIDTH, "a tab grew past the maximum");
+        }
+        let first = layout.widths[0];
+        for width in &layout.widths {
+            assert!(
+                (width - first).abs() < 0.01,
+                "equal natural widths must shrink equally"
+            );
+        }
+    }
+
+    #[test]
+    fn tab_strip_layout_scrolls_below_the_minimum() {
+        let layout = tab_strip_layout(200.0, &[200.0, 200.0, 200.0]);
+        assert_eq!(layout.widths, vec![TAB_MIN_WIDTH; 3]);
+        assert!(layout.needs_scroll);
+        assert!((layout.content_width - (3.0 * TAB_MIN_WIDTH + 2.0 * TAB_GAP)).abs() < 0.01);
+    }
+
+    #[test]
+    fn tab_strip_layout_sanitizes_non_finite_inputs() {
+        let layout = tab_strip_layout(f32::NAN, &[f32::NAN, f32::INFINITY, -5.0]);
+        assert_eq!(layout.widths, vec![TAB_MIN_WIDTH; 3]);
+        assert!(layout.needs_scroll);
+    }
+
+    #[test]
+    fn tab_offset_clamps_to_the_scroll_range() {
+        assert_eq!(clamp_tab_offset(50.0, 300.0, 100.0), 50.0);
+        assert_eq!(clamp_tab_offset(-10.0, 300.0, 100.0), 0.0);
+        assert_eq!(clamp_tab_offset(500.0, 300.0, 100.0), 200.0);
+        assert_eq!(clamp_tab_offset(f32::NAN, 300.0, 100.0), 0.0);
+        assert_eq!(clamp_tab_offset(10.0, 50.0, 100.0), 0.0);
+    }
 }

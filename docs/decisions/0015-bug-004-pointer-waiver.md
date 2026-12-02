@@ -1,6 +1,8 @@
 # ADR 0015 - Waive the BUG-004 pointer-input e2e criteria on the agent host
 
-- Status: accepted (2026-11-29)
+- Superseded by ADR 0016 (2026-12-02): real mouse and keyboard input did reach
+  the installed viewer; the waiver below is retained as history only.
+- Status: superseded (accepted 2026-11-29; superseded 2026-12-02)
 - Date: 2026-11-29
 - Review verdict: the independent reviewer accepted the waiver's merits subject
   to corrections (REVISE). All listed corrections are applied in this revision:

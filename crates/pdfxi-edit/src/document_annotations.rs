@@ -2851,6 +2851,7 @@ fn add_stamp_with(
     let current = effective_document(document)?;
     let page_info = current.page(page_index)?;
     ensure_rect_on_page(page_index, page_info.media_box, rect)?;
+    let rotation = current.page_frame(page_index)?.rotation;
     let mut page = read_page_state(&current, page_index)?;
     let ids = allocate_ids(document, 2)?;
     let appearance_id = ids[0];
@@ -2876,7 +2877,7 @@ fn add_stamp_with(
     };
 
     let annotation = build_stamp_annotation(rect, name, text, author, id, date, appearance_id);
-    let appearance = stamp_appearance(rect, text);
+    let appearance = stamp_appearance(rect, text, rotation);
 
     document.set_object(appearance_id, appearance)?;
     document.set_object(annotation_id, Object::Dictionary(annotation))?;
@@ -3224,20 +3225,29 @@ fn shape_appearance(geometry: &ShapeGeometry, rect: Rect, style: ShapeStyle) -> 
 }
 
 /// Build the bordered label form for a stamp, in coordinates relative to `rect`.
-fn stamp_appearance(rect: Rect, text: &str) -> Object {
+///
+/// The form is pre-rotated by the inverse of the page `/Rotate`, with a BBox in
+/// the viewed width and height, so the spec's BBox-through-Matrix fit yields
+/// upright text on every page orientation. Rotation 0 writes exactly the form
+/// the stamp wrote before this fix.
+fn stamp_appearance(rect: Rect, text: &str, rotation: u16) -> Object {
     let width = f64::from(rect.width());
     let height = f64::from(rect.height());
+    let (view_width, view_height) = match rotation % 360 {
+        90 | 270 => (height, width),
+        _ => (width, height),
+    };
     let [red, green, blue] = STAMP_COLOR;
     let display = sanitize_stamp_text(text);
     let chars = display.chars().count().max(1) as f64;
-    let available = (width - 2.0 * STAMP_PADDING).max(1.0);
-    let font_size = (height * 0.35)
+    let available = (view_width - 2.0 * STAMP_PADDING).max(1.0);
+    let font_size = (view_height * 0.35)
         .min(available / (chars * 0.55))
         .clamp(4.0, 24.0);
     let text_width = chars * font_size * 0.55;
-    let text_x = ((width - text_width) / 2.0).max(STAMP_PADDING / 2.0);
-    let text_y = ((height - font_size * 0.7) / 2.0).max(1.0);
-    let inset = 2.0_f64.min(width / 4.0).min(height / 4.0);
+    let text_x = ((view_width - text_width) / 2.0).max(STAMP_PADDING / 2.0);
+    let text_y = ((view_height - font_size * 0.7) / 2.0).max(1.0);
+    let inset = 2.0_f64.min(view_width / 4.0).min(view_height / 4.0);
     let border_width = (inset / 2.0).max(0.25);
     let escaped = escape_literal(&display);
 
@@ -3246,8 +3256,8 @@ fn stamp_appearance(rect: Rect, text: &str) -> Object {
          {inset:.3} {inset:.3} {inner_width:.3} {inner_height:.3} re S\nQ\n\
          q\n{red:.3} {green:.3} {blue:.3} rg\nBT\n/F1 {font_size:.3} Tf\n\
          1 0 0 1 {text_x:.3} {text_y:.3} Tm\n({escaped}) Tj\nET\nQ\n",
-        inner_width = (width - 2.0 * inset).max(0.0),
-        inner_height = (height - 2.0 * inset).max(0.0),
+        inner_width = (view_width - 2.0 * inset).max(0.0),
+        inner_height = (view_height - 2.0 * inset).max(0.0),
     );
 
     let mut font = Dictionary::new();
@@ -3260,12 +3270,32 @@ fn stamp_appearance(rect: Rect, text: &str) -> Object {
     let mut resources = Dictionary::new();
     resources.insert("Font".to_owned(), Object::Dictionary(fonts));
 
-    let mut dictionary = form_dictionary(width, height);
+    let mut dictionary = form_dictionary(view_width, view_height);
+    if let Some(matrix) = stamp_rotation_matrix(rect, rotation) {
+        dictionary.insert("Matrix".to_owned(), matrix);
+    }
     dictionary.insert("Resources".to_owned(), Object::Dictionary(resources));
     Object::Stream {
         dictionary,
         data: data.into_bytes(),
     }
+}
+
+/// The form `/Matrix` that cancels the page `/Rotate`, or `None` at zero.
+fn stamp_rotation_matrix(rect: Rect, rotation: u16) -> Option<Object> {
+    let x0 = f64::from(rect.x0());
+    let y0 = f64::from(rect.y0());
+    let x1 = f64::from(rect.x1());
+    let y1 = f64::from(rect.y1());
+    let values = match rotation % 360 {
+        90 => [0.0, 1.0, -1.0, 0.0, x1, y0],
+        180 => [-1.0, 0.0, 0.0, -1.0, x1, y1],
+        270 => [0.0, -1.0, 1.0, 0.0, x0, y1],
+        _ => return None,
+    };
+    Some(Object::Array(
+        values.into_iter().map(Object::Real).collect(),
+    ))
 }
 
 /// Bezier circle constant: four cubic segments at this control distance
@@ -4712,7 +4742,7 @@ mod tests {
     fn stamp_text_is_sanitized_and_escaped_for_the_content_stream() {
         assert_eq!(sanitize_stamp_text("a(b)\\c\n\u{e9}"), "a(b)\\c??");
 
-        let appearance = stamp_appearance(rect(10.0, 10.0, 210.0, 60.0), "x) Tj ET 0 0 m (y");
+        let appearance = stamp_appearance(rect(10.0, 10.0, 210.0, 60.0), "x) Tj ET 0 0 m (y", 0);
         let Object::Stream { data, .. } = appearance else {
             panic!("stamp appearance must be a stream");
         };
@@ -4744,5 +4774,135 @@ mod tests {
             Point::new(10.0, 10.0),
         ];
         assert!(polygon_area(&collinear).abs() < 1e-6);
+    }
+
+    fn fixture_document() -> Document {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/realworld/microsoft-excel-2019-sample.pdf");
+        let bytes = std::fs::read(&path).expect("read the real-world fixture");
+        Document::from_bytes(bytes).expect("parse the real-world fixture")
+    }
+
+    fn set_page_rotation(document: &mut Document, page_index: usize, degrees: i64) {
+        let page = document.page(page_index).expect("page metadata");
+        let mut dictionary = document
+            .object(page.id)
+            .expect("page object")
+            .as_dictionary()
+            .expect("page dictionary")
+            .clone();
+        dictionary.insert("Rotate".to_owned(), Object::Integer(degrees));
+        document
+            .set_object(page.id, Object::Dictionary(dictionary))
+            .expect("replace the page dictionary");
+    }
+
+    fn appearance_of(document: &Document, annotation: ObjectId) -> (Dictionary, Vec<u8>) {
+        let effective = effective_document(document).expect("effective document");
+        let annotation = effective
+            .object(annotation)
+            .expect("annotation object")
+            .as_dictionary()
+            .expect("annotation dictionary")
+            .clone();
+        let appearance = annotation
+            .get("AP")
+            .and_then(Object::as_dictionary)
+            .expect("appearance dictionary");
+        let normal = appearance
+            .get("N")
+            .and_then(Object::as_reference)
+            .expect("appearance normal reference");
+        match effective.object(normal).expect("appearance object") {
+            Object::Stream { dictionary, data } => (dictionary, data),
+            other => panic!("stamp appearance must be a stream, got {other:?}"),
+        }
+    }
+
+    fn number_array(object: Option<&Object>) -> Vec<f64> {
+        object
+            .and_then(Object::as_array)
+            .expect("number array")
+            .iter()
+            .filter_map(Object::as_f64)
+            .collect()
+    }
+
+    /// A stamp on a turned page must be pre-rotated so it reads upright when
+    /// the viewer displays the page.
+    #[test]
+    fn stamp_appearance_is_upright_on_every_page_rotation() {
+        for (degrees, stamp_rect, expected_matrix) in [
+            (
+                0,
+                rect(100.0, 200.0, 320.0, 256.0),
+                [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+            ),
+            (
+                90,
+                rect(100.0, 200.0, 156.0, 420.0),
+                [0.0, 1.0, -1.0, 0.0, 156.0, 200.0],
+            ),
+            (
+                180,
+                rect(100.0, 200.0, 320.0, 256.0),
+                [-1.0, 0.0, 0.0, -1.0, 320.0, 256.0],
+            ),
+            (
+                270,
+                rect(100.0, 200.0, 156.0, 420.0),
+                [0.0, -1.0, 1.0, 0.0, 100.0, 420.0],
+            ),
+        ] {
+            let mut document = fixture_document();
+            set_page_rotation(&mut document, 0, degrees);
+            let placed = add_stamp(
+                &mut document,
+                0,
+                stamp_rect,
+                "Approved",
+                "Ada Lovelace",
+                "Alice",
+            )
+            .expect("add the stamp");
+            let (dictionary, data) = appearance_of(&document, placed.object);
+            assert_eq!(
+                number_array(dictionary.get("BBox")),
+                vec![0.0, 0.0, 220.0, 56.0],
+                "the form box is the viewed 220x56 at /Rotate {degrees}"
+            );
+            assert_eq!(
+                number_array(dictionary.get("Matrix")),
+                expected_matrix,
+                "the form matrix pre-rotates the label at /Rotate {degrees}"
+            );
+            let drawing = String::from_utf8(data).expect("appearance content is ASCII");
+            assert!(drawing.contains("/F1"), "the label uses the font resource");
+        }
+    }
+
+    /// The unrotated appearance must stay byte-identical: same size formula,
+    /// same drawing operators and the same identity form dictionary.
+    #[test]
+    fn unrotated_stamp_appearance_is_byte_identical() {
+        let appearance = stamp_appearance(rect(0.0, 0.0, 200.0, 50.0), "OK", 0);
+        let Object::Stream { dictionary, data } = appearance else {
+            panic!("stamp appearance must be a stream");
+        };
+        assert_eq!(
+            String::from_utf8(data).expect("appearance content is ASCII"),
+            "q\n0.750 0.100 0.100 RG\n1.000 w\n\
+             2.000 2.000 196.000 46.000 re S\nQ\n\
+             q\n0.750 0.100 0.100 rg\nBT\n/F1 17.500 Tf\n\
+             1 0 0 1 90.375 18.875 Tm\n(OK) Tj\nET\nQ\n"
+        );
+        assert_eq!(
+            number_array(dictionary.get("BBox")),
+            vec![0.0, 0.0, 200.0, 50.0]
+        );
+        assert_eq!(
+            number_array(dictionary.get("Matrix")),
+            vec![1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+        );
     }
 }

@@ -88,14 +88,17 @@ skip at runtime when the host lacks the capability:
 | Requirement | Declaration | Detection | Runtime result |
 |---|---|---|---|
 | Windows OCR | `requires: "windows_ocr"` | declaration | `SKIP (windows_ocr unavailable)` when OCR data is absent |
-| Pointer input | `requires: "pointer_input"` | declaration or a pointer step | `SKIP (pointer_input_unavailable)` without `-PointerInput` |
+| Pointer input | `requires: "pointer_input"` | declaration or a pointer step | `SKIP (pointer_input_unavailable)` without `-PointerInput`; `SKIP (pointer_focus_unavailable)` when real input is refused |
 | Shared folder | `requires: "shared_folder"` | a `Button` named `Shared` in the journey's viewer window, polled for ~3 s | `SKIP (shared_folder_unavailable)` when absent |
 
 The shared-folder probe uses UI Automation only: no input is injected. The
-skip carries `status`, `reason`, zero steps and zero screenshots into
-`report.json`, a Reason column in `report.md` and a skipped-journeys section in
-`triage.md`. Only journeys that declare `requires: "shared_folder"` are
-probed; all other journeys are unaffected.
+pointer skip with `-PointerInput` is a refusal guard: the pinned viewer must be
+foreground and own the target point, or the journey stops without sending
+input (ADR 0016). A capability skip carries `status`, `reason` and no screenshots
+into `report.json`, a Reason column in `report.md` and a skipped-journeys
+section in `triage.md`; the refusal skip records the one step that refused.
+Only journeys that declare `requires: "shared_folder"` are probed; all other
+journeys are unaffected.
 
 Evidence for the gate and the full smoke run is in
 `docs/evidence/qa/T-0401.md` (Round B part 1).

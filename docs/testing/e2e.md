@@ -1,10 +1,13 @@
 # End-to-end journey runner (TASK-005)
 
 `scripts/e2e.ps1` drives the real installed or built viewer through JSON
-journeys. It uses UI Automation and posted window messages only. It never
-injects OS-level input: the runner, its selftest and `scripts/e2e/**` are
-scanned by a static check that rejects forbidden input call sites. The shared
-harness definitions may exist, but the runner does not call them.
+journeys. By default it uses UI Automation and posted window messages only and
+injects no OS-level input. With `-PointerInput` it uses real mouse input through
+`scripts/ui-harness.ps1` (`Enter-Real`, `Test-PointIsUi`, `Real-Click`,
+`Real-DragSession`, and `SetCursorPos` + wheel), because the app ignores posted
+pointer messages. Real input is confined to a marked block that the static
+check allows; `SendInput` and `Real-*` call sites elsewhere are rejected. See
+`docs/decisions/0016-real-input-for-human-checks.md`.
 
 ```powershell
 powershell -NoProfile -File scripts/e2e.ps1 -List
@@ -13,8 +16,14 @@ cargo xtask e2e --list
 cargo xtask e2e --coverage
 cargo xtask e2e --suite smoke --exe <viewer.exe>
 cargo xtask e2e --journey bug-003-auto-ocr --exe <viewer.exe>
+powershell -NoProfile -File scripts/e2e-selftest.ps1 -ViewerFree
 powershell -NoProfile -File scripts/e2e-selftest.ps1
 ```
+
+`-ViewerFree` runs the static, pointer-rule and coverage checks without
+launching a viewer, so it is safe while a person is using the installed app.
+The full selftest also exercises a passing, a failing and a pointer-skip
+journey and therefore starts its own viewer process.
 
 Each run writes `target/e2e/<run-id>/` with `report.json`, `report.md`,
 `triage.md`, a copy of each journey, an isolated profile, screenshots and logs.
@@ -37,14 +46,14 @@ optional `timeout_ms`.
 | `invoke` | `name` | `type`, `regex`, `index`, `settle_ms` - UIA Invoke on a named control |
 | `invoke_near` | `anchor`, `name` | Invoke a control beside an anchor (`max_distance_px`, `same_row_tolerance_px`) |
 | `set_value` | `name`, `value` | `type`, `index` - set a UIA value |
-| `click` | `x`, `y` | Pointer click at window-relative coordinates |
-| `click_el` | `name` | Pointer click at the centre of a named UIA element |
-| `harness_click` | `x`, `y` | Harness-provided pointer click (never called by default) |
-| `click_page_fraction` | `fx`, `fy` | Detect the page rectangle in a screenshot, then click a fraction of it |
+| `click` | `x`, `y` | Pointer click at window-relative coordinates (real when `-PointerInput`) |
+| `click_el` | `name` | Pointer click at the centre of a named UIA element (real when `-PointerInput`) |
+| `harness_click` | `x`, `y` | Harness-provided posted pointer click (never called by default) |
+| `click_page_fraction` | `fx`, `fy` | Detect the page rectangle in a screenshot, then click a fraction of it (real when `-PointerInput`) |
 | `type` | `text` | Post text as window messages |
 | `key` | `keys` or `vk` | Post a modifier chord as key messages |
-| `wheel` | `x`, `y` | `notches`, `settle_ms` - pointer wheel |
-| `drag` | `x1`, `y1`, `x2`, `y2` | Pointer drag with interpolated moves |
+| `wheel` | `x`, `y` | `notches`, `settle_ms` - pointer wheel (real when `-PointerInput`) |
+| `drag` | `x1`, `y1`, `x2`, `y2` | Pointer drag with interpolated moves (real when `-PointerInput`) |
 | `assert_uia` | `pattern` | `min_hits`, `absent`, `type` - assert the UIA tree |
 | `assert_near_uia` | `anchor`, `names` | Assert controls beside an anchor |
 | `save_as` | `path` | Fill the native Save As dialog and verify the file exists |
@@ -66,9 +75,15 @@ optional `timeout_ms`.
   launch; `launch.args` can open the copied file.
 - The viewer starts at a fixed 1600x1000 window with DPI awareness, and each
   step has a bounded wall-clock timeout.
-- Pointer helpers, only when enabled, post mouse-down and mouse-up in separate
-  frames and keep the window under the real cursor, restoring the original
-  cursor position afterwards. This avoids spurious leave events between frames.
+- **Process isolation:** every window lookup (`Get-UiProc`, `Get-UiWin`) is
+  pinned to the PID that `Start-Ui` just launched. Another viewer from the same
+  executable path is never focused, clicked, screenshotted or closed.
+- Default pointer helpers post mouse-down and mouse-up in separate frames and
+  keep the window under the real cursor, restoring the original cursor position
+  afterwards. With `-PointerInput`, each pointer step enters one real focus
+  session, refuses unless the pinned viewer is foreground and the target point
+  belongs to it, then performs the real click, drag or wheel and restores the
+  cursor and the previous foreground window.
 
 ## Capabilities, skips and the pointer_input rule
 
@@ -76,7 +91,7 @@ optional `timeout_ms`.
 |---|---|---|---|
 | UIA / posted messages | none | all journeys | runs |
 | Windows OCR | `requires: "windows_ocr"` | declaration | skipped as `windows_ocr unavailable` when OCR language data is missing |
-| Pointer input | `requires: "pointer_input"` | declaration **or** any `click`, `click_el`, `harness_click`, `click_page_fraction`, `wheel` or `drag` step | skipped as `pointer_input_unavailable` |
+| Pointer input | `requires: "pointer_input"` | declaration **or** any `click`, `click_el`, `harness_click`, `click_page_fraction`, `wheel` or `drag` step | skipped as `pointer_input_unavailable` without the switch; `pointer_focus_unavailable` if real input is refused |
 | Shared folder | `requires: "shared_folder"` | `Button` named `Shared` in the journey viewer window (~3 s UIA poll) | skipped as `shared_folder_unavailable` when absent |
 
 Pointer input is **opt-in**. The runner switch `-PointerInput` is off by
@@ -87,7 +102,17 @@ reports `SKIP (pointer_input_unavailable)` before the viewer launches. The
 skip appears in `report.json` (`status`, `reason`, `summary.skipped`),
 `report.md` and `triage.md`. Runs whose only non-failures are passes and
 skips exit 0; a genuine `FAIL` still exits 1. Pass `-PointerInput` or
-`--pointer-input` only on an interactive desktop.
+`--pointer-input` only from the human-tester agent or an interactive desktop.
+
+With the switch on, a pointer step still refuses to act unless the pinned
+viewer process is foreground and `Test-PointIsUi` confirms the point belongs to
+its window. A refusal aborts the journey with `SKIP (pointer_focus_unavailable)`
+and sends no input: it is never counted as a PASS and never reported as a
+product FAIL. The step's detail names the precise reason (PID mismatch,
+background window, or foreign point). This is what makes the same journey safe
+to run while the owner has another viewer open.
+
+`cargo xtask ci` never passes `--pointer-input`; CI stays keyboard/UIA-only.
 
 A journey declaring `requires: "shared_folder"` is probed against its launched
 viewer window with UIA for a `Button` named `Shared` (about 3 s). When that
@@ -96,18 +121,25 @@ no steps and no screenshots; the reason is carried into `report.json`,
 `report.md` and `triage.md` exactly like the pointer skip. No other journey
 is affected and no OS input is injected.
 
-### Host limitation
+### Why posted pointer messages are not enough
 
-This agent host has no interactive foreground desktop: posted and synchronous
-mouse messages do not become egui interactions, a real `mouse_event` click is
-inert, foreground activation is denied, while UIA `Invoke` and ordinary window
-messages (for example `WM_CLOSE`) do work. OS input injection and in-app click
-hooks are out of scope: no `Real-*` or input-injection call sites are allowed in
-the runner, its selftest or `scripts/e2e/**`. See
-`orchestration/blockers/T-0401.md` for the probe matrix. Therefore
-`bug-004-line-selection` skips here but keeps its click steps valid for an
-interactive host; its click half is covered by deterministic widget tests.
+The 2026-11-29 probe concluded that no synthetic pointer input reached the app
+and waived the BUG-004 click half in ADR 0015. A 2026-12-02 hands-on run with
+SendInput proved that premise wrong: real mouse and keyboard input reached the
+installed viewer with `foreground=True` while posted messages were still
+ignored (`docs/evidence/qa/TASK-038.md`). ADR 0016 supersedes the waiver.
+`orchestration/blockers/T-0401.md` is resolved and keeps its history.
+
+Posted pointer messages remain the default for headless UI Automation work.
+Journeys that need the canvas use `-PointerInput` and real input, under the
+foreground/point/PID guards above. `bug-004-line-selection` is such a journey.
 BUG-003 is UIA-driven and reproduces without pointer input.
+
+### Preserved builds
+
+Regression journeys compare the current build with a preserved release. See
+[preserved builds](preserved-builds.md) for the verified 0.1.9 extraction
+command and hashes.
 
 ## Reports and runs
 
@@ -149,7 +181,7 @@ variants fail with exit 1.
 | `top-zoom-buttons` | smoke | none | BUG-006: top-bar zoom next to Find |
 | `smoke-open-save` | smoke | none | open, page mutation, unsaved dialog, save, text verification |
 | `bug-003-auto-ocr` | smoke | `windows_ocr` | BUG-003: Edit text starts OCR automatically |
-| `bug-004-line-selection` | smoke | `pointer_input` | BUG-004: manual OCR then line selection (skipped here) |
+| `bug-004-line-selection` | smoke | `pointer_input` | BUG-004: manual OCR then Edit text line selection; FAILs on preserved 0.1.9, PASSes on the current build under `--pointer-input` |
 | `assistant-connect` | smoke | none | AI Assistant connect card is reachable |
 | `comments-uia` | smoke | none | Comment tool and Comments rail review panel |
 | `forms-fill-sign` | smoke | none | Fill & Sign on an AcroForm fixture |

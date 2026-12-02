@@ -6,10 +6,9 @@ use crate::raster::RasterKey;
 #[cfg(feature = "pdfium")]
 use crate::ui::LiveTexture;
 use crate::ui::*;
-use crate::{
-    CanvasLayout, CanvasPoint, CanvasRect, CanvasSize, FindMatch, PaneRect, Rotation,
-    uv_quad_for_rotation,
-};
+use crate::{CanvasLayout, CanvasPoint, CanvasRect, CanvasSize, FindMatch, PaneRect};
+#[cfg(feature = "pdfium")]
+use crate::{Rotation, uv_quad_for_rotation};
 
 /// Paint a cached page texture into `rect`, rotating the texture UVs so the
 /// raster appears turned rather than stretched into a swapped page rectangle.
@@ -181,6 +180,14 @@ impl PdfxiApp {
             Err(error) => self.status = format!("Render error: {error}"),
         }
     }
+
+    /// Presentation rendering is a no-op without the native renderer.
+    ///
+    /// Presentation mode always paints the placeholder page when PDFium is not
+    /// compiled in, so there is no raster to fill. The no-op keeps the
+    /// `ui`-without-`pdfium` build compiling without weakening the pdfium path.
+    #[cfg(not(feature = "pdfium"))]
+    pub(crate) fn ensure_presentation_raster(&mut self, _page: usize, _scale: f32) {}
 
     /// Upload the cached raster for `page` into a reusable `egui` texture.
     ///
@@ -687,27 +694,33 @@ impl PdfxiApp {
 
                 // Highlight every find match; the current one gets a stronger
                 // fill and an outline. Geometry is computed by pure helpers so
-                // the coordinate mapping is testable without a window.
+                // the coordinate mapping is testable without a window. A closed
+                // find bar draws nothing: the result list is cleared on close
+                // and on a document change, so no other file's match can leak
+                // onto this page (BUG-043).
                 let current_index = self.find.current_index();
                 let mut highlights: Vec<(egui::Rect, bool)> = Vec::new();
-                for (index, find_hit) in self.find.matches().iter().enumerate() {
-                    let Some(local) = match_rect(find_hit, &self.text_pages) else {
-                        continue;
-                    };
-                    // Map the page-local match rectangle forward through the
-                    // page's effective rotation so highlights follow the
-                    // rotated page instead of stretching with it.
-                    let Some(mapped) = layout.page_rect_to_canvas(find_hit.page(), local) else {
-                        continue;
-                    };
-                    let rect = egui::Rect::from_min_size(
-                        egui::pos2(
-                            origin.x + mapped.x - self.scroll_x + pad_x,
-                            origin.y + mapped.y - self.scroll_y,
-                        ),
-                        egui::vec2(mapped.width, mapped.height),
-                    );
-                    highlights.push((rect, Some(index) == current_index));
+                if self.find_open {
+                    for (index, find_hit) in self.find.matches().iter().enumerate() {
+                        let Some(local) = match_rect(find_hit, &self.text_pages) else {
+                            continue;
+                        };
+                        // Map the page-local match rectangle forward through the
+                        // page's effective rotation so highlights follow the
+                        // rotated page instead of stretching with it.
+                        let Some(mapped) = layout.page_rect_to_canvas(find_hit.page(), local)
+                        else {
+                            continue;
+                        };
+                        let rect = egui::Rect::from_min_size(
+                            egui::pos2(
+                                origin.x + mapped.x - self.scroll_x + pad_x,
+                                origin.y + mapped.y - self.scroll_y,
+                            ),
+                            egui::vec2(mapped.width, mapped.height),
+                        );
+                        highlights.push((rect, Some(index) == current_index));
+                    }
                 }
                 for (rect, is_current) in highlights {
                     let fill = if is_current {
