@@ -446,6 +446,21 @@ impl PdfxiApp {
                     self.pending_scroll = false;
                 }
 
+                // A card that placed something without a layout (the Place
+                // signature card) asks for the rectangle to be revealed now
+                // (BUG-053).
+                if let Some((page, rect)) = self.pending_reveal.take() {
+                    let revealed = reveal_rect_scroll(
+                        &layout,
+                        page,
+                        rect,
+                        viewport,
+                        CanvasPoint::new(self.scroll_x, self.scroll_y),
+                    );
+                    self.scroll_x = revealed.x;
+                    self.scroll_y = revealed.y;
+                }
+
                 // Keep the thumbnail pane's active tile in sync with canvas
                 // scrolling. A change asks the pane to scroll that row into view
                 // on its next frame; an unchanged frame leaves manual pane
@@ -497,6 +512,12 @@ impl PdfxiApp {
                 } else {
                     None
                 };
+                // A press on a note selects and drags it. Nothing else is
+                // consulted about the thread popup: its window is an `egui`
+                // area, so `pointer_owned` is already false under it while a
+                // press outside it belongs to the canvas. A stale popup flag
+                // therefore cannot swallow page presses (BUG-052), and a
+                // visible popup does not block notes outside its own window.
                 let comment_press_target = if pressed
                     && pointer_owned
                     && !self.edit.active
@@ -504,7 +525,6 @@ impl PdfxiApp {
                     && !card_owns_pointer
                     && !self.note_tool_active()
                     && !self.note_draft_open()
-                    && !self.comments.popup_open
                 {
                     pointer_pdf.and_then(|(page, x, y)| {
                         self.comment_hit_test_object(page, x, y)
@@ -606,19 +626,18 @@ impl PdfxiApp {
 
                 // Comment selection and drag: a press on a note, stamp or ink
                 // annotation selects the topmost one and anchors a drag; the
-                // release commits the net move as one undoable session edit. The
-                // armed note tool and an open thread popup own the pointer
-                // instead. The canvas layer has to own the position for a press
-                // or drag step to count (BUG-018); a release still lands so a
-                // drag that began on the page finishes when it ends over an
-                // overlay.
+                // release commits the net move as one undoable session edit. An
+                // active comment drag keeps updating even while the pointer
+                // crosses another overlay, like a text selection does. A drawn
+                // thread window still excludes presses inside its own area
+                // through `pointer_owned`; it does not block notes elsewhere
+                // (BUG-052).
                 if !self.edit.active
-                    && (pointer_owned || released)
+                    && (pointer_owned || released || self.comment_drag_active())
                     && !signature_press_owned
                     && !card_owns_pointer
                     && !self.note_tool_active()
                     && !self.note_draft_open()
-                    && !self.comments.popup_open
                 {
                     if pressed {
                         if let Some((page, object, x, y)) = comment_press_target {

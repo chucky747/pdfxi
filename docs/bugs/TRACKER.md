@@ -96,7 +96,7 @@ T-0410..T-0414. BUG-014 reworded to
 extend the shipped Help window and guide (title-bar Help exists; no `F1`, no
 per-dialog Help control, no task topics) and BUG-012 noted as having no report
 screenshot.
-Next ID: BUG-051
+Next ID: BUG-057
 
 This file is the durable record of user-reported defects and defect-driven
 tasks. It is required for acceptance: a bug is not accepted until its entry here
@@ -133,13 +133,19 @@ is updated with evidence and a verified status.
 
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
+| BUG-045 | P3 | fixed | app/ui, comments | Add comment box does not take the keyboard (reopened by T-0467; fix T-0469; installed re-check pending) |
+| BUG-051 | P2 | fixed | app/ui, title bar | The close button on a background tab cannot be clicked (fix T-0469; installed re-check pending) |
+| BUG-052 | P1 | fixed | app/ui, comments | A note just added with Add comment cannot be dragged by its icon (fix T-0469; cause was an open-but-undrawn comment window; installed re-check pending) |
+| BUG-053 | P3 | fixed | app/ui, signatures | Place button can put the signature out of view (fix T-0469; installed re-check pending) |
+| BUG-054 | P3 | fixed | app/ui, find | Editing with Find open jumps to the first result (fix T-0469; installed re-check pending) |
+| BUG-055 | P3 | fixed | app/ui | Selected-characters status stays after switching files (fix T-0469; installed re-check pending) |
+| BUG-056 | P3 | fixed | app/ui, comments | Note labels overlap each other on rotated pages (fix T-0469; installed re-check pending) |
 | BUG-039 | P1 | fixed | app/ui, comments | A comment window left open follows you into the next file you open (fix T-0462; installed re-check pending) |
 | BUG-040 | P1 | fixed | app/ui, signatures | Ticking Resolved on a signature changes the signed file (fix T-0462; installed re-check pending) |
 | BUG-041 | P2 | fixed | app/ui, signatures | Image signature refuses a PNG with transparency (fix T-0463; installed re-check pending) |
 | BUG-042 | P2 | fixed | app/ui, signatures | Typed signature is sideways on a rotated page (fix T-0463; installed re-check pending) |
 | BUG-043 | P2 | fixed | app/ui, find | Search highlight stays after Find is closed and shows in other files (fix T-0462; installed re-check pending) |
 | BUG-044 | P3 | fixed | app/ui, signatures | Signature preview text is almost invisible (fix T-0463; installed re-check pending) |
-| BUG-045 | P3 | fixed | app/ui, comments | Add comment box does not take the keyboard (fix T-0462; installed re-check pending) |
 | BUG-046 | P3 | fixed | app/ui, signatures | Signed block looks broken (fix T-0462; installed re-check pending) |
 | BUG-047 | P3 | fixed | app/ui, title bar | Many open tabs run over the window buttons (fix T-0464; installed re-check pending) |
 | BUG-049 | P3 | fixed | app / build | The app does not compile with the ui feature but without pdfium (fix T-0462; installed re-check pending) |
@@ -1803,12 +1809,13 @@ corrects.
 - Reported: 2026-12-02
 - Priority: P3
 - Status: fixed
+- Reopened: T-0467 on installed 0.1.12: typing right after the card opens still does nothing.
 - Area: app/ui, comments
 - Source: TASK-038 hands-on check
 - Observed and repro: After clicking the page, typing does nothing until the text box is clicked.
 - Expected: The box is focused when it opens.
 - Acceptance: a regression test that fails before the fix, plus the same steps passing by hand on the installed build.
-- Evidence: `docs/evidence/qa/TASK-038.md`; fix evidence `docs/evidence/app/T-0462.md`.
+- Evidence: `docs/evidence/qa/TASK-038.md`; fix evidence `docs/evidence/app/T-0462.md`, `docs/evidence/app/T-0469.md`.
 
 ## BUG-046 - Signed block looks broken
 
@@ -1868,3 +1875,76 @@ corrects.
 - Expected: unused items and pdfium tests are gated.
 - Acceptance: clippy and tests pass with only the ui feature.
 - Evidence: `docs/evidence/app/T-0462.md`.
+
+## BUG-051 - The close button on a background tab cannot be clicked
+
+- Reported: 2026-12-02
+- Priority: P2
+- Status: fixed
+- Area: app/ui, title bar
+- Source: T-0467 hands-on check of installed 0.1.12
+- Observed and repro: Hover a background tab and click its x. The tab is activated and nothing closes. Not yet known whether 0.1.11 did this too.
+- Expected: The background tab closes and the active tab and its comment window stay.
+- Acceptance: a test that fails first, plus the same steps passing by hand on the installed build.
+- Evidence: `docs/evidence/qa/T-0467.md`; fix evidence `docs/evidence/app/T-0469.md`.
+
+## BUG-052 - A note just added with Add comment cannot be dragged by its icon
+
+- Reported: 2026-12-02
+- Priority: P1
+- Status: fixed
+- Cause: an open-but-undrawn comment window. The popup flag could stay true after the selected annotation, page rectangle or layout went away, and every canvas comment press was refused while it was true, so the press started a text selection.
+- Area: app/ui, comments
+- Source: T-0467 hands-on check of installed 0.1.12
+- Observed and repro: Add a comment, then drag its icon. Text is selected instead. Also seen in TASK-038, where it was wrongly put down to BUG-039.
+- Expected: A press on the icon always selects and drags the note.
+- Acceptance: a test that fails first, plus the same steps passing by hand on the installed build.
+- Evidence: `docs/evidence/qa/T-0467.md`; fix evidence `docs/evidence/app/T-0469.md`.
+
+## BUG-053 - Place button can put the signature out of view
+
+- Reported: 2026-12-02
+- Priority: P3
+- Status: fixed
+- Area: app/ui, signatures
+- Source: T-0467 hands-on check of installed 0.1.12
+- Observed and repro: On a page taller than the window the stamp goes to the page corner below the visible area.
+- Expected: The view scrolls to the placed signature.
+- Acceptance: a test that fails first, plus the same steps passing by hand on the installed build.
+- Evidence: `docs/evidence/qa/T-0467.md`; fix evidence `docs/evidence/app/T-0469.md`.
+
+## BUG-054 - Editing with Find open jumps to the first result
+
+- Reported: 2026-12-02
+- Priority: P3
+- Status: fixed
+- Area: app/ui, find
+- Source: T-0467 hands-on check of installed 0.1.12
+- Observed and repro: On match 2 of 3, make an edit: it becomes 1 of 3.
+- Expected: The current match is kept when it still exists.
+- Acceptance: a test that fails first, plus the same steps passing by hand on the installed build.
+- Evidence: `docs/evidence/qa/T-0467.md`; fix evidence `docs/evidence/app/T-0469.md`.
+
+## BUG-055 - Selected-characters status stays after switching files
+
+- Reported: 2026-12-02
+- Priority: P3
+- Status: fixed
+- Area: app/ui
+- Source: T-0467 hands-on check of installed 0.1.12
+- Observed and repro: Select text, switch files: the status still says Selected 54 characters.
+- Expected: The status is replaced.
+- Acceptance: a test that fails first, plus the same steps passing by hand on the installed build.
+- Evidence: `docs/evidence/qa/T-0467.md`; fix evidence `docs/evidence/app/T-0469.md`.
+
+## BUG-056 - Note labels overlap each other on rotated pages
+
+- Reported: 2026-12-02
+- Priority: P3
+- Status: fixed
+- Area: app/ui, comments
+- Source: T-0467 hands-on check of installed 0.1.12
+- Observed and repro: Seen in T-0467 with several notes on a rotated page.
+- Expected: Labels avoid each other where there is room.
+- Acceptance: a test that fails first, plus the same steps passing by hand on the installed build.
+- Evidence: `docs/evidence/qa/T-0467.md`; fix evidence `docs/evidence/app/T-0469.md`.

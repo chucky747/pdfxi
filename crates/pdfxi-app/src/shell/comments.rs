@@ -242,16 +242,27 @@ pub(crate) struct CommentsUiState {
     /// Whether a comment press owns the current pointer gesture.
     pub(crate) press_held: bool,
     pub(crate) popup_open: bool,
+    /// The window rectangle of the thread popup as it was last drawn.
+    ///
+    /// `None` until a frame actually paints the popup. The document view uses
+    /// it to tell a drawn window from stale popup state (BUG-052).
+    pub(crate) popup_rect: Option<egui::Rect>,
     pub(crate) reply_text: String,
     pub(crate) editing: bool,
     pub(crate) edit_text: String,
     pub(crate) note_draft: Option<NoteDraft>,
     /// One-shot request for the note draft's text box to take the keyboard.
     ///
-    /// Set when a draft opens and consumed by the card on the next frame, so a
-    /// shortcut or a canvas click focuses the box once instead of stealing
-    /// focus on every frame.
+    /// Set when a draft opens and consumed by the card once the pointer is up
+    /// and the box really holds focus, so the release of the opening click
+    /// cannot hand the keyboard to the canvas instead.
     pub(crate) note_draft_focus: bool,
+    /// Frames the pending focus request may still be retried.
+    ///
+    /// The request is bounded so a box that can never take focus (for example
+    /// while another modal owns the keyboard) stops asking instead of stealing
+    /// focus later from a field the user picked.
+    pub(crate) note_draft_focus_frames: u8,
     pub(crate) note_tool: bool,
     pub(crate) drag: Option<CommentDrag>,
     /// Pages that reached the visible canvas in the last frame.
@@ -262,6 +273,14 @@ pub(crate) struct CommentsUiState {
     pub(crate) visible_pages: Vec<usize>,
     pub(crate) hint: Option<String>,
     pub(crate) error: Option<String>,
+    /// The label rectangles actually painted in the last frame, as
+    /// `(page, object, screen rect)`.
+    ///
+    /// Recorded only for tests: a label layout bug is invisible to a state
+    /// assertion, so the widget tests check the geometry the overlay really
+    /// drew instead of recomputing it (BUG-056).
+    #[cfg(test)]
+    pub(crate) drawn_labels: Vec<(usize, ObjectId, egui::Rect)>,
     next_id: u64,
 }
 
@@ -271,11 +290,13 @@ impl CommentsUiState {
         self.entries.clear();
         self.selected = None;
         self.popup_open = false;
+        self.popup_rect = None;
         self.reply_text.clear();
         self.editing = false;
         self.edit_text.clear();
         self.note_draft = None;
         self.note_draft_focus = false;
+        self.note_draft_focus_frames = 0;
         self.note_tool = false;
         self.drag = None;
         self.visible_pages.clear();
@@ -376,6 +397,14 @@ pub(crate) const LOCKED_COMMENT_STATUS: &str = "Locked comments cannot be change
 /// Explanation shown on a disabled control and in the comment error line.
 const LOCKED_COMMENT_HINT: &str = "Locked comments cannot be changed.";
 
+/// Frames the Add comment box may retry its focus request before giving up.
+///
+/// The box opens on the press frame of a click; the request has to survive the
+/// matching release, which arrives on the next displayed frame at any refresh
+/// rate, and then stop. A short budget gives egui the frame it needs to move
+/// focus without ever stealing the keyboard later from a field the user picked.
+const NOTE_DRAFT_FOCUS_FRAMES: u8 = 8;
+
 /// Whether the entry is the certificate-signature typed appearance note.
 fn is_signature_note(entry: &AnnotationEntry) -> bool {
     entry.view.subtype == AnnotationSubtype::Text
@@ -437,24 +466,29 @@ const COMMENT_LABEL_GAP: f32 = 2.0;
 /// Place a thread label beside a note icon without covering it.
 ///
 /// The label is an opaque chip, so it must not sit on the icon (whose baked-in
-/// text line would be hidden) or, where it can be avoided cheaply, on a
-/// text-bearing area of the page. The preferred positions are, in order,
-/// directly above the icon, directly below it, to its right and to its left.
+/// text line would be hidden), on an already-drawn label, or, where it can be
+/// avoided cheaply, on a text-bearing area of the page. The preferred positions
+/// are, in order, directly above the icon, directly below it, to its right and
+/// to its left.
 ///
 /// Each candidate is first slid horizontally inside `page` (T-0454), so a note
 /// near the left edge still gets a whole-chip candidate above or below instead
 /// of rejecting both and falling back onto the body text. A candidate is used
 /// only when the slid rect lies wholly inside the page and does not cover the
-/// icon; among those, the one with the smallest overlap with `text`
-/// (already-mapped span rectangles) wins, and the fixed order above breaks
-/// ties. When no side fits whole, the preferred above/below side is clamped
-/// into the page, so a small page still shows a readable label; that clamped
-/// chip can cover body text and is the documented trade-off.
+/// icon; among those, one that avoids every rectangle in `occupied` is preferred
+/// over one that does not, so a cluster of notes staggers its chips instead of
+/// stacking them on a rotated page (BUG-056). Ties and the avoidable group are
+/// decided by the smallest overlap with `text` (already-mapped span
+/// rectangles), and the fixed order above breaks remaining ties. When no side
+/// fits whole, the preferred above/below side is clamped into the page, so a
+/// small page still shows a readable label; that clamped chip can cover body
+/// text and is the documented trade-off.
 fn place_comment_label(
     icon: egui::Rect,
     label: egui::Vec2,
     page: egui::Rect,
     text: &[egui::Rect],
+    occupied: &[egui::Rect],
 ) -> egui::Rect {
     let width = label.x.max(0.0);
     let height = label.y.max(0.0);
@@ -502,34 +536,57 @@ fn place_comment_label(
     };
     // Stable order keeps "above" the tie-break winner, so a page with no text
     // spans places the label exactly where it did before.
-    let mut best: Option<(egui::Rect, f32)> = None;
+    let mut best: Option<(egui::Rect, f32, bool)> = None;
     for candidate in candidates {
         if !inside(candidate) || candidate.intersects(icon) {
             continue;
         }
+        let blocked = occupied.iter().any(|other| candidate.intersects(*other));
         let score = overlap(candidate);
-        if best.is_none_or(|(_, best_score)| score < best_score) {
-            best = Some((candidate, score));
+        // A free candidate always beats a blocked one; text overlap decides
+        // inside each group, and the stable order breaks the remaining ties.
+        let better = best.is_none_or(|(_, best_score, best_blocked)| {
+            (blocked, score) < (best_blocked, best_score)
+        });
+        if better {
+            best = Some((candidate, score, blocked));
         }
     }
-    if let Some((fitting, _)) = best {
+    if let Some((fitting, _, _)) = best {
         return fitting;
     }
     // Nothing fits whole; keep the preferred above/below side and slide it
-    // inside the page, so a small page still shows a clamped label.
-    let preferred = if icon.top() - COMMENT_LABEL_GAP - height >= page.top() {
-        candidates[0]
-    } else {
-        candidates[1]
-    };
+    // inside the page, so a small page still shows a readable label. The two
+    // clamped sides are tried in order, and a side that avoids the labels
+    // already drawn wins over one that covers them (BUG-056).
+    let prefer_above = icon.top() - COMMENT_LABEL_GAP - height >= page.top();
     let max_y = (page.bottom() - height).max(page.top());
-    let clamped = egui::Rect::from_min_size(
-        egui::pos2(
-            preferred.left().clamp(page.left(), max_x),
-            preferred.top().clamp(page.top(), max_y),
-        ),
-        extent,
-    );
+    let clamp = |rect: egui::Rect| {
+        egui::Rect::from_min_size(
+            egui::pos2(
+                rect.left().clamp(page.left(), max_x),
+                rect.top().clamp(page.top(), max_y),
+            ),
+            extent,
+        )
+    };
+    let clamped_above = clamp(candidates[0]);
+    let clamped_below = clamp(candidates[1]);
+    let (first, second) = if prefer_above {
+        (clamped_above, clamped_below)
+    } else {
+        (clamped_below, clamped_above)
+    };
+    let usable = |rect: egui::Rect| {
+        !rect.intersects(icon) && !occupied.iter().any(|other| rect.intersects(*other))
+    };
+    if usable(first) {
+        return first;
+    }
+    if usable(second) {
+        return second;
+    }
+    let clamped = first;
     if clamped.intersects(icon) {
         let above = egui::Rect::from_min_size(
             egui::pos2(clamped.left(), icon.top() - COMMENT_LABEL_GAP - height),
@@ -946,6 +1003,7 @@ impl PdfxiApp {
         {
             self.comments.selected = None;
             self.comments.popup_open = false;
+            self.comments.popup_rect = None;
         }
     }
 
@@ -958,6 +1016,9 @@ impl PdfxiApp {
         }
         self.comments.note_tool = true;
         self.comments.drag = None;
+        // The Comment tool's next click and the note drag it produces must not
+        // compete with an open thread window (BUG-052).
+        self.close_annotation_popup();
         self.comments.hint = Some("Click a page to place a comment.".to_owned());
         self.status = "Comment: click a page to place a note".to_owned();
     }
@@ -977,6 +1038,7 @@ impl PdfxiApp {
             text: String::new(),
         });
         self.comments.note_draft_focus = true;
+        self.comments.note_draft_focus_frames = NOTE_DRAFT_FOCUS_FRAMES;
         self.comments.note_tool = false;
         self.comments.hint = None;
     }
@@ -1137,6 +1199,7 @@ impl PdfxiApp {
         let root = self.thread_root_object(page, object);
         self.comments.selected = Some((page, root));
         self.comments.popup_open = true;
+        self.comments.popup_rect = None;
         self.comments.editing = false;
         self.comments.reply_text.clear();
         self.pending_page_scroll = Some(page);
@@ -1145,6 +1208,7 @@ impl PdfxiApp {
     /// Close the annotation popup.
     pub(crate) fn close_annotation_popup(&mut self) {
         self.comments.popup_open = false;
+        self.comments.popup_rect = None;
         self.comments.selected = None;
         self.comments.editing = false;
     }
@@ -1263,6 +1327,7 @@ impl PdfxiApp {
             Ok(()) => {
                 self.comments.error = None;
                 self.comments.popup_open = false;
+                self.comments.popup_rect = None;
                 self.comments.selected = None;
                 self.status = "Comment deleted".to_owned();
             }
@@ -1413,6 +1478,7 @@ impl PdfxiApp {
         }
         self.comments.selected = Some((page, root));
         self.comments.popup_open = false;
+        self.comments.popup_rect = None;
         self.comments.drag = Some(CommentDrag {
             page,
             object: root,
@@ -1598,6 +1664,7 @@ impl PdfxiApp {
         self.comments.drag = None;
         self.comments.selected = None;
         self.comments.popup_open = false;
+        self.comments.popup_rect = None;
         self.comments.editing = false;
     }
 
@@ -1622,6 +1689,7 @@ impl PdfxiApp {
     pub(crate) fn clear_comment_for_document_change(&mut self) {
         self.comments.selected = None;
         self.comments.popup_open = false;
+        self.comments.popup_rect = None;
         self.comments.drag = None;
         self.comments.press_held = false;
         self.comments.editing = false;
@@ -1629,6 +1697,7 @@ impl PdfxiApp {
         self.comments.reply_text.clear();
         self.comments.note_draft = None;
         self.comments.note_draft_focus = false;
+        self.comments.note_draft_focus_frames = 0;
         self.comments.note_tool = false;
     }
 
@@ -1671,6 +1740,7 @@ impl PdfxiApp {
             Ok(()) => {
                 self.comments.error = None;
                 self.comments.popup_open = false;
+                self.comments.popup_rect = None;
                 self.comments.selected = None;
                 self.status = "Comment deleted".to_owned();
             }
@@ -2028,15 +2098,27 @@ impl PdfxiApp {
                         .desired_rows(4)
                         .desired_width(280.0),
                 );
-                // BUG-045: a shortcut or a canvas click opens this card, and the
-                // box must take the keyboard on that frame so typing lands in
-                // it without a second click. The request is one-shot: a later
-                // focus change is never stolen back.
+                // BUG-045 (reopened by T-0467): the card opens on the *press*
+                // frame, and a focus request made there is lost again when the
+                // matching release lands on the canvas as a click. The request
+                // therefore stays pending while the pointer is down, is retried
+                // on the frames after the release, and stops the moment the box
+                // really holds focus. It is also bounded, so it can never steal
+                // the keyboard later from a field the user picked.
                 text_box.widget_info(|| {
                     egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Comment text")
                 });
-                if std::mem::take(&mut self.comments.note_draft_focus) {
-                    text_box.request_focus();
+                if self.comments.note_draft_focus {
+                    let pointer_down = ui.ctx().input(|input| input.pointer.any_down());
+                    if text_box.has_focus() {
+                        self.comments.note_draft_focus = false;
+                    } else if !pointer_down && self.comments.note_draft_focus_frames > 0 {
+                        self.comments.note_draft_focus_frames -= 1;
+                        text_box.request_focus();
+                        if self.comments.note_draft_focus_frames == 0 {
+                            self.comments.note_draft_focus = false;
+                        }
+                    }
                 }
                 if let Some(error) = &self.comments.error {
                     ui.colored_label(ui.visuals().error_fg_color, error);
@@ -2076,12 +2158,14 @@ impl PdfxiApp {
     /// in-flight drag translates that outline, the label and a translucent
     /// marker by the pointer delta until the release commits the move.
     pub(crate) fn comment_overlay_ui(
-        &self,
+        &mut self,
         ui: &egui::Ui,
         layout: &CanvasLayout,
         origin: egui::Pos2,
         pad_x: f32,
     ) {
+        #[cfg(test)]
+        self.comments.drawn_labels.clear();
         let palette = Palette::for_mode(self.theme);
         // BUG-018/BUG-032: the ghost marker and its crosshair belong to the
         // visible canvas, so a position an overlay window owns (Help, a card)
@@ -2133,6 +2217,10 @@ impl PdfxiApp {
         // label on that page, so a dense page does not remap its spans per note.
         let mut text_rects: std::collections::HashMap<usize, Vec<egui::Rect>> =
             std::collections::HashMap::new();
+        // Label chips already painted this frame. Later labels steer around
+        // them, in entry order, so a cluster of notes staggers its chips
+        // instead of stacking them (BUG-056).
+        let mut placed_labels: Vec<egui::Rect> = Vec::new();
         for entry in &self.comments.entries {
             // A reply is not an independent handle: only the thread root draws a
             // marker or label, and hidden/NoView annotations draw nothing. A
@@ -2212,7 +2300,12 @@ impl PdfxiApp {
             let spans = text_rects
                 .entry(entry.page)
                 .or_insert_with(|| self.page_text_screen_rects(layout, origin, pad_x, entry.page));
-            let label_rect = place_comment_label(icon, extent, page_rect, spans);
+            let label_rect = place_comment_label(icon, extent, page_rect, spans, &placed_labels);
+            placed_labels.push(label_rect);
+            #[cfg(test)]
+            self.comments
+                .drawn_labels
+                .push((entry.page, entry.object, label_rect));
             if !label_rect.intersects(view_clip) {
                 continue;
             }
@@ -2334,12 +2427,17 @@ impl PdfxiApp {
             .selected_annotation()
             .map(|(page, view)| (page, view.clone()))
         else {
+            // Nothing to draw: a stale popup must not keep owning the pointer
+            // (BUG-052).
+            self.close_annotation_popup();
             return;
         };
         let Some(local) = self.page_pdf_rect_to_local(page, view.rect) else {
+            self.close_annotation_popup();
             return;
         };
         let Some(mapped) = layout.page_rect_to_canvas(page, local) else {
+            self.close_annotation_popup();
             return;
         };
         let anchor = egui::pos2(
@@ -2364,7 +2462,7 @@ impl PdfxiApp {
             .map(|entry| entry.view.clone())
             .collect();
         let mut open = true;
-        egui::Window::new(format!("Comment - {}", view.author))
+        let response = egui::Window::new(format!("Comment - {}", view.author))
             .fixed_pos(position)
             .max_width(360.0)
             .max_height((screen.height() - 32.0).max(160.0))
@@ -2477,6 +2575,7 @@ impl PdfxiApp {
                     }
                 }
             });
+        self.comments.popup_rect = response.map(|response| response.response.rect);
         if !open {
             self.dispatch(AppCommand::CloseAnnotationPopup, Some(&ctx));
         }
@@ -2940,7 +3039,7 @@ mod tests {
         let icon = egui::Rect::from_min_size(egui::pos2(300.0, 300.0), egui::vec2(24.0, 24.0));
         let label = egui::vec2(140.0, 20.0);
 
-        let placed = place_comment_label(icon, label, page, &[]);
+        let placed = place_comment_label(icon, label, page, &[], &[]);
         assert!(
             placed.bottom() <= icon.top(),
             "the label sits above the icon"
@@ -2964,7 +3063,7 @@ mod tests {
         let label = egui::vec2(140.0, 20.0);
         // A paragraph line exactly where the unsteered label would sit.
         let text = egui::Rect::from_min_size(egui::pos2(242.0, 278.0), label);
-        let placed = place_comment_label(icon, label, page, &[text]);
+        let placed = place_comment_label(icon, label, page, &[text], &[]);
         assert!(
             !placed.intersects(text),
             "the label must not cover the body text: {placed:?} vs {text:?}"
@@ -2976,20 +3075,47 @@ mod tests {
         assert!(page.contains_rect(placed));
     }
 
+    /// BUG-056: a label steers around a chip that is already drawn when a free
+    /// side exists, and keeps its old choice when it does not.
+    #[test]
+    fn a_thread_label_avoids_a_label_already_on_the_page() {
+        let page = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(612.0, 792.0));
+        let label = egui::vec2(140.0, 20.0);
+        let first_icon =
+            egui::Rect::from_min_size(egui::pos2(300.0, 300.0), egui::vec2(24.0, 24.0));
+        let second_icon =
+            egui::Rect::from_min_size(egui::pos2(340.0, 300.0), egui::vec2(24.0, 24.0));
+
+        let first = place_comment_label(first_icon, label, page, &[], &[]);
+        let naive = place_comment_label(second_icon, label, page, &[], &[]);
+        assert!(
+            naive.intersects(first),
+            "precondition: the default chips collide: {naive:?} vs {first:?}"
+        );
+
+        let second = place_comment_label(second_icon, label, page, &[], &[first]);
+        assert!(
+            !second.intersects(first),
+            "the second chip must steer around the first: {second:?} vs {first:?}"
+        );
+        assert!(!second.intersects(second_icon));
+        assert!(page.contains_rect(second));
+    }
+
     #[test]
     fn a_thread_label_moves_below_or_clamps_at_a_page_edge() {
         let page = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(200.0, 120.0));
         let label = egui::vec2(140.0, 20.0);
         // Flush against the top edge: there is no room above.
         let top_icon = egui::Rect::from_min_size(egui::pos2(40.0, 0.0), egui::vec2(24.0, 24.0));
-        let below = place_comment_label(top_icon, label, page, &[]);
+        let below = place_comment_label(top_icon, label, page, &[], &[]);
         assert!(below.top() >= top_icon.bottom(), "the label moves below");
         assert!(!below.intersects(top_icon));
         assert!(page.contains_rect(below));
 
         // Flush against the right edge: above still wins and stays clamped.
         let right_icon = egui::Rect::from_min_size(egui::pos2(176.0, 60.0), egui::vec2(24.0, 24.0));
-        let clamped = place_comment_label(right_icon, label, page, &[]);
+        let clamped = place_comment_label(right_icon, label, page, &[], &[]);
         assert!(page.contains_rect(clamped), "{clamped:?} escaped {page:?}");
         assert!(
             !clamped.intersects(right_icon),
@@ -3001,7 +3127,7 @@ mod tests {
         let short_page = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 40.0));
         let short_label = egui::vec2(60.0, 8.0);
         let short_icon = egui::Rect::from_min_size(egui::pos2(100.0, 8.0), egui::vec2(24.0, 24.0));
-        let right = place_comment_label(short_icon, short_label, short_page, &[]);
+        let right = place_comment_label(short_icon, short_label, short_page, &[], &[]);
         assert!(
             right.left() >= short_icon.right(),
             "the label must fall to the right of the icon: {right:?} vs {short_icon:?}"
@@ -3031,7 +3157,7 @@ mod tests {
             egui::vec2(150.0, 20.0),
         )];
 
-        let placed = place_comment_label(icon, label, page, &text);
+        let placed = place_comment_label(icon, label, page, &text, &[]);
         assert!(
             page.contains_rect(placed),
             "the label {placed:?} must stay inside the page {page:?}"

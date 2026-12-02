@@ -3124,3 +3124,1005 @@ fn returning_from_a_pathless_tab_keeps_find_on_the_file() {
         "the file's text comes back after a path-less tab"
     );
 }
+
+// ---------------------------------------------------------------------------
+// T-0469: frame-accurate pointer tests (move, press and release on separate
+// frames, with idle frames between) through the full app UI.
+// ---------------------------------------------------------------------------
+
+/// The full app frame: keyboard, shell, and the floating cards the shell owns.
+///
+/// `shell_ui` alone never draws the Add comment card, and `PdfxiApp::update`
+/// draws it after the shell, so a focus/pointer test needs the same order.
+fn full_harness(app: PdfxiApp) -> Harness<'static, PdfxiApp> {
+    Harness::builder()
+        .with_size(egui::vec2(1600.0, 1000.0))
+        .build_state(
+            |ctx, app| {
+                app.handle_keyboard(ctx);
+                app.shell_ui(ctx);
+                app.note_draft_ui(ctx);
+                app.place_signature_dialog_ui(ctx);
+            },
+            app,
+        )
+}
+
+/// Move the pointer to `pos` on its own frame.
+fn pointer_move(harness: &mut Harness<'_, PdfxiApp>, pos: egui::Pos2) {
+    harness.event(egui::Event::PointerMoved(pos));
+    harness.step();
+}
+
+/// Press the primary button at `pos` on its own frame.
+fn pointer_press(harness: &mut Harness<'_, PdfxiApp>, pos: egui::Pos2) {
+    harness.event(egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.step();
+}
+
+/// Release the primary button at `pos` on its own frame.
+fn pointer_release(harness: &mut Harness<'_, PdfxiApp>, pos: egui::Pos2) {
+    harness.event(egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.step();
+}
+
+/// Two idle frames, as a person leaves between a click and the next key.
+fn idle_frames(harness: &mut Harness<'_, PdfxiApp>) {
+    harness.step();
+    harness.step();
+}
+
+/// A viewer with a one-page US-Letter document measured by PDFium.
+fn app_with_measured_letter() -> PdfxiApp {
+    let mut app = PdfxiApp::new();
+    let outcome = app.open_document(&fixture("../../fixtures/minimal.pdf"));
+    assert!(
+        matches!(outcome, OpenOutcome::Opened { .. }),
+        "the fixture opens: {outcome:?}"
+    );
+    assert_eq!(
+        app.page_sizes.len(),
+        1,
+        "precondition: the page is measured"
+    );
+    app
+}
+
+/// BUG-045 (reopened by T-0467): the Add comment box must hold the keyboard
+/// after the press-and-release gesture that opened it, without a click on the
+/// box. The card opens on the press frame; the release frame must not take the
+/// focus away again.
+#[test]
+fn the_add_comment_box_keeps_the_keyboard_after_the_opening_click() {
+    let mut app = app_with_measured_letter();
+    app.dispatch(AppCommand::Comment, None);
+    assert!(
+        app.note_tool_active(),
+        "precondition: the note tool is armed"
+    );
+
+    let mut harness = full_harness(app);
+    harness.run_steps(2);
+    let page = shell_page_rect(&harness);
+    let point = page.left_top() + egui::vec2(page.width() * 0.3, page.height() * 0.3);
+
+    pointer_move(&mut harness, point);
+    pointer_press(&mut harness, point);
+    assert!(
+        harness.state().note_draft_open(),
+        "precondition: the press opens the Add comment card"
+    );
+    pointer_release(&mut harness, point);
+    idle_frames(&mut harness);
+
+    let focused = harness
+        .query_all_by_role(egui::accesskit::Role::TextInput)
+        .any(|node| node.is_focused());
+    assert!(
+        focused,
+        "the Add comment box must still own the keyboard after the release"
+    );
+    harness
+        .query_all_by_role(egui::accesskit::Role::TextInput)
+        .find(|node| node.is_focused())
+        .expect("a focused text input")
+        .type_text("typed at once");
+    harness.step();
+    assert_eq!(
+        harness.state().note_draft_text(),
+        Some("typed at once"),
+        "typing right after the card opens lands in the box"
+    );
+}
+
+/// The close x of a background tab must be clickable: hovering the tab shows
+/// the x, and moving onto the x must not hide it again.
+#[test]
+fn a_background_tabs_close_button_closes_it() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+    let mut app = PdfxiApp::new();
+    assert!(matches!(
+        app.open_document(&root.join("minimal.pdf")),
+        OpenOutcome::Opened { .. }
+    ));
+    assert!(matches!(
+        app.open_document(&root.join("text.pdf")),
+        OpenOutcome::Opened { .. }
+    ));
+    let active = app.state.active_tab_id().expect("the second tab is active");
+    let titles = app.tab_strip_snapshot();
+    let (background, background_title) = titles
+        .iter()
+        .find(|(id, _, _)| *id != active)
+        .map(|(id, title, _)| (*id, title.clone()))
+        .expect("a background tab");
+
+    let mut harness = shell_harness(app);
+    harness.run_steps(2);
+    // Hover the background tab's own label area first: the x only exists while
+    // the tab is hovered.
+    let tab_rect = harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, &background_title)
+        .rect();
+    pointer_move(&mut harness, tab_rect.center());
+    harness.step();
+    let close_center = harness
+        .get_by_role_and_label(
+            egui::accesskit::Role::Button,
+            &format!("Close tab {background_title}"),
+        )
+        .rect()
+        .center();
+
+    // Move onto the x, then click it on separate frames.
+    pointer_move(&mut harness, close_center);
+    pointer_press(&mut harness, close_center);
+    pointer_release(&mut harness, close_center);
+    idle_frames(&mut harness);
+
+    let app = harness.state();
+    assert!(
+        app.state().tab(background).is_none(),
+        "the background tab closes; active is still {:?}",
+        active
+    );
+    assert_eq!(
+        app.state().active_tab_id(),
+        Some(active),
+        "clicking a background tab's x must not activate it"
+    );
+}
+
+/// Click a widget's centre with separate move, press and release frames.
+fn click_node_frames(harness: &mut Harness<'_, PdfxiApp>, center: egui::Pos2) {
+    pointer_move(harness, center);
+    pointer_press(harness, center);
+    pointer_release(harness, center);
+    idle_frames(harness);
+}
+
+/// Add a note through the Comment tool and the Add comment card, frame by
+/// frame, and return the saved entry.
+fn add_note_with_the_tool(
+    harness: &mut Harness<'_, PdfxiApp>,
+    page_point: egui::Pos2,
+    text: &str,
+) -> AnnotationEntry {
+    let before = harness.state().annotation_count();
+    pointer_move(harness, page_point);
+    pointer_press(harness, page_point);
+    assert!(
+        harness.state().note_draft_open(),
+        "the press opens the Add comment card"
+    );
+    pointer_release(harness, page_point);
+    idle_frames(harness);
+    // Typing into the box is BUG-045's own test; here the note only has to be
+    // added so its drawn icon can be grabbed.
+    harness.state_mut().set_note_draft_text(text.to_owned());
+    harness.step();
+    let save = harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Save")
+        .rect()
+        .center();
+    click_node_frames(harness, save);
+    let app = harness.state();
+    assert_eq!(
+        app.annotation_count(),
+        before + 1,
+        "the note was added: {:?}",
+        app.comments_error()
+    );
+    app.annotations().last().expect("the new note").clone()
+}
+
+/// BUG-052: a note added through the Comment tool must be draggable by the
+/// icon that is drawn for it, right after Save.
+#[test]
+fn a_note_added_with_the_tool_can_be_dragged_by_its_drawn_icon() {
+    let mut app = app_with_measured_letter();
+    app.dispatch(AppCommand::Comment, None);
+    let mut harness = full_harness(app);
+    harness.run_steps(2);
+    let page = shell_page_rect(&harness);
+    let point = page.left_top() + egui::vec2(page.width() * 0.3, page.height() * 0.3);
+    let entry = add_note_with_the_tool(&mut harness, point, "Drag me by the icon");
+
+    let icon = shell_note_rect(&harness, &entry);
+    assert!(
+        page.contains_rect(icon),
+        "precondition: the icon is inside the visible page: {icon:?}"
+    );
+    let app = harness.state();
+    assert!(
+        app.comment_hit_test_object(
+            entry.page,
+            entry.view.rect.x0() + 12.0,
+            entry.view.rect.y0() + 12.0
+        )
+        .is_some(),
+        "precondition: the library hit test finds the note"
+    );
+
+    // A press on the drawn icon must select the note, not start a selection.
+    click_node_frames(&mut harness, icon.center());
+    let app = harness.state();
+    assert!(
+        app.selected_annotation().is_some(),
+        "a press on the drawn icon selects the note (status {:?})",
+        app.status()
+    );
+    assert!(
+        app.selected_text().is_empty(),
+        "no text selection may start under the note icon"
+    );
+}
+
+/// One BUG-052 condition: open the fixture, optionally zoom, show the Comments
+/// panel, add a note at a page point, optionally save or press Escape, then
+/// press the drawn icon and report whether the note was selected instead of
+/// text.
+fn note_press_case(
+    label: &str,
+    fixture_path: &Path,
+    zoom: Option<f32>,
+    comments_rail: bool,
+    point_fraction: egui::Vec2,
+    save: bool,
+    escape: bool,
+) {
+    let mut app = PdfxiApp::new();
+    assert!(matches!(
+        app.open_document(fixture_path),
+        OpenOutcome::Opened { .. }
+    ));
+    if let Some(zoom) = zoom {
+        app.state
+            .set_zoom(Zoom::custom(zoom))
+            .expect("the tab accepts a zoom");
+    }
+    if comments_rail {
+        app.active_rail = RailItem::Comments;
+    }
+    app.dispatch(AppCommand::Comment, None);
+    let mut harness = full_harness(app);
+    harness.run_steps(2);
+    let page = shell_page_rect(&harness);
+    let point = page.left_top()
+        + egui::vec2(
+            page.width() * point_fraction.x,
+            page.height() * point_fraction.y,
+        );
+    let entry = add_note_with_the_tool(&mut harness, point, "Press me");
+
+    if save {
+        harness.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::S);
+        idle_frames(&mut harness);
+    }
+    if escape {
+        harness.key_press(egui::Key::Escape);
+        idle_frames(&mut harness);
+    }
+
+    let icon = shell_note_rect(&harness, &entry);
+    click_node_frames(&mut harness, icon.center());
+    let app = harness.state();
+    assert!(
+        app.selected_annotation().is_some(),
+        "{label}: a press on the drawn icon must select the note, not text \
+         (status {:?}, selection {:?}, hit {:?})",
+        app.status(),
+        app.selected_text(),
+        app.comment_hit_test_object(
+            entry.page,
+            entry.view.rect.x0() + 12.0,
+            entry.view.rect.y0() + 12.0
+        )
+    );
+    assert!(
+        app.selected_text().is_empty(),
+        "{label}: no text selection may start under the note icon"
+    );
+}
+
+/// BUG-052 reproduction matrix: the listed conditions, each in its own viewer.
+#[test]
+fn the_added_note_is_grabbable_under_the_reported_conditions() {
+    let minimal = fixture("../../fixtures/minimal.pdf");
+    let excel = fixture("../../fixtures/realworld/microsoft-excel-2019-sample.pdf");
+    let temp = std::env::temp_dir().join(format!("pdfxi-t0469-{}.pdf", std::process::id()));
+    std::fs::copy(&minimal, &temp).expect("copy the fixture");
+
+    note_press_case(
+        "100% pages",
+        &minimal,
+        None,
+        false,
+        egui::vec2(0.3, 0.3),
+        false,
+        false,
+    );
+    note_press_case(
+        "150% pages",
+        &minimal,
+        Some(1.5),
+        false,
+        egui::vec2(0.3, 0.3),
+        false,
+        false,
+    );
+    note_press_case(
+        "comments panel",
+        &minimal,
+        None,
+        true,
+        egui::vec2(0.3, 0.3),
+        false,
+        false,
+    );
+    note_press_case(
+        "after Ctrl+S",
+        &temp,
+        None,
+        false,
+        egui::vec2(0.3, 0.3),
+        true,
+        false,
+    );
+    note_press_case(
+        "after Escape",
+        &minimal,
+        None,
+        false,
+        egui::vec2(0.3, 0.3),
+        false,
+        true,
+    );
+    note_press_case(
+        "text underneath",
+        &excel,
+        None,
+        false,
+        egui::vec2(0.2, 0.12),
+        false,
+        false,
+    );
+    note_press_case(
+        "page 2",
+        &excel,
+        Some(1.5),
+        false,
+        egui::vec2(0.4, 0.5),
+        false,
+        false,
+    );
+
+    let _ = std::fs::remove_file(&temp);
+}
+
+/// BUG-053: the Place button places at the page's bottom-right, which can be
+/// below the viewport on a tall page. The canvas must scroll it into view.
+#[test]
+fn placing_a_typed_signature_scrolls_it_into_view() {
+    let mut app = app_under_shell_bars();
+    app.open_place_signature_dialog();
+    app.signature_place.typed = "Ada Lovelace".to_owned();
+    let mut harness = full_harness(app);
+    harness.run_steps(2);
+    let place = harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Place typed signature")
+        .rect()
+        .center();
+    click_node_frames(&mut harness, place);
+
+    let app = harness.state();
+    assert_eq!(
+        app.annotation_count(),
+        1,
+        "the typed stamp is placed: {:?}",
+        app.status()
+    );
+    let entry = app.annotations()[0].clone();
+    let placed = shell_note_rect(&harness, &entry);
+    let (canvas, ..) = shell_canvas(&harness);
+    assert!(
+        placed.top() >= canvas.top() - 0.5 && placed.bottom() <= canvas.bottom() + 0.5,
+        "the placed signature {placed:?} must be scrolled into the visible canvas {canvas:?}"
+    );
+}
+
+/// BUG-054: an edit reloads the same document's text; the Find match the user
+/// was on must stay current when it still exists.
+#[test]
+fn an_edit_keeps_the_current_find_match() {
+    let mut app = app_with_text_document();
+    let total = find_matches(&mut app, "the");
+    assert!(total >= 3, "precondition: several matches, got {total}");
+    app.find_next();
+    assert_eq!(app.find_state().current_index(), Some(1), "on match 2");
+    let identity = app.find_state().current_identity();
+
+    // An edit reloads the document's text through the renderer reload path.
+    app.dispatch(
+        AppCommand::AddNote {
+            page: 0,
+            x: 120.0,
+            y: 500.0,
+            contents: "Keep my place".to_owned(),
+        },
+        None,
+    );
+
+    assert_eq!(
+        app.find_state().match_count(),
+        total,
+        "the text is unchanged, so the result set is unchanged"
+    );
+    assert_eq!(
+        app.find_state().current_index(),
+        Some(1),
+        "editing must not jump Find back to the first result"
+    );
+    assert_eq!(
+        app.find_state().current_identity(),
+        identity,
+        "the same match is still selected"
+    );
+}
+
+/// BUG-055: "Selected N characters" describes the previous document and must be
+/// replaced when another file is opened.
+#[test]
+fn opening_another_file_replaces_a_selection_status() {
+    let excel = fixture("../../fixtures/realworld/microsoft-excel-2019-sample.pdf");
+    let minimal = fixture("../../fixtures/minimal.pdf");
+    let mut app = PdfxiApp::new();
+    assert!(matches!(
+        app.open_document(&excel),
+        OpenOutcome::Opened { .. }
+    ));
+    assert!(matches!(
+        app.open_document(&minimal),
+        OpenOutcome::Opened { .. }
+    ));
+    let excel_tab = app
+        .tab_strip_snapshot()
+        .iter()
+        .map(|entry| entry.0)
+        .find(|id| {
+            app.state
+                .tab_title(*id)
+                .as_deref()
+                .is_some_and(|t| t.contains("excel"))
+        })
+        .expect("the excel tab");
+    app.activate_tab(excel_tab);
+    let mut harness = full_harness(app);
+    harness.run_steps(2);
+
+    // Drag across the page's text so the canvas writes the selection status.
+    let page = shell_page_rect(&harness);
+    let from = page.left_top() + egui::vec2(page.width() * 0.2, page.height() * 0.2);
+    let to = from + egui::vec2(40.0, 60.0);
+    pointer_move(&mut harness, from);
+    pointer_press(&mut harness, from);
+    pointer_move(&mut harness, to);
+    pointer_release(&mut harness, to);
+    idle_frames(&mut harness);
+    assert!(
+        harness.state().status().starts_with("Selected "),
+        "precondition: a selection status, got {:?}",
+        harness.state().status()
+    );
+
+    // Opening the already-open other file focuses it without its own status.
+    harness.state_mut().open_document(&minimal);
+    idle_frames(&mut harness);
+    assert!(
+        !harness.state().status().starts_with("Selected "),
+        "the selection status must not survive the file change: {:?}",
+        harness.state().status()
+    );
+}
+
+/// BUG-056: note labels on a rotated page used to be placed independently, so
+/// a cluster of notes painted labels on top of each other. A later label must
+/// steer around the labels already drawn while there is room.
+#[test]
+fn note_labels_do_not_overlap_each_other_on_a_rotated_page() {
+    let mut app = PdfxiApp::new();
+    assert!(matches!(
+        app.open_document(&fixture("../../fixtures/authoring/authoring-rotation.pdf")),
+        OpenOutcome::Opened { .. }
+    ));
+    // Four notes in a tight cluster: at 100% the default "above my icon"
+    // positions collide on every rotation of the page.
+    for (index, (x, y)) in [
+        (200.0_f32, 400.0_f32),
+        (240.0, 400.0),
+        (200.0, 440.0),
+        (240.0, 440.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        app.dispatch(
+            AppCommand::AddNote {
+                page: 0,
+                x,
+                y,
+                contents: format!("Cluster note {index}"),
+            },
+            None,
+        );
+    }
+    assert_eq!(
+        app.annotation_count(),
+        4,
+        "the notes were added: {:?}",
+        app.comments_error()
+    );
+
+    let mut harness = full_harness(app);
+    harness.run_steps(2);
+    let page = shell_page_rect(&harness);
+    let labels: Vec<egui::Rect> = harness
+        .state()
+        .comments
+        .drawn_labels
+        .iter()
+        .map(|(_, _, rect)| *rect)
+        .collect();
+    assert_eq!(labels.len(), 4, "every note draws one label");
+    for (index, rect) in labels.iter().enumerate() {
+        assert!(
+            page.contains_rect(*rect),
+            "label {index} {rect:?} must stay inside the page {page:?}"
+        );
+        for other in &labels[index + 1..] {
+            assert!(
+                !rect.intersects(*other),
+                "label {index} {rect:?} overlaps the following label {other:?}"
+            );
+        }
+    }
+}
+
+/// Press the pointer on a note icon, move it and release, one frame per step.
+fn drag_note_icon(harness: &mut Harness<'_, PdfxiApp>, icon: egui::Rect, delta: egui::Vec2) {
+    let from = icon.center();
+    let to = from + delta;
+    pointer_move(harness, from);
+    pointer_press(harness, from);
+    pointer_move(harness, from + delta * 0.5);
+    pointer_move(harness, to);
+    pointer_release(harness, to);
+    idle_frames(harness);
+}
+
+/// BUG-052 reproduction attempt: drag a note added with the Comment tool, by
+/// its drawn icon, over body text, under each condition the human reported.
+#[test]
+fn an_added_note_drags_by_its_drawn_icon_over_text() {
+    let excel = fixture("../../fixtures/realworld/microsoft-excel-2019-sample.pdf");
+    let temp = std::env::temp_dir().join(format!("pdfxi-t0469-drag-{}.pdf", std::process::id()));
+    std::fs::copy(&excel, &temp).expect("copy the fixture");
+
+    struct Case {
+        label: &'static str,
+        zoom: f32,
+        comments_rail: bool,
+        save: bool,
+        escape: bool,
+    }
+    let cases = [
+        Case {
+            label: "100% plain",
+            zoom: 1.0,
+            comments_rail: false,
+            save: false,
+            escape: false,
+        },
+        Case {
+            label: "150% Comments panel",
+            zoom: 1.5,
+            comments_rail: true,
+            save: false,
+            escape: false,
+        },
+        Case {
+            label: "after Ctrl+S",
+            zoom: 1.0,
+            comments_rail: true,
+            save: true,
+            escape: false,
+        },
+        Case {
+            label: "after Escape",
+            zoom: 1.0,
+            comments_rail: false,
+            save: false,
+            escape: true,
+        },
+    ];
+    for case in cases {
+        let mut app = PdfxiApp::new();
+        let path = if case.save { &temp } else { &excel };
+        assert!(matches!(
+            app.open_document(path),
+            OpenOutcome::Opened { .. }
+        ));
+        app.state
+            .set_zoom(Zoom::custom(case.zoom))
+            .expect("the tab accepts a zoom");
+        if case.comments_rail {
+            app.active_rail = RailItem::Comments;
+        }
+        app.dispatch(AppCommand::Comment, None);
+        let mut harness = full_harness(app);
+        harness.run_steps(2);
+        let page = shell_page_rect(&harness);
+        let point = page.left_top() + egui::vec2(page.width() * 0.2, page.height() * 0.12);
+        let entry = add_note_with_the_tool(&mut harness, point, "Drag me");
+        if case.escape {
+            harness.key_press(egui::Key::Escape);
+            idle_frames(&mut harness);
+        }
+
+        let icon = shell_note_rect(&harness, &entry);
+        let before = entry.view.rect;
+        drag_note_icon(&mut harness, icon, egui::vec2(36.0, 28.0));
+        let app = harness.state();
+        let after = app.annotations()[0].view.rect;
+        assert_ne!(
+            before,
+            after,
+            "{}: the note must move when its drawn icon is dragged (status {:?}, selection {:?})",
+            case.label,
+            app.status(),
+            app.selected_text()
+        );
+        assert!(
+            app.selected_text().is_empty(),
+            "{}: dragging the icon must not start a text selection: {:?}",
+            case.label,
+            app.selected_text()
+        );
+    }
+    let _ = std::fs::remove_file(&temp);
+}
+
+/// BUG-052 real path: a thread popup for one note stays visible while the user
+/// drags another note. The popup is not over that note, so pressing its drawn
+/// icon must start a drag, not a text selection.
+#[test]
+fn a_note_added_while_a_popup_is_open_is_still_draggable() {
+    let excel = fixture("../../fixtures/realworld/microsoft-excel-2019-sample.pdf");
+    let mut app = PdfxiApp::new();
+    assert!(matches!(
+        app.open_document(&excel),
+        OpenOutcome::Opened { .. }
+    ));
+    app.dispatch(AppCommand::Comment, None);
+    let mut harness = full_harness(app);
+    harness.run_steps(2);
+    let page = shell_page_rect(&harness);
+    let first_point = page.left_top() + egui::vec2(page.width() * 0.2, page.height() * 0.12);
+    let first = add_note_with_the_tool(&mut harness, first_point, "First note");
+    // A second note is added through the same tool; the first note's thread
+    // window is opened afterwards, from the Comments panel.
+    harness.state_mut().dispatch(AppCommand::Comment, None);
+    let second_point = page.left_top() + egui::vec2(page.width() * 0.6, page.height() * 0.6);
+    let second = add_note_with_the_tool(&mut harness, second_point, "Second note");
+    assert_ne!(first.object, second.object, "two distinct notes");
+    let first_popup = super::shell::comments::annotation_handle(first.page, first.object);
+    harness.state_mut().dispatch(
+        AppCommand::OpenAnnotation {
+            page: first.page,
+            id: first_popup,
+        },
+        None,
+    );
+    harness.run_steps(2);
+    assert!(
+        harness.state().comments.popup_open,
+        "precondition: the first note's popup is open"
+    );
+
+    let icon = shell_note_rect(&harness, &second);
+    let before = second.view.rect;
+    drag_note_icon(&mut harness, icon, egui::vec2(36.0, 28.0));
+    let app = harness.state();
+    let after = app
+        .annotations()
+        .iter()
+        .find(|entry| entry.object == second.object)
+        .expect("the second note is still listed")
+        .view
+        .rect;
+    assert_ne!(
+        before,
+        after,
+        "the second note must move from the popup-open state (status {:?}, selection {:?}, popup {})",
+        app.status(),
+        app.selected_text(),
+        app.comments.popup_open
+    );
+    assert!(
+        app.selected_text().is_empty(),
+        "no text selection may start under the second note: {:?}",
+        app.selected_text()
+    );
+}
+
+/// BUG-052 point 3: a visible thread popup owns only its own window. A drag on
+/// a different note, outside that window, must still move it.
+#[test]
+fn a_visible_popup_does_not_block_a_drag_on_another_note() {
+    let mut app = app_with_measured_letter();
+    for (x, y, text) in [(120.0_f32, 300.0_f32, "One"), (320.0, 120.0, "Two")] {
+        app.dispatch(
+            AppCommand::AddNote {
+                page: 0,
+                x,
+                y,
+                contents: text.to_owned(),
+            },
+            None,
+        );
+    }
+    assert_eq!(app.annotation_count(), 2, "{:?}", app.comments_error());
+    let first = app.annotations()[0].clone();
+    let handle = super::shell::comments::annotation_handle(first.page, first.object);
+    app.dispatch(
+        AppCommand::OpenAnnotation {
+            page: first.page,
+            id: handle,
+        },
+        None,
+    );
+    let mut harness = full_harness(app);
+    harness.run_steps(2);
+    assert!(harness.state().comments.popup_open, "the popup is open");
+    let popup_rect = harness
+        .state()
+        .comments
+        .popup_rect
+        .expect("the drawn popup records its window rectangle");
+    let second = harness.state().annotations()[1].clone();
+    let icon = shell_note_rect(&harness, &second);
+    assert!(
+        !popup_rect.contains(icon.center()),
+        "precondition: the second note lies outside the popup {popup_rect:?}"
+    );
+    let before = second.view.rect;
+    drag_note_icon(&mut harness, icon, egui::vec2(30.0, 24.0));
+    let app = harness.state();
+    let after = app
+        .annotations()
+        .iter()
+        .find(|entry| entry.object == second.object)
+        .expect("still listed")
+        .view
+        .rect;
+    assert_ne!(before, after, "the outside note drags with the popup open");
+}
+
+/// BUG-052 invariant: an open popup with nothing to draw closes itself instead
+/// of silently swallowing every later canvas press until Escape.
+#[test]
+fn a_popup_with_nothing_to_draw_closes_itself() {
+    let mut app = app_with_measured_letter();
+    app.dispatch(
+        AppCommand::AddNote {
+            page: 0,
+            x: 120.0,
+            y: 300.0,
+            contents: "Selected".to_owned(),
+        },
+        None,
+    );
+    let entry = app.annotations()[0].clone();
+    let handle = super::shell::comments::annotation_handle(entry.page, entry.object);
+    app.dispatch(
+        AppCommand::OpenAnnotation {
+            page: entry.page,
+            id: handle,
+        },
+        None,
+    );
+    let mut harness = full_harness(app);
+    harness.run_steps(2);
+    assert!(harness.state().comments.popup_open, "precondition: open");
+    assert!(
+        harness.state().comments.popup_rect.is_some(),
+        "precondition: the popup was really drawn"
+    );
+
+    // The selected entry disappears without an explicit close (a document
+    // change that did not re-resolve it). Nothing can be drawn from now on.
+    harness
+        .state_mut()
+        .comments
+        .entries
+        .retain(|candidate| candidate.page != entry.page || candidate.object != entry.object);
+    harness.step();
+    assert!(
+        !harness.state().comments.popup_open,
+        "a popup with nothing to draw must close itself"
+    );
+    assert!(
+        harness.state().selected_annotation().is_none(),
+        "and it must not keep a stale selection"
+    );
+}
+
+/// BUG-052 invariant: arming the Comment tool closes an open thread window, so
+/// the tool's click and the following note drag never compete with it.
+#[test]
+fn starting_the_comment_tool_closes_an_open_popup() {
+    let mut app = app_with_measured_letter();
+    app.dispatch(
+        AppCommand::AddNote {
+            page: 0,
+            x: 120.0,
+            y: 300.0,
+            contents: "Open".to_owned(),
+        },
+        None,
+    );
+    let entry = app.annotations()[0].clone();
+    let handle = super::shell::comments::annotation_handle(entry.page, entry.object);
+    app.dispatch(
+        AppCommand::OpenAnnotation {
+            page: entry.page,
+            id: handle,
+        },
+        None,
+    );
+    let mut harness = full_harness(app);
+    harness.run_steps(2);
+    assert!(harness.state().comments.popup_open, "precondition: open");
+    harness.state_mut().dispatch(AppCommand::Comment, None);
+    harness.step();
+    assert!(
+        !harness.state().comments.popup_open,
+        "the Comment tool closes the thread window"
+    );
+    assert!(harness.state().note_tool_active(), "and arms the tool");
+}
+
+/// BUG-054 review: text extraction is incremental (`EAGER_TEXT_PAGES`), so a
+/// match on a later page is absent for a few frames after an edit reloads the
+/// document. It must still be the current match once its page loads again.
+#[test]
+fn an_edit_keeps_a_find_match_on_a_late_page() {
+    let mut app = PdfxiApp::new();
+    assert!(matches!(
+        app.open_document(&fixture("../../fixtures/multipage-10.pdf")),
+        OpenOutcome::Opened { .. }
+    ));
+    assert!(
+        app.page_sizes.len() >= 9,
+        "precondition: at least nine measured pages"
+    );
+    let mut harness = shell_harness(app);
+    harness.run_steps(2);
+    // The widget harness drives `shell_ui`, so pump the text queue the real
+    // `update` loop drains each frame.
+    for _ in 0..4 {
+        harness.state_mut().pump_text_extraction();
+    }
+    harness.step();
+    assert!(
+        harness
+            .state()
+            .text_pages
+            .iter()
+            .any(|page| page.page_number() == 8),
+        "precondition: the ninth page's text was pumped in"
+    );
+    let total = find_matches(harness.state_mut(), "Page");
+    assert_eq!(total, 10, "one match per page");
+    // Walk to the match on the ninth page, so restoring it is observable.
+    for _ in 0..8 {
+        harness.state_mut().find_next();
+    }
+    let identity = harness.state().find_state().current_identity();
+    assert_eq!(
+        identity.map(|(page, ..)| page),
+        Some(8),
+        "the match is on the late page"
+    );
+    assert_eq!(harness.state().find_state().current_index(), Some(8));
+
+    // An annotation edit reloads the renderer, which clears every page and then
+    // extracts the eager pages first.
+    harness.state_mut().dispatch(
+        AppCommand::AddNote {
+            page: 0,
+            x: 72.0,
+            y: 700.0,
+            contents: "Keep my place".to_owned(),
+        },
+        None,
+    );
+    harness.run_steps(2);
+    for _ in 0..4 {
+        harness.state_mut().pump_text_extraction();
+    }
+    harness.step();
+    let app = harness.state();
+    assert!(
+        app.text_pages.iter().any(|page| page.page_number() == 8),
+        "the late page was extracted again"
+    );
+    assert_eq!(
+        app.find_state().match_count(),
+        10,
+        "every page's match is back after the reload"
+    );
+    assert_eq!(
+        app.find_state().current_identity(),
+        identity,
+        "the late-page match must still be current, not the first result"
+    );
+    assert_eq!(app.find_state().current_index(), Some(8));
+}
+
+/// BUG-055 review: the document change clears a character-selection status and
+/// nothing else; the shape test must not swallow other status messages.
+#[test]
+fn a_document_change_clears_only_a_selection_status() {
+    let mut app = PdfxiApp::new();
+    app.status = "Comment added".to_owned();
+    app.clear_document_ui_state();
+    assert_eq!(
+        app.status, "Comment added",
+        "a status that is not a text selection must survive"
+    );
+
+    app.status = "Selected 12 characters".to_owned();
+    app.clear_document_ui_state();
+    assert!(
+        app.status.is_empty(),
+        "the previous document's character selection is cleared"
+    );
+
+    app.status = "Selected 2 pages".to_owned();
+    app.clear_document_ui_state();
+    assert_eq!(
+        app.status, "Selected 2 pages",
+        "a page selection is not a character selection"
+    );
+}

@@ -1,0 +1,26 @@
+{
+  "id": "T-0470",
+  "lane": "integrator",
+  "title": "Release 0.1.13: commit fixes, build, sign, package",
+  "priority": "P1",
+  "status": "in_progress",
+  "depends_on": ["T-0467", "T-0469"],
+  "owns": [
+    "Cargo.toml",
+    "Cargo.lock",
+    "RULES.md",
+    "docs/features.toml",
+    "docs/FEATURES.md",
+    "docs/bugs/TRACKER.md",
+    "docs/evidence/release/T-0466.md",
+    "docs/evidence/release/T-0470.md",
+    "orchestration/BOARD.md",
+    "orchestration/tasks/T-0466.json",
+    "orchestration/tasks/T-0467.json",
+    "orchestration/tasks/T-0469.json",
+    "orchestration/tasks/T-0470.json"
+  ],
+  "acceptance": "Workspace fmt, clippy and tests pass; CLI, viewer, installer and portable package report 0.1.13; signatures Valid; SHA-256 table matches; evidence recorded.",
+  "notes": "Plan 2026-12-02-pdfxi-bug-039-047-human-tester-dd6a26da. Successor to T-0466 after the T-0467 hands-on check and the T-0469 fixes.",
+  "evidence": "docs/evidence/release/T-0470.md"
+}

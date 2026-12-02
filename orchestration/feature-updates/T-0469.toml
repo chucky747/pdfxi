@@ -1,0 +1,102 @@
+# T-0469 - BUG-045 and BUG-051..056
+#
+# Defect fixes on already-verified rows. No feature-row status changes; each row
+# keeps `verified` and gains the T-0469 evidence file and regression tests.
+
+task = "T-0469"
+lane = "app"
+status = "verified"
+evidence = "docs/evidence/app/T-0469.md"
+docs = [
+    "crates/pdfxi-app/src/shell/comments.rs",
+    "crates/pdfxi-app/src/shell/document_view.rs",
+    "crates/pdfxi-app/src/shell/title_bar.rs",
+    "crates/pdfxi-app/src/shell/signature_place.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/ui/widget_tests.rs",
+    "crates/pdfxi-app/src/find.rs",
+    "docs/evidence/app/T-0469.md",
+]
+notes = """
+BUG-045 (P3, reopened by T-0467): the Add comment box lost the keyboard on the
+release frame of the click that opened it. `note_draft_focus` now stays pending
+while the pointer is down, is retried for up to 8 frames after the release, and
+stops when the box really has focus or the budget is spent, so it survives the
+opening click but never steals focus later. Tests: the_add_comment_box_keeps_the_keyboard_after_the_opening_click
+(red before), guard the_add_comment_box_takes_the_keyboard_once.
+
+BUG-051 (P2): the tab close x was created only while `active || tab.hovered()`,
+so moving onto the x hid it and the click activated the tab. The x is now created
+on every tab and painted while the tab, the x or the active state is relevant.
+The strip clip still rejects clicks on scrolled-out tabs (clipped x does not
+fire; the 72-point minimum tab still activates from its remaining area).
+0.1.11 (`HEAD~1`, title_bar.rs:367) had the same hover-gated code, so the defect
+predates 0.1.12. Tests: a_background_tabs_close_button_closes_it (red),
+the_tab_close_button_is_clipped_to_the_strip,
+a_scrolled_out_tabs_close_button_cannot_be_clicked,
+a_minimum_width_tab_is_activated_by_its_remaining_area.
+
+BUG-052 (P2): the reported steps (Comment tool, 100/150%, pages 1-2, Ctrl+S,
+Escape, Comments panel, text underneath) did not reproduce on their own: press
+and drag of a tool-added note passed before any change. The code-review lead did:
+`comments.popup_open` could be true while `annotation_popup_ui` returned early
+and drew nothing, and document_view refused every comment press with
+`!popup_open`, so the press started a text selection (field evidence: "Selected
+28 characters", cured by Escape). Fixes: `annotation_popup_ui` closes the popup
+when selected annotation, page-local rectangle or page layout is missing;
+`start_note_tool` closes an open thread window; document_view no longer consults
+`popup_open` at all and relies on `pointer_owned` (the window is an egui area on
+a higher layer), so a visible popup blocks only its own window and an active
+note drag keeps updating across overlays. Tests, red before:
+a_note_added_while_a_popup_is_open_is_still_draggable (red with the exact
+"Selected 8 characters" symptom), a_visible_popup_does_not_block_a_drag_on_another_note,
+a_popup_with_nothing_to_draw_closes_itself,
+starting_the_comment_tool_closes_an_open_popup. Guards for the reported
+conditions: the_added_note_is_grabbable_under_the_reported_conditions,
+an_added_note_drags_by_its_drawn_icon_over_text,
+a_note_added_with_the_tool_can_be_dragged_by_its_drawn_icon.
+
+BUG-053 (P2): the Place signature card placed at the page's bottom-right, often
+below the viewport. Placement now returns `(page, rect)`, records `pending_reveal`
+and the canvas consumes it through `reveal_rect_scroll`, which scrolls the
+minimum on each axis with a 24-point margin and leaves an already visible
+placement still. Test: placing_a_typed_signature_scrolls_it_into_view (red).
+
+BUG-054 (P3): a reload cleared the page text and the current Find match. Find
+now keeps the match across `set_pages_keeping_current`, carries an identity that
+is not in the snapshot yet through `remember_for_reload` (the renderer's empty
+`set_pages(Vec::new())` step), and restores it when a late page's text loads
+(`EAGER_TEXT_PAGES` = 8). A plain `set_pages`, a new query, new options and
+next/previous all drop the carry, so it never crosses documents. Tests, red:
+an_edit_keeps_the_current_find_match, an_edit_keeps_a_find_match_on_a_late_page
+(red with the carry disabled: current (0,0,4) instead of (8,0,4));
+a_reload_carries_the_match_to_a_late_page,
+a_carried_match_never_crosses_documents.
+
+BUG-055 (P3): "Selected N characters" survived a file switch.
+`clear_document_ui_state` now clears a status only when it has that exact
+selection shape; other statuses survive. Tests, red:
+opening_another_file_replaces_a_selection_status,
+a_document_change_clears_only_a_selection_status.
+
+BUG-056 (P3): note labels were placed independently, so a cluster of notes on a
+rotated page drew overlapping chips. `place_comment_label` now takes the labels
+already drawn this frame and prefers a candidate that avoids them, with text
+overlap and the fixed side order deciding inside each group; the overlay
+accumulates them in entry order, so the result is deterministic. Existing label
+tests keep their exact expectations. Tests, red:
+note_labels_do_not_overlap_each_other_on_a_rotated_page,
+a_thread_label_avoids_a_label_already_on_the_page.
+
+Gates (CARGO_TARGET_DIR=target/lanes/app):
+- cargo test -p pdfxi-app --features ui,pdfium --lib -> 906 passed, 0 failed,
+  5 ignored.
+- cargo test -p pdfxi-app -> 425 passed, 0 failed.
+- cargo clippy -p pdfxi-app --all-targets --all-features -- -D warnings -> exit 0.
+- cargo fmt --all --check -> exit 0.
+- cargo check -p pdfxi-app --features ui -> exit 0, 18 pre-existing dead-code
+  warnings in shell/ocr.rs and shell/print_dialog.rs.
+- cargo test -p pdfxi-app --features ui --lib -> 762 passed, the same 10
+  pre-existing feature-set failures (edit_tool 6, export_card 2, organize_card 1,
+  redact_card 1), no new failure.
+"""

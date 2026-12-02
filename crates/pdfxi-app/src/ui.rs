@@ -425,6 +425,39 @@ pub fn scroll_offset_for_page(layout: &CanvasLayout, page: usize) -> f32 {
     layout.clamp_scroll(0.0, desired).y
 }
 
+/// Scroll offset that brings a page-local `rect` into the visible viewport.
+///
+/// Used after a card places something without a layout (the Place signature
+/// card): the rectangle is scrolled so its bottom edge and its right edge are
+/// visible, plus a small margin, when they sit outside the viewport (BUG-053).
+/// A rectangle already inside the viewport keeps the current offset, so a
+/// placement that is already visible does not jump the page.
+pub fn reveal_rect_scroll(
+    layout: &CanvasLayout,
+    page: usize,
+    rect: CanvasRect,
+    viewport: CanvasSize,
+    current: CanvasPoint,
+) -> CanvasPoint {
+    let Some(mapped) = layout.page_rect_to_canvas(page, rect) else {
+        return current;
+    };
+    const MARGIN: f32 = 24.0;
+    let mut x = current.x;
+    if mapped.x < x {
+        x = mapped.x - MARGIN;
+    } else if mapped.x + mapped.width > x + viewport.width {
+        x = mapped.x + mapped.width + MARGIN - viewport.width;
+    }
+    let mut y = current.y;
+    if mapped.y < y {
+        y = mapped.y - MARGIN;
+    } else if mapped.y + mapped.height > y + viewport.height {
+        y = mapped.y + mapped.height + MARGIN - viewport.height;
+    }
+    layout.clamp_scroll(x, y)
+}
+
 /// Determine the active page from a canvas scroll offset.
 ///
 /// The page whose rectangle contains the vertical centre of the viewport wins;
@@ -772,6 +805,11 @@ pub struct PdfxiApp {
     find_focus: bool,
     /// Set when navigation should scroll to the current match next frame.
     pending_scroll: bool,
+    /// Set when a placement should scroll its rectangle into view next frame.
+    ///
+    /// The Place signature card has no layout, so it records the page-local
+    /// rectangle here; the canvas consumes it once it has a layout (BUG-053).
+    pending_reveal: Option<(usize, CanvasRect)>,
     /// Set when a thumbnail click should scroll the canvas next frame.
     pending_page_scroll: Option<usize>,
     /// Set when opening a signed document should reveal its signature block.
@@ -1593,6 +1631,12 @@ impl PdfxiApp {
         self.clear_comment_for_document_change();
         self.clear_signature_placement();
         self.edit.reset_document();
+        // "Selected N characters" describes the document that was showing. It
+        // must not survive into the next file (BUG-055); a caller that has
+        // something to say about the new document overwrites this.
+        if self.status.starts_with("Selected ") && self.status.ends_with(" characters") {
+            self.status.clear();
+        }
         self.text_pages.clear();
         self.pending_text_pages.clear();
         // `set_pages` recomputes and therefore drops every match. The query
@@ -1677,11 +1721,18 @@ impl PdfxiApp {
         // Nothing measured or extracted from the previous document may survive
         // a rebind. A path-less tab (or no tab) renders no page at all, so the
         // sizes, text and find pages are dropped here, before the early return
-        // in the no-document arm below.
+        // in the no-document arm below. The current match is remembered so a
+        // plain reload of the same text does not jump to the first result
+        // (BUG-054).
+        let previous_match = self.find.current_identity();
         self.page_sizes.clear();
         self.text_pages.clear();
         self.pending_text_pages.clear();
         self.find.set_pages(Vec::new());
+        // The snapshot above has no current match; hand the identity captured
+        // before it to the incremental loader so a match on a page that is
+        // extracted later is restored too (BUG-054).
+        self.find.remember_for_reload(previous_match);
         self.thumbs.reset(0);
         self.thumb_textures.clear();
         self.selection.clear();
@@ -2657,7 +2708,8 @@ impl PdfxiApp {
     /// Push the extracted pages into the find model.
     ///
     /// Only the PDFium text extractor produces pages, so the non-pdfium build
-    /// has nothing to push and does not compile this helper.
+    /// has nothing to push and does not compile this helper. The current match
+    /// is kept when the same text is simply re-extracted (BUG-054).
     #[cfg(feature = "pdfium")]
     fn sync_find_pages(&mut self) {
         let pages: Vec<(usize, String)> = self
@@ -2668,7 +2720,7 @@ impl PdfxiApp {
                 (page.page_number(), text)
             })
             .collect();
-        self.find.set_pages(pages);
+        self.find.set_pages_keeping_current(pages);
     }
 
     /// Extract at most two pending pages for this frame.

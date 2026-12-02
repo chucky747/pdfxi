@@ -627,23 +627,23 @@ impl PdfxiApp {
                 palette.text_muted
             },
         );
-        if active || response.hovered() {
-            let close_rect = egui::Rect::from_center_size(
-                egui::pos2(rect.right() - 13.0, rect.center().y),
-                egui::Vec2::splat(16.0),
-            );
-            let close_response = ui.interact(
-                close_rect,
-                egui::Id::new(("tab-close", id)),
-                egui::Sense::click(),
-            );
-            close_response.widget_info(|| {
-                egui::WidgetInfo::labeled(
-                    egui::WidgetType::Button,
-                    true,
-                    format!("Close tab {title}"),
-                )
-            });
+        // The close button is created on every tab, not only while the tab is
+        // hovered: once the pointer moves onto the x, the x itself becomes the
+        // hovered widget, so a hover-gated button disappears under the pointer
+        // and the click would activate the tab instead (BUG-051).
+        let close_rect = egui::Rect::from_center_size(
+            egui::pos2(rect.right() - 13.0, rect.center().y),
+            egui::Vec2::splat(16.0),
+        );
+        let close_response = ui.interact(
+            close_rect,
+            egui::Id::new(("tab-close", id)),
+            egui::Sense::click(),
+        );
+        close_response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Close tab {title}"))
+        });
+        if active || response.hovered() || close_response.hovered() {
             if close_response.hovered() {
                 ui.painter()
                     .circle_filled(close_rect.center(), 7.0, palette.hover);
@@ -654,9 +654,9 @@ impl PdfxiApp {
                 Icon::Close,
                 palette.text_muted,
             );
-            if close_response.clicked() {
-                return TabAction::Close;
-            }
+        }
+        if close_response.clicked() {
+            return TabAction::Close;
         }
         // A compressed tab shows an ellipsis, so hovering it reveals the full
         // title. Wide tabs do not need a tooltip.
@@ -1138,5 +1138,226 @@ mod tests {
         assert_eq!(clamp_tab_offset(500.0, 300.0, 100.0), 200.0);
         assert_eq!(clamp_tab_offset(f32::NAN, 300.0, 100.0), 0.0);
         assert_eq!(clamp_tab_offset(10.0, 50.0, 100.0), 0.0);
+    }
+
+    /// BUG-051 review: the close button now exists on every tab, including tabs
+    /// scrolled out of the strip. The strip's clip must still reject a press at
+    /// a clipped button's position, so the click cannot close a tab the user
+    /// cannot see. The click may legitimately reach a control that sits behind
+    /// the strip (New tab, Settings), so only the tab set is asserted.
+    #[test]
+    fn a_scrolled_out_tabs_close_button_cannot_be_clicked() {
+        let size = WINDOW_SIZES[0];
+        let screen = screen_rect(size);
+        let mut app = app_with_tabs(30, WindowControlStyle::Windows);
+        let first = app
+            .tab_strip_snapshot()
+            .first()
+            .map(|(id, ..)| *id)
+            .expect("30 tabs");
+        app.activate_tab(first);
+        let mut harness = title_harness(app, size);
+        harness.run();
+        let strip = harness.get_by_label("Tab strip").rect();
+        let caption: Vec<Rect> = ["Minimize", "Maximize", "Close"]
+            .iter()
+            .map(|label| harness.get_by_label(label).rect())
+            .collect();
+        let tabs = harness.state().tab_strip_snapshot();
+        let (hidden_title, close_center) = tabs
+            .iter()
+            .rev()
+            .filter(|(_, _, active)| !active)
+            .find_map(|(_, title, _)| {
+                let rect = harness.get_by_label(title).rect();
+                let close = egui::pos2(rect.right() - 13.0, rect.center().y);
+                // A tab wholly past the strip's right edge, whose would-be
+                // close button lands on screen but outside the caption
+                // buttons that would close the window.
+                (rect.left() > strip.right()
+                    && screen.contains(close)
+                    && !caption.iter().any(|button| button.contains(close)))
+                .then(|| (title.clone(), close))
+            })
+            .expect("a scrolled-out tab with an on-screen close position");
+        let count_before = tabs.len();
+
+        harness.event(egui::Event::PointerMoved(close_center));
+        harness.run();
+        harness.event(egui::Event::PointerButton {
+            pos: close_center,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+        harness.event(egui::Event::PointerButton {
+            pos: close_center,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+
+        let after = harness.state().tab_strip_snapshot();
+        assert!(
+            after.iter().any(|(_, title, _)| title == &hidden_title),
+            "the scrolled-out tab {hidden_title:?} must still be open"
+        );
+        assert!(
+            after.len() >= count_before,
+            "a clipped close button must not remove a tab: {} -> {}",
+            count_before,
+            after.len()
+        );
+    }
+
+    /// BUG-051 review: the close widget exists on every tab, so egui itself must
+    /// reject a click whose position is outside the strip's clip. Two identical
+    /// tabs are drawn: in the first row the strip clip ends before the x, in the
+    /// second the x is inside it. Only the second may report a close.
+    #[test]
+    fn the_tab_close_button_is_clipped_to_the_strip() {
+        struct ClipState {
+            app: PdfxiApp,
+            clipped: bool,
+            visible: bool,
+        }
+        let clipped_id = TabId::from_u64(7);
+        let visible_id = TabId::from_u64(8);
+        let mut harness = Harness::builder()
+            .with_size(Vec2::new(220.0, 90.0))
+            .build_state(
+                move |ctx, state: &mut ClipState| {
+                    let palette = TitlePalette::for_mode(ThemeMode::Light);
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let rows = [
+                            (
+                                egui::Rect::from_min_size(
+                                    egui::pos2(10.0, 10.0),
+                                    egui::vec2(80.0, 32.0),
+                                ),
+                                clipped_id,
+                            ),
+                            (
+                                egui::Rect::from_min_size(
+                                    egui::pos2(10.0, 50.0),
+                                    egui::vec2(200.0, 32.0),
+                                ),
+                                visible_id,
+                            ),
+                        ];
+                        for (index, (strip, id)) in rows.into_iter().enumerate() {
+                            ui.scope_builder(egui::UiBuilder::new().max_rect(strip), |ui| {
+                                ui.set_clip_rect(strip);
+                                let rect = egui::Rect::from_min_size(
+                                    strip.left_top(),
+                                    egui::vec2(200.0, 32.0),
+                                );
+                                if matches!(
+                                    state.app.title_tab(ui, palette, rect, id, "Report", false),
+                                    TabAction::Close
+                                ) {
+                                    if index == 0 {
+                                        state.clipped = true;
+                                    } else {
+                                        state.visible = true;
+                                    }
+                                }
+                            });
+                        }
+                    });
+                },
+                ClipState {
+                    app: PdfxiApp::new(),
+                    clipped: false,
+                    visible: false,
+                },
+            );
+        let click = |harness: &mut Harness<'_, ClipState>, pos: egui::Pos2| {
+            harness.event(egui::Event::PointerMoved(pos));
+            harness.run();
+            harness.event(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.run();
+            harness.event(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.run();
+        };
+
+        click(&mut harness, egui::pos2(197.0, 26.0));
+        assert!(
+            !harness.state().clipped,
+            "a close button outside the strip clip must not fire"
+        );
+        click(&mut harness, egui::pos2(197.0, 66.0));
+        assert!(
+            harness.state().visible,
+            "the same close button inside the strip clip still fires"
+        );
+    }
+
+    /// BUG-051 review: at the 72-point minimum width the close button takes the
+    /// right side, and the rest of the tab must still activate it.
+    #[test]
+    fn a_minimum_width_tab_is_activated_by_its_remaining_area() {
+        let size = WINDOW_SIZES[0];
+        let mut app = app_with_tabs(30, WindowControlStyle::Windows);
+        let ids: Vec<TabId> = app
+            .tab_strip_snapshot()
+            .into_iter()
+            .map(|(id, ..)| id)
+            .collect();
+        let target = ids[10];
+        app.activate_tab(target);
+        let mut harness = title_harness(app, size);
+        harness.run();
+        let strip = harness.get_by_label("Tab strip").rect();
+        let tabs = harness.state().tab_strip_snapshot();
+        let (neighbour_id, neighbour_title) = tabs
+            .iter()
+            .find_map(|(id, title, active)| {
+                let rect = harness.get_by_label(title).rect();
+                (!active && strip.contains_rect(rect)).then(|| (*id, title.clone()))
+            })
+            .expect("a visible background neighbour");
+        let rect = harness.get_by_label(&neighbour_title).rect();
+        assert!(
+            (rect.width() - TAB_MIN_WIDTH).abs() < 0.5,
+            "precondition: 30 tabs compress to the 72-point minimum, got {rect:?}"
+        );
+        let press_at = egui::pos2(rect.left() + 10.0, rect.center().y);
+        harness.event(egui::Event::PointerMoved(press_at));
+        harness.run();
+        harness.event(egui::Event::PointerButton {
+            pos: press_at,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+        harness.event(egui::Event::PointerButton {
+            pos: press_at,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+        assert!(
+            harness
+                .state()
+                .tab_strip_snapshot()
+                .into_iter()
+                .any(|(id, _, active)| id == neighbour_id && active),
+            "the remaining area of a 72-point tab must activate it"
+        );
     }
 }

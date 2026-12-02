@@ -128,6 +128,14 @@ pub struct FindState {
     current: usize,
     truncated: bool,
     cap: usize,
+    /// A match identity waiting for its page text to load.
+    ///
+    /// Text extraction is incremental: a reload installs the eagerly extracted
+    /// pages first and a match on a later page is absent from the results for a
+    /// few frames. The identity is remembered here so the next snapshot that
+    /// contains it restores it exactly once (BUG-054). A new document or a new
+    /// query clears it, so a match can never carry over to another file.
+    carry: Option<(usize, usize, usize)>,
 }
 
 impl Default for FindState {
@@ -155,6 +163,7 @@ impl FindState {
             current: 0,
             truncated: false,
             cap,
+            carry: None,
         }
     }
 
@@ -163,24 +172,83 @@ impl FindState {
     /// Entries are sorted by page index so results are independent of the order
     /// in which pages were supplied. If a query is already set, results are
     /// recomputed immediately and the current match resets to the first one.
+    /// This is also the document-change entry point, so it drops any match
+    /// identity still waiting for a page: a carry must never cross files.
     pub fn set_pages(&mut self, pages: impl IntoIterator<Item = (usize, String)>) {
+        self.carry = None;
         let mut pages: Vec<(usize, String)> = pages.into_iter().collect();
         pages.sort_by_key(|(page, _)| *page);
         self.pages = pages;
         self.recompute();
     }
 
+    /// Install a snapshot of page text, keeping the current match if it exists.
+    ///
+    /// Text is re-extracted whenever the document reloads (an edit, an undo, a
+    /// save), so resetting to the first result on every reload moved the user
+    /// away from the match they were reviewing (BUG-054). The match is
+    /// identified by page and character offsets, which stay valid while the
+    /// page text itself is unchanged. When the page has not been extracted
+    /// again yet, the identity is carried to the next snapshot that contains
+    /// it, so a match on a late page survives incremental text loading too.
+    pub fn set_pages_keeping_current(&mut self, pages: impl IntoIterator<Item = (usize, String)>) {
+        let previous = self.carry.or_else(|| self.current_identity());
+        self.set_pages(pages);
+        self.carry = if self.restore_current(previous) {
+            None
+        } else {
+            previous
+        };
+    }
+
+    /// Remember a match to restore once its page text is available again.
+    ///
+    /// The renderer clears the text snapshot before it reloads a document, so
+    /// [`Self::set_pages_keeping_current`] has no current match to keep at that
+    /// point. The caller captures the identity first and hands it back here;
+    /// the next snapshots try to restore it (BUG-054).
+    pub fn remember_for_reload(&mut self, identity: Option<(usize, usize, usize)>) {
+        self.carry = identity;
+    }
+
+    /// The current match as `(page, start, end)`, when one is selected.
+    pub fn current_identity(&self) -> Option<(usize, usize, usize)> {
+        self.current().map(|item| (item.page, item.start, item.end))
+    }
+
+    /// Re-select the match at `identity` when it is still in the results.
+    ///
+    /// Returns `true` when the match was found and is now current; otherwise
+    /// the selection stays on the first result.
+    pub fn restore_current(&mut self, identity: Option<(usize, usize, usize)>) -> bool {
+        let Some((page, start, end)) = identity else {
+            return false;
+        };
+        let Some(index) = self
+            .matches
+            .iter()
+            .position(|item| item.page == page && item.start == start && item.end == end)
+        else {
+            return false;
+        };
+        self.current = index;
+        true
+    }
+
     /// Set the search query and recompute results from the installed pages.
     ///
     /// An empty query clears all results. A non-empty query resets the current
-    /// match to the first result (if any).
+    /// match to the first result (if any). A new query drops any carried match
+    /// from an earlier search: the next result set starts at its own first hit.
     pub fn set_query(&mut self, query: impl Into<String>) {
+        self.carry = None;
         self.query = query.into();
         self.recompute();
     }
 
     /// Set the search options and recompute results from the installed pages.
     pub fn set_options(&mut self, options: FindOptions) {
+        self.carry = None;
         self.options = options;
         self.recompute();
     }
@@ -192,6 +260,7 @@ impl FindState {
         if self.matches.is_empty() {
             return None;
         }
+        self.carry = None;
         self.current = (self.current + 1) % self.matches.len();
         self.matches.get(self.current)
     }
@@ -203,6 +272,7 @@ impl FindState {
         if self.matches.is_empty() {
             return None;
         }
+        self.carry = None;
         self.current = (self.current + self.matches.len() - 1) % self.matches.len();
         self.matches.get(self.current)
     }
@@ -519,6 +589,69 @@ mod tests {
                 .map(FindMatch::page)
                 .collect::<Vec<_>>(),
             vec![0, 0]
+        );
+    }
+
+    /// BUG-054: a reload clears the pages before the renderer measures them and
+    /// then installs late pages a few frames later. The match identity survives
+    /// the empty snapshot and is restored when the page with the text arrives.
+    #[test]
+    fn a_reload_carries_the_match_to_a_late_page() {
+        let mut state = FindState::new();
+        state.set_pages([
+            (0, "early match".to_string()),
+            (9, "late match".to_string()),
+        ]);
+        state.set_query("match");
+        assert_eq!(state.match_count(), 2);
+        let _ = state.next_match();
+        let identity = state.current_identity();
+        assert_eq!(identity.map(|(page, ..)| page), Some(9));
+
+        // The renderer clears the snapshot, then installs only the eager pages.
+        state.set_pages(Vec::new());
+        state.remember_for_reload(identity);
+        state.set_pages_keeping_current([(0, "early match".to_string())]);
+        assert_eq!(
+            state.current_index(),
+            Some(0),
+            "the late match is not in the results yet"
+        );
+
+        // The late page loads and the carried identity is restored.
+        state.set_pages_keeping_current([
+            (0, "early match".to_string()),
+            (9, "late match".to_string()),
+        ]);
+        assert_eq!(
+            state.current_identity(),
+            identity,
+            "the late-page match is selected again"
+        );
+        assert_eq!(state.current_index(), Some(1));
+    }
+
+    /// BUG-054: a carried identity belongs to one document. Opening another file
+    /// (a plain `set_pages`) must drop it, even when the new file's text has a
+    /// match at exactly the same page and offsets.
+    #[test]
+    fn a_carried_match_never_crosses_documents() {
+        let mut state = FindState::new();
+        state.set_pages([(0, "same text same text".to_string())]);
+        state.set_query("text");
+        let _ = state.next_match();
+        let identity = state.current_identity();
+        assert_eq!(state.current_index(), Some(1));
+
+        state.set_pages(Vec::new());
+        state.remember_for_reload(identity);
+        // The next document installs its own snapshot.
+        state.set_pages([(0, "same text same text".to_string())]);
+        state.set_pages_keeping_current([(0, "same text same text".to_string())]);
+        assert_eq!(
+            state.current_index(),
+            Some(0),
+            "the previous document's second match must not be selected"
         );
     }
 }

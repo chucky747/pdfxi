@@ -590,7 +590,10 @@ impl PdfxiApp {
         self.place_selected(PlaceMode::Typed, Some((page, rect)))
     }
 
-    fn place_typed_signature_impl(&mut self, at: Option<(usize, Rect)>) -> Result<usize, String> {
+    fn place_typed_signature_impl(
+        &mut self,
+        at: Option<(usize, Rect)>,
+    ) -> Result<(usize, Rect), String> {
         let text = self.signature_place.typed.trim().to_owned();
         if text.is_empty() {
             return Err("Type a signature name first".to_owned());
@@ -604,7 +607,7 @@ impl PdfxiApp {
         pdfxi_edit::add_stamp(&mut candidate, page, rect, "Approved", &text, &author)
             .map_err(|error| error.to_string())?;
         self.commit_placement(id, candidate)?;
-        Ok(page)
+        Ok((page, rect))
     }
 
     /// Place the freehand pad as an `/Ink` annotation on the active page.
@@ -621,7 +624,10 @@ impl PdfxiApp {
         self.place_selected(PlaceMode::Drawn, Some((page, rect)))
     }
 
-    fn place_drawn_signature_impl(&mut self, at: Option<(usize, Rect)>) -> Result<usize, String> {
+    fn place_drawn_signature_impl(
+        &mut self,
+        at: Option<(usize, Rect)>,
+    ) -> Result<(usize, Rect), String> {
         if self.signature_place.draw_points.len() < 2 {
             return Err("Draw a signature first".to_owned());
         }
@@ -660,7 +666,7 @@ impl PdfxiApp {
         )
         .map_err(|error| error.to_string())?;
         self.commit_placement(id, candidate)?;
-        Ok(page)
+        Ok((page, rect))
     }
 
     /// Choose a PNG or JPEG image for the Image mode.
@@ -688,7 +694,10 @@ impl PdfxiApp {
         self.place_selected(PlaceMode::Image, Some((page, rect)))
     }
 
-    fn place_image_signature_impl(&mut self, at: Option<(usize, Rect)>) -> Result<usize, String> {
+    fn place_image_signature_impl(
+        &mut self,
+        at: Option<(usize, Rect)>,
+    ) -> Result<(usize, Rect), String> {
         let path = self
             .signature_place
             .image_path
@@ -718,7 +727,7 @@ impl PdfxiApp {
         pdfxi_edit::add_image_rotated(&mut candidate, page, rect, &bytes, format, degrees)
             .map_err(signature_image_error)?;
         self.commit_placement(id, candidate)?;
-        Ok(page)
+        Ok((page, rect))
     }
 
     /// Place the selected mode and close the card on success.
@@ -737,7 +746,13 @@ impl PdfxiApp {
             PlaceMode::Image => self.place_image_signature_impl(at),
         };
         match result {
-            Ok(page) => {
+            Ok((page, rect)) => {
+                // The card places at the page's bottom-right by default, which
+                // can be below the viewport on a tall page: ask the canvas to
+                // scroll the new signature into view (BUG-053).
+                if let Some(local) = self.page_pdf_rect_to_local(page, rect) {
+                    self.pending_reveal = Some((page, local));
+                }
                 self.signature_place.open = false;
                 self.signature_place.armed = false;
                 self.signature_place.window_rect = None;
