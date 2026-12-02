@@ -1,0 +1,24 @@
+{
+    "id":  "T-0446",
+    "lane":  "app",
+    "title":  "Show and focus the request form when Request signature opens",
+    "priority":  "P0",
+    "status":  "fixed",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "crates/pdfxi-app/src/shell/signing.rs",
+                 "crates/pdfxi-app/src/ui/widget_tests.rs",
+                 "docs/evidence/ui/T-0446.md",
+                 "orchestration/feature-updates/T-0446.toml",
+                 "crates/pdfxi-app/src/shell/edit_tool.rs",
+                 "crates/pdfxi-app/src/shell/help.rs",
+                 "crates/pdfxi-app/src/shell/signing.rs",
+                 "docs/evidence/ui/T-0446.md",
+                 "orchestration/feature-updates/T-0446.toml"
+             ],
+    "acceptance":  "The confirmation finding is fixed with a regression test that fails without the change, documented, evidenced, and lane-green.",
+    "notes":  "BUG-035: scroll to and focus Recipient email on open; 1067x667 visibility test; also minor 6 (preview under tolerance), 8 (null Popup refs), 10 (Form XObject wording), 12 (lock old signature notes), 14 (SKIP test names).",
+    "evidence":  "docs/evidence/ui/T-0446.md"
+}

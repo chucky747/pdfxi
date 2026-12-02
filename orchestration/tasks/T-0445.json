@@ -1,0 +1,21 @@
+{
+    "id":  "T-0445",
+    "lane":  "app",
+    "title":  "Map from CropBox and intrinsic rotation",
+    "priority":  "P0",
+    "status":  "fixed",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "crates/pdfxi-app/src/shell/session.rs",
+                 "crates/pdfxi-app/src/shell/comments.rs",
+                 "crates/pdfxi-app/src/shell/signature_place.rs",
+                 "crates/pdfxi-app/src/ui/widget_tests.rs",
+                 "docs/evidence/ui/T-0445.md",
+                 "orchestration/feature-updates/T-0445.toml"
+             ],
+    "acceptance":  "The confirmation finding is fixed with a regression test that fails without the change, documented, evidenced, and lane-green.",
+    "notes":  "BUG-034: PDFium page size uses CropBox and swaps for intrinsic /Rotate; use CropBoxâˆ©MediaBox plus page rotation; real CropBox and /Rotate 90 tests; preview uses clamped delta.",
+    "evidence":  "docs/evidence/ui/T-0445.md"
+}

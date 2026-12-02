@@ -1,0 +1,22 @@
+{
+    "id":  "T-0443",
+    "lane":  "app",
+    "title":  "Gate canvas input to the visible canvas and panels",
+    "priority":  "P0",
+    "status":  "fixed",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "crates/pdfxi-app/src/shell/document_view.rs",
+                 "crates/pdfxi-app/src/shell/signature_place.rs",
+                 "crates/pdfxi-app/src/shell/comments.rs",
+                 "crates/pdfxi-app/src/ui.rs",
+                 "crates/pdfxi-app/src/ui/widget_tests.rs",
+                 "docs/evidence/ui/T-0443.md",
+                 "orchestration/feature-updates/T-0443.toml"
+             ],
+    "acceptance":  "The confirmation finding is fixed with a regression test that fails without the change, documented, evidenced, and lane-green.",
+    "notes":  "BUG-032: panels/bars share the canvas layer; a canvas interact/clip gate must reject presses outside the visible canvas and over shell panels, including bottom-bar and command-bar clicks with placement armed.",
+    "evidence":  "docs/evidence/ui/T-0443.md"
+}

@@ -70,6 +70,68 @@ pub(crate) fn canvas_owns_pointer_at(ui: &egui::Ui, pointer: Option<egui::Pos2>)
     pointer.is_none_or(|pos| canvas_owns_pointer(ui.ctx().layer_id_at(pos), ui.layer_id()))
 }
 
+/// Whether the canvas owns `pointer` both by layer and by visible area.
+///
+/// BUG-032: every shell bar and panel (title bar, command bar, find bar, rail,
+/// Pages, Tools, status line and bottom bar) is a separate `egui` panel drawn
+/// on the *same* background layer as the canvas, so a layer check alone accepts
+/// a press over them. The visible canvas is the document view's clip
+/// rectangle; a pointer outside it belongs to a panel even when the layer
+/// matches. `None` (no pointer in this frame) counts as owned.
+#[must_use]
+pub(crate) fn canvas_owns_canvas_pointer(ui: &egui::Ui, pointer: Option<egui::Pos2>) -> bool {
+    pointer.is_none_or(|pos| canvas_owns_pointer_at(ui, Some(pos)) && ui.clip_rect().contains(pos))
+}
+
+/// The canvas interaction region for one document pane.
+///
+/// [`Self::new`] reserves the pane's visible document area as a real `egui`
+/// interaction region and remembers it, so every canvas gesture can require
+/// both the background layer and this rectangle ([`Self::owns`]). The shell
+/// draws its bars and side panels before the central panel, so the central
+/// panel's clip rectangle never includes them; in a split view each pane's
+/// scope clips to its own half.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CanvasGate {
+    /// The visible canvas rectangle in screen points.
+    rect: egui::Rect,
+}
+
+impl CanvasGate {
+    /// Reserve the pane's visible area as the canvas interaction region.
+    ///
+    /// The region is the pane's clip rectangle intersected with its allocated
+    /// area, never the whole screen: the shell bars and panels are separate
+    /// `egui` panels and lie outside it (BUG-032). Reserving it as a widget
+    /// makes the canvas a real `egui` interaction target instead of relying on
+    /// the background layer alone.
+    pub(crate) fn new(ui: &mut egui::Ui) -> Self {
+        let rect = ui.clip_rect().intersect(ui.max_rect());
+        if rect.is_positive() {
+            let _ = ui.interact(
+                rect,
+                ui.id().with("pdfxi-canvas"),
+                egui::Sense::click_and_drag(),
+            );
+        }
+        Self { rect }
+    }
+
+    /// Whether a canvas gesture may act at `pointer`.
+    ///
+    /// All three conditions must hold: the canvas layer owns the position (no
+    /// `egui` area covers it), the position is inside the visible canvas
+    /// rectangle, and it is inside the pane's clip rectangle. `None` counts as
+    /// owned because it cannot start a gesture.
+    pub(crate) fn owns(&self, ui: &egui::Ui, pointer: Option<egui::Pos2>) -> bool {
+        pointer.is_none_or(|pos| {
+            canvas_owns_pointer_at(ui, Some(pos))
+                && self.rect.contains(pos)
+                && ui.clip_rect().contains(pos)
+        })
+    }
+}
+
 impl PdfxiApp {
     /// Rasterize the pages visible in `layout` into the cache (PDFium build only).
     ///
@@ -376,17 +438,22 @@ impl PdfxiApp {
                 // scrolling alone.
                 let _ = self.sync_active_page_from_canvas(&layout);
 
-                // BUG-018: the canvas acts on the pointer only when its own
-                // layer owns that position. The Sign card, the Place signature
-                // card, the Help window and the other cards are `egui` areas
-                // drawn over the page, so a press, drag or hover inside one
-                // must not place, select, drag, delete or paint a placement cue
-                // behind it.
-                let pointer_owned = canvas_owns_pointer_at(ui, hover);
+                // BUG-032: the canvas paints on the same background layer as
+                // the title bar, command bar, find bar, rail, Pages, Tools,
+                // status line and bottom bar, so the layer alone cannot decide
+                // whether a press belongs to the page: a click over a bar or a
+                // thumbnail would map onto a hidden part of the page (placing
+                // an armed signature, selecting or deleting a hidden note).
+                // Reserve the visible document area as the canvas interaction
+                // region and require every gesture to land inside it as well as
+                // on the canvas layer.
+                let canvas = CanvasGate::new(ui);
+                let pointer_owned = canvas.owns(ui, hover);
 
                 // Signature placement: while the Place signature card is armed,
-                // a canvas press places the signature at the pointer and owns
-                // the press, so no text selection or comment lands under it.
+                // a visible-canvas press places the signature at the pointer and
+                // owns the press, so no text selection or comment lands under
+                // it. A press over any shell bar or panel is not the canvas.
                 let card_owns_pointer = self.signature_card_owns_pointer(hover);
                 if pressed && card_owns_pointer {
                     // The card's own window owns the gesture even before the
@@ -402,13 +469,19 @@ impl PdfxiApp {
                 // press before text selection or a form widget can see it. A
                 // comment label drawn over a form field must not also toggle or
                 // type the widget, and a press on a note must not start a text
-                // selection underneath it.
-                let pointer_pdf = hover.and_then(|pos| {
-                    let point = screen_to_canvas(pos, origin, self.scroll_x - pad_x, self.scroll_y);
-                    let (page, x_down, y_down) = layout.page_point(point)?;
-                    self.page_local_to_pdf(page, x_down, y_down)
-                        .map(|pdf| (page, pdf.x, pdf.y))
-                });
+                // selection underneath it. The PDF point is only computed for a
+                // gated pointer, so no mapping can run for a bar or panel press.
+                let pointer_pdf = if pointer_owned {
+                    hover.and_then(|pos| {
+                        let point =
+                            screen_to_canvas(pos, origin, self.scroll_x - pad_x, self.scroll_y);
+                        let (page, x_down, y_down) = layout.page_point(point)?;
+                        self.page_local_to_pdf(page, x_down, y_down)
+                            .map(|pdf| (page, pdf.x, pdf.y))
+                    })
+                } else {
+                    None
+                };
                 let comment_press_target = if pressed
                     && pointer_owned
                     && !self.edit.active
@@ -525,6 +598,11 @@ impl PdfxiApp {
                         self.finish_comment_drag_at_screen(x, y, hover);
                     }
                 }
+
+                // Record the pages this frame actually shows so Delete can act
+                // on a note the user can see in Continuous view, where the tab's
+                // `current_page` is only one of several visible pages.
+                self.record_visible_comment_pages(&layout, origin, pad_x, ui.clip_rect());
 
                 // Delete removes only the selected comment, independent of the
                 // Undo history, while no document edit tool or text field owns

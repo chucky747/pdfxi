@@ -978,6 +978,82 @@ fn sign_card_body_stays_above_the_measured_footer_at_both_sizes() {
     }
 }
 
+/// BUG-035: `Request signature` opened the Sign card with the request form
+/// below the fold at 1067x667 and no visible scrollbar, while the status line
+/// named the recipient field. The command must scroll the body to the request
+/// section and focus `Recipient email`; the certificate fields stay reachable
+/// by scrolling back up.
+#[test]
+fn request_signature_scrolls_to_and_focuses_the_recipient_field_at_150_percent() {
+    const WIDTH: f32 = 1067.0;
+    const HEIGHT: f32 = 667.0;
+    let mut app = PdfxiApp::new();
+    app.open_document(&fixture("../../fixtures/minimal.pdf"));
+    app.dispatch(AppCommand::RequestSignature, None);
+    assert!(app.sign_dialog_open(), "the command opens the Sign card");
+    assert!(
+        app.signing.focus_request,
+        "the command requests the first focus"
+    );
+
+    let mut harness = styled_card_harness(egui::vec2(WIDTH, HEIGHT), app, |app, ctx| {
+        app.signing_dialog_ui(ctx)
+    });
+    harness.run();
+
+    let clip = harness
+        .state()
+        .signing
+        .scroll_clip_rect
+        .expect("the drawn card records its scroll viewport");
+    let label = harness
+        .get_by_role_and_label(egui::accesskit::Role::Label, "Recipient email")
+        .rect();
+    assert!(
+        clip.contains_rect(label),
+        "the Recipient email label {label:?} must be inside the body clip {clip:?} on open"
+    );
+    let focused = harness
+        .query_all_by_role(egui::accesskit::Role::TextInput)
+        .find(|node| node.is_focused())
+        .expect("a text field is focused on open");
+    assert!(
+        clip.contains_rect(focused.rect()),
+        "the focused field {:?} must be inside the body clip {clip:?}",
+        focused.rect()
+    );
+    assert!(
+        focused.rect().top() >= label.bottom() - 1.0,
+        "the focused field {:?} must be the recipient editor below its label {label:?}",
+        focused.rect()
+    );
+    assert!(
+        harness.state().signing.request_recipient.is_empty(),
+        "the focused field is the empty recipient editor"
+    );
+    assert!(
+        !harness.state().signing.focus_request,
+        "the one-shot focus request is cleared after the frame"
+    );
+
+    // The certificate controls stay reachable: scroll the body back to the top.
+    let mut steps = 0;
+    while !clip.contains_rect(harness.get_by_label("Choose PFX...").rect()) && steps < 200 {
+        harness.event(egui::Event::PointerMoved(clip.center()));
+        harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, 1.0),
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+        steps += 1;
+    }
+    assert!(
+        clip.contains_rect(harness.get_by_label("Choose PFX...").rect()),
+        "the certificate controls must stay reachable by scrolling up"
+    );
+}
+
 /// BUG-016: at 1600x1000 Help opened with Getting started, Keyboard shortcuts,
 /// Themes and the long Privacy paragraph above the fold, so the six task
 /// topics were below the viewport. The topics now come first and the window
@@ -1500,5 +1576,427 @@ fn delete_over_a_toolbar_does_not_delete_the_selected_comment() {
         harness.state().annotation_count(),
         0,
         "Delete over the page still deletes the visible selection"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// BUG-032 / T-0443: the shell bars and panels share the canvas layer.
+// ---------------------------------------------------------------------------
+
+/// The full product shell exactly as `PdfxiApp::update` draws it: title bar,
+/// command bar, find bar, rail, Pages and Tools panels, status line, bottom bar
+/// and the canvas central panel. BUG-032 only exists in that real layout, so
+/// these tests never hand-build a central panel.
+fn shell_harness(app: PdfxiApp) -> Harness<'static, PdfxiApp> {
+    Harness::builder()
+        .with_size(egui::vec2(1600.0, 1000.0))
+        .build_state(|ctx, app| app.shell_ui(ctx), app)
+}
+
+/// The real shell's visible canvas: the central panel rectangle left after
+/// every bar and side panel, its content origin (the frame's 18 pt inset), the
+/// layout the canvas built for it, and the horizontal centring padding.
+fn shell_canvas(harness: &Harness<'_, PdfxiApp>) -> (egui::Rect, egui::Pos2, CanvasLayout, f32) {
+    let rect = harness.ctx.available_rect();
+    let origin = rect.min + egui::vec2(OVERLAY_CANVAS_INSET, OVERLAY_CANVAS_INSET);
+    let viewport = CanvasSize::new(
+        (rect.width() - 2.0 * OVERLAY_CANVAS_INSET).max(1.0),
+        (rect.height() - 2.0 * OVERLAY_CANVAS_INSET).max(1.0),
+    );
+    let app = harness.state();
+    let layout = layout_for_state(&app.state, viewport, &app.page_sizes)
+        .expect("the real shell lays the page out");
+    let pad_x = canvas_pad_x(&layout, viewport);
+    (rect, origin, layout, pad_x)
+}
+
+/// A one-page document at 150% and scrolled, so the page lies under the command
+/// bar, the bottom bar and the Pages thumbnails in canvas coordinates. The
+/// ledger page is wide enough to scroll horizontally and small enough at 150%
+/// that the harness's texture side limit is respected. Without this the shell
+/// clicks could not map onto the page at all and the regression tests would
+/// pass for the wrong reason.
+fn app_under_shell_bars() -> PdfxiApp {
+    let mut app = PdfxiApp::new();
+    let outcome = app.open_document(&fixture("../../fixtures/size-ledger.pdf"));
+    assert!(
+        matches!(outcome, OpenOutcome::Opened { .. }),
+        "the fixture must open: {outcome:?}"
+    );
+    if let Some(tab) = app.state.active_tab_mut() {
+        tab.set_page_count(1);
+    }
+    app.page_sizes = vec![PageSize::new(1224.0, 792.0)];
+    app.state
+        .set_zoom(Zoom::custom(1.5))
+        .expect("the tab is open");
+    app.scroll_x = 200.0;
+    app.scroll_y = 300.0;
+    app
+}
+
+/// Re-park the page under the bars after a bar click scrolled it to a page.
+fn park_page_under_bars(harness: &mut Harness<'_, PdfxiApp>) {
+    harness.state_mut().scroll_x = 200.0;
+    harness.state_mut().scroll_y = 300.0;
+    harness.run_steps(2);
+}
+
+/// The PDF point a screen position maps to in the real shell canvas.
+fn shell_pdf_point(harness: &Harness<'_, PdfxiApp>, screen: egui::Pos2) -> (usize, f32, f32) {
+    let (_, origin, layout, pad_x) = shell_canvas(harness);
+    let app = harness.state();
+    let point = screen_to_canvas(screen, origin, app.scroll_x - pad_x, app.scroll_y);
+    let (page, x_down, y_down) = layout
+        .page_point(point)
+        .unwrap_or_else(|| panic!("{screen:?} must map onto the scrolled page for this test"));
+    let pdf = app
+        .page_local_to_pdf(page, x_down, y_down)
+        .expect("the page media box maps");
+    (page, pdf.x, pdf.y)
+}
+
+/// The screen rectangle of page 0 in the real shell.
+fn shell_page_rect(harness: &Harness<'_, PdfxiApp>) -> egui::Rect {
+    let (_, origin, layout, pad_x) = shell_canvas(harness);
+    let app = harness.state();
+    let geometry = layout.pages().first().expect("one laid-out page").rect;
+    egui::Rect::from_min_size(
+        egui::pos2(
+            origin.x + geometry.x - app.scroll_x + pad_x,
+            origin.y + geometry.y - app.scroll_y,
+        ),
+        egui::vec2(geometry.width, geometry.height),
+    )
+}
+
+/// The screen rectangle of one annotation in the real shell.
+fn shell_note_rect(harness: &Harness<'_, PdfxiApp>, entry: &AnnotationEntry) -> egui::Rect {
+    let (_, origin, layout, pad_x) = shell_canvas(harness);
+    let app = harness.state();
+    let local = app
+        .page_pdf_rect_to_local(entry.page, entry.view.rect)
+        .expect("the note maps back to the page");
+    let mapped = layout
+        .page_rect_to_canvas(entry.page, local)
+        .expect("the note's page is laid out");
+    egui::Rect::from_min_size(
+        egui::pos2(
+            origin.x + mapped.x - app.scroll_x + pad_x,
+            origin.y + mapped.y - app.scroll_y,
+        ),
+        egui::vec2(mapped.width, mapped.height),
+    )
+}
+
+/// T-0445/BUG-034: the real shell maps a pointer on a cropped, intrinsically
+/// rotated page through the CropBox origin to the expected PDF point, and a
+/// note placed at that pointer commits the same page-local rectangle.
+#[test]
+fn shell_pointer_on_a_cropped_rotated_page_uses_the_crop_origin() {
+    use crate::ui::shell::session::test_support;
+    let media = [0, 0, 612, 792];
+    let crop = [50, 60, 562, 732];
+    let (app, _id) = test_support::app_with_boxes(
+        media,
+        Some(crop),
+        90,
+        crate::Zoom::custom(1.0),
+        crate::Rotation::Deg0,
+    );
+    let mut harness = shell_harness(app);
+    harness.run_steps(1);
+    let (_, origin, layout, pad_x) = shell_canvas(&harness);
+    let geometry = layout.page(0).expect("page 0");
+    // PDFium's page size is the CropBox (512 x 672) swapped by `/Rotate 90`.
+    assert!((geometry.width_pt - 672.0).abs() < 0.01);
+    assert!((geometry.height_pt - 512.0).abs() < 0.01);
+    let local = (200.0_f32, 300.0_f32);
+    let (dx, dy) = crate::canvas::rotate_point(
+        local.0,
+        local.1,
+        geometry.width_pt,
+        geometry.height_pt,
+        geometry.rotation,
+    );
+    let screen = egui::pos2(
+        origin.x + geometry.rect.x + dx * geometry.scale - harness.state().scroll_x + pad_x,
+        origin.y + geometry.rect.y + dy * geometry.scale - harness.state().scroll_y,
+    );
+    let (page, pdf_x, pdf_y) = shell_pdf_point(&harness, screen);
+    assert_eq!(page, 0);
+    assert!((pdf_x - 350.0).abs() < 0.01, "x expected 350, got {pdf_x}");
+    assert!((pdf_y - 260.0).abs() < 0.01, "y expected 260, got {pdf_y}");
+
+    let app = harness.state_mut();
+    app.begin_note_draft_at_pointer(0, local.0, local.1);
+    assert!(app.note_draft_open(), "the pointer opens a note draft");
+    app.set_note_draft_text("Crop and rotate".to_owned());
+    app.dispatch(AppCommand::SaveNoteDraft, None);
+    assert_eq!(app.annotation_count(), 1, "{:?}", app.comments_error());
+    let rect = app.annotations()[0].view.rect;
+    let saved = app
+        .page_pdf_rect_to_local(0, rect)
+        .expect("the note maps back");
+    assert!((saved.x - local.0).abs() < 0.02, "{saved:?}");
+    assert!(
+        (saved.y + saved.height - local.1).abs() < 0.02,
+        "the icon's lower-left anchor is the pointer: {saved:?}"
+    );
+    assert!(
+        rect.x0() >= 50.0 - 0.02
+            && rect.x1() <= 562.0 + 0.02
+            && rect.y0() >= 60.0 - 0.02
+            && rect.y1() <= 732.0 + 0.02,
+        "the note must stay inside the CropBox: {rect:?}"
+    );
+}
+
+/// The cursor icon the app requested for the frame just run.
+fn cursor_icon(harness: &Harness<'_, PdfxiApp>) -> egui::CursorIcon {
+    harness.ctx.output(|out| out.cursor_icon)
+}
+
+/// A shell-bar press placed nothing, closed nothing, and showed no cue.
+fn assert_shell_press_placed_nothing(harness: &Harness<'_, PdfxiApp>, what: &str) {
+    let app = harness.state();
+    assert_eq!(
+        app.annotation_count(),
+        0,
+        "{what}: a shell-bar press must not place a signature"
+    );
+    assert!(
+        !app.can_undo(),
+        "{what}: a shell-bar press must not add a document revision"
+    );
+    assert!(
+        app.signature_place.open,
+        "{what}: the Place signature card must stay open"
+    );
+    assert!(
+        app.signature_place.armed,
+        "{what}: placement must stay armed"
+    );
+    assert!(
+        !app.signature_place.press_held,
+        "{what}: the canvas must not hold a gesture it does not own"
+    );
+    assert!(
+        !app.status().contains("Placed"),
+        "{what}: the status must not report a placement: {:?}",
+        app.status()
+    );
+    assert_ne!(
+        cursor_icon(harness),
+        egui::CursorIcon::Crosshair,
+        "{what}: a shell bar outside the visible canvas must not show the placement crosshair"
+    );
+}
+
+/// BUG-032: every shell bar and panel is drawn on the canvas's background
+/// layer. With the Place signature card armed on open, a press over the command
+/// bar, the bottom bar or a Pages thumbnail used to map onto a hidden part of
+/// the page, place a typed signature there and close the card. The canvas now
+/// gates every gesture on its visible interaction region as well as the layer,
+/// while a press inside the visible page still places.
+#[test]
+fn place_signature_armed_ignores_shell_bars_and_thumbnails() {
+    let mut app = app_under_shell_bars();
+    app.open_place_signature_dialog();
+    app.signature_place.typed = "Ada Lovelace".to_owned();
+    assert!(
+        app.signature_placement_armed(),
+        "the card is open, armed and bound to the active tab"
+    );
+    let before_zoom = app.state.active_tab().and_then(|tab| tab.zoom().scale());
+
+    let mut harness = shell_harness(app);
+    harness.run_steps(2);
+
+    let controls = [
+        (egui::accesskit::Role::Button, "Find"),
+        (egui::accesskit::Role::Button, "Next page"),
+        (egui::accesskit::Role::Button, "Page 1"),
+    ];
+    for (role, label) in controls {
+        park_page_under_bars(&mut harness);
+        let center = harness.get_by_role_and_label(role, label).rect().center();
+        let (rect, ..) = shell_canvas(&harness);
+        assert!(
+            !rect.contains(center),
+            "{label} must lie outside the visible canvas: center={center:?} canvas={rect:?}"
+        );
+        // Red precondition: the control's position maps onto the page when the
+        // canvas is scrolled, so before the fix it placed a hidden signature.
+        let _ = shell_pdf_point(&harness, center);
+
+        // Drive press and release in separate frames: a canvas gesture reads
+        // `primary_pressed`, which a batched synthetic click would not show.
+        click_at(&mut harness, center);
+        harness.run_steps(2);
+        assert_shell_press_placed_nothing(&harness, label);
+    }
+
+    // The same page, inside the visible canvas, still places and closes.
+    park_page_under_bars(&mut harness);
+    let (rect, ..) = shell_canvas(&harness);
+    let visible = shell_page_rect(&harness).intersect(rect);
+    assert!(
+        visible.width() > 8.0 && visible.height() > 8.0,
+        "part of the page must be inside the visible canvas: {visible:?}"
+    );
+    click_at(&mut harness, visible.center());
+    harness.run_steps(2);
+
+    let app = harness.state();
+    assert_eq!(
+        app.annotation_count(),
+        1,
+        "a press inside the visible page still places: {:?}",
+        app.status()
+    );
+    assert!(app.can_undo(), "the placement is one undoable revision");
+    assert!(
+        !app.signature_place.open,
+        "a real placement closes the card"
+    );
+    assert!(
+        app.status().contains("Placed typed signature"),
+        "the placement is reported: {:?}",
+        app.status()
+    );
+    assert_eq!(
+        app.state.active_tab().and_then(|tab| tab.zoom().scale()),
+        before_zoom,
+        "no shell-bar click changed the zoom"
+    );
+}
+
+/// BUG-032 for the note tool: with the note tool armed, a press over the
+/// command bar, the bottom bar or a thumbnail used to open a note draft for the
+/// hidden point behind it and show the crosshair over the panel. None of them
+/// may open a draft, and a press inside the visible page still must.
+#[test]
+fn note_tool_on_shell_bars_opens_no_draft_but_the_visible_page_does() {
+    let mut app = app_under_shell_bars();
+    app.dispatch(AppCommand::Comment, None);
+    assert!(app.note_tool_active(), "the note tool is armed");
+
+    let mut harness = shell_harness(app);
+    harness.run_steps(2);
+
+    let controls = [
+        (egui::accesskit::Role::Button, "Find"),
+        (egui::accesskit::Role::Button, "Next page"),
+        (egui::accesskit::Role::Button, "Page 1"),
+    ];
+    for (role, label) in controls {
+        park_page_under_bars(&mut harness);
+        let center = harness.get_by_role_and_label(role, label).rect().center();
+        let _ = shell_pdf_point(&harness, center);
+
+        click_at(&mut harness, center);
+        harness.run_steps(2);
+
+        let app = harness.state();
+        assert!(
+            !app.note_draft_open(),
+            "{label}: a shell-bar press must not open a note draft behind it"
+        );
+        assert!(
+            app.note_tool_active(),
+            "{label}: the note tool stays armed after a shell press"
+        );
+        assert_eq!(
+            app.annotation_count(),
+            0,
+            "{label}: no note may be committed by a shell press"
+        );
+        assert_ne!(
+            cursor_icon(&harness),
+            egui::CursorIcon::Crosshair,
+            "{label}: no note crosshair over a shell bar"
+        );
+    }
+
+    // A click inside the visible page still opens the draft.
+    park_page_under_bars(&mut harness);
+    let (rect, ..) = shell_canvas(&harness);
+    let visible = shell_page_rect(&harness).intersect(rect);
+    click_at(&mut harness, visible.center());
+    harness.run_steps(2);
+
+    let app = harness.state();
+    assert!(
+        app.note_draft_open(),
+        "a visible page click still opens the note draft"
+    );
+    assert!(
+        !app.note_tool_active(),
+        "the draft takes the note tool out of placement mode"
+    );
+}
+
+/// BUG-032: a note below the visible canvas was selected by a press on the
+/// bottom bar, because the bar's position mapped onto the note's hidden page
+/// point. The press must not select, drag or delete a marker the user cannot
+/// see.
+#[test]
+fn a_note_below_the_viewport_is_not_selected_by_a_bottom_bar_click() {
+    let app = app_under_shell_bars();
+    let mut harness = shell_harness(app);
+    harness.run_steps(2);
+    park_page_under_bars(&mut harness);
+
+    let next = harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Next page")
+        .rect()
+        .center();
+    let (page, x, y) = shell_pdf_point(&harness, next);
+    // The library anchors a note at its lower-left corner, so placing it 24 pt
+    // below the mapped click makes the click the marker's top edge while the
+    // whole marker hangs below the visible canvas.
+    harness.state_mut().dispatch(
+        AppCommand::AddNote {
+            page,
+            x,
+            y: y - 24.0,
+            contents: "Hidden note".to_owned(),
+        },
+        None,
+    );
+    harness.run_steps(2);
+    assert_eq!(
+        harness.state().annotation_count(),
+        1,
+        "the fixture note was added: {:?}",
+        harness.state().comments_error()
+    );
+
+    let entry = harness.state().annotations()[0].clone();
+    let note = shell_note_rect(&harness, &entry);
+    let (canvas, ..) = shell_canvas(&harness);
+    assert!(
+        !note.intersects(canvas),
+        "the note must be entirely below the visible canvas: note={note:?} canvas={canvas:?}"
+    );
+
+    // Before the fix this press mapped onto the hidden marker and selected it.
+    click_at(&mut harness, next);
+    harness.run_steps(2);
+
+    let app = harness.state();
+    assert!(
+        app.selected_annotation().is_none(),
+        "a bottom-bar press must not select a note below the viewport"
+    );
+    assert!(
+        !app.comment_drag_active(),
+        "no drag may anchor on a hidden note"
+    );
+    assert_eq!(
+        app.annotation_count(),
+        1,
+        "the bottom-bar press must not delete the hidden note"
     );
 }

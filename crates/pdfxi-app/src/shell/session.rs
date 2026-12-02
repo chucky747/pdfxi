@@ -11,10 +11,10 @@ use pdfxi_document::{DocumentSession, SessionError};
 use pdfxi_edit::{Point, Rect};
 use pdfxi_security::Permission;
 
-use crate::CanvasRect;
-use crate::OpenOutcome;
+use crate::canvas::{CanvasRect, rotate_point, unrotate_point};
 use crate::tabs::{display_name_from_path, normalize_path_key};
 use crate::ui::PdfxiApp;
+use crate::{OpenOutcome, Rotation};
 
 /// Hard upper bound for a document opened by the app.
 const MAX_DOCUMENT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -592,12 +592,12 @@ impl PdfxiApp {
             .map(|tab| tab.id())
     }
 
-    /// The active page's media box in PDF user space, if the page exists.
+    /// The active page's MediaBox in PDF user space, if the page exists.
     ///
-    /// This is the single source of the page origin used by every annotation
-    /// mapping below. A MediaBox that does not start at the origin (for example
-    /// `[20 30 632 822]`) shifts the whole page; treating it as `[0 0 w h]`
-    /// places comments and signatures tens of points away from the pointer.
+    /// This is the page's physical medium, not the mapping frame: PDFium
+    /// measures a page by its CropBox, so comments and signatures map through
+    /// [`Self::page_display_frame`]. The MediaBox stays available for callers
+    /// that need the whole medium.
     pub(crate) fn page_media_rect(&self, page: usize) -> Option<Rect> {
         let id = self.state.active_tab_id()?;
         let media_box = self
@@ -615,52 +615,212 @@ impl PdfxiApp {
         ))
     }
 
+    /// The active page's visible CropBox clipped to its MediaBox.
+    ///
+    /// PDFium reports a page's width and height "excluding non-displayable
+    /// area", which is the CropBox, and the canvas lays out exactly that size.
+    /// A missing CropBox falls back to the MediaBox and a hostile CropBox that
+    /// escapes the MediaBox is clipped, matching ISO 32000-1 and PDFium.
+    pub(crate) fn page_crop_rect(&self, page: usize) -> Option<Rect> {
+        let media = self.page_media_rect(page)?;
+        let id = self.state.active_tab_id()?;
+        let document = self.sessions.get(&id)?.document();
+        let crop = document
+            .page_boxes(page)
+            .ok()
+            .map(|boxes| {
+                let crop = boxes.crop();
+                Rect::saturating(
+                    crop.left as f32,
+                    crop.bottom as f32,
+                    crop.right as f32,
+                    crop.top as f32,
+                )
+            })
+            .and_then(|crop| crop.intersection(&media))
+            .filter(|crop| !crop.is_empty())
+            .unwrap_or(media);
+        Some(crop)
+    }
+
+    /// The lower-left origin of the page's visible CropBox.
+    ///
+    /// The annotation overlay uses the full [`PageDisplayFrame`]; this named
+    /// accessor is kept for callers and tests that need only the corner.
+    #[allow(dead_code)]
+    pub(crate) fn page_crop_origin(&self, page: usize) -> Option<Point> {
+        let crop = self.page_crop_rect(page)?;
+        Some(Point::new(crop.x0(), crop.y0()))
+    }
+
+    /// The frame a displayed page-local pointer is measured in.
+    ///
+    /// The CropBox is intersected with the MediaBox and combined with the
+    /// page's own `/Rotate`. This matches the width and height PDFium reports,
+    /// so it is the frame [`crate::CanvasLayout::page_point`] already returns.
+    pub(crate) fn page_display_frame(&self, page: usize) -> Option<PageDisplayFrame> {
+        let crop = self.page_crop_rect(page)?;
+        let id = self.state.active_tab_id()?;
+        let rotation = self
+            .sessions
+            .get(&id)?
+            .document()
+            .page_frame(page)
+            .ok()
+            .map_or(Rotation::Deg0, |frame| {
+                Rotation::from_degrees(i32::from(frame.rotation))
+            });
+        Some(PageDisplayFrame { crop, rotation })
+    }
+
     /// Map a page-local point (top-left origin, `y` down) into PDF user space.
     ///
-    /// [`crate::CanvasLayout::page_point`] already removes the page rotation and
-    /// reports the point in intrinsic points with the origin at the page's
-    /// top-left corner. This adds the real MediaBox origin, so the result is the
-    /// PDF coordinate the annotation library writes:
-    /// `(media.left + x_down, media.top - y_down)`.
+    /// [`crate::CanvasLayout::page_point`] removes the *view* rotation and
+    /// reports the point in PDFium's displayed frame: the CropBox with the
+    /// page's own `/Rotate` applied. This reverses that quarter turn and adds
+    /// the CropBox-∩-MediaBox origin, so the result is the PDF coordinate the
+    /// annotation library writes.
     pub(crate) fn page_local_to_pdf(&self, page: usize, x_down: f32, y_down: f32) -> Option<Point> {
-        let media = self.page_media_rect(page)?;
-        if !x_down.is_finite() || !y_down.is_finite() {
-            return None;
-        }
-        Some(Point::new(media.x0() + x_down, media.y1() - y_down))
+        self.page_display_frame(page)?.local_to_pdf(x_down, y_down)
     }
 
     /// Map a PDF user-space point back to page-local coordinates (`y` down).
     ///
-    /// The inverse of [`Self::page_local_to_pdf`]; used to classify a stored
-    /// annotation against a page-local pointer without repeating the origin
-    /// arithmetic at each call site.
+    /// The inverse of [`Self::page_local_to_pdf`]. The rectangle path caches a
+    /// [`PageDisplayFrame`], so this point form is kept for callers and tests
+    /// that need a single inverse without building a rectangle.
+    #[allow(dead_code)]
     pub(crate) fn page_pdf_to_local(&self, page: usize, point: Point) -> Option<(f32, f32)> {
-        let media = self.page_media_rect(page)?;
-        Some((point.x - media.x0(), media.y1() - point.y))
+        self.page_display_frame(page)?.pdf_to_local(point)
     }
 
     /// Map a page-local rectangle (top-left origin) into a PDF user-space rect.
+    ///
+    /// The result is the axis-aligned PDF bounding box of the four mapped
+    /// corners, so a quarter turn exchanges width and height exactly as the
+    /// page displays it.
     pub(crate) fn page_local_rect_to_pdf(&self, page: usize, local: CanvasRect) -> Option<Rect> {
-        let media = self.page_media_rect(page)?;
-        Rect::new(
-            media.x0() + local.x,
-            media.y1() - local.bottom(),
-            media.x0() + local.right(),
-            media.y1() - local.y,
-        )
-        .ok()
+        self.page_display_frame(page)?.local_rect_to_pdf(local)
     }
 
     /// Map a PDF user-space annotation rectangle into page-local coordinates.
     ///
-    /// `Rect` is bottom-left based while page-local geometry is top-left based,
-    /// so the stored annotation's top edge becomes the local `y`. The returned
-    /// rectangle feeds [`crate::CanvasLayout::page_rect_to_canvas`], which
-    /// applies the page's effective rotation.
+    /// `Rect` is bottom-left based while page-local geometry is top-left based.
+    /// The returned rectangle feeds [`crate::CanvasLayout::page_rect_to_canvas`],
+    /// which applies the view rotation on top of the page's own `/Rotate`.
     pub(crate) fn page_pdf_rect_to_local(&self, page: usize, rect: Rect) -> Option<CanvasRect> {
-        let (x, y) = self.page_pdf_to_local(page, Point::new(rect.x0(), rect.y1()))?;
-        Some(CanvasRect::new(x, y, rect.width(), rect.height()))
+        self.page_display_frame(page)?.pdf_rect_to_local(rect)
+    }
+}
+
+/// The visible page frame that a displayed pointer is measured in.
+///
+/// `crop` is the CropBox intersected with the MediaBox in PDF user space and
+/// `rotation` is the page's own `/Rotate` (never the view rotation). The
+/// displayed extents are the crop extents with a quarter turn applied, which is
+/// exactly what PDFium reports as the page width and height.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct PageDisplayFrame {
+    /// Visible page rectangle in PDF user space.
+    pub(crate) crop: Rect,
+    /// The page's intrinsic `/Rotate`, normalized to a quarter turn.
+    pub(crate) rotation: Rotation,
+}
+
+impl PageDisplayFrame {
+    /// Visible width in PDF points before the page's own `/Rotate`.
+    pub(crate) fn width_pt(&self) -> f32 {
+        self.crop.width()
+    }
+
+    /// Visible height in PDF points before the page's own `/Rotate`.
+    pub(crate) fn height_pt(&self) -> f32 {
+        self.crop.height()
+    }
+
+    /// The displayed width and height, matching PDFium's page size.
+    #[cfg(test)]
+    pub(crate) fn displayed_size(&self) -> (f32, f32) {
+        if self.rotation.swaps_dimensions() {
+            (self.height_pt(), self.width_pt())
+        } else {
+            (self.width_pt(), self.height_pt())
+        }
+    }
+
+    /// Map a displayed page-local point to PDF user space.
+    fn local_to_pdf(&self, x_down: f32, y_down: f32) -> Option<Point> {
+        if !x_down.is_finite() || !y_down.is_finite() {
+            return None;
+        }
+        let (u, v) = unrotate_point(
+            x_down,
+            y_down,
+            self.width_pt(),
+            self.height_pt(),
+            self.rotation,
+        );
+        Some(Point::new(self.crop.x0() + u, self.crop.y1() - v))
+    }
+
+    /// Map a PDF user-space point to displayed page-local coordinates.
+    fn pdf_to_local(&self, point: Point) -> Option<(f32, f32)> {
+        if !point.x.is_finite() || !point.y.is_finite() {
+            return None;
+        }
+        let u = point.x - self.crop.x0();
+        let v = self.crop.y1() - point.y;
+        Some(rotate_point(
+            u,
+            v,
+            self.width_pt(),
+            self.height_pt(),
+            self.rotation,
+        ))
+    }
+
+    /// Map a displayed page-local rectangle to its PDF bounding box.
+    pub(crate) fn local_rect_to_pdf(&self, local: CanvasRect) -> Option<Rect> {
+        let corners = [
+            (local.x, local.y),
+            (local.x + local.width, local.y),
+            (local.x + local.width, local.y + local.height),
+            (local.x, local.y + local.height),
+        ];
+        let mut min_x = f32::INFINITY;
+        let mut min_y = f32::INFINITY;
+        let mut max_x = f32::NEG_INFINITY;
+        let mut max_y = f32::NEG_INFINITY;
+        for (x, y) in corners {
+            let point = self.local_to_pdf(x, y)?;
+            min_x = min_x.min(point.x);
+            min_y = min_y.min(point.y);
+            max_x = max_x.max(point.x);
+            max_y = max_y.max(point.y);
+        }
+        Rect::new(min_x, min_y, max_x, max_y).ok()
+    }
+
+    /// Map a PDF rectangle to its displayed page-local bounding box.
+    pub(crate) fn pdf_rect_to_local(&self, rect: Rect) -> Option<CanvasRect> {
+        let corners = [
+            (rect.x0(), rect.y0()),
+            (rect.x1(), rect.y0()),
+            (rect.x1(), rect.y1()),
+            (rect.x0(), rect.y1()),
+        ];
+        let mut min_x = f32::INFINITY;
+        let mut min_y = f32::INFINITY;
+        let mut max_x = f32::NEG_INFINITY;
+        let mut max_y = f32::NEG_INFINITY;
+        for (x, y) in corners {
+            let (local_x, local_y) = self.pdf_to_local(Point::new(x, y))?;
+            min_x = min_x.min(local_x);
+            min_y = min_y.min(local_y);
+            max_x = max_x.max(local_x);
+            max_y = max_y.max(local_y);
+        }
+        Some(CanvasRect::new(min_x, min_y, max_x - min_x, max_y - min_y))
     }
 }
 
@@ -1031,8 +1191,12 @@ pub(crate) mod test_support {
         b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> /Contents 4 0 R >>\nendobj\n4 0 obj\n<< /Length 0 >>\nstream\nendstream\nendobj\nxref\n0 5\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000219 00000 n \ntrailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n267\n%%EOF\n".to_vec()
     }
 
-    /// A blank one-page PDF whose `/MediaBox` is `media`.
-    pub(crate) fn pdf_with_media(media: [i64; 4]) -> Vec<u8> {
+    /// A blank one-page PDF with a real `/CropBox` and `/Rotate`.
+    pub(crate) fn pdf_with_boxes(
+        media: [i64; 4],
+        crop: Option<[i64; 4]>,
+        rotate: Option<i64>,
+    ) -> Vec<u8> {
         let mut document =
             Document::from_bytes(blank_pdf_bytes()).expect("synthetic blank page parses");
         let page_id = ObjectId::new(3, 0);
@@ -1046,10 +1210,35 @@ pub(crate) mod test_support {
             "MediaBox".to_owned(),
             Object::Array(media.iter().map(|value| Object::Integer(*value)).collect()),
         );
+        if let Some(crop) = crop {
+            page.insert(
+                "CropBox".to_owned(),
+                Object::Array(crop.iter().map(|value| Object::Integer(*value)).collect()),
+            );
+        }
+        if let Some(rotate) = rotate {
+            page.insert("Rotate".to_owned(), Object::Integer(rotate));
+        }
         document
             .set_object(page_id, Object::Dictionary(page))
             .expect("the page dictionary is replaced");
         document.save().expect("the synthetic document saves")
+    }
+
+    /// The CropBox clipped to `media`, or `media` when there is no CropBox.
+    pub(crate) fn visible_rect(crop: Option<[i64; 4]>, media: [i64; 4]) -> Rect {
+        let media = media_rect(media);
+        crop.map(|crop| {
+            Rect::saturating(
+                crop[0] as f32,
+                crop[1] as f32,
+                crop[2] as f32,
+                crop[3] as f32,
+            )
+        })
+        .and_then(|crop| crop.intersection(&media))
+        .filter(|crop| !crop.is_empty())
+        .unwrap_or(media)
     }
 
     /// The PDF-space rectangle of `media`.
@@ -1065,26 +1254,50 @@ pub(crate) mod test_support {
     /// Open one synthetic page with `media`, at `zoom` and `rotation`.
     ///
     /// The tab is set up the way the canvas expects: one measured page size, one
-    /// open session and the requested view state. No renderer is involved.
+    /// open session and the requested view state. No renderer is involved. This
+    /// is the unrotated, uncropped case; [`app_with_boxes`] models a real
+    /// `/CropBox` and intrinsic `/Rotate` the way PDFium reports them.
     pub(crate) fn app_with_media(
         media: [i64; 4],
         zoom: Zoom,
         rotation: Rotation,
     ) -> (PdfxiApp, crate::TabId) {
+        app_with_boxes(media, None, 0, zoom, rotation)
+    }
+
+    /// Open one synthetic page with a real `/CropBox` and intrinsic `/Rotate`.
+    ///
+    /// PDFium reports the page size as the CropBox extents after the page's own
+    /// `/Rotate` (the "non-displayable area" is excluded and a quarter turn
+    /// swaps width and height). `app.page_sizes` therefore holds that displayed
+    /// size, while `view_rotation` is the separate canvas view rotation.
+    pub(crate) fn app_with_boxes(
+        media: [i64; 4],
+        crop: Option<[i64; 4]>,
+        rotate: i32,
+        zoom: Zoom,
+        view_rotation: Rotation,
+    ) -> (PdfxiApp, crate::TabId) {
         let mut app = PdfxiApp::new();
-        let id = app.state.open_tab("offset-media.pdf");
+        let id = app.state.open_tab("boxed-page.pdf");
         if let Some(tab) = app.state.active_tab_mut() {
             tab.set_page_count(1);
         }
-        let width_pt = (media[2] - media[0]) as f32;
-        let height_pt = (media[3] - media[1]) as f32;
+        let visible = visible_rect(crop, media);
+        let intrinsic = Rotation::from_degrees(rotate);
+        let (width_pt, height_pt) = if intrinsic.swaps_dimensions() {
+            (visible.height(), visible.width())
+        } else {
+            (visible.width(), visible.height())
+        };
         app.page_sizes = vec![PageSize::new(width_pt, height_pt)];
-        let session = DocumentSession::open_bytes(&pdf_with_media(media))
-            .expect("the synthetic session opens");
+        let session =
+            DocumentSession::open_bytes(&pdf_with_boxes(media, crop, Some(i64::from(rotate))))
+                .expect("the synthetic session opens");
         app.sessions.insert(id, session);
         app.state.set_zoom(zoom).expect("the tab accepts a zoom");
         app.state
-            .set_rotation(rotation)
+            .set_rotation(view_rotation)
             .expect("the tab accepts a rotation");
         (app, id)
     }
@@ -1092,7 +1305,9 @@ pub(crate) mod test_support {
 
 #[cfg(test)]
 mod mapping_tests {
-    use super::test_support::{OFFSET_MEDIA, app_with_media, media_rect};
+    use super::test_support::{
+        OFFSET_MEDIA, app_with_boxes, app_with_media, media_rect, visible_rect,
+    };
     use crate::canvas::CanvasPoint;
     use crate::{CanvasRect, CanvasSize, Rotation, Zoom};
 
@@ -1202,5 +1417,154 @@ mod mapping_tests {
             .expect("bottom-right corner maps");
         assert!((bottom_right.0 - 518.0).abs() < 0.001);
         assert!((bottom_right.1 - 912.0).abs() < 0.001);
+    }
+
+    /// T-0445/BUG-034: PDFium measures the page by its CropBox, so a comment or
+    /// signature must be offset by the CropBox origin, not the MediaBox origin.
+    #[test]
+    fn page_mapping_uses_the_inset_crop_box_origin() {
+        use pdfxi_edit::Point;
+        let media = [0, 0, 612, 792];
+        let crop = [50, 60, 562, 732];
+        let (app, _id) = app_with_boxes(media, Some(crop), 0, Zoom::custom(1.0), Rotation::Deg0);
+        let visible = visible_rect(Some(crop), media);
+        assert_eq!(visible.x0(), 50.0);
+        assert_eq!(visible.y0(), 60.0);
+        let frame = app.page_display_frame(0).expect("the page has a frame");
+        assert_eq!(frame.crop, visible);
+        assert_eq!(frame.rotation, Rotation::Deg0);
+        assert_eq!(frame.displayed_size(), (512.0, 672.0));
+        assert_eq!(app.page_crop_origin(0), Some(Point::new(50.0, 60.0)));
+
+        // The canvas lays out PDFium's CropBox size, not the MediaBox size.
+        let size = app.page_sizes.first().copied().expect("one page");
+        assert!((size.width_pt - 512.0).abs() < 0.001, "{size:?}");
+        assert!((size.height_pt - 672.0).abs() < 0.001, "{size:?}");
+
+        // The visible top-left is the CropBox top-left, not the MediaBox one.
+        let pdf = app.page_local_to_pdf(0, 0.0, 0.0).expect("the page maps");
+        assert!((pdf.x - 50.0).abs() < 0.001, "x {}", pdf.x);
+        assert!((pdf.y - 732.0).abs() < 0.001, "y {}", pdf.y);
+
+        // A point inside the crop keeps the crop origin.
+        let pdf = app
+            .page_local_to_pdf(0, 100.0, 150.0)
+            .expect("the page maps");
+        assert!((pdf.x - 150.0).abs() < 0.001, "x {}", pdf.x);
+        assert!((pdf.y - 582.0).abs() < 0.001, "y {}", pdf.y);
+
+        // Rect forms use the same frame.
+        let local = CanvasRect::new(100.0, 150.0, 30.0, 20.0);
+        let pdf_rect = app.page_local_rect_to_pdf(0, local).expect("the rect maps");
+        assert!((pdf_rect.x0() - 150.0).abs() < 0.001);
+        assert!((pdf_rect.y0() - 562.0).abs() < 0.001);
+        assert!((pdf_rect.x1() - 180.0).abs() < 0.001);
+        assert!((pdf_rect.y1() - 582.0).abs() < 0.001);
+
+        // The inverse uses the same crop origin.
+        let (back_x, back_y) = app
+            .page_pdf_to_local(0, Point::new(150.0, 582.0))
+            .expect("the point maps back");
+        assert!((back_x - 100.0).abs() < 0.001);
+        assert!((back_y - 150.0).abs() < 0.001);
+        let back = app
+            .page_pdf_rect_to_local(0, pdf_rect)
+            .expect("the rect maps back");
+        assert!((back.x - local.x).abs() < 0.001);
+        assert!((back.y - local.y).abs() < 0.001);
+        assert!((back.width - local.width).abs() < 0.001);
+        assert!((back.height - local.height).abs() < 0.001);
+    }
+
+    /// T-0445/BUG-034: a pointer at a known canvas point on a page with an
+    /// intrinsic `/Rotate 90` maps to the expected PDF point, and the placed
+    /// rectangle keeps that frame at zoom 1 and 1.75 and either view rotation.
+    #[test]
+    fn page_mapping_unrotates_the_intrinsic_page_rotation() {
+        use pdfxi_edit::Point;
+        let media = [0, 0, 612, 792];
+        let crop = [50, 60, 562, 732];
+        let viewport = CanvasSize::new(1200.0, 900.0);
+        for zoom in [1.0_f32, 1.75] {
+            for view in [Rotation::Deg0, Rotation::Deg90] {
+                let (app, _id) = app_with_boxes(media, Some(crop), 90, Zoom::custom(zoom), view);
+                // PDFium reports the CropBox (512 x 672) swapped by `/Rotate 90`.
+                let size = app.page_sizes.first().copied().expect("one page");
+                assert!((size.width_pt - 672.0).abs() < 0.001, "{size:?}");
+                assert!((size.height_pt - 512.0).abs() < 0.001, "{size:?}");
+                let frame = app.page_display_frame(0).expect("the page has a frame");
+                assert_eq!(frame.rotation, Rotation::Deg90);
+                assert_eq!(frame.displayed_size(), (672.0, 512.0));
+
+                let layout = crate::ui::layout_for_state(&app.state, viewport, &app.page_sizes)
+                    .expect("the synthetic page lays out");
+                let geometry = layout.page(0).expect("page 0");
+                let local = CanvasRect::new(200.0, 300.0, 30.0, 20.0);
+                let (dx, dy) = crate::canvas::rotate_point(
+                    local.x,
+                    local.y,
+                    geometry.width_pt,
+                    geometry.height_pt,
+                    geometry.rotation,
+                );
+                let point = CanvasPoint::new(
+                    geometry.rect.x + dx * geometry.scale,
+                    geometry.rect.y + dy * geometry.scale,
+                );
+                let (page, x_down, y_down) = layout.page_point(point).expect("on the page");
+                assert_eq!(page, 0);
+                assert!((x_down - local.x).abs() < 0.01, "{zoom} {view:?}");
+                assert!((y_down - local.y).abs() < 0.01, "{zoom} {view:?}");
+
+                // /Rotate 90 clockwise: displayed (200, 300) is intrinsic
+                // (u, v) = (300, 472) inside the crop, so PDF (350, 260).
+                let pdf = app
+                    .page_local_to_pdf(page, x_down, y_down)
+                    .expect("the page maps");
+                assert!((pdf.x - 350.0).abs() < 0.01, "{zoom} {view:?}: {pdf:?}");
+                assert!((pdf.y - 260.0).abs() < 0.01, "{zoom} {view:?}: {pdf:?}");
+
+                let (back_x, back_y) = app
+                    .page_pdf_to_local(page, Point::new(350.0, 260.0))
+                    .expect("the point maps back");
+                assert!((back_x - local.x).abs() < 0.01);
+                assert!((back_y - local.y).abs() < 0.01);
+
+                // The axis-aligned PDF rectangle of a 30x20 displayed rect is
+                // the swapped 20x30 rectangle around the pointer.
+                let pdf_rect = app
+                    .page_local_rect_to_pdf(page, local)
+                    .expect("the rect maps");
+                assert!((pdf_rect.x0() - 350.0).abs() < 0.01, "{pdf_rect:?}");
+                assert!((pdf_rect.y0() - 260.0).abs() < 0.01, "{pdf_rect:?}");
+                assert!((pdf_rect.x1() - 370.0).abs() < 0.01, "{pdf_rect:?}");
+                assert!((pdf_rect.y1() - 290.0).abs() < 0.01, "{pdf_rect:?}");
+                let local_again = app
+                    .page_pdf_rect_to_local(page, pdf_rect)
+                    .expect("the rect maps back");
+                assert!((local_again.x - local.x).abs() < 0.01);
+                assert!((local_again.y - local.y).abs() < 0.01);
+                assert!((local_again.width - local.width).abs() < 0.01);
+                assert!((local_again.height - local.height).abs() < 0.01);
+            }
+        }
+    }
+
+    /// T-0445: the plain US-Letter page with no CropBox and no `/Rotate` keeps
+    /// the original identity mapping.
+    #[test]
+    fn letter_page_mapping_is_unchanged_without_a_crop_box_or_rotation() {
+        let (app, _id) =
+            app_with_boxes([0, 0, 612, 792], None, 0, Zoom::custom(1.0), Rotation::Deg0);
+        let pdf = app
+            .page_local_to_pdf(0, 72.0, 100.0)
+            .expect("the page maps");
+        assert!((pdf.x - 72.0).abs() < 0.001);
+        assert!((pdf.y - 692.0).abs() < 0.001);
+        let (x, y) = app
+            .page_pdf_to_local(0, pdfxi_edit::Point::new(72.0, 692.0))
+            .expect("the point maps back");
+        assert!((x - 72.0).abs() < 0.001);
+        assert!((y - 100.0).abs() < 0.001);
     }
 }

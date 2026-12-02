@@ -642,6 +642,26 @@ impl PdfxiApp {
                 AutoOcrGate::HasText => {}
             }
         }
+        // BUG-010/TASK-037 item 10: text painted inside a Form XObject is
+        // invisible to the run model but visible to the renderer. There is no
+        // editable run model to click, so arming "click the text to edit" would
+        // name an action that cannot work. Say what is actually true instead.
+        let form_xobject_text_only = self
+            .edit
+            .selection
+            .as_ref()
+            .map(|selection| selection.page)
+            .or_else(|| self.state.active_tab().map(|tab| tab.current_page()))
+            .is_some_and(|page| {
+                self.edit_document().is_some_and(|document| {
+                    !page_has_text(&document, page) && self.page_has_renderer_text(page)
+                })
+            });
+        if form_xobject_text_only {
+            self.edit.edit_text_armed = false;
+            self.status = FORM_XOBJECT_TEXT_STATUS.to_owned();
+            return;
+        }
         self.edit.edit_text_armed = true;
         self.status = "Edit PDF: click the text to edit".to_owned();
     }
@@ -1613,6 +1633,17 @@ pub(crate) const AUTO_OCR_REFUSED_STATUS: &str = "This page has text or vector c
      would replace. Expand Recognize text and choose Make page editable (this replaces the page \
      content).";
 
+/// Status shown when the page's only text is painted inside a Form XObject.
+///
+/// The run model only reads the page's own `/Contents`, so a page whose text
+/// lives in a form looks like a scan to it; the renderer's text layer catches
+/// the form text. That text has no editable run model, so "click the text to
+/// edit" is wrong: the click cannot open an in-place editor. The explicit
+/// **Recognize text** path is the only way to replace the page content.
+pub(crate) const FORM_XOBJECT_TEXT_STATUS: &str = "Edit PDF: this page's text is inside a form and \
+     cannot be edited in place. Use Recognize text and Make page editable to replace the page \
+     content.";
+
 /// Why automatic editable OCR is allowed or refused.
 ///
 /// See [`PdfxiApp::auto_ocr_gate`].
@@ -1644,9 +1675,14 @@ enum AutoOcrGate {
 /// - [`REPLACEABLE_CONTENT_OPERATORS`] and any other non-image painting are
 ///   refused.
 ///
-/// The walk is bounded: content longer than [`MAX_CONTENT_SCAN_BYTES`] or with
-/// more than [`MAX_CONTENT_SCAN_TOKENS`] tokens returns `false`, so a hostile
-/// stream cannot stall the UI thread.
+/// The walk is bounded: the raw `/Contents` streams are measured before
+/// decoding, and a stream (or their total) above [`MAX_CONTENT_SCAN_BYTES`]
+/// returns `false` without decoding. The decoded bytes are checked against the
+/// same budget and more than [`MAX_CONTENT_SCAN_TOKENS`] tokens also returns
+/// `false`, so a hostile stream cannot stall the UI thread. The core reader
+/// additionally caps its own decode at `pdfxi_core::filter::DEFAULT_DECODE_CAP`
+/// (64 MiB), so a compressed stream that expands past that cap is rejected by
+/// [`Document::page_content`] and the gate fails closed.
 ///
 /// A page whose content cannot be read or decoded returns `false`: the caller
 /// must not destroy content it could not inspect. An empty content stream has
@@ -1655,17 +1691,68 @@ enum AutoOcrGate {
 /// # Threading and budget (accepted)
 ///
 /// The scan runs synchronously on the UI thread. That is an accepted trade-off,
-/// not an oversight: the work is bounded to [`MAX_CONTENT_SCAN_BYTES`] decoded
-/// bytes and [`MAX_CONTENT_SCAN_TOKENS`] lexical tokens, performs no I/O or
-/// rendering, and fails closed at either bound. A hostile stream therefore
-/// cannot stall a frame beyond that fixed budget, so no worker thread or job
-/// handle is needed for this convenience gate.
+/// not an oversight: the raw streams are measured before decoding, the decoded
+/// work is bounded to [`MAX_CONTENT_SCAN_BYTES`] bytes and
+/// [`MAX_CONTENT_SCAN_TOKENS`] lexical tokens, performs no I/O or rendering, and
+/// fails closed at either bound. A hostile stream therefore cannot stall a
+/// frame beyond that fixed budget, so no worker thread or job handle is needed
+/// for this convenience gate.
 pub(crate) fn page_content_paints_only_images(document: &Document, page: usize) -> bool {
+    page_content_paints_only_images_with_budget(document, page, MAX_CONTENT_SCAN_BYTES)
+}
+
+/// The same gate with an explicit decoded-byte budget.
+///
+/// The public entry point passes [`MAX_CONTENT_SCAN_BYTES`]. The budget is a
+/// parameter so the tests can prove the raw-stream guard runs before decoding
+/// without writing a 64 MiB fixture.
+fn page_content_paints_only_images_with_budget(
+    document: &Document,
+    page: usize,
+    budget: usize,
+) -> bool {
+    // Check the raw `/Contents` length before decoding. A stream above the
+    // budget fails closed here instead of after the core reader has inflated
+    // it; the core reader also caps its own decode at
+    // `pdfxi_core::filter::DEFAULT_DECODE_CAP`, so a compressed stream that
+    // expands past the cap is rejected and the gate returns `false` too.
+    if !raw_content_within_scan_budget(document, page, budget) {
+        return false;
+    }
     let Ok(content) = document.page_content(page) else {
         return false;
     };
     let resources = page_resource_dictionary(document, page);
-    content_draws_only_images(document, resources.as_ref(), &content)
+    content_draws_only_images(document, resources.as_ref(), &content, budget)
+}
+
+/// Whether every raw `/Contents` stream and their total fit `budget` bytes.
+///
+/// This runs before [`Document::page_content`] decodes the streams. A missing
+/// page, an entry that is not a stream, an individual stream above the budget
+/// or a total above it all return `false`, so the caller fails closed without
+/// decoding an oversized stream.
+fn raw_content_within_scan_budget(document: &Document, page: usize, budget: usize) -> bool {
+    let Ok(metadata) = document.page(page) else {
+        return false;
+    };
+    let mut total = 0usize;
+    for id in &metadata.contents {
+        let Ok(object) = document.object(*id) else {
+            return false;
+        };
+        let Object::Stream { data, .. } = &object else {
+            return false;
+        };
+        if data.len() > budget {
+            return false;
+        }
+        total = match total.checked_add(data.len()) {
+            Some(total) if total <= budget => total,
+            _ => return false,
+        };
+    }
+    true
 }
 
 /// The page's `/Resources` dictionary, resolving an indirect entry and falling
@@ -1752,8 +1839,9 @@ fn content_draws_only_images(
     document: &Document,
     resources: Option<&Dictionary>,
     content: &[u8],
+    budget: usize,
 ) -> bool {
-    if content.len() > MAX_CONTENT_SCAN_BYTES {
+    if content.len() > budget {
         return false;
     }
     let mut cursor = 0usize;
@@ -3429,6 +3517,94 @@ mod tests {
         );
     }
 
+    /// TASK-037 item 11: the 64 MiB limit used to be checked only after the
+    /// whole `/Contents` stream was decoded. The raw stream length is now
+    /// checked before decoding. An `ASCIIHexDecode` stream is twice as long raw
+    /// as decoded, so a budget between the two lengths passes the decoded check
+    /// but must fail the raw check.
+    #[test]
+    fn the_content_gate_checks_the_raw_stream_length_before_decoding() {
+        let image = refreshed(&image_only_document());
+        assert!(
+            page_content_paints_only_images(&image, 0),
+            "the image-only page passes at the real budget"
+        );
+        let decoded = image.page_content(0).expect("the page content decodes");
+        let mut hex = decoded
+            .iter()
+            .map(|byte| format!("{byte:02X}"))
+            .collect::<String>();
+        hex.push('>');
+        assert!(
+            hex.len() > decoded.len(),
+            "ASCIIHex is longer raw than decoded"
+        );
+        let budget = (decoded.len() + hex.len()) / 2;
+        assert!(
+            decoded.len() <= budget && hex.len() > budget,
+            "the budget sits between the decoded and raw lengths: decoded {}, raw {}, budget {budget}",
+            decoded.len(),
+            hex.len()
+        );
+
+        let mut document = image.clone();
+        let content_id = image
+            .page(0)
+            .expect("page 0")
+            .contents
+            .first()
+            .copied()
+            .expect("the page has a content stream");
+        // Use only the ASCIIHex stream, so the page's decoded length is the
+        // single decoded stream and the budget sits between raw and decoded.
+        let page_id = image.page(0).expect("page 0").id;
+        let mut page_dictionary = document
+            .object(page_id)
+            .expect("read the page dictionary")
+            .as_dictionary()
+            .expect("the page is a dictionary")
+            .clone();
+        page_dictionary.insert(
+            "Contents".to_owned(),
+            Object::Array(vec![Object::Reference(content_id)]),
+        );
+        document
+            .set_object(page_id, Object::Dictionary(page_dictionary))
+            .expect("point the page at the ASCIIHex stream");
+        let mut dictionary = Dictionary::new();
+        dictionary.insert(
+            "Length".to_owned(),
+            Object::Integer(i64::try_from(hex.len()).expect("the hex length fits")),
+        );
+        dictionary.insert(
+            "Filter".to_owned(),
+            Object::Name("ASCIIHexDecode".to_owned()),
+        );
+        document
+            .set_object(
+                content_id,
+                Object::Stream {
+                    dictionary,
+                    data: hex.into_bytes(),
+                },
+            )
+            .expect("write the ASCIIHex content stream");
+        let document = refreshed(&document);
+
+        assert!(
+            page_content_paints_only_images(&document, 0),
+            "the decoded image-only content still passes at the real budget"
+        );
+        assert!(
+            !page_content_paints_only_images_with_budget(&document, 0, budget),
+            "the raw stream over the budget must fail closed before decoding"
+        );
+        assert!(
+            !raw_content_within_scan_budget(&document, 0, decoded.len()),
+            "the decoded length fits, so the raw length is the one over budget"
+        );
+    }
+
     #[test]
     fn a_form_xobject_text_page_is_not_classified_as_image_only() {
         reset_ocr();
@@ -3462,6 +3638,44 @@ mod tests {
             app.auto_ocr_gate(&active_document(&app), 0),
             AutoOcrGate::HasText,
             "renderer text means the page is a text page, not a scan"
+        );
+    }
+
+    /// TASK-037 item 10: the run model has no block for Form XObject text, so
+    /// "click the text to edit" names an action that cannot work. The status
+    /// must say the text is inside a form and cannot be edited in place.
+    #[test]
+    fn edit_text_on_a_form_xobject_page_says_it_cannot_edit_in_place() {
+        reset_ocr();
+        let document = refreshed(&form_xobject_text_document());
+        let mut app = app_from_document("form-xobject-status", &document);
+        assert!(app.edit.selection.is_none(), "nothing is selected");
+        assert!(!page_has_text(&active_document(&app), 0));
+        assert!(
+            app.page_has_renderer_text(0),
+            "the renderer sees the form text"
+        );
+
+        app.arm_text_edit();
+
+        assert!(
+            !app.edit.edit_text_armed,
+            "a form-only page must not arm an in-place click"
+        );
+        assert!(
+            app.status().contains("inside a form"),
+            "status: {}",
+            app.status()
+        );
+        assert!(
+            app.status().contains("cannot be edited in place"),
+            "status: {}",
+            app.status()
+        );
+        assert!(
+            !app.status().contains("click the text to edit"),
+            "status must not name an impossible click: {}",
+            app.status()
         );
     }
 

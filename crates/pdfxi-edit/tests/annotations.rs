@@ -550,6 +550,152 @@ fn hidden_and_no_view_flags_suppress_visibility() {
     assert!(views[2].is_visible());
 }
 
+/// The page `/Annots` array exactly as stored, following an indirect array.
+fn page_annots(document: &Document) -> Vec<Object> {
+    let page = document.page(0).expect("page metadata");
+    let dictionary = document
+        .object(page.id)
+        .expect("page object")
+        .as_dictionary()
+        .expect("page dictionary")
+        .clone();
+    match dictionary.get("Annots") {
+        Some(Object::Array(items)) => items.clone(),
+        Some(Object::Reference(reference)) => document
+            .object(*reference)
+            .expect("annots array")
+            .as_array()
+            .expect("/Annots array")
+            .to_vec(),
+        None => Vec::new(),
+        other => panic!("unexpected /Annots value: {other:?}"),
+    }
+}
+
+/// Append `object` to the page `/Annots` array (direct or indirect).
+fn append_to_page_annots(document: &mut Document, object: ObjectId) {
+    let page = document.page(0).expect("page metadata");
+    let page_id = page.id;
+    let mut dictionary = document
+        .object(page_id)
+        .expect("page object")
+        .as_dictionary()
+        .expect("page dictionary")
+        .clone();
+    match dictionary.get("Annots").cloned() {
+        Some(Object::Array(mut items)) => {
+            items.push(Object::Reference(object));
+            dictionary.insert("Annots".to_owned(), Object::Array(items));
+        }
+        Some(Object::Reference(array_id)) => {
+            let mut items = document
+                .object(array_id)
+                .expect("annots array")
+                .as_array()
+                .expect("/Annots array")
+                .to_vec();
+            items.push(Object::Reference(object));
+            document
+                .set_object(array_id, Object::Array(items))
+                .expect("stage the annots array");
+        }
+        None => {
+            dictionary.insert(
+                "Annots".to_owned(),
+                Object::Array(vec![Object::Reference(object)]),
+            );
+        }
+        other => panic!("unexpected /Annots value: {other:?}"),
+    }
+    document
+        .set_object(page_id, Object::Dictionary(dictionary))
+        .expect("stage the page dictionary");
+}
+
+/// T-0448 item 8: a popup listed in `/Annots` must lose its reference before
+/// its dictionary is nulled, so deleting a reply never leaves a null entry.
+#[test]
+fn deleting_a_reply_with_a_popup_leaves_no_null_annots_entries() {
+    let mut document = open();
+    let root = add_text_note(
+        &mut document,
+        0,
+        Point::new(90.0, 90.0),
+        "Root",
+        "Reviewer",
+        "root",
+    )
+    .expect("root note");
+    reply_to(&mut document, 0, "root", "Reply", "Reviewer").expect("reply");
+    document = reopen(&document);
+    let reply = list_annotations(&document, 0)
+        .expect("list")
+        .into_iter()
+        .find(|view| view.parent_object == Some(root.object))
+        .expect("reply view");
+
+    // A /Popup dictionary for the reply, listed in /Annots the way some
+    // interactive producers do.
+    let popup_id = ObjectId::new(document.allocate_object_number().expect("object number"), 0);
+    let mut popup = Dictionary::new();
+    popup.insert("Type".to_owned(), Object::Name("Annot".to_owned()));
+    popup.insert("Subtype".to_owned(), Object::Name("Popup".to_owned()));
+    popup.insert(
+        "Rect".to_owned(),
+        Object::Array(vec![
+            Object::Real(400.0),
+            Object::Real(400.0),
+            Object::Real(600.0),
+            Object::Real(500.0),
+        ]),
+    );
+    popup.insert("Parent".to_owned(), Object::Reference(reply.object));
+    document
+        .set_object(popup_id, Object::Dictionary(popup))
+        .expect("stage the popup");
+    edit_annotation(&mut document, reply.object, |dictionary| {
+        dictionary.insert("Popup".to_owned(), Object::Reference(popup_id));
+    });
+    append_to_page_annots(&mut document, popup_id);
+    // `object()` reads the source bytes; reparse so the staged page array, the
+    // reply `/Popup` and the popup dictionary are all visible together.
+    document = reopen(&document);
+    assert_eq!(
+        page_annots(&document).len(),
+        3,
+        "the array lists the root, the reply and the popup: {:?}",
+        page_annots(&document)
+    );
+
+    delete_annotation_object(&mut document, 0, reply.object).expect("the reply deletes");
+    let reopened = reopen(&document);
+    let items = page_annots(&reopened);
+    assert_eq!(items.len(), 1, "only the root may remain: {items:?}");
+    assert!(
+        !items
+            .iter()
+            .any(|item| item.as_reference() == Some(popup_id)),
+        "the popup reference must be removed, not left as null: {items:?}"
+    );
+    for item in &items {
+        if let Some(id) = item.as_reference() {
+            assert!(
+                matches!(reopened.object(id).expect("object"), Object::Dictionary(_)),
+                "no /Annots entry may resolve to null: {item:?}"
+            );
+        }
+    }
+    assert_eq!(
+        list_annotations(&reopened, 0).expect("list").len(),
+        1,
+        "the root thread survives the reply delete"
+    );
+    assert!(matches!(
+        reopened.object(popup_id).expect("popup object"),
+        Object::Null
+    ));
+}
+
 #[test]
 fn thread_replies_and_popup_move_with_the_root_and_delete_together() {
     let mut document = open();

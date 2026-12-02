@@ -1,0 +1,19 @@
+{
+    "id":  "T-0444",
+    "lane":  "app",
+    "title":  "Use object identity in the comments panel and popup",
+    "priority":  "P0",
+    "status":  "fixed",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "crates/pdfxi-app/src/shell/comments.rs",
+                 "crates/pdfxi-app/src/shell/commands.rs",
+                 "docs/evidence/ui/T-0444.md",
+                 "orchestration/feature-updates/T-0444.toml"
+             ],
+    "acceptance":  "The confirmation finding is fixed with a regression test that fails without the change, documented, evidenced, and lane-green.",
+    "notes":  "BUG-033: Open/Resolved/Delete/Reply/Edit dispatch /NM; carry ObjectId and resolve the thread root; panel/popup tests for missing/duplicate NM.",
+    "evidence":  "docs/evidence/ui/T-0444.md"
+}

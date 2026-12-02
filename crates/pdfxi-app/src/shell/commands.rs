@@ -301,7 +301,13 @@ pub enum AppCommand {
     OpenAnnotation {
         /// Zero-based page.
         page: usize,
-        /// Annotation `/NM` identifier.
+        /// Opaque annotation handle (page and indirect object), never `/NM`.
+        ///
+        /// The panel and popup build it with
+        /// `comments::annotation_handle`; `/NM` is optional and not unique, so
+        /// it must not be used to address a comment. The legacy `/NM` form is
+        /// still accepted by the handler for the dispatch-coverage harness and
+        /// is resolved to an object before anything is opened.
         id: String,
     },
     /// Close the annotation thread popup.
@@ -310,7 +316,7 @@ pub enum AppCommand {
     ReplyToAnnotation {
         /// Zero-based page.
         page: usize,
-        /// Parent annotation `/NM` identifier.
+        /// Opaque annotation handle (page and indirect object), never `/NM`.
         id: String,
         /// Reply text.
         contents: String,
@@ -319,7 +325,7 @@ pub enum AppCommand {
     SetAnnotationResolved {
         /// Zero-based page.
         page: usize,
-        /// Annotation `/NM` identifier.
+        /// Opaque annotation handle (page and indirect object), never `/NM`.
         id: String,
         /// New resolved state.
         resolved: bool,
@@ -328,7 +334,7 @@ pub enum AppCommand {
     UpdateAnnotation {
         /// Zero-based page.
         page: usize,
-        /// Annotation `/NM` identifier.
+        /// Opaque annotation handle (page and indirect object), never `/NM`.
         id: String,
         /// New text.
         contents: String,
@@ -337,7 +343,7 @@ pub enum AppCommand {
     DeleteAnnotation {
         /// Zero-based page.
         page: usize,
-        /// Annotation `/NM` identifier.
+        /// Opaque annotation handle (page and indirect object), never `/NM`.
         id: String,
     },
     /// Commit a form text field value through the session.

@@ -1,0 +1,84 @@
+# T-0446 - BUG-035 request-form focus and TASK-037 minors 10/11/12
+#
+# Defect fix: `Request signature` opens the Sign card with the request form
+# below the fold, so the status line names a field the user cannot see. The
+# command now scrolls the body to the request section and focuses the recipient
+# field on first open. Three TASK-037 corrections land in the same files:
+# Form-XObject wording, the content-scan limit before decode, and a view-level
+# lock for `pdfxi-signature-` notes written by older builds. No feature row
+# changes status.
+
+task = "T-0446"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/ui/T-0446.md"
+docs = [
+    "crates/pdfxi-app/src/shell/signing.rs",
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "crates/pdfxi-app/src/shell/help.rs",
+    "crates/pdfxi-app/src/ui/widget_tests.rs",
+    "docs/evidence/ui/T-0446.md",
+]
+acceptance_items = ["BUG-035", "BUG-022", "TASK-037"]
+feature_rows = []
+promoted_rows = []
+notes = """
+No docs/features.toml row changes are expected; the matrix is unchanged.
+
+BUG-035: `AppCommand::RequestSignature` called `open_sign_dialog` and left the
+card at the top of the body. At 1067x667 points the identity, options and
+appearance controls push `Request signature` and `Recipient email` below the
+`ScrollArea` clip, so the status `Signature request: type the recipient` named
+an invisible field. `SigningUiState::focus_request` is set by the request
+command (not the Sign action or the top-bar tile), consumed once by
+`signing_dialog_ui`, and applies `scroll_to_me(Align::Min)` on the request
+heading plus `request_focus()` on the recipient `TextEdit`. The certificate
+controls stay reachable by scrolling back up.
+
+TASK-037 item 10: `arm_text_edit` ended with `Edit PDF: click the text to edit`
+on pages whose only text is inside a Form XObject. The run model has no block to
+click; the status now says the text is inside a form and cannot be edited in
+place, and names Recognize text / Make page editable. The EditText Help topic
+was corrected from "edited directly" for form text.
+
+TASK-037 item 11: the automatic-OCR gate checked the 64 MiB budget only after
+`Document::page_content` decoded the whole `/Contents` stream. The gate now
+measures every raw `/Contents` stream and their total before decoding
+(`raw_content_within_scan_budget`) and fails closed above the budget. The rustdoc
+also records the core reader's own `DEFAULT_DECODE_CAP` (64 MiB), so a compressed
+stream that expands past the cap is rejected and the gate returns false.
+
+TASK-037 item 12: `pdfxi-signature-N` notes written by an older build have no
+`/F` Locked bit. Rewriting the signed bytes to add it would append a revision
+after the signature and clear the badge, so `signing_dialog_ui` calls
+`lock_legacy_signature_notes` every frame before its early return. The helper
+marks `pdfxi-signature-` `/Text` views immutable in memory; the existing drag and
+Delete paths refuse with the locked-comment status and append no revision.
+
+Tests: ui/widget_tests.rs
+request_signature_scrolls_to_and_focuses_the_recipient_field_at_150_percent
+(1067x667 label and focused editor inside the body clip, flag cleared, PFX
+reachable); ui/shell/edit_tool.rs
+edit_text_on_a_form_xobject_page_says_it_cannot_edit_in_place,
+the_content_gate_checks_the_raw_stream_length_before_decoding (ASCIIHex stream:
+53 decoded, 107 raw, budget 80); ui/shell/signing.rs
+an_unlocked_signature_note_from_an_older_build_is_refused_by_drag_and_delete
+(real PDF, unlocked note, drag/Delete refused, bytes and revision count
+unchanged); ui/shell/help.rs task_topics_name_the_workflow_and_its_key_controls
+(not editable in place).
+
+Red/green: disabling the focus request left the label at
+[[319,687.9]-[407.3,702.9]] against the body clip [[319,170.7]-[749,574]]; the
+Form-XObject status test failed on `a form-only page must not arm an in-place
+click`; the legacy-note test failed on `the unlocked note is locked in the
+annotation view`; the raw-stream test failed on `the raw stream over the budget
+must fail closed before decoding`. Fixed tree: full pdfxi-app suite 806 passed,
+5 ignored, 0 failed (+1 mcp_edit_verify, +37 ui_controls); cargo clippy
+-p pdfxi-app --all-targets --features ui,pdfium -- -D warnings exit 0; cargo fmt
+--all --check exit 0.
+
+T-0438/T-0443 behaviour is kept: the Sign-card footer tests and the canvas/panel
+input tests still pass in the same suite. `docs/bugs/TRACKER.md` is
+integrator-owned; BUG-035 is fixed and TASK-037 items 10/11/12 are ready for the
+tracker. Minors 6/8/14 and the label text are T-0448.
+"""

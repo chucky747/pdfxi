@@ -1663,10 +1663,38 @@ pub fn delete_annotation_object(
         }
     }
     let mut page = read_page_state(&current, page_index)?;
+    // Remove the deleted targets *and* their nulled `/Popup` dictionaries from
+    // every annotation array. A popup is itself an annotation and some
+    // producers list it in `/Annots`; leaving its reference behind would grow a
+    // null entry on every delete and make the array unbounded.
+    let removed = |id: ObjectId| targets.contains(&id) || popups.contains(&id);
     page.annots
         .items_mut()
-        .retain(|item| item.as_reference().is_none_or(|id| !targets.contains(&id)));
+        .retain(|item| item.as_reference().is_none_or(|id| !removed(id)));
     stage_page_state(document, page)?;
+    if !popups.is_empty() {
+        // A hostile file can also repeat a popup on another page (or share the
+        // same indirect `/Annots` object). Clean any array that still names a
+        // removed object; unreadable unrelated pages are skipped, since this
+        // cleanup must not turn a valid delete into an error.
+        let page_count = current.page_count().unwrap_or(0);
+        for index in 0..page_count {
+            if index == page_index {
+                continue;
+            }
+            let Ok(mut other) = read_page_state(&current, index) else {
+                continue;
+            };
+            let before = other.annots.items().len();
+            other
+                .annots
+                .items_mut()
+                .retain(|item| item.as_reference().is_none_or(|id| !removed(id)));
+            if other.annots.items().len() != before {
+                stage_page_state(document, other)?;
+            }
+        }
+    }
     for target in &targets {
         let (_, dictionary) = find_annotation_object(&current, page_index, *target)?;
         document.set_object(*target, Object::Null)?;

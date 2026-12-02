@@ -1,0 +1,69 @@
+# T-0444 - BUG-033: the Comments panel and thread popup act on the clicked
+# annotation object, never on its `/NM`.
+#
+# Defect fix only. No docs/features.toml row changes status: the Commenting /
+# Annotations rows already claim the panel and thread controls; this removes a
+# wrong target behind them.
+
+task = "T-0444"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/ui/T-0444.md"
+docs = [
+    "crates/pdfxi-app/src/shell/comments.rs",
+    "crates/pdfxi-app/src/shell/commands.rs",
+    "docs/evidence/ui/T-0444.md",
+]
+acceptance_items = ["BUG-033"]
+feature_rows = []
+promoted_rows = []
+notes = """
+No docs/features.toml row changes are expected; the matrix is unchanged.
+
+BUG-033: the panel and popup dispatched `entry.view.id` (the optional, non-unique
+`/NM`) for Open, Resolved, Reply, Edit and Delete, and `delete_annotation` took
+the first entry with that name. Both surfaces now build an opaque annotation
+handle from the entry's page and `ObjectId`
+(`comments::annotation_handle`), and every handler resolves that handle to the
+entry object (then to its `/IRT` thread root through `thread_root_object`)
+before acting. `/NM` is never used to choose a target; the handle type cannot be
+built from a name because it takes `ObjectId`.
+
+Object-addressed mutation: the library's `reply_to`, `set_state` and
+`update_contents` are `/NM`-addressed, so the shell writes the same dictionary
+fields directly on the resolved root object (`IRT`/`RT` for a reply,
+`State`/`StateModel` for resolve, `Contents`/`M` for edit) and commits one
+session edit through `commit_annotation`. Delete and move keep using
+`delete_annotation_object` / `move_annotation_object`. A stale handle resolves
+to nothing and mutates nothing.
+
+The command label strings are unchanged (`open-annotation`,
+`reply-to-annotation`, `set-annotation-resolved`, `update-annotation`,
+`delete-annotation`). The `AppCommand` payload stays a `String` so the existing
+dispatch-coverage harness compiles untouched; it now carries the object handle.
+A plain `/NM` string is still accepted from that harness only, and is resolved
+to an object before any mutation.
+
+Tests: crates/pdfxi-app/src/shell/comments.rs
+annotation_handles_encode_the_object_not_the_name,
+panel_actions_target_the_clicked_nm_less_annotation,
+comment_popup_actions_target_the_clicked_duplicate_nm_thread,
+panel_row_click_opens_the_clicked_nm_less_thread,
+panel_delete_uses_the_clicked_row_when_nm_is_missing,
+popup_delete_uses_the_clicked_thread_when_nm_repeats; the existing
+thread_root_owns_the_hit_test_label_drag_and_delete,
+reply_resolve_and_delete_follow_the_badge,
+nm_less_annotations_select_move_and_delete_independently and
+a_duplicated_nm_moves_the_clicked_object_not_the_first_match stay green, so the
+canvas/T-0431 object selection is unchanged.
+
+Residual risks: the panel and popup still list replies as rows, so a reply row's
+Edit changes the thread root's text; a reply added by the shell is anchored at
+the root rectangle's lower-left 24-point note, not at a highlight's exact rect,
+because the library's rect-addressed reply writer is `/NM`-addressed; the
+dispatch-coverage harness still passes `/NM`, which resolves to the first
+matching entry, so a future caller must use the handle; and `--features ui`
+without `pdfium` is red on HEAD (ui.rs calls the pdfium-gated
+`ensure_presentation_raster` unconditionally), so this lane verified with
+`--features ui,pdfium`.
+"""

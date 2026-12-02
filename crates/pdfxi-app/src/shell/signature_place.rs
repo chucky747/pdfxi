@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use pdfxi_edit::{ImageFormat, Point, Rect};
 
 use super::capabilities::Capability;
-use super::document_view::canvas_owns_pointer;
+use super::document_view::canvas_owns_canvas_pointer;
 use crate::design::Palette;
 use crate::ui::{AppCommand, HelpTopic, PdfxiApp};
 use crate::{CanvasLayout, CanvasRect, TabId};
@@ -25,17 +25,18 @@ pub(crate) const SIGNATURE_SIZE_PT: (f32, f32) = (220.0, 56.0);
 /// The rectangle a signature click at `pointer` would occupy.
 ///
 /// The signature is centred on the pointer and then slid inward so the whole
-/// rectangle stays inside `media`. At an edge the rectangle never shrinks and
+/// rectangle stays inside `visible`. At an edge the rectangle never shrinks and
 /// never leaves the page; this is the same geometry the ghost preview draws and
 /// the click commits, so what the user sees is what is written.
 ///
-/// `pointer` is in PDF user space (bottom-left origin). A non-finite
-/// coordinate degrades to the media box origin, and a media box smaller than the
-/// signature anchors the rectangle at the box origin instead of producing an
-/// inverted one (a page that small cannot hold the signature, and placement then
-/// reports the library's out-of-page error).
+/// `visible` is the page's CropBox intersected with its MediaBox (the region
+/// PDFium displays), in PDF user space (bottom-left origin). `pointer` is in the
+/// same frame. A non-finite coordinate degrades to the visible origin, and a
+/// visible area smaller than the signature anchors the rectangle at the origin
+/// instead of producing an inverted one (a page that small cannot hold the
+/// signature, and placement then reports the library's out-of-page error).
 #[must_use]
-pub fn signature_preview_rect(media: Rect, pointer: Point, size: (f32, f32)) -> Rect {
+pub fn signature_preview_rect(visible: Rect, pointer: Point, size: (f32, f32)) -> Rect {
     let width = if size.0.is_finite() {
         size.0.max(0.0)
     } else {
@@ -53,10 +54,10 @@ pub fn signature_preview_rect(media: Rect, pointer: Point, size: (f32, f32)) -> 
             low
         }
     };
-    let px = clamp_axis(pointer.x, media.x0(), media.x1());
-    let py = clamp_axis(pointer.y, media.y0(), media.y1());
-    let x0 = clamp_axis(px - width / 2.0, media.x0(), media.x1() - width);
-    let y0 = clamp_axis(py - height / 2.0, media.y0(), media.y1() - height);
+    let px = clamp_axis(pointer.x, visible.x0(), visible.x1());
+    let py = clamp_axis(pointer.y, visible.y0(), visible.y1());
+    let x0 = clamp_axis(px - width / 2.0, visible.x0(), visible.x1() - width);
+    let y0 = clamp_axis(py - height / 2.0, visible.y0(), visible.y1() - height);
     Rect::saturating(x0, y0, x0 + width, y0 + height)
 }
 
@@ -70,12 +71,12 @@ pub fn signature_placement_owns_press(armed: bool, inside_window: bool) -> bool 
 }
 
 /// The fixed bottom-right rectangle the card's Place buttons use.
-fn default_placement_rect(media: Rect) -> Result<Rect, String> {
+fn default_placement_rect(visible: Rect) -> Result<Rect, String> {
     Rect::new(
-        (media.x1() - 36.0 - SIGNATURE_SIZE_PT.0).max(media.x0()),
-        media.y0() + 36.0,
-        media.x1() - 36.0,
-        media.y0() + 36.0 + SIGNATURE_SIZE_PT.1,
+        (visible.x1() - 36.0 - SIGNATURE_SIZE_PT.0).max(visible.x0()),
+        visible.y0() + 36.0,
+        visible.x1() - 36.0,
+        visible.y0() + 36.0 + SIGNATURE_SIZE_PT.1,
     )
     .map_err(|error| error.to_string())
 }
@@ -205,7 +206,7 @@ impl PdfxiApp {
             && self.signature_place.tab == self.state.active_tab_id()
     }
 
-    /// The writable document, active page and media box for a placement.
+    /// The writable document, active page and visible CropBox for a placement.
     fn placement_document(&self) -> Result<(TabId, usize, Rect, pdfxi_core::Document), String> {
         let Some(id) = self.state.active_tab_id() else {
             return Err("Open a document first".to_owned());
@@ -221,24 +222,18 @@ impl PdfxiApp {
             .get(&id)
             .ok_or_else(|| "The document has no open session".to_owned())?;
         let page = self.state.active_tab().map_or(0, |tab| tab.current_page());
-        let media_box = session
-            .document()
-            .page(page)
-            .map_err(|error| error.to_string())?
-            .media_box;
-        let media = Rect::saturating(
-            media_box.left as f32,
-            media_box.bottom as f32,
-            media_box.right as f32,
-            media_box.top as f32,
-        );
-        Ok((id, page, media, session.document().clone()))
+        // PDFium displays the CropBox, not the MediaBox, so the card's default
+        // corner and a click clamp must use the same visible region.
+        let visible = self
+            .page_crop_rect(page)
+            .ok_or_else(|| "The page has no readable crop box".to_owned())?;
+        Ok((id, page, visible, session.document().clone()))
     }
 
     /// Shared writable target at the card's default bottom-right rectangle.
     fn placement_target(&self) -> Result<(TabId, usize, Rect, pdfxi_core::Document), String> {
-        let (id, page, media, document) = self.placement_document()?;
-        Ok((id, page, default_placement_rect(media)?, document))
+        let (id, page, visible, document) = self.placement_document()?;
+        Ok((id, page, default_placement_rect(visible)?, document))
     }
 
     /// Shared writable target at an explicit page and rectangle (canvas click).
@@ -274,10 +269,11 @@ impl PdfxiApp {
     /// The page and PDF rectangle a pointer at `pos` would place a signature at.
     ///
     /// Maps the screen position through the same page mapping the raster and
-    /// comment overlays use, then clamps with [`signature_preview_rect`]. The
-    /// pointer is converted through [`PdfxiApp::page_local_to_pdf`], so an
-    /// offset MediaBox and page rotation land the rectangle under the pointer.
-    /// Returns `None` when the pointer is not over a laid-out page.
+    /// comment overlays use, then clamps with [`signature_preview_rect`] against
+    /// the visible CropBox. The pointer is converted through
+    /// [`PdfxiApp::page_local_to_pdf`], so the CropBox origin and the page's own
+    /// `/Rotate` land the rectangle under the pointer. Returns `None` when the
+    /// pointer is not over a laid-out page.
     fn signature_target_at(
         &self,
         layout: &CanvasLayout,
@@ -287,11 +283,11 @@ impl PdfxiApp {
     ) -> Option<(usize, Rect)> {
         let point = crate::ui::screen_to_canvas(pos, origin, self.scroll_x - pad_x, self.scroll_y);
         let (page, x_down, y_down) = layout.page_point(point)?;
-        let media = self.page_media_rect(page)?;
+        let visible = self.page_crop_rect(page)?;
         let pointer = self.page_local_to_pdf(page, x_down, y_down)?;
         Some((
             page,
-            signature_preview_rect(media, pointer, SIGNATURE_SIZE_PT),
+            signature_preview_rect(visible, pointer, SIGNATURE_SIZE_PT),
         ))
     }
 
@@ -374,10 +370,11 @@ impl PdfxiApp {
         }) else {
             return;
         };
-        // BUG-018: the ghost and its crosshair are canvas cues, so a position
-        // an overlay window owns (Help, a card) gets neither even when a page
-        // lies behind the window.
-        if !canvas_owns_pointer(ui.ctx().layer_id_at(pos), ui.layer_id()) {
+        // BUG-018/BUG-032: the ghost and its crosshair are canvas cues, so a
+        // position an overlay window owns (Help, a card) or a shell bar/panel
+        // outside the visible canvas (BUG-032) gets neither even when a page
+        // lies behind it.
+        if !canvas_owns_canvas_pointer(ui, Some(pos)) {
             return;
         }
         let inside_window = self
@@ -425,7 +422,6 @@ impl PdfxiApp {
             PlaceMode::Drawn => {
                 // Map every pad point through the page transform so the ghost
                 // stroke matches the committed ink on a rotated page too.
-                let local_top = local.y;
                 let points: Vec<egui::Pos2> = self
                     .signature_place
                     .draw_points
@@ -436,8 +432,8 @@ impl PdfxiApp {
                             origin,
                             pad_x,
                             page,
-                            rect.x0() + nx * rect.width(),
-                            local_top + ny * rect.height(),
+                            local.x + nx * local.width,
+                            local.y + ny * local.height,
                         )
                     })
                     .collect();
@@ -532,21 +528,26 @@ impl PdfxiApp {
             Some((page, rect)) => self.placement_target_at(page, rect)?,
             None => self.placement_target()?,
         };
-        // Pad points are normalized with y increasing downward; PDF user space
-        // has y increasing upward, so the pad's top row must land at /Rect's
-        // top edge. Without the flip the committed stroke is mirrored against
-        // the ghost the user aimed with.
+        // Pad points are normalized with y increasing downward in the displayed
+        // frame. Map that frame back through the page's CropBox and intrinsic
+        // rotation, so the committed stroke appears where the ghost drew it on
+        // a cropped or `/Rotate`d page.
+        let local = self
+            .page_pdf_rect_to_local(page, rect)
+            .ok_or_else(|| "The page frame is not readable".to_owned())?;
         let points: Vec<Point> = self
             .signature_place
             .draw_points
             .iter()
             .map(|(nx, ny)| {
-                Point::new(
-                    rect.x0() + nx * rect.width(),
-                    rect.y1() - ny * rect.height(),
+                self.page_local_to_pdf(
+                    page,
+                    local.x + nx * local.width,
+                    local.y + ny * local.height,
                 )
             })
-            .collect();
+            .collect::<Option<Vec<Point>>>()
+            .ok_or_else(|| "A signature point is not a finite page position".to_owned())?;
         pdfxi_edit::add_ink(
             &mut candidate,
             page,
@@ -1132,6 +1133,110 @@ mod tests {
                 (pointer.x, pointer.y)
             );
         }
+    }
+
+    /// T-0445/BUG-034: on a page whose CropBox is inset and whose own `/Rotate`
+    /// is 90, a pointer at a known canvas point maps through the CropBox origin
+    /// and the intrinsic rotation; the ghost and the committed stamp share that
+    /// rectangle and stay inside the crop.
+    #[test]
+    fn a_canvas_click_maps_through_the_crop_box_on_an_intrinsic_rotate_90_page() {
+        use crate::ui::shell::session::test_support;
+        let viewport = crate::CanvasSize::new(1200.0, 900.0);
+        let origin = egui::Pos2::ZERO;
+        let media = [0, 0, 612, 792];
+        let crop = [50, 60, 562, 732];
+        let (mut app, id) = test_support::app_with_boxes(
+            media,
+            Some(crop),
+            90,
+            crate::Zoom::custom(1.0),
+            crate::Rotation::Deg0,
+        );
+        app.open_place_signature_dialog();
+        app.signature_place.typed = "Ada Lovelace".to_owned();
+        app.signature_place.armed = true;
+        app.signature_place.window_rect = None;
+
+        let layout = crate::ui::layout_for_state(app.state(), viewport, &app.page_sizes)
+            .expect("the page lays out");
+        let pad_x = crate::ui::canvas_pad_x(&layout, viewport);
+        let geometry = layout.page(0).expect("page 0");
+        // PDFium reports the CropBox (512 x 672) swapped by the page `/Rotate`.
+        assert!((geometry.width_pt - 672.0).abs() < 0.01);
+        assert!((geometry.height_pt - 512.0).abs() < 0.01);
+        let local = (200.0_f32, 300.0_f32);
+        let (dx, dy) = crate::canvas::rotate_point(
+            local.0,
+            local.1,
+            geometry.width_pt,
+            geometry.height_pt,
+            geometry.rotation,
+        );
+        let screen = egui::pos2(
+            origin.x + geometry.rect.x + dx * geometry.scale - app.scroll_x + pad_x,
+            origin.y + geometry.rect.y + dy * geometry.scale - app.scroll_y,
+        );
+
+        let (page, ghost) = app
+            .signature_target_at(&layout, origin, pad_x, screen)
+            .expect("the pointer is over the page");
+        // Displayed (200, 300) is PDF (350, 260) after the CropBox origin and
+        // the inverse intrinsic quarter turn.
+        let expected = signature_preview_rect(
+            test_support::visible_rect(Some(crop), media),
+            Point::new(350.0, 260.0),
+            SIGNATURE_SIZE_PT,
+        );
+        assert_eq!(expected, Rect::saturating(240.0, 232.0, 460.0, 288.0));
+        assert!(
+            near(ghost.x0(), expected.x0())
+                && near(ghost.y0(), expected.y0())
+                && near(ghost.x1(), expected.x1())
+                && near(ghost.y1(), expected.y1()),
+            "ghost {ghost:?} != expected {expected:?}"
+        );
+
+        assert!(
+            app.signature_place_press(&layout, origin, pad_x, Some(screen)),
+            "the canvas press places the signature"
+        );
+        let views = list_annotations(app.sessions.get(&id).expect("session").document(), 0)
+            .expect("annotations read");
+        let stamp = first_of_kind(&views, AnnotationKind::Stamp);
+        assert!(
+            near(stamp.rect.x0(), ghost.x0())
+                && near(stamp.rect.y0(), ghost.y0())
+                && near(stamp.rect.x1(), ghost.x1())
+                && near(stamp.rect.y1(), ghost.y1()),
+            "committed {:?} != ghost {:?}",
+            stamp.rect,
+            ghost
+        );
+        assert!(
+            stamp.rect.x0() >= 50.0 && stamp.rect.x1() <= 562.0,
+            "the stamp must stay inside the CropBox x range: {:?}",
+            stamp.rect
+        );
+        assert!(
+            stamp.rect.y0() >= 60.0 && stamp.rect.y1() <= 732.0,
+            "the stamp must stay inside the CropBox y range: {:?}",
+            stamp.rect
+        );
+
+        // The ghost's local rectangle maps back under the pointer.
+        let local_rect = app
+            .page_pdf_rect_to_local(page, stamp.rect)
+            .expect("the stamp maps back");
+        assert!(
+            (local_rect.x + local_rect.width * 0.5 - local.0).abs() < 0.05
+                && (local_rect.y + local_rect.height * 0.5 - local.1).abs() < 0.05,
+            "the placed rect centre {:?} must be the pointer {local:?}",
+            (
+                local_rect.x + local_rect.width * 0.5,
+                local_rect.y + local_rect.height * 0.5
+            )
+        );
     }
 
     #[test]

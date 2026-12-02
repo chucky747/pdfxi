@@ -1,0 +1,67 @@
+# T-0445 - BUG-034: comment/signature mapping uses the CropBox and the page's
+# own `/Rotate`
+#
+# Defect fix only. No docs/features.toml row changes status: the Commenting/
+# Annotations and Fill & Sign rows already claim placement and preview; this
+# makes their geometry correct on cropped pages and on pages with an intrinsic
+# quarter turn.
+
+task = "T-0445"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/ui/T-0445.md"
+docs = [
+    "crates/pdfxi-app/src/shell/session.rs",
+    "crates/pdfxi-app/src/shell/comments.rs",
+    "crates/pdfxi-app/src/shell/signature_place.rs",
+    "crates/pdfxi-app/src/ui/widget_tests.rs",
+    "docs/evidence/ui/T-0445.md",
+]
+acceptance_items = ["BUG-034"]
+feature_rows = []
+promoted_rows = []
+notes = """
+`PdfxiApp::page_crop_rect` is CropBox closure over MediaBox (a missing CropBox
+falls back to the MediaBox). `page_display_frame` adds the page's own `/Rotate`;
+`page_crop_origin` is its lower-left corner. Displayed extents are the crop
+extents with width and height swapped at 90/270, matching PDFium's page size,
+which the canvas already lays out. `page_local_to_pdf`, `page_pdf_to_local`,
+`page_local_rect_to_pdf` and `page_pdf_rect_to_local` now delegate to the frame:
+local -> intrinsic with `unrotate_point`, intrinsic -> PDF with
+`(crop.x0 + u, crop.y1 - v)`; rects transform four corners and take the
+axis-aligned bounding box.
+
+Consumers: note ghost/commit maps the whole 24 pt rect so the library's
+lower-left anchor cannot mirror the icon on a quarter turn; the comment overlay
+caches one frame per page per frame; drag clamping uses the CropBox and the
+preview and release share `comment_drag_preview_delta`; signature pointer, clamp
+and card corner use the CropBox; drawn ghost stroke and committed ink both map
+through the page-local frame.
+
+Tests: session.rs page_mapping_uses_the_inset_crop_box_origin,
+page_mapping_unrotates_the_intrinsic_page_rotation,
+letter_page_mapping_is_unchanged_without_a_crop_box_or_rotation; comments.rs
+note_ghost_and_saved_note_rect_match_on_a_cropped_rotated_page,
+comment_drag_preview_delta_matches_the_committed_crop_clamped_delta;
+signature_place.rs
+a_canvas_click_maps_through_the_crop_box_on_an_intrinsic_rotate_90_page;
+widget_tests.rs shell_pointer_on_a_cropped_rotated_page_uses_the_crop_origin.
+
+Red/green: with the MediaBox frame the mapping tests failed 3/2, the crop note
+failed with a Rect outside [50 60 562 732], the signature ghost was
+[190 172 410 228] instead of [240 232 460 288], and the shell pointer mapped to
+x=300 instead of 350; with the raw preview delta the preview was (4500, 4300)
+instead of the clamped (38, 8). Green tree: app full suite 813 passed / 0 failed
+/ 5 ignored (lib, 818 discovered) plus 1 mcp_edit_verify and 37 ui_controls;
+default features 0 passed / 0 failed (ui-gated); clippy -p pdfxi-app
+--all-targets --all-features -D warnings exit 0; rustfmt --check exit 0.
+
+T-0431's object/thread logic, T-0432's offset-origin mapping and T-0443's
+pointer gates are untouched and their tests still pass. Residual: `/UserUnit`
+may scale PDFium's reported points; `signing.rs` and `forms.rs` are outside this
+task's owns and keep their page-extent display blocks; a typed stamp's text
+orientation on a `/Rotate 90` page is appearance-stream work, not this mapping.
+
+docs/bugs/TRACKER.md is integrator-owned. BUG-034 is fixed and ready for the
+task's tracker promotion; the installed 0.1.11 re-check stays with T-0415.
+"""

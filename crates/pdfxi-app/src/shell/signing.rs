@@ -76,6 +76,13 @@ pub(crate) struct SigningUiState {
     pub(crate) tracker_path: Option<PathBuf>,
     /// Typed tracker or mail-client error.
     pub(crate) tracker_error: Option<String>,
+    /// Set when `Request signature` opens the card.
+    ///
+    /// The next card frame scrolls the body to the request form and focuses the
+    /// recipient field, so the status line never names a control below the fold
+    /// (BUG-035). The flag is cleared once the frame has applied the scroll and
+    /// focus.
+    pub(crate) focus_request: bool,
     /// Painted card frame from the last layout pass.
     ///
     /// The bounded-layout test reads it to prove the card never grows past the
@@ -171,6 +178,13 @@ impl PdfxiApp {
         } else {
             self.open_sign_dialog();
             if self.signing.open {
+                // BUG-035: the request form sits below the identity, options and
+                // appearance controls, so the status line's "type the recipient"
+                // used to name a field the user could not see. The next card
+                // frame scrolls the body to the request section and focuses the
+                // recipient field. The Sign action does not set this flag: it
+                // opens the card at the identity controls.
+                self.signing.focus_request = true;
                 self.status = "Signature request: type the recipient".to_owned();
             }
         }
@@ -804,11 +818,43 @@ impl PdfxiApp {
             .map_err(|error| SignFailure::Verification(error.to_string()))
     }
 
+    /// Lock certificate-signature notes that an older build left unlocked.
+    ///
+    /// Notes written by this build carry `/F` Locked from creation, but a
+    /// `pdfxi-signature-N` Text note written by an older build has no such flag
+    /// and stays movable (BUG-022/TASK-037). Rewriting the signed bytes to add
+    /// the flag would append a revision after the signature and clear the
+    /// E-signed badge, so the shell refuses the edit in memory instead: the
+    /// annotation view is marked immutable, which is what the drag and Delete
+    /// paths consult. [`Self::signing_dialog_ui`] runs this every frame, so a
+    /// later `refresh_annotations` that rebuilds the list from the document
+    /// cannot unlock the note again.
+    fn lock_legacy_signature_notes(&mut self) {
+        for entry in &mut self.comments.entries {
+            if entry.view.subtype == pdfxi_edit::AnnotationSubtype::Text
+                && entry.view.id.starts_with(SIGNATURE_NOTE_PREFIX)
+                && !entry.view.is_immutable()
+            {
+                entry.view.flags |= ANNOT_FLAG_LOCKED;
+            }
+        }
+    }
+
     /// Draw the Sign card and the verification panel.
     pub(crate) fn signing_dialog_ui(&mut self, ctx: &egui::Context) {
+        // The annotation list is rebuilt from the document on open, tab switch
+        // and every edit, and the shell has no other per-frame signing hook.
+        // Locking here, before the card's own early return, means an old
+        // `pdfxi-signature-` note written without `/F` Locked is refused by the
+        // drag and Delete paths on the next frame (BUG-022/TASK-037).
+        self.lock_legacy_signature_notes();
         if !self.signing.open {
             return;
         }
+        // BUG-035: consume the request-focus request exactly once. The card is
+        // drawn every frame while it is open, so the scroll target and focus are
+        // applied on the first frame after `Request signature` opened it.
+        let focus_request = std::mem::take(&mut self.signing.focus_request);
         let mut close = false;
         let mut choose = false;
         let mut load = false;
@@ -1003,15 +1049,23 @@ impl PdfxiApp {
                         });
 
                         ui.separator();
-                        ui.heading("Request signature");
+                        let request_heading = ui.heading("Request signature");
                         ui.label("Recipient email").on_hover_text(
                     "The address that receives the request. PDFXI opens your own mail client.",
                 );
-                        ui.add(
+                        let recipient = ui.add(
                             egui::TextEdit::singleline(&mut self.signing.request_recipient)
                                 .hint_text("Recipient email")
                                 .desired_width(300.0),
                         );
+                        if focus_request {
+                            // BUG-035: the request form is below the identity,
+                            // options and appearance controls. Bring the section
+                            // heading to the top of the body clip and put the
+                            // caret in the field the status names.
+                            request_heading.scroll_to_me(Some(egui::Align::Min));
+                            recipient.request_focus();
+                        }
                         ui.label("Subject").on_hover_text(
                             "Email subject. Optional; blank uses the default subject.",
                         );
@@ -1391,6 +1445,13 @@ fn signature_chip_local(block: crate::canvas::CanvasRect) -> crate::canvas::Canv
     )
 }
 
+/// `/F` bit 8 (ISO 32000-1, Table 165): the annotation is locked against
+/// movement and deletion.
+const ANNOT_FLAG_LOCKED: u32 = 1 << 7;
+
+/// Prefix of the typed certificate-signature appearance note.
+const SIGNATURE_NOTE_PREFIX: &str = "pdfxi-signature-";
+
 /// Read the typed signature note's contents from a reopened document.
 ///
 /// The app writes the appearance as a `/Text` note whose `/NM` starts with
@@ -1401,7 +1462,8 @@ fn signature_appearance_from_document(document: &pdfxi_core::Document) -> Option
         .ok()?
         .into_iter()
         .find(|annotation| {
-            annotation.id.starts_with("pdfxi-signature-") && !annotation.contents.trim().is_empty()
+            annotation.id.starts_with(SIGNATURE_NOTE_PREFIX)
+                && !annotation.contents.trim().is_empty()
         })
         .map(|annotation| annotation.contents.trim().to_owned())
 }
@@ -2051,6 +2113,119 @@ mod tests {
         assert!(app.signing.verification_tab.is_none());
         assert!(app.signing.verification_error.is_none());
         assert!(!app.signature_badge_visible());
+    }
+
+    /// A document with an unlocked `pdfxi-signature-1` Text note, as an older
+    /// build wrote it: the note is present but `/F` has no Locked bit.
+    fn app_with_unlocked_legacy_signature_note(tag: &str) -> (PdfxiApp, PathBuf) {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let pdf = root.join("../../fixtures/realworld/microsoft-excel-2019-sample.pdf");
+        let mut document =
+            pdfxi_core::Document::from_bytes(std::fs::read(&pdf).expect("read the real fixture"))
+                .expect("parse the real fixture");
+        add_text_note(
+            &mut document,
+            0,
+            Point::new(80.0, 80.0),
+            "Digitally signed by an older build",
+            "Older build",
+            "old-signature-note",
+        )
+        .expect("add the legacy note");
+        // `Document::object` reads committed objects, not staged changes, so
+        // save and reparse once before editing the note dictionary.
+        let staged = document.save().expect("save the staged legacy note");
+        let mut document =
+            pdfxi_core::Document::from_bytes(staged).expect("reparse the staged legacy note");
+        let view = pdfxi_edit::list_annotations(&document, 0)
+            .expect("list the annotations")
+            .into_iter()
+            .find(|view| view.id == "old-signature-note")
+            .expect("the legacy note is listed");
+        let mut dictionary = document
+            .object(view.object)
+            .expect("read the note object")
+            .as_dictionary()
+            .expect("the note is a dictionary")
+            .clone();
+        dictionary.insert(
+            "NM".to_owned(),
+            pdfxi_core::Object::String(format!("{SIGNATURE_NOTE_PREFIX}1").into_bytes()),
+        );
+        // Print only: the older build wrote no Locked bit.
+        dictionary.insert("F".to_owned(), pdfxi_core::Object::Integer(4));
+        document
+            .set_object(view.object, pdfxi_core::Object::Dictionary(dictionary))
+            .expect("write the unlocked note back");
+        let bytes = document.save().expect("save the legacy document");
+        let dir = root.join("../../target/tmp/signing");
+        std::fs::create_dir_all(&dir).expect("create the signing temp directory");
+        let path = dir.join(format!("legacy-signature-{tag}-{}.pdf", std::process::id()));
+        std::fs::write(&path, bytes).expect("write the legacy document");
+
+        let mut app = PdfxiApp::new();
+        app.open_document(&path);
+        assert!(
+            app.state.active_tab_id().is_some(),
+            "the legacy document opens"
+        );
+        (app, path)
+    }
+
+    /// BUG-022/TASK-037: an older build's `pdfxi-signature-N` note has no
+    /// `/F` Locked flag. The shell must still refuse a drag or Delete without
+    /// rewriting the signed bytes, which would append a revision after the
+    /// signature.
+    #[test]
+    fn an_unlocked_signature_note_from_an_older_build_is_refused_by_drag_and_delete() {
+        let (app, path) = app_with_unlocked_legacy_signature_note("lock");
+        let id = app.state.active_tab_id().expect("an active tab");
+        let before = app.sessions.get(&id).expect("session").bytes().to_vec();
+        let revision = app.sessions.get(&id).expect("session").revision_count();
+
+        // The signing module's per-frame hook is what applies the view lock.
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1000.0, 700.0))
+            .build_state(|ctx, app| app.signing_dialog_ui(ctx), app);
+        harness.run();
+
+        let app = harness.state();
+        let entry = app
+            .annotations()
+            .iter()
+            .find(|entry| entry.view.id.starts_with(SIGNATURE_NOTE_PREFIX))
+            .expect("the legacy signature note is listed")
+            .clone();
+        assert!(
+            entry.view.is_immutable(),
+            "the unlocked note is locked in the annotation view"
+        );
+        let rect = entry.view.rect;
+        let cx = (rect.x0() + rect.x1()) / 2.0;
+        let cy = (rect.y0() + rect.y1()) / 2.0;
+        let app = harness.state_mut();
+        assert!(app.begin_comment_drag_object(0, entry.object, cx, cy));
+        app.update_comment_drag(cx + 40.0, cy + 10.0);
+        assert!(
+            !app.finish_comment_drag(cx + 40.0, cy + 10.0),
+            "the legacy signature note must not move"
+        );
+        assert_eq!(app.status(), "Locked comments cannot be moved");
+        assert!(app.begin_comment_drag_object(0, entry.object, cx, cy));
+        assert!(!app.finish_comment_drag(cx, cy));
+        assert!(app.delete_selected_comment(), "the click still selects");
+        assert_eq!(app.status(), "Locked comments cannot be deleted");
+        assert_eq!(
+            app.sessions.get(&id).expect("session").bytes(),
+            before.as_slice(),
+            "refusing the edit must not rewrite the signed bytes"
+        );
+        assert_eq!(
+            app.sessions.get(&id).expect("session").revision_count(),
+            revision,
+            "refusing the edit must not append a revision"
+        );
+        let _ = std::fs::remove_file(&path);
     }
 
     /// Sign the real Excel fixture exactly as the UI does and return the bytes.

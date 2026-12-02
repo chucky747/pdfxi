@@ -829,7 +829,7 @@ try {
     try {
         Start-CheckUi -Tag 'bug-011/013'
         Take-Shot -Name 'bug-011-note-preview' -Label 'captured the open document for the readable note label'
-        Write-CheckSkip 'BUG-011 note select, drag and Delete: pointer_input_unavailable (covered by comments.rs widget tests hit_test_selects_the_topmost_note_at_its_rect, dragging_a_note_persists_the_new_position_after_reopen, delete_removes_only_the_selected_note, overlay_labels_stay_short_for_short_and_long_notes)'
+        Write-CheckSkip 'BUG-011 note select, drag and Delete: pointer_input_unavailable (covered by comments.rs widget tests hit_test_selects_the_topmost_note_at_its_rect, a_one_point_screen_wiggle_selects_without_moving, thread_root_owns_the_hit_test_label_drag_and_delete, dragging_a_note_persists_the_new_position_after_reopen, delete_removes_only_the_selected_note, overlay_labels_stay_short_for_short_and_long_notes)'
 
         # BUG-013: one entry point named Request signature in the command bar,
         # and no button named exactly `Sign` before the card is open.
@@ -958,7 +958,7 @@ try {
                 } else {
                     Write-CheckFail "Sign card body is missing controls: $($missing -join '; ')"
                 }
-                Write-CheckSkip 'BUG-015 Sign card body scroll execution: scroll_pattern_unavailable (egui ScrollArea exposes no UIA ScrollPattern; reachability covered by widget test sign_card_scroll_reaches_every_field_and_button)'
+                Write-CheckSkip 'BUG-015 Sign card body scroll execution: scroll_pattern_unavailable (egui ScrollArea exposes no UIA ScrollPattern; reachability covered by widget tests sign_card_scroll_reaches_every_field_and_button and request_signature_scrolls_to_and_focuses_the_recipient_field_at_150_percent)'
             }
 
             Take-Shot -Name 'bug-013-request-signature' -Label 'captured the Request signature card at 1600x1000 (no resize)'
@@ -1054,7 +1054,7 @@ try {
             Assert-HelpTopics 'Help lists all six task topics'
             Assert-HelpTopicsVisible 'Help task topics are inside the visible window on open at 1600x1000'
             Take-Shot -Name 'bug-014-help-topics' -Label 'captured the Help window with its task topics on open (no scrolling or resizing)'
-            Write-CheckSkip 'BUG-014 F1 opens Help: keyboard_input_unavailable (covered by ui.rs widget test f1_opens_the_help_window)'
+            Write-CheckSkip 'BUG-014 F1 opens Help: keyboard_input_unavailable (covered by ui.rs widget test f1_opens_the_help_window and the Help click gate tests a_click_inside_the_help_window_does_not_start_a_comment_behind_it and a_click_inside_the_help_window_does_not_place_a_signature_behind_it)'
             if (Close-EguiWindow -Title 'PDFXI help') {
                 if (Wait-TreeGone 'Task: edit text' -Seconds 8) {
                     Write-CheckPass 'Help closes from its window close button'
@@ -1175,7 +1175,7 @@ try {
             }
         }
         Invoke-El -Name 'Type' -Type Button -Index 0 | Out-Null
-        Write-CheckSkip 'BUG-012 hover preview and click placement: pointer_input_unavailable (covered by signature_place.rs widget tests signature_preview_rect_clamps_at_all_four_edges, typed_and_drawn_click_placement_uses_the_pointer_rect_not_the_default, typed_click_placement_can_be_hit_tested_dragged_and_reopened)'
+        Write-CheckSkip 'BUG-012 hover preview and click placement: pointer_input_unavailable (covered by signature_place.rs tests signature_preview_rect_clamps_at_all_four_edges, typed_and_drawn_click_placement_uses_the_pointer_rect_not_the_default, typed_click_placement_can_be_hit_tested_dragged_and_reopened, a_canvas_click_maps_through_the_crop_box_on_an_intrinsic_rotate_90_page, and the crop/rotation mapping tests page_mapping_uses_the_inset_crop_box_origin, page_mapping_unrotates_the_intrinsic_page_rotation and shell_pointer_on_a_cropped_rotated_page_uses_the_crop_origin)'
     } catch {
         Write-CheckFail "BUG-014/012 group: $($_.Exception.Message)"
     } finally {

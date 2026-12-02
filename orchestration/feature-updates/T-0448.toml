@@ -1,0 +1,83 @@
+# T-0448 - TASK-037 minors 6, 7, 8, 9 and 14
+#
+# Close-out of the remaining confirmation minors. No docs/features.toml row
+# changes status: the Commenting/Annotations and Fill & Sign rows already claim
+# selection, delete and label behaviour; this corrects three edge cases and
+# the installed SKIP citations.
+
+task = "T-0448"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/ui/T-0448.md"
+docs = [
+    "crates/pdfxi-app/src/shell/comments.rs",
+    "crates/pdfxi-edit/src/document_annotations.rs",
+    "crates/pdfxi-edit/tests/annotations.rs",
+    "scripts/installed-0.1.11-check.ps1",
+    "docs/evidence/ui/T-0448.md",
+]
+acceptance_items = ["TASK-037"]
+feature_rows = []
+promoted_rows = []
+notes = """
+No docs/features.toml row changes are expected; the matrix is unchanged.
+
+Item 6: `comment_drag_preview_delta` returned a moved preview for a screen
+wiggle below `COMMENT_CLICK_TOLERANCE`, although the release path treats it as
+a click and commits nothing. It now returns `None` under the tolerance, so the
+stored rectangle stays put and the overlay and commit agree.
+
+Item 7: `delete_selected_comment` accepted only `current_page`, refusing a note
+the user could see on a neighbouring Continuous page. `record_visible_comment_pages`
+records every page intersecting the canvas clip each frame; Delete now accepts
+`current_page` or a visible page, and still refuses **and keeps** a truly
+off-screen selection so scrolling back re-enables it.
+
+Item 8: `delete_annotation_object` filtered only the deleted targets from
+`/Annots` and then nulled the target dictionaries. A `/Popup` dictionary listed
+in `/Annots` was nulled but its reference stayed, growing a null entry per
+delete. A `removed` predicate (`targets || popups`) now filters the page array
+and any other page that still names a removed object (skipping unreadable
+unrelated pages), before staging.
+
+Item 9: `place_comment_label` scores page candidates by mapped text-span overlap
+and picks the least-covering one, with a 2-point chip gap from the icon, so the
+label does not sit on the icon's baked-in text line. A clamped fallback on a
+very small page is the documented trade-off.
+
+Item 14: the installed-check SKIP lines cite the current tests
+(`a_one_point_screen_wiggle_selects_without_moving`,
+`thread_root_owns_the_hit_test_label_drag_and_delete`,
+`request_signature_scrolls_to_and_focuses_the_recipient_field_at_150_percent`,
+the Help click gates, the crop/rotation mapping tests). All 18 cited names
+resolve.
+
+Tests: comments.rs a_one_point_screen_wiggle_selects_without_moving,
+delete_removes_a_note_on_a_visible_page_that_is_not_current,
+delete_refuses_an_off_screen_page_and_keeps_its_selection,
+delete_refuses_a_selection_on_a_page_that_is_not_visible_and_keeps_it,
+a_thread_label_prefers_a_side_without_text,
+a_thread_label_prefers_the_space_above_the_icon,
+a_thread_label_moves_below_or_clamps_at_a_page_edge;
+pdfxi-edit/tests/annotations.rs
+deleting_a_reply_with_a_popup_leaves_no_null_annots_entries.
+
+Red/green: each fix was temporarily disabled and its test failed (preview moved
+under the tolerance; a visible non-current page refused the delete; the chip
+covered the body text; the popup reference stayed as a second `/Annots` entry),
+then reverted. Item 8 was proven after restoring the source from the backup:
+with the old `targets.contains(&id)` predicate the array kept 2 entries
+(root 7 + popup 10) instead of 1; with `removed(id)` it kept the root only.
+Final tree: pdfxi-edit 447 passed / 0 failed; pdfxi-app full
+(--features ui,pdfium) 854 passed / 0 failed / 5 ignored (816 lib + 1
+mcp_edit_verify + 37 ui_controls); clippy both crates `-D warnings` exit 0;
+cargo fmt --all --check exit 0. Final git diff shows both retains use
+`removed(id)` and no temporary predicate.
+
+Residual: the label chip can be clamped over body text on a very small page;
+`visible_pages` is per-frame and a split pane's last canvas wins; the popup
+scan skips unreadable unrelated pages; `/UserUnit` from T-0445 still applies.
+
+docs/bugs/TRACKER.md is integrator-owned. These minors are fixed and ready for
+the tracker; the installed pointer/keyboard re-checks stay with T-0415.
+"""

@@ -1,0 +1,69 @@
+﻿# T-0443 - BUG-032: canvas input is gated to the visible canvas, not the layer
+#
+# Defect fix (BUG-032): the canvas accepted every press on the background layer,
+# so a press over the title bar, command bar, find bar, rail, Pages, Tools,
+# status line or bottom bar mapped onto a hidden part of the page. No
+# docs/features.toml row changes status: placement, comments, selection and the
+# edit tool already have their rows; this closes the pointer gate behind them.
+
+task = "T-0443"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/ui/T-0443.md"
+docs = [
+    "crates/pdfxi-app/src/shell/document_view.rs",
+    "crates/pdfxi-app/src/shell/signature_place.rs",
+    "crates/pdfxi-app/src/shell/comments.rs",
+    "crates/pdfxi-app/src/ui/widget_tests.rs",
+    "docs/evidence/ui/T-0443.md",
+]
+acceptance_items = ["BUG-032"]
+feature_rows = []
+promoted_rows = []
+notes = """
+No docs/features.toml row changes are expected; the matrix is unchanged.
+
+BUG-032: the canvas gate was `canvas_owns_pointer_at` (egui layer only). Every
+shell bar and side panel is a separate egui panel on the same background layer,
+so a press over one passed the gate, mapped through `screen_to_canvas` onto the
+hidden part of a scrolled page, and could place an armed signature (closing the
+card), select/drag/delete a note below the viewport, or paint the placement and
+note crosshairs over the panel.
+
+Fix: `CanvasGate::new` reserves the visible document area as a real interaction
+region - `ui.interact(ui.clip_rect().intersect(ui.max_rect()),
+ui.id().with("pdfxi-canvas"), Sense::click_and_drag())` - and `CanvasGate::owns`
+requires layer ownership AND the canvas rectangle AND the pane clip rectangle.
+The central panel's clip excludes every bar and side panel; split panes clip to
+their own half; the screen is never the rectangle. `pointer_pdf` is only computed
+for a gated pointer, so no mapping runs for a bar press. Signature press, comment
+hit/drag/delete, note placement, Edit tool, text selection and Delete use the one
+gate; `canvas_owns_canvas_pointer` gives the signature ghost/crosshair and the
+note ghost/crosshair the same layer+clip test. BUG-018 window/area occlusion and
+T-0431/T-0432 annotation behaviour are unchanged.
+
+Tests: crates/pdfxi-app/src/ui/widget_tests.rs
+place_signature_armed_ignores_shell_bars_and_thumbnails,
+note_tool_on_shell_bars_opens_no_draft_but_the_visible_page_does,
+a_note_below_the_viewport_is_not_selected_by_a_bottom_bar_click. They render the
+real `PdfxiApp::shell_ui` (all bars, rail, Pages/Tools, status, bottom bar and
+canvas), drive the real Find/Next page/Page 1 controls through AccessKit with
+press and release in separate frames, assert the control's position really maps
+onto the scrolled page, then assert no annotation, no undo revision, the card
+stays open and armed, no note draft, no Crosshair cursor, and no hidden-note
+selection. Positive controls click inside the visible page and still place /
+open the draft.
+
+Red/green: with the gate temporarily reduced to the pre-fix layer-only check,
+the signature test failed `Find: a shell-bar press must not place a signature`
+(left 1, right 0), the note test failed `Find: ...must not open a note draft`,
+and the hidden-note test failed `a bottom-bar press must not select a note below
+the viewport`; with the thumbnail ordered first the signature test failed on
+`Page 1: ...must not place a signature`. Fixed tree: widget_tests 33 passed,
+shell::comments 39 passed, shell::signature_place 20 passed, full pdfxi-app
+--features ui,pdfium 796 lib + 1 mcp_edit_verify + 37 ui_controls passed
+(5 ignored); clippy -D warnings clean; rustfmt clean.
+
+Installed re-check and the docs/bugs/TRACKER.md entry are integrator/installed
+work; this fragment does not claim them.
+"""

@@ -104,9 +104,11 @@ impl HelpTopic {
                  become an editable box and Apply text writes your replacement. Entering edit \
                  text changes nothing by itself: the original fonts, spacing, colours and \
                  highlight annotations stay until you apply an edit. A page with a real text \
-                 layer is edited directly and never sent to OCR. Automatic OCR runs only on a \
-                 page that paints just image XObjects: a scan wrapped in a form XObject, a page \
-                 with a background fill or other vector art, and a page whose content cannot be \
+                 layer is edited directly and never sent to OCR. Text drawn inside a form XObject \
+                 is not editable in place: the status says so, because that text has no editable \
+                 run model and a click cannot open the editor. Automatic OCR runs only on a page \
+                 that paints just image XObjects: a scan wrapped in a form XObject, a page with a \
+                 background fill or other vector art, and a page whose content cannot be \
                  inspected are refused, and the status names Recognize text and Make page \
                  editable (that replaces the page content); a blank page has nothing to preserve. \
                  Drag to move an object, drag a corner to resize it, and Delete removes the \
@@ -349,6 +351,7 @@ mod tests {
                 "highlight",
                 "real text layer",
                 "form xobject",
+                "not editable in place",
                 "background fill",
                 "blank page",
                 "recognize text",
