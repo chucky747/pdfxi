@@ -1,8 +1,12 @@
 # PDFXI Bug Tracker
 
-Last updated: Tue 2026-12-01 — the Opus 5.5 fix wave is closed on the rebuilt
-0.1.11 install. Final installed run: **65 PASS / 0 FAIL / 4 SKIP**, exit 0
-(`docs/evidence/release/T-0415-installed.md`). Build under test (T-0440
+Last updated: Tue 2026-12-01 — the Opus confirmation review of the 0.1.11 install
+returned **REVISE**. The installed run is unchanged: **65 PASS / 0 FAIL / 4
+SKIP**, exit 0 (`docs/evidence/release/T-0415-installed.md`). The confirmation
+found four shipped behaviours the run does not cover, and found that the tracker
+had promoted pointer behaviours the run never exercised, so BUG-018..BUG-024 are
+corrected to `fixed` with scope notes (TASK-036) and the findings are recorded as
+BUG-032..BUG-035 and TASK-037 under T-0443..T-0447. Build under test (T-0440
 rebuild, `docs/evidence/release/T-0415/hashes.txt`): viewer SHA-256
 `4cf3fadfb3b6afe5c0f05d16f5d9f192bcef9d3b7fef5294ceddf200cab22357`, CLI
 `187a1a350c0c3a964dc512f255ebb263c4b5b5d81f581c003788d29070bff581`, setup
@@ -10,13 +14,18 @@ rebuild, `docs/evidence/release/T-0415/hashes.txt`): viewer SHA-256
 `aac088830e2fd6dc3aad439360912510eb39df0edd206bde06cfdb9b5ac9a06e`, pdfium
 `31d249b8535dd5f351ae7f4b714dc4bb1d76b6069b321a309bc99271dd65f566`.
 
-Statuses after this wave: BUG-010, BUG-013..BUG-027, BUG-030, TASK-028,
-TASK-029 and TASK-031 are `verified`. BUG-011 and BUG-012 are `fixed` with a
-scope note (below): the installed check passed their readable-overlay and
-static checks, but the pointer select/drag/delete and hover-placement
-interactions are SKIP (`pointer_input_unavailable`) and are covered by the
-named deterministic widget tests — this is not an installed pointer pass.
-TASK-005 stays `blocked` under ADR 0015; BUG-001..BUG-009 are unchanged.
+Statuses after this correction: BUG-010, BUG-013..BUG-017, BUG-025, BUG-026,
+BUG-027, BUG-030, TASK-028, TASK-029 and TASK-031 are `verified`. BUG-018..
+BUG-024 are `fixed`, not `verified`, with the scope note below: the installed run
+passed their static, label and readability checks, but no pointer interaction
+(select, drag, hover placement, `Delete`) is exercised on this host
+(`pointer_input_unavailable`; the run's only pointer SKIP rows are BUG-011 and
+BUG-012), and their coverage is the named deterministic widget tests — this is
+not an installed pointer pass. BUG-022 is narrower still: it only
+locks files signed by the new build, so a `pdfxi-signature-N` note written by an
+older build stays movable. BUG-011 and BUG-012 keep the same `fixed` scope note.
+BUG-032..BUG-035, TASK-036 and TASK-037 are `in_progress`. TASK-005 stays
+`blocked` under ADR 0015; the 0.1.10 entries BUG-001..BUG-016 are unchanged.
 
 The four SKIPs are the host's pointer and keyboard limits, each carried by a
 named widget test: BUG-011 note select/drag/Delete, BUG-015 card body scroll,
@@ -73,7 +82,7 @@ T-0410..T-0414. BUG-014 reworded to
 extend the shipped Help window and guide (title-bar Help exists; no `F1`, no
 per-dialog Help control, no task topics) and BUG-012 noted as having no report
 screenshot.
-Next ID: BUG-032
+Next ID: BUG-038
 
 This file is the durable record of user-reported defects and defect-driven
 tasks. It is required for acceptance: a bug is not accepted until its entry here
@@ -102,6 +111,12 @@ is updated with evidence and a verified status.
 
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
+| BUG-032 | P0 | in_progress | app/ui, canvas input | Canvas input is not gated to the visible canvas: presses over the bottom bar, command bar and thumbnails land on a hidden page (T-0443) |
+| BUG-033 | P1 | in_progress | app/ui, comments | Comments panel and thread popup still act by `/NM`, so missing or duplicate names delete or edit the wrong thread (T-0444) |
+| BUG-034 | P1 | in_progress | app/ui, page mapping | Mapping uses the MediaBox origin while the canvas page size is PDFium's CropBox, and the drag preview uses the raw delta (T-0445) |
+| BUG-035 | P1 | in_progress | app/ui, signature request | `Request signature` opens with the request form below the fold and no visible scrollbar (T-0446) |
+| TASK-036 | P1 | in_progress | process, tracker | BUG-017..027 were promoted to `verified` before reviewer sign-off, and pointer behaviours were verified inconsistently (T-0447) |
+| TASK-037 | P1 | in_progress | app/ui, review corrections | Confirmation minors 6-14: drag preview under tolerance, Continuous-view Delete, null `/Annots`, labels over body text, Form-XObject wording, post-decode size limit, old signature notes unlocked, reply press blocking selection, stale SKIP test names (T-0446) |
 | TASK-005 | P1 | blocked | qa / app | Human-like e2e framework: Round B evidence retained; BUG-004 pointer criteria deferred under accepted ADR 0015 |
 
 ## Recently fixed
@@ -127,13 +142,13 @@ is updated with evidence and a verified status.
 | BUG-015 | P1 | verified | app/ui, signature request | `Request signature` card is about 1007 UI points tall and clips the window at 1600x1000 |
 | BUG-016 | P1 | verified | app/ui, help | Help task topics open below the visible area at 1600x1000 |
 | BUG-017 | P0 | verified | app/ui, signing | Top-bar `Request signature` dispatches `AppCommand::Sign`, so a click can certificate-sign instead of requesting a signature |
-| BUG-018 | P0 | verified | app/ui, canvas input | Canvas raw pointer handling ignores egui layer occlusion, so clicks inside open cards place and drag page content |
-| BUG-019 | P1 | verified | app/ui, comments | Replies are independent notes: labels overlap, and hit-test, drag and Delete act on the reply instead of the thread |
-| BUG-020 | P1 | verified | app/ui, annotations | Annotations are keyed by `/NM`, so missing or duplicate names select, move and delete the wrong annotations |
-| BUG-021 | P1 | verified | app/ui, annotations | A click on a note writes a move revision because the drag threshold is 0.5 PDF pt |
-| BUG-022 | P1 | verified | app/ui, annotations | Locked, ReadOnly and Hidden/NoView annotations can be moved or deleted; the signing appearance note is unlocked |
-| BUG-023 | P1 | verified | app/ui, canvas input | A press on a comment also starts text selection and reaches a form widget underneath |
-| BUG-024 | P1 | verified | app/ui, page mapping | Comment and signature mapping assumes an unrotated page with the MediaBox at the origin |
+| BUG-018 | P0 | fixed | app/ui, canvas input | Canvas raw pointer handling ignores egui layer occlusion, so clicks inside open cards place and drag page content — installed static PASS, pointer interactions SKIP (scope note below) |
+| BUG-019 | P1 | fixed | app/ui, comments | Replies are independent notes: labels overlap, and hit-test, drag and Delete act on the reply instead of the thread — installed static PASS, pointer interactions SKIP (scope note below) |
+| BUG-020 | P1 | fixed | app/ui, annotations | Annotations are keyed by `/NM`, so missing or duplicate names select, move and delete the wrong annotations — installed static PASS, pointer interactions SKIP (scope note below) |
+| BUG-021 | P1 | fixed | app/ui, annotations | A click on a note writes a move revision because the drag threshold is 0.5 PDF pt — installed static PASS, pointer interactions SKIP (scope note below) |
+| BUG-022 | P1 | fixed | app/ui, annotations | Locked, ReadOnly and Hidden/NoView annotations can be moved or deleted; the signing appearance note is unlocked — installed static PASS, pointer interactions SKIP, and only newly signed files are locked (scope note below) |
+| BUG-023 | P1 | fixed | app/ui, canvas input | A press on a comment also starts text selection and reaches a form widget underneath — installed static PASS, pointer interactions SKIP (scope note below) |
+| BUG-024 | P1 | fixed | app/ui, page mapping | Comment and signature mapping assumes an unrotated page with the MediaBox at the origin — installed static PASS, pointer interactions SKIP (scope note below) |
 | BUG-025 | P1 | verified | core, auto-OCR gate | The auto-OCR content gate fails open on inline images, so later paint and `sh` operators can be hidden |
 | BUG-026 | P1 | verified | qa / release | The 150% card-fit check subtracts no title bar, tests 1600x1000 points and keeps an 8 px tolerance; the installed scroll check is a SKIP |
 | BUG-027 | P1 | verified | qa / release | The installed BUG-010 check cannot tell 0.1.11 from 0.1.10: its fixture has page text, so OCR never ran, and the card covers the highlights |
@@ -164,25 +179,52 @@ criteria remain unmet on this host. It is therefore `blocked` under ADR 0015
 (accepted 2026-11-29), not `verified`. Evidence: `docs/evidence/qa/T-0401.md`,
 `docs/decisions/0015-bug-004-pointer-waiver.md`.
 
-The 0.1.11 entries — BUG-010, BUG-013..BUG-027, BUG-030, TASK-028, TASK-029 and
-TASK-031 — are `verified` on the T-0440 rebuilt install by the final run in
-`docs/evidence/release/T-0415-installed.md` (65 PASS / 0 FAIL / 4 SKIP, exit 0),
-with the per-entry fixes in `docs/evidence/ui/T-0410.md`, `T-0413.md`,
-`T-0414.md`, `T-0420.md`, `T-0430.md`, `T-0431.md`, `T-0432.md`, `T-0433.md`,
-`T-0434.md` and `T-0438.md`. BUG-011 and BUG-012 stay `fixed`, not `verified`:
-the installed run passed their readable-note-label, preview capture and static
-checks, but the pointer select/drag/Delete (BUG-011) and hover-preview/click
-placement (BUG-012) steps are SKIP with `pointer_input_unavailable`, because this
-host cannot inject pointer input. Those interactions are carried by named
-deterministic widget tests (`comments.rs`
+The 0.1.11 entries — BUG-010, BUG-013..BUG-017, BUG-025, BUG-026, BUG-027,
+BUG-030, TASK-028, TASK-029 and TASK-031 — are `verified` on the T-0440 rebuilt
+install by the final run in `docs/evidence/release/T-0415-installed.md`
+(65 PASS / 0 FAIL / 4 SKIP, exit 0), with the per-entry fixes in
+`docs/evidence/ui/T-0410.md`, `T-0413.md`, `T-0414.md`, `T-0420.md`,
+`T-0430.md`, `T-0431.md`, `T-0432.md`, `T-0433.md`, `T-0434.md` and
+`T-0438.md`.
+
+BUG-011, BUG-012 and BUG-018..BUG-024 stay `fixed`, not `verified`. The
+installed run passed their readable-label, preview-capture and static checks,
+but no pointer behaviour is exercised on this host (`pointer_input_unavailable`;
+the only pointer SKIP rows are BUG-011 and BUG-012) — BUG-011
+select/drag/`Delete`, BUG-012 hover preview and click placement, BUG-018 a press
+inside a card, BUG-019 reply hit/drag/`Delete`, BUG-020 missing- and
+duplicate-`/NM` select/move, BUG-021 click versus drag, BUG-022 locked,
+read-only and hidden move/delete, BUG-023 a comment press reaching text
+selection and form widgets, BUG-024 rotated and offset-`MediaBox` placement —
+because this host cannot inject pointer input (accepted ADR 0015). Those
+interactions are carried by named deterministic widget tests (`comments.rs`
 `hit_test_selects_the_topmost_note_at_its_rect`,
 `dragging_a_note_persists_the_new_position_after_reopen`,
 `delete_removes_only_the_selected_note`,
 `overlay_labels_stay_short_for_short_and_long_notes`; `signature_place.rs`
 `signature_preview_rect_clamps_at_all_four_edges`,
 `typed_and_drawn_click_placement_uses_the_pointer_rect_not_the_default`,
-`typed_click_placement_can_be_hit_tested_dragged_and_reopened`), under accepted
-ADR 0015. That is a deterministic-test pass, not an installed pointer pass.
+`typed_click_placement_can_be_hit_tested_dragged_and_reopened`; `T-0430.md`
+`a_click_inside_the_help_window_does_not_place_a_signature_behind_it`,
+`a_click_inside_the_help_window_does_not_start_a_comment_behind_it`; `T-0431.md`
+`thread_root_owns_the_hit_test_label_drag_and_delete`,
+`nm_less_annotations_select_move_and_delete_independently`,
+`a_duplicated_nm_moves_the_clicked_object_not_the_first_match`,
+`a_one_point_screen_wiggle_selects_without_moving`,
+`hidden_and_no_view_annotations_are_neither_labeled_nor_hit_tested`,
+`locked_and_read_only_annotations_refuse_drag_and_delete_with_a_status`,
+`a_signed_document_locks_its_appearance_against_drag_and_delete`,
+`a_comment_press_does_not_start_text_selection_under_it`,
+`a_comment_press_over_a_form_field_does_not_toggle_the_widget`; `T-0432.md`
+`page_mapping_round_trips_with_an_offset_media_box`,
+`note_ghost_and_saved_note_rect_match_on_a_offset_media_box`,
+`a_canvas_click_places_the_typed_signature_under_the_rotated_offset_pointer`,
+`signature_preview_clamps_at_the_offset_media_edges`). That is
+deterministic-test coverage, not an installed pointer pass. BUG-022 is narrower
+still: the lock is applied when a note is created, so only files signed by this
+build are locked and a `pdfxi-signature-N` note written by an older build stays
+movable (TASK-037). TASK-036 records the premature promotion this paragraph
+corrects.
 
 ## BUG-001 — Recent documents render as oversized vertical tile boxes
 
@@ -1004,9 +1046,15 @@ ADR 0015. That is a deterministic-test pass, not an installed pointer pass.
 
 - Reported: 2026-12-01
 - Priority: blocker (P0)
-- Status: verified
+- Status: fixed
 - Fix task: T-0430
 - Fix evidence: `docs/evidence/ui/T-0430.md` (red/green regression tests, geometry or fixture tables and the lane gate output)
+- Scope: `fixed`, not `verified`. The installed 0.1.11 run
+  (`docs/evidence/release/T-0415-installed.md`) passed the static and
+  `layer_id_at` checks, but a press inside a card is a pointer interaction and
+  is not exercised on this host; the coverage is the two deterministic kittest
+  tests named below (ADR 0015). The `layer_id_at` gate also does not see panels
+  or the bottom bar — that residue is BUG-032.
 - Area: app/ui, canvas input
 - Observed: The canvas processes raw pointer presses, hovers and drags without
   checking whether the canvas layer owns the pointer. A click or drag inside the
@@ -1027,9 +1075,17 @@ ADR 0015. That is a deterministic-test pass, not an installed pointer pass.
 
 - Reported: 2026-12-01
 - Priority: major (P1)
-- Status: verified
+- Status: fixed
 - Fix task: T-0431
 - Fix evidence: `docs/evidence/ui/T-0431.md` (red/green regression tests, geometry or fixture tables and the lane gate output)
+- Scope: `fixed`, not `verified`. The installed run passed the one-label-per-
+  thread capture and the static checks, but the reply hit, drag and `Delete`
+  behaviours are not exercised on this host (`pointer_input_unavailable`), so the
+  coverage is
+  `ui::shell::comments::integration_tests::thread_root_owns_the_hit_test_label_drag_and_delete`
+  and `...::reply_resolve_and_delete_follow_the_badge` plus the library
+  `tests/annotations.rs::thread_replies_and_popup_move_with_the_root_and_delete_together`
+  (ADR 0015).
 - Area: app/ui, comments
 - Observed: Replies are rendered and hit-tested as independent notes. Their
   labels overlap at the parent's rect (the installed capture shows the composite
@@ -1052,9 +1108,15 @@ ADR 0015. That is a deterministic-test pass, not an installed pointer pass.
 
 - Reported: 2026-12-01
 - Priority: major (P1)
-- Status: verified
+- Status: fixed
 - Fix task: T-0431
 - Fix evidence: `docs/evidence/ui/T-0431.md` (red/green regression tests, geometry or fixture tables and the lane gate output)
+- Scope: `fixed`, not `verified`. The installed run passed the static checks
+  only; the select, move and delete interactions are not exercised on this host
+  (`pointer_input_unavailable`), so the coverage is
+  `...::nm_less_annotations_select_move_and_delete_independently`,
+  `...::a_duplicated_nm_moves_the_clicked_object_not_the_first_match` and the
+  library `tests/annotations.rs` equivalents (ADR 0015).
 - Area: app/ui, annotations
 - Observed: Annotations are keyed by the `/NM` name string. `/NM` is optional
   and not unique in real files. Every marker without `/NM` collapses into one
@@ -1075,9 +1137,13 @@ ADR 0015. That is a deterministic-test pass, not an installed pointer pass.
 
 - Reported: 2026-12-01
 - Priority: major (P1)
-- Status: verified
+- Status: fixed
 - Fix task: T-0431
 - Fix evidence: `docs/evidence/ui/T-0431.md` (red/green regression tests, geometry or fixture tables and the lane gate output)
+- Scope: `fixed`, not `verified`. The click-versus-drag threshold is a pointer
+  behaviour and is not exercised on this host (`pointer_input_unavailable`); the
+  coverage is
+  `...::a_one_point_screen_wiggle_selects_without_moving` (ADR 0015).
 - Area: app/ui, annotations, drag
 - Observed: The drag threshold is 0.5 PDF pt, about 0.75 px at 150% scale, so
   ordinary pointer jitter during a click exceeds it. A normal click on a note
@@ -1097,9 +1163,20 @@ ADR 0015. That is a deterministic-test pass, not an installed pointer pass.
 
 - Reported: 2026-12-01
 - Priority: major (P1)
-- Status: verified
+- Status: fixed
 - Fix task: T-0431
 - Fix evidence: `docs/evidence/ui/T-0431.md` (red/green regression tests, geometry or fixture tables and the lane gate output)
+- Scope: `fixed`, not `verified`, and narrower than the entry first claimed.
+  The installed run passed the static checks; the locked, read-only, hidden and
+  signed-appearance drag/delete behaviours are not exercised on this host
+  (`pointer_input_unavailable`), so the coverage is
+  `...::locked_and_read_only_annotations_refuse_drag_and_delete_with_a_status`,
+  `...::hidden_and_no_view_annotations_are_neither_labeled_nor_hit_tested`,
+  `...::a_signed_document_locks_its_appearance_against_drag_and_delete` and the
+  library `tests/annotations.rs` equivalents (ADR 0015). The lock is written
+  when a note is created, so **only newly signed files are protected**: a
+  `pdfxi-signature-N` note written by an older build has no `/F` Locked flag and
+  stays movable (TASK-037).
 - Area: app/ui, annotations, signatures
 - Observed: The `/F` Locked (128) and ReadOnly (64) flags are not consulted, and
   Hidden/NoView annotations are still hit-tested. The certificate-signing
@@ -1121,9 +1198,14 @@ ADR 0015. That is a deterministic-test pass, not an installed pointer pass.
 
 - Reported: 2026-12-01
 - Priority: major (P1)
-- Status: verified
+- Status: fixed
 - Fix task: T-0431
 - Fix evidence: `docs/evidence/ui/T-0431.md` (red/green regression tests, geometry or fixture tables and the lane gate output)
+- Scope: `fixed`, not `verified`. A comment press is a pointer behaviour and is
+  not exercised on this host (`pointer_input_unavailable`); the coverage is
+  `...::a_comment_press_does_not_start_text_selection_under_it` and
+  `...::a_comment_press_over_a_form_field_does_not_toggle_the_widget`
+  (ADR 0015).
 - Area: app/ui, canvas input, comments
 - Observed: A press on a comment also starts text selection on the text beneath
   it and reaches the form widget under the comment, so a comment placed over a
@@ -1143,9 +1225,18 @@ ADR 0015. That is a deterministic-test pass, not an installed pointer pass.
 
 - Reported: 2026-12-01
 - Priority: major (P1)
-- Status: verified
+- Status: fixed
 - Fix task: T-0432
 - Fix evidence: `docs/evidence/ui/T-0432.md` (red/green regression tests, geometry or fixture tables and the lane gate output)
+- Scope: `fixed`, not `verified`. The page mapping is exercised by deterministic
+  tests only; placement is a pointer behaviour and is not exercised on this host
+  (`pointer_input_unavailable`), so the coverage is
+  `page_mapping_round_trips_with_an_offset_media_box`,
+  `note_ghost_and_saved_note_rect_match_on_a_offset_media_box`,
+  `a_canvas_click_places_the_typed_signature_under_the_rotated_offset_pointer`
+  and `signature_preview_clamps_at_the_offset_media_edges` (ADR 0015). The fix
+  maps the MediaBox origin and `/Rotate`; the CropBox origin and the raw drag
+  preview are still wrong and are BUG-034.
 - Area: app/ui, page/canvas mapping
 - Observed: The annotation mapping uses `height - y_down`, clamps against
   absolute MediaBox coordinates and uses `-rect.x0()`, which assumes an
@@ -1373,3 +1464,180 @@ ADR 0015. That is a deterministic-test pass, not an installed pointer pass.
   65 PASS / 0 FAIL / 4 SKIP).
 - Notes: Artifact of the measurement, not a product defect; no assertion was
   weakened and no tolerance was added.
+
+## BUG-032 — Canvas input is not gated to the visible canvas
+
+- Reported: 2026-12-01
+- Priority: blocker (P0)
+- Status: in_progress
+- Fix task: T-0443
+- Area: app/ui, canvas input
+- Observed: Canvas input is gated only by `layer_id_at`, which reports egui
+  areas and windows but not panels or the bottom bar. The toolbars, the side
+  panels and the bottom bar are painted on the same background layer as the
+  canvas, so a press over the bottom bar, the command bar or the page
+  thumbnails passes the gate. With no clip check, the press is mapped through
+  the page transform and lands outside the visible viewport on a hidden part of
+  the page: with placement armed it places an invisible signature and closes the
+  card, the crosshair is painted over the panels, and a hidden note can be
+  selected and deleted. T-0430's residual-risk note recorded that these
+  positions read as canvas-owned and called it harmless "because canvas input
+  only runs inside the canvas content rect"; that assumption is the defect.
+- Expected: A canvas `ui.interact`/clip-rect gate rejects every press outside the
+  visible canvas rect, whatever panel or bar owns the position, so no press
+  reaches placement, hit-testing, drag or `Delete` outside the canvas.
+- Repro: On the installed build, choose `Place signature` and click the bottom
+  bar, the command bar or a page thumbnail; the card closes with no visible
+  stamp. With a note placed outside the scrolled viewport, click a panel at its
+  mapped position and the note is selected.
+- Acceptance: A canvas-level gate that combines `ui.interact` on the canvas clip
+  rect with the layer check; a real-UI test clicking the bottom bar, the command
+  bar and a thumbnail places nothing, selects nothing and paints no crosshair,
+  and the same page point inside the canvas still places; the test fails without
+  the gate.
+- Evidence: Opus confirmation review of the installed 0.1.11 build (2026-12-01,
+  REVISE) and `docs/evidence/release/T-0415-installed.md`; the failed assumption
+  is in `docs/evidence/ui/T-0430.md` (Residual risk, "Panels are not `egui`
+  areas").
+
+## BUG-033 — Comments panel and thread popup still act by `/NM`
+
+- Reported: 2026-12-01
+- Priority: major (P1)
+- Status: in_progress
+- Fix task: T-0444
+- Area: app/ui, comments
+- Observed: T-0431 moved the canvas path to `ObjectId`, but the Comments panel
+  and the thread popup still dispatch by `/NM`: `Open`, `Resolved`, `Delete`,
+  `Reply` and `Edit` send the name string, and `delete_annotation` takes the
+  first annotation whose `/NM` matches. `/NM` is optional and not unique, so on a
+  thread with a missing name nothing resolves, and with duplicate names the
+  panel deletes or edits the first same-named thread instead of the one the
+  user clicked.
+- Expected: The panel and popup carry `ObjectId` end to end, resolve the thread
+  root for reply/edit/delete, and never fall back to a name string.
+- Repro: Open a document with two annotations that share `/NM` (and one
+  without), open the Comments panel, and delete the second; the first is
+  removed.
+- Acceptance: Panel and popup actions take `ObjectId`; tests with a `/NM`-less
+  annotation and with two duplicate `/NM` annotations assert that
+  open/resolved/delete/reply/edit act on the clicked thread only, and that no
+  path calls the name-based `delete_annotation`; the tests fail without the
+  change.
+- Evidence: Opus confirmation review of the installed 0.1.11 build (2026-12-01,
+  REVISE) and `docs/evidence/release/T-0415-installed.md`.
+
+## BUG-034 — Mapping uses the MediaBox origin while the page size is the CropBox
+
+- Reported: 2026-12-01
+- Priority: major (P1)
+- Status: in_progress
+- Fix task: T-0445
+- Area: app/ui, page/canvas mapping
+- Observed: T-0432 maps against the MediaBox, but the canvas page size comes
+  from PDFium, which reports the CropBox, and the page's own intrinsic `/Rotate`
+  swaps width and height. On a cropped page the crop offset is therefore added
+  twice or not at all, so comments and signatures land offset from the pointer,
+  and the clamps use the wrong rectangle. The drag preview also applies the raw
+  pointer delta while the release is clamped, so the preview and the committed
+  annotation disagree at the page edge.
+- Expected: One origin computed from the CropBox intersected with the MediaBox,
+  plus the page's own `/Rotate`, feeds the mapping, the clamps, the preview and
+  the committed rect; the preview shows the clamped delta.
+- Repro: Open a page whose `/CropBox` is inset from its `/MediaBox`, place a
+  signature near a crop edge, and compare the preview with the committed stamp;
+  repeat with `/Rotate 90`.
+- Acceptance: Tests on a real CropBox inset and on `/Rotate 90` assert the
+  canvas rect, the ghost and the committed `/Rect` agree within tolerance at
+  zoom 1 and 1.75, and that the drag preview at the page edge equals the clamped
+  committed position; the tests fail without the change.
+- Evidence: Opus confirmation review of the installed 0.1.11 build (2026-12-01,
+  REVISE) and `docs/evidence/release/T-0415-installed.md`; the MediaBox-only
+  mapping is `docs/evidence/ui/T-0432.md`.
+
+## BUG-035 — `Request signature` opens with the form below the fold
+
+- Reported: 2026-12-01
+- Priority: major (P1)
+- Status: in_progress
+- Fix task: T-0446
+- Area: app/ui, signature request
+- Observed: On the installed build `Request signature` opens the card with its
+  request form below the fold and no visible scrollbar. The status line says
+  `Signature request: type the recipient, then Send request`, but the recipient
+  field is not on screen, so the instruction names a control the user cannot see
+  and the card looks complete while it is not.
+- Expected: On open the card scrolls to and focuses `Recipient email`, so the
+  field the status names is visible and ready for typing.
+- Repro: Open a document, choose `Request signature` at 1067x667 points and look
+  for the recipient field.
+- Acceptance: On open the recipient field is scrolled into view and focused; a
+  widget test at 1067x667 asserts its rect is inside the card body clip and the
+  focus is on it; the test fails without the change.
+- Evidence: Opus confirmation review of the installed 0.1.11 build (2026-12-01,
+  REVISE) and `docs/evidence/release/T-0415-installed.md`.
+
+## TASK-036 — Premature `verified` promotion and inconsistent pointer verification
+
+- Reported: 2026-12-01
+- Priority: major (P1), process
+- Status: in_progress
+- Fix task: T-0447
+- Area: process, tracker
+- Observed: BUG-017..BUG-027 were promoted to `verified` before the reviewer
+  signed off, and the pointer behaviours were treated inconsistently: BUG-011
+  and BUG-012 stayed `fixed` with a `pointer_input_unavailable` scope note for
+  exactly the same kind of SKIP step that BUG-018..BUG-024 were called
+  `verified` for. `verified` requires an installed-build exercise, passing
+  automated tests and a reviewer verdict, so the promotion overstated what the
+  run proved.
+- Expected: Statuses match the evidence: an entry whose behavioural criterion is
+  a SKIP is `fixed` with the widget-test scope note, and a reviewer verdict is
+  recorded before any `verified`.
+- Acceptance: BUG-018..BUG-024 are `fixed` with scope notes naming the SKIP step
+  and the tests that carry it; BUG-017, BUG-025, BUG-026, BUG-027, BUG-030,
+  TASK-028, TASK-029 and TASK-031 stay `verified`; the tracker header and the
+  summary tables agree with the detail sections; a reviewer can confirm each
+  status against `docs/evidence/release/T-0415-installed.md`.
+- Evidence: Opus confirmation review of the installed 0.1.11 build (2026-12-01,
+  REVISE) and `docs/evidence/release/T-0415-installed.md` (the four SKIP rows).
+
+## TASK-037 — Confirmation minor corrections 6-14
+
+- Reported: 2026-12-01
+- Priority: major (P1)
+- Status: in_progress
+- Fix task: T-0446
+- Area: app/ui, review corrections
+- Observed: The Opus confirmation recorded these minor corrections:
+
+  6. The drag preview moves under the 6-pt click tolerance, so a sub-tolerance
+     wiggle visibly shifts the ghost for a gesture that ends as a click.
+  7. In Continuous view `Delete` refuses the visible non-current pages, so a
+     note on a page that is on screen but not current cannot be deleted.
+  8. `delete_annotation_object` leaves null entries in the page `/Annots` array
+     instead of removing them, so the array grows with every delete.
+  9. Always-on note labels cover body text at normal zoom.
+  10. On a page whose text lives in a Form XObject the refusal says "click the
+      text to edit" although that text is not editable, and the Help page says
+      it is "edited directly".
+  11. The 64 MiB OCR/asset limit is checked after the data is decoded, so the
+      guard runs too late to bound memory.
+  12. `pdfxi-signature-N` notes written by an older build stay unlocked (see
+      BUG-022).
+  13. A press on a reply to a highlight blocks text selection for the whole
+      drag, even when the reply is not the thread root.
+  14. Installed SKIP lines cite old test names, so a reader cannot find the test
+      that covers the skipped step.
+
+- Expected: Each correction is fixed or explicitly deferred with a reason: gate
+  the preview at the tolerance, allow `Delete` on any visible page, compact the
+  `/Annots` array on delete, scope labels to hover or selection, make the
+  Form-XObject wording and the Help page match what is editable, check the size
+  limit before decode, lock or migrate old signature notes, limit the reply
+  press block to the root, and point every SKIP line at the current test name.
+- Acceptance: Each numbered item has a test or a documented deferral with a
+  reason; the installed record's SKIP lines name tests that exist; no item is
+  carried only in chat.
+- Evidence: Opus confirmation review of the installed 0.1.11 build (2026-12-01,
+  REVISE) and `docs/evidence/release/T-0415-installed.md`.

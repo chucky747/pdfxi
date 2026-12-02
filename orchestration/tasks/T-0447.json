@@ -1,0 +1,17 @@
+{
+    "id":  "T-0447",
+    "lane":  "integrator",
+    "title":  "Correct the premature verified statuses and record the confirmation findings",
+    "priority":  "P0",
+    "status":  "in_progress",
+    "depends_on":  [
+
+                   ],
+    "owns":  [
+                 "docs/bugs/TRACKER.md",
+                 "orchestration/tasks/T-0447.json"
+             ],
+    "acceptance":  "The pointer-dependent bugs are back to fixed with scope notes; BUG-032..035 and TASK-036/037 are recorded; no status overclaims.",
+    "notes":  "finding 5 + tracking BUG-032..035 and TASK-036/037. The tracker correction is committed under this task; the task closes to verified once the reviewer records a verdict on the corrected statuses (TASK-036).",
+    "evidence":  "docs/bugs/TRACKER.md (header, Open items, Recently fixed, BUG-018..BUG-024 scope notes, BUG-032..BUG-035 and TASK-036/TASK-037 entries)"
+}
