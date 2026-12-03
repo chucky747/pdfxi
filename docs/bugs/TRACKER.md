@@ -98,7 +98,7 @@ T-0410..T-0414. BUG-014 reworded to
 extend the shipped Help window and guide (title-bar Help exists; no `F1`, no
 per-dialog Help control, no task topics) and BUG-012 noted as having no report
 screenshot.
-Next ID: BUG-060
+Next ID: BUG-061
 
 This file is the durable record of user-reported defects and defect-driven
 tasks. It is required for acceptance: a bug is not accepted until its entry here
@@ -134,6 +134,7 @@ is updated with evidence and a verified status.
 
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
+| BUG-060 | P2 | fixed | qa / tooling | The screen-reader check can test and close the wrong PDFXI window |
 | BUG-058 | P3 | verified | app/ui, signatures | An image signature is stretched to fill the signature box (fix T-0472; passed by hand on 0.1.14, T-0474) |
 | BUG-057 | P3 | verified | app/ui, title bar | With 12 or more tabs no tab name is readable, even the active one (fix T-0472; passed by hand on 0.1.14, T-0474) |
 | BUG-050 | P3 | fixed | app / build | The ui-only build (no pdfium) has 22 lint errors and 10 failing tests (fix T-0472; installed re-check pending) |
@@ -2016,3 +2017,14 @@ corrects.
 - Expected: the card closes with its file.
 - Left open because: harmless, and a fix needs another release. Next campaign.
 - Evidence: `docs/evidence/qa/T-0474.md`.
+
+## BUG-060 - The screen-reader check can test and close the wrong PDFXI window
+
+- Reported: 2026-12-03
+- Priority: P2
+- Status: fixed
+- Area: qa / tooling
+- Source: `cargo xtask ci` on 69dcf5f
+- Observed: with PDFXI already open, the check read that empty window (13 failures) and closed it. On a second run all 14 checks passed, but cleanup crashed because NVDA had already exited.
+- Fix: the check refuses to start while the viewer is open, and cleanup tolerates an exited process.
+- Evidence: `target/ci/ci-0.1.14.log`, `target/ci/ci-0.1.14b.log`, and the passing rerun.

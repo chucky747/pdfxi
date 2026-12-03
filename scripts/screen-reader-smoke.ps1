@@ -105,6 +105,14 @@ $script:RvUi = $Exe
 $script:RvDir = $OutDir
 $script:PdfiumDll = Join-Path (Split-Path $Exe -Parent) 'pdfium.dll'
 
+# The harness finds and closes the viewer by its path. An open window would be
+# tested and closed instead of the fixture window, so refuse to start.
+if (@(Get-UiProc).Count) {
+    Write-Fail 'the viewer is already open: close it before the smoke'
+    Write-Output 'SCREEN READER SMOKE BLOCKED: viewer already open'
+    exit 2
+}
+
 Add-Type -AssemblyName UIAutomationClient
 
 function Get-SpeechViewer {
@@ -238,7 +246,8 @@ try {
     if ($viewerStarted) { Stop-Ui -WaitMs 4000 | Out-Null }
     if ($nvdaProc -and -not $nvdaProc.HasExited) { Stop-Process -Id $nvdaProc.Id -Force -ErrorAction SilentlyContinue }
     Get-Process -Name nvda,nvda_slave -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -and $_.Path.StartsWith($nvdaDir, [System.StringComparison]::OrdinalIgnoreCase) } |
+        # -like tolerates a process that exits between the two reads of Path.
+        Where-Object { "$($_.Path)" -like "$nvdaDir\*" } |
         Stop-Process -Force -ErrorAction SilentlyContinue
 }
 
