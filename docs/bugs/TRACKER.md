@@ -98,7 +98,7 @@ T-0410..T-0414. BUG-014 reworded to
 extend the shipped Help window and guide (title-bar Help exists; no `F1`, no
 per-dialog Help control, no task topics) and BUG-012 noted as having no report
 screenshot.
-Next ID: BUG-059
+Next ID: BUG-060
 
 This file is the durable record of user-reported defects and defect-driven
 tasks. It is required for acceptance: a bug is not accepted until its entry here
@@ -127,14 +127,15 @@ is updated with evidence and a verified status.
 
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
+| BUG-059 | P3 | pending | app/ui, signatures | The Place signature card stays open after its file is closed |
 | TASK-048 | P1 | in_progress | qa / tooling | Computer-use skill and human-tester agent; all human checks go through it |
 
 ## Recently fixed
 
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
-| BUG-058 | P3 | fixed | app/ui, signatures | An image signature is stretched to fill the signature box (fix T-0472; installed re-check pending) |
-| BUG-057 | P3 | fixed | app/ui, title bar | With 12 or more tabs no tab name is readable, even the active one (fix T-0472; installed re-check pending) |
+| BUG-058 | P3 | verified | app/ui, signatures | An image signature is stretched to fill the signature box (fix T-0472; passed by hand on 0.1.14, T-0474) |
+| BUG-057 | P3 | verified | app/ui, title bar | With 12 or more tabs no tab name is readable, even the active one (fix T-0472; passed by hand on 0.1.14, T-0474) |
 | BUG-050 | P3 | fixed | app / build | The ui-only build (no pdfium) has 22 lint errors and 10 failing tests (fix T-0472; installed re-check pending) |
 | TASK-005 | P1 | verified | qa / app | Human-like e2e framework: Round B evidence retained; ADR 0016 supersedes ADR 0015 and the real-mouse runs recorded in T-0465 |
 | BUG-045 | P3 | verified | app/ui, comments | Add comment box does not take the keyboard (reopened by T-0467; fix T-0469; installed re-check pending) |
@@ -1980,7 +1981,8 @@ corrects.
 
 - Reported: 2026-12-02
 - Priority: P3
-- Status: fixed
+- Status: verified
+- Hands-on check: passed on installed 0.1.14 by the human-tester agent with real input, owner approved, 2026-12-03 (`docs/evidence/qa/T-0474.md`).
 - Fix task: T-0472
 - Area: app/ui, title bar
 - Source: T-0471; follow-up to BUG-047
@@ -1993,7 +1995,8 @@ corrects.
 
 - Reported: 2026-12-03
 - Priority: P3
-- Status: fixed
+- Status: verified
+- Hands-on check: passed on installed 0.1.14 by the human-tester agent with real input, owner approved, 2026-12-03 (`docs/evidence/qa/T-0474.md`).
 - Fix task: T-0472
 - Area: app/ui, signatures
 - Source: T-0471
@@ -2001,3 +2004,15 @@ corrects.
 - Expected: the image keeps its shape and is centred in the box, on every page rotation; the preview shows the real outline.
 - Acceptance: a test that fails first, plus a hands-on check.
 - Evidence: `docs/evidence/app/T-0472.md` (fix); `docs/evidence/qa/T-0471.md`.
+
+## BUG-059 - The Place signature card stays open after its file is closed
+
+- Reported: 2026-12-03
+- Priority: P3
+- Status: pending
+- Area: app/ui, signatures
+- Source: T-0474
+- Observed: close the tab while the card is open: the card stays, also over Home, with the last image name. Using it is refused with a message that it belongs to another tab, so nothing is placed in the wrong file.
+- Expected: the card closes with its file.
+- Left open because: harmless, and a fix needs another release. Next campaign.
+- Evidence: `docs/evidence/qa/T-0474.md`.
