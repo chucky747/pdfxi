@@ -3,7 +3,7 @@
   "lane": "integrator",
   "title": "Release 0.1.15",
   "priority": "P1",
-  "status": "in_progress",
+  "status": "verified",
   "depends_on": ["T-0477"],
   "owns": [
     "Cargo.toml",
