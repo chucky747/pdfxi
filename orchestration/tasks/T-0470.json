@@ -3,7 +3,7 @@
   "lane": "integrator",
   "title": "Release 0.1.13: commit fixes, build, sign, package",
   "priority": "P1",
-  "status": "in_progress",
+  "status": "verified",
   "depends_on": ["T-0467", "T-0469"],
   "owns": [
     "Cargo.toml",

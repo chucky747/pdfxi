@@ -11,16 +11,29 @@ use crate::ui::{AppCommand, PdfxiApp};
 
 /// Widest a title-bar tab grows before its label is elided.
 const TAB_MAX_WIDTH: f32 = 232.0;
-/// Narrowest a tab shrinks to before the strip becomes scrollable.
-const TAB_MIN_WIDTH: f32 = 72.0;
+/// Narrowest a background tab shrinks to.
+///
+/// The label keeps about eleven characters before the strip scrolls, so a row
+/// of tabs stays identifiable instead of collapsing to one letter each
+/// (BUG-057). Hovering the tab shows its close x and reduces this to about
+/// eight characters, still above the five-character floor.
+const TAB_INACTIVE_MIN_WIDTH: f32 = 104.0;
+/// Narrowest the active tab shrinks to.
+///
+/// The active tab always shows its close x and still has room for a readable
+/// name: about eighteen characters at the tab font, well past the twelve-
+/// character acceptance floor (BUG-057).
+const TAB_ACTIVE_MIN_WIDTH: f32 = 176.0;
 /// Width a tab takes when there is room to spare.
 const TAB_COMFORT_WIDTH: f32 = 132.0;
 /// Horizontal gap between adjacent tabs.
 const TAB_GAP: f32 = 6.0;
 /// Left inset of a tab's label, after the file glyph.
 const TAB_LABEL_LEFT: f32 = 26.0;
-/// Right inset that keeps a label clear of the active tab's close button.
+/// Right inset that keeps a label clear of a shown close button.
 const TAB_LABEL_RIGHT: f32 = 26.0;
+/// Right inset while the close button is hidden: only the tab padding remains.
+const TAB_LABEL_RIGHT_HIDDEN: f32 = 10.0;
 /// Longest title prefix a tab shows before adding an ellipsis.
 const TAB_LABEL_CHARS: usize = 28;
 /// Side of the square icon buttons on the title bar, in points.
@@ -41,12 +54,18 @@ pub(crate) struct TabStripLayout {
 
 /// Lay out `natural` tab widths inside `available` points.
 ///
-/// Tabs keep their natural width when they fit, shrink evenly toward
-/// [`TAB_MIN_WIDTH`] when the row is tight, and all fall back to the minimum
-/// width (with [`TabStripLayout::needs_scroll`] set) when even that is too wide.
-/// Non-finite inputs are treated as the minimum width so a hostile title can
-/// never produce a NaN rectangle.
-pub(crate) fn tab_strip_layout(available: f32, natural: &[f32]) -> TabStripLayout {
+/// Tabs keep their natural width when they fit, shrink evenly toward their
+/// minimum when the row is tight, and all fall back to their minimum width
+/// (with [`TabStripLayout::needs_scroll`] set) when even that is too wide. The
+/// active tab has a wider minimum than a background tab, so the tab the user is
+/// working in keeps a readable name while the others stay compact (BUG-057).
+/// Non-finite inputs are treated as the tab's minimum width so a hostile title
+/// can never produce a NaN rectangle.
+pub(crate) fn tab_strip_layout(
+    available: f32,
+    natural: &[f32],
+    active: Option<usize>,
+) -> TabStripLayout {
     if natural.is_empty() {
         return TabStripLayout {
             widths: Vec::new(),
@@ -59,13 +78,22 @@ pub(crate) fn tab_strip_layout(available: f32, natural: &[f32]) -> TabStripLayou
     } else {
         0.0
     };
+    let minimum = |index: usize| {
+        if Some(index) == active {
+            TAB_ACTIVE_MIN_WIDTH
+        } else {
+            TAB_INACTIVE_MIN_WIDTH
+        }
+    };
     let natural_widths: Vec<f32> = natural
         .iter()
-        .map(|width| {
+        .enumerate()
+        .map(|(index, width)| {
+            let minimum = minimum(index);
             if width.is_finite() {
-                width.clamp(TAB_MIN_WIDTH, TAB_MAX_WIDTH)
+                width.clamp(minimum, TAB_MAX_WIDTH)
             } else {
-                TAB_MIN_WIDTH
+                minimum
             }
         })
         .collect();
@@ -80,7 +108,8 @@ pub(crate) fn tab_strip_layout(available: f32, natural: &[f32]) -> TabStripLayou
         };
     }
 
-    let minimum_total = TAB_MIN_WIDTH * count as f32;
+    let minimums: Vec<f32> = (0..count).map(minimum).collect();
+    let minimum_total: f32 = minimums.iter().sum::<f32>();
     if available >= minimum_total + gaps {
         let room = available - gaps - minimum_total;
         let shrinkable = natural_total - gaps - minimum_total;
@@ -91,7 +120,8 @@ pub(crate) fn tab_strip_layout(available: f32, natural: &[f32]) -> TabStripLayou
         };
         let widths: Vec<f32> = natural_widths
             .iter()
-            .map(|width| TAB_MIN_WIDTH + (width - TAB_MIN_WIDTH) * factor)
+            .zip(&minimums)
+            .map(|(width, minimum)| minimum + (width - minimum) * factor)
             .collect();
         return TabStripLayout {
             content_width: widths.iter().sum::<f32>() + gaps,
@@ -101,8 +131,8 @@ pub(crate) fn tab_strip_layout(available: f32, natural: &[f32]) -> TabStripLayou
     }
 
     TabStripLayout {
-        widths: vec![TAB_MIN_WIDTH; count],
         content_width: minimum_total + gaps,
+        widths: minimums,
         needs_scroll: true,
     }
 }
@@ -373,7 +403,11 @@ impl PdfxiApp {
                     .iter()
                     .map(|(_, title, _)| natural_tab_width(ui, title))
                     .collect();
-                let layout = tab_strip_layout(strip_width, &natural);
+                let layout = tab_strip_layout(
+                    strip_width,
+                    &natural,
+                    tabs.iter().position(|(_, _, active)| *active),
+                );
                 let (strip_rect, strip_response) =
                     ui.allocate_exact_size(egui::vec2(strip_width, 32.0), egui::Sense::hover());
                 strip_response.widget_info(|| {
@@ -590,7 +624,32 @@ impl PdfxiApp {
     ) -> TabAction {
         let response = ui.interact(rect, egui::Id::new(("title-tab", id)), egui::Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, title));
-        let max_label_width = (rect.width() - TAB_LABEL_LEFT - TAB_LABEL_RIGHT).max(0.0);
+        // The close button is created on every tab, not only while the tab is
+        // hovered: once the pointer moves onto the x, the x itself becomes the
+        // hovered widget, so a hover-gated button disappears under the pointer
+        // and the click would activate the tab instead (BUG-051).
+        let close_rect = egui::Rect::from_center_size(
+            egui::pos2(rect.right() - 13.0, rect.center().y),
+            egui::Vec2::splat(16.0),
+        );
+        let close_response = ui.interact(
+            close_rect,
+            egui::Id::new(("tab-close", id)),
+            egui::Sense::click(),
+        );
+        close_response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Close tab {title}"))
+        });
+        // Reserve the close-button inset only where the x is actually shown
+        // (the active tab or a hovered one), so a background tab's label uses
+        // that space for its name (BUG-057).
+        let close_shown = active || response.hovered() || close_response.hovered();
+        let right_inset = if close_shown {
+            TAB_LABEL_RIGHT
+        } else {
+            TAB_LABEL_RIGHT_HIDDEN
+        };
+        let max_label_width = (rect.width() - TAB_LABEL_LEFT - right_inset).max(0.0);
         let (label, elided) = elide_tab_label(ui, title, max_label_width, palette.text);
         if active {
             ui.painter().rect_filled(rect, 8.0, palette.surface);
@@ -627,23 +686,7 @@ impl PdfxiApp {
                 palette.text_muted
             },
         );
-        // The close button is created on every tab, not only while the tab is
-        // hovered: once the pointer moves onto the x, the x itself becomes the
-        // hovered widget, so a hover-gated button disappears under the pointer
-        // and the click would activate the tab instead (BUG-051).
-        let close_rect = egui::Rect::from_center_size(
-            egui::pos2(rect.right() - 13.0, rect.center().y),
-            egui::Vec2::splat(16.0),
-        );
-        let close_response = ui.interact(
-            close_rect,
-            egui::Id::new(("tab-close", id)),
-            egui::Sense::click(),
-        );
-        close_response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Close tab {title}"))
-        });
-        if active || response.hovered() || close_response.hovered() {
+        if close_shown {
             if close_response.hovered() {
                 ui.painter()
                     .circle_filled(close_rect.center(), 7.0, palette.hover);
@@ -1070,12 +1113,14 @@ mod tests {
 
     #[test]
     fn tab_strip_layout_handles_zero_width() {
-        let layout = tab_strip_layout(0.0, &[200.0, 200.0, 200.0]);
-        assert_eq!(layout.widths, vec![TAB_MIN_WIDTH; 3]);
+        let layout = tab_strip_layout(0.0, &[200.0, 200.0, 200.0], None);
+        assert_eq!(layout.widths, vec![TAB_INACTIVE_MIN_WIDTH; 3]);
         assert!(layout.needs_scroll, "zero width can never fit three tabs");
-        assert!((layout.content_width - (3.0 * TAB_MIN_WIDTH + 2.0 * TAB_GAP)).abs() < 0.01);
+        assert!(
+            (layout.content_width - (3.0 * TAB_INACTIVE_MIN_WIDTH + 2.0 * TAB_GAP)).abs() < 0.01
+        );
 
-        let empty = tab_strip_layout(500.0, &[]);
+        let empty = tab_strip_layout(500.0, &[], None);
         assert!(empty.widths.is_empty());
         assert_eq!(empty.content_width, 0.0);
         assert!(!empty.needs_scroll);
@@ -1083,7 +1128,7 @@ mod tests {
 
     #[test]
     fn tab_strip_layout_keeps_one_tab_at_its_natural_width() {
-        let layout = tab_strip_layout(300.0, &[180.0]);
+        let layout = tab_strip_layout(300.0, &[180.0], None);
         assert_eq!(layout.widths, vec![180.0]);
         assert_eq!(layout.content_width, 180.0);
         assert!(!layout.needs_scroll);
@@ -1092,19 +1137,25 @@ mod tests {
     #[test]
     fn tab_strip_layout_clamps_natural_widths() {
         assert_eq!(
-            tab_strip_layout(400.0, &[999.0]).widths,
+            tab_strip_layout(400.0, &[999.0], None).widths,
             vec![TAB_MAX_WIDTH]
         );
-        assert_eq!(tab_strip_layout(400.0, &[1.0]).widths, vec![TAB_MIN_WIDTH]);
+        assert_eq!(
+            tab_strip_layout(400.0, &[1.0], None).widths,
+            vec![TAB_INACTIVE_MIN_WIDTH]
+        );
     }
 
     #[test]
     fn tab_strip_layout_shrinks_many_tabs_evenly() {
-        let layout = tab_strip_layout(400.0, &[200.0, 200.0, 200.0]);
+        let layout = tab_strip_layout(400.0, &[200.0, 200.0, 200.0], None);
         assert!(!layout.needs_scroll);
         assert!((layout.content_width - 400.0).abs() < 0.01);
         for width in &layout.widths {
-            assert!(*width >= TAB_MIN_WIDTH, "a tab shrank below the minimum");
+            assert!(
+                *width >= TAB_INACTIVE_MIN_WIDTH,
+                "a tab shrank below the minimum"
+            );
             assert!(*width <= TAB_MAX_WIDTH, "a tab grew past the maximum");
         }
         let first = layout.widths[0];
@@ -1118,17 +1169,133 @@ mod tests {
 
     #[test]
     fn tab_strip_layout_scrolls_below_the_minimum() {
-        let layout = tab_strip_layout(200.0, &[200.0, 200.0, 200.0]);
-        assert_eq!(layout.widths, vec![TAB_MIN_WIDTH; 3]);
+        let layout = tab_strip_layout(200.0, &[200.0, 200.0, 200.0], None);
+        assert_eq!(layout.widths, vec![TAB_INACTIVE_MIN_WIDTH; 3]);
         assert!(layout.needs_scroll);
-        assert!((layout.content_width - (3.0 * TAB_MIN_WIDTH + 2.0 * TAB_GAP)).abs() < 0.01);
+        assert!(
+            (layout.content_width - (3.0 * TAB_INACTIVE_MIN_WIDTH + 2.0 * TAB_GAP)).abs() < 0.01
+        );
     }
 
     #[test]
     fn tab_strip_layout_sanitizes_non_finite_inputs() {
-        let layout = tab_strip_layout(f32::NAN, &[f32::NAN, f32::INFINITY, -5.0]);
-        assert_eq!(layout.widths, vec![TAB_MIN_WIDTH; 3]);
+        let layout = tab_strip_layout(f32::NAN, &[f32::NAN, f32::INFINITY, -5.0], None);
+        assert_eq!(layout.widths, vec![TAB_INACTIVE_MIN_WIDTH; 3]);
         assert!(layout.needs_scroll);
+    }
+
+    /// BUG-057: the minimum widths guarantee the agreed character counts even
+    /// for the widest letters, and the close-button inset is only reserved
+    /// where the x is shown.
+    #[test]
+    fn the_minimum_widths_keep_twelve_active_and_five_background_characters() {
+        fn sample_width(text: &str) -> f32 {
+            let mut harness = Harness::builder()
+                .with_size(Vec2::new(400.0, 100.0))
+                .build_ui_state(
+                    |ui, out: &mut Option<f32>| {
+                        *out = Some(
+                            ui.painter()
+                                .layout_no_wrap(text.to_owned(), tab_font(), egui::Color32::WHITE)
+                                .size()
+                                .x,
+                        );
+                    },
+                    None,
+                );
+            harness.run();
+            harness.state().expect("the width was measured")
+        }
+
+        let twelve = sample_width("mmmmmmmmmmmm");
+        let five = sample_width("mmmmm");
+        let active_label = TAB_ACTIVE_MIN_WIDTH - TAB_LABEL_LEFT - TAB_LABEL_RIGHT;
+        assert!(
+            active_label >= twelve,
+            "the active tab keeps twelve wide characters: {active_label} pt vs {twelve} pt"
+        );
+        let background_label = TAB_INACTIVE_MIN_WIDTH - TAB_LABEL_LEFT - TAB_LABEL_RIGHT_HIDDEN;
+        assert!(
+            background_label >= five,
+            "a background tab keeps five characters: {background_label} pt vs {five} pt"
+        );
+        let hovered_label = TAB_INACTIVE_MIN_WIDTH - TAB_LABEL_LEFT - TAB_LABEL_RIGHT;
+        assert!(
+            hovered_label >= five,
+            "a hovered tab still keeps five characters beside its x: {hovered_label} pt vs {five} pt"
+        );
+    }
+
+    /// BUG-057: the active tab has a wider floor than a background tab.
+    #[test]
+    fn the_active_tab_has_a_wider_minimum_than_a_background_tab() {
+        let layout = tab_strip_layout(120.0, &[300.0, 300.0], Some(1));
+        assert_eq!(
+            layout.widths,
+            vec![TAB_INACTIVE_MIN_WIDTH, TAB_ACTIVE_MIN_WIDTH]
+        );
+        assert!(layout.needs_scroll);
+    }
+
+    /// BUG-057: the labels actually painted in a crowded strip stay readable.
+    #[test]
+    fn painted_labels_stay_readable_with_twelve_and_thirty_tabs() {
+        for count in [12_usize, 30] {
+            let mut harness = title_harness(
+                app_with_tabs(count, WindowControlStyle::Windows),
+                WINDOW_SIZES[0],
+            );
+            harness.run();
+            let tabs = harness.state().tab_strip_snapshot();
+            let active_title = tabs
+                .iter()
+                .find(|(_, _, active)| *active)
+                .map(|(_, title, _)| title.clone())
+                .expect("one active tab");
+            let titles: Vec<String> = tabs.into_iter().map(|(_, title, _)| title).collect();
+            let painted: Vec<String> = harness
+                .output()
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text) => Some(text.galley.job.text.clone()),
+                    _ => None,
+                })
+                .collect();
+            let is_label = |text: &str| {
+                let visible = text.trim_end_matches('\u{2026}');
+                !visible.is_empty()
+                    && titles.iter().any(|title| title.starts_with(visible))
+                    && !text.starts_with("Close tab ")
+            };
+            let labels: Vec<&String> = painted.iter().filter(|text| is_label(text)).collect();
+            assert!(
+                !labels.is_empty(),
+                "{count} tabs: the strip painted no tab labels"
+            );
+            let active_label = labels
+                .iter()
+                .filter(|text| {
+                    let visible = text.trim_end_matches('\u{2026}');
+                    active_title.starts_with(visible)
+                })
+                .max_by_key(|text| text.len())
+                .expect("the active tab's painted label");
+            let visible = active_label.trim_end_matches('\u{2026}');
+            let characters = visible.chars().count();
+            assert!(
+                characters >= 12 || visible == active_title,
+                "{count} tabs: the active label {active_label:?} shows {characters} characters"
+            );
+            let background_readable = labels.iter().any(|text| {
+                let visible = text.trim_end_matches('\u{2026}');
+                !active_title.starts_with(visible) && visible.chars().count() >= 5
+            });
+            assert!(
+                background_readable,
+                "{count} tabs: no background tab shows five characters: {labels:?}"
+            );
+        }
     }
 
     #[test]
@@ -1331,7 +1498,7 @@ mod tests {
             .expect("a visible background neighbour");
         let rect = harness.get_by_label(&neighbour_title).rect();
         assert!(
-            (rect.width() - TAB_MIN_WIDTH).abs() < 0.5,
+            (rect.width() - TAB_INACTIVE_MIN_WIDTH).abs() < 0.5,
             "precondition: 30 tabs compress to the 72-point minimum, got {rect:?}"
         );
         let press_at = egui::pos2(rect.left() + 10.0, rect.center().y);

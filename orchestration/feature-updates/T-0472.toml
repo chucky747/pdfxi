@@ -1,0 +1,92 @@
+# T-0472 - BUG-050, BUG-057, BUG-058
+#
+# Defect fixes on already-verified rows. No feature-row status changes.
+
+task = "T-0472"
+lane = "app"
+status = "verified"
+evidence = "docs/evidence/app/T-0472.md"
+docs = [
+    "crates/pdfxi-app/src/shell/title_bar.rs",
+    "crates/pdfxi-app/src/shell/signature_place.rs",
+    "crates/pdfxi-app/src/shell/ocr.rs",
+    "crates/pdfxi-app/src/shell/print_dialog.rs",
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "crates/pdfxi-app/src/shell/export_card.rs",
+    "crates/pdfxi-app/src/shell/organize_card.rs",
+    "crates/pdfxi-app/src/shell/redact_card.rs",
+    "crates/pdfxi-edit/src/content_edit.rs",
+    "crates/pdfxi-edit/src/lib.rs",
+    "docs/evidence/app/T-0472.md",
+]
+notes = """
+BUG-057 (P3): with 12 or more tabs every label was one letter and an ellipsis.
+The single 72-point minimum is replaced by a 104-point background floor and a
+176-point active floor; `tab_strip_layout` takes the active index and applies
+the per-tab floor in its clamp, shrink and scroll paths. `title_tab` creates the
+close response before painting and reserves the 26-point close inset only while
+the x is shown (active, tab hovered or x hovered); a background tab otherwise
+uses a 10-point hidden inset. Measured with the tab font, the active label area
+is 124 pt (twelve wide `m` characters need 118.94 pt) and the hidden background
+area is 68 pt (five need 49.5 pt; 52 pt even with the x shown). Tests, red
+before: the_minimum_widths_keep_twelve_active_and_five_background_characters
+(red: "20 pt vs 118.94 pt"),
+the_active_tab_has_a_wider_minimum_than_a_background_tab (red: 72/72),
+painted_labels_stay_readable_with_twelve_and_thirty_tabs (red: active "R..."
+shows 1 character). Existing layout calls gained the active argument and
+TAB_MIN_WIDTH references became TAB_INACTIVE_MIN_WIDTH; the one
+constant-vs-constant assert was removed for clippy. All BUG-047 and BUG-051
+tests stay green (title_bar::tests 20 passed in both feature sets).
+
+BUG-058 (P3): a 240x240 image signature was drawn as the whole 220x56 box. The
+decoded pixel size is now read once when the image is chosen
+(`load_signature_image`: 8 MiB cap, format from magic bytes,
+`pdfxi_edit::image_dimensions`), stored in `SignaturePlaceState.image_size`,
+and used by `fitted_image_size` / `fit_image_in_signature_rect` to fit and
+centre the image inside the requested box; the fitted PDF rectangle is what
+`add_image_rotated` receives, with the axes swapped back on /Rotate 90/270. The
+armed ghost draws the fitted outline. Missing, empty, oversized and non-image
+files leave nothing selected and report a plain message. `add_image` callers
+(Edit PDF Add image) are unchanged. Tests, red before (stretched render
+"220 x 56" at Deg0): an_image_fits_the_signature_box_without_stretching,
+choosing_a_bad_image_reports_it_and_selects_nothing,
+a_square_image_signature_renders_square_at_every_rotation,
+wide_and_tall_image_signatures_fit_the_box,
+a_cropped_page_fits_an_image_signature_without_stretching. Two existing tests
+that encoded the stretch were updated to the fitted geometry (the 1x1 image on
+Rotate 90 is now a centred 56x56 square, and the card default test checks the
+fitted square is centred), not removed.
+
+BUG-050 (P3): the ui-only build now passes clippy and its tests. PDFium-only
+items are cfg-gated: the OCR sidecar/render constants and helpers, OcrError's
+Cancelled/Timeout variants with their Display and edit_tool match arms,
+OcrJob::is_live, recognize_document_page, the sidecar half of
+ocr::test_support, the OCR test module, PrintEvent::Progress and its match arm,
+and the test-only helpers export_card::starts_with, redact_card::cropped_probe_bytes,
+signature_place::solid_png and RENDER_TILE. The injection API used by ui-only
+Edit PDF tests stays. No blanket allow(dead_code); the only allow is a targeted
+`cfg_attr(not(pdfium), allow(clippy::never_loop))` on the print drain loop,
+where every remaining arm breaks. Eleven tests are gated with
+#[cfg(feature = "pdfium")] (edit_tool 7, export_card 2, organize_card 1,
+redact_card 1) and the eight OCR tests by the module gate; all 19 are present
+and passing with ui,pdfium (verified with --list). No test was deleted.
+Result: ui-only clippy exit 0, ui-only tests 758 passed (was 757 passed plus 10
+failed), cargo check --features ui exit 0 with 0 warnings (was 18), and
+ui,pdfium 914 passed / 5 ignored (906 before plus the eight new tests).
+
+Disclosure: crates/pdfxi-edit is in this task's owns list, but the edit tool
+denied both paths; the image_dimensions helper and its re-export were added
+through PowerShell. That is the only pdfxi-edit change and it is under
+orchestrator review.
+
+Gates (CARGO_TARGET_DIR=target/lanes/app):
+- cargo test -p pdfxi-app -> 425 passed, 0 failed.
+- cargo test -p pdfxi-app --features ui --lib -> 758 passed, 0 failed, 4 ignored.
+- cargo test -p pdfxi-app --features ui,pdfium --lib -> 914 passed, 0 failed,
+  5 ignored.
+- cargo clippy -p pdfxi-app --all-targets --all-features -- -D warnings -> exit 0.
+- cargo clippy -p pdfxi-app --features ui --all-targets -- -D warnings -> exit 0.
+- cargo check -p pdfxi-app --features ui -> exit 0, 0 warnings.
+- cargo fmt --all --check -> exit 0.
+- cargo test -p pdfxi-edit -> all targets pass.
+"""

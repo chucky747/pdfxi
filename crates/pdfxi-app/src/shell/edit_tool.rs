@@ -1367,11 +1367,13 @@ impl PdfxiApp {
                     self.open_ocr_line_editor(job.page, Point::new(x, y));
                 }
             }
+            #[cfg(feature = "pdfium")]
             Ok(Err(OcrError::Cancelled)) => {
                 job.cancel();
                 self.edit.ocr_status = Some("OCR canceled".to_owned());
                 self.status = "OCR canceled".to_owned();
             }
+            #[cfg(feature = "pdfium")]
             Ok(Err(OcrError::Timeout)) => {
                 job.cancel();
                 self.edit.ocr_status =
@@ -2832,6 +2834,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "pdfium")]
     fn adding_text_places_extractable_text() {
         let mut app = app_with_fixture();
         app.edit.draft_text = "ZebraQuarantine".to_owned();
@@ -3043,6 +3046,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "pdfium")]
     fn adding_an_image_creates_a_listed_image_object_at_the_click() {
         let mut app = app_with_fixture();
         let (width, height) = app.page_extent(0).expect("page extent");
@@ -3737,6 +3741,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "pdfium")]
     fn renderer_text_detects_form_xobject_text_the_run_model_misses() {
         let document = refreshed(&form_xobject_text_document());
         let app = app_from_document("form-xobject-text", &document);
@@ -3755,6 +3760,7 @@ mod tests {
     /// "click the text to edit" names an action that cannot work. The status
     /// must say the text is inside a form and cannot be edited in place.
     #[test]
+    #[cfg(feature = "pdfium")]
     fn edit_text_on_a_form_xobject_page_says_it_cannot_edit_in_place() {
         reset_ocr();
         let document = refreshed(&form_xobject_text_document());
@@ -3790,6 +3796,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "pdfium")]
     fn enter_edit_text_on_a_vector_highlight_page_starts_no_job_and_changes_nothing() {
         reset_ocr();
         super::super::ocr::test_support::set_pending(true);
@@ -4018,6 +4025,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "pdfium")]
     fn edit_text_with_nothing_selected_on_an_image_only_page_starts_an_editable_job() {
         reset_ocr();
         super::super::ocr::test_support::set_pending(true);
@@ -4657,6 +4665,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "pdfium")]
     fn ocr_timeout_is_reported() {
         reset_ocr();
         super::super::ocr::test_support::set_completion(Err(OcrError::Timeout));

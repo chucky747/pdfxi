@@ -1298,6 +1298,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "pdfium")]
     fn thumbnail_click_selects_inside_organize_and_navigates_outside() {
         let mut app = open_fixture("powerpoint-slides.pdf");
         app.dispatch(crate::ui::AppCommand::SelectThumbnailPage(1), None);

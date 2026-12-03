@@ -606,6 +606,7 @@ mod tests {
     /// redaction library cannot remove that page's words. This fixture keeps the
     /// same CropBox geometry and adds widths so the app's mapping is what the
     /// test measures.
+    #[cfg(feature = "pdfium")]
     fn cropped_probe_bytes() -> Vec<u8> {
         let content = "BT /F1 18 Tf 72 720 Td (All five page boxes) Tj ET";
         let widths = vec!["600"; 95].join(" ");
@@ -651,6 +652,7 @@ mod tests {
     /// The correct conversion removes the words; the wrong one must never write
     /// a "clean" file.
     #[test]
+    #[cfg(feature = "pdfium")]
     fn cropped_page_selection_redacts_the_drawn_words_not_a_raw_rectangle() {
         let dir = temp_dir("cropped");
         let source = dir.join("cropped-source.pdf");

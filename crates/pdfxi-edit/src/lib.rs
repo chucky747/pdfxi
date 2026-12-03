@@ -108,8 +108,8 @@ pub use content_edit::{
     ObjectReplacement, OcrLayerMode, OcrLayerOutcome, OcrWordPlacement, PageObject, PageTextModel,
     ReplaceOutcome, RunStyleOverride, TextAlign, TextBlock, TextEditError, TextLine, TextPlacement,
     TextRun, add_image, add_image_rotated, add_text_box, apply_ocr_text_layer, delete_object,
-    list_objects, move_object, replace_object, replace_run_text, replace_text_block_inline,
-    resize_object, restyle_run_text, text_blocks,
+    image_dimensions, list_objects, move_object, replace_object, replace_run_text,
+    replace_text_block_inline, resize_object, restyle_run_text, text_blocks,
 };
 pub use document_annotations::{
     ARROW_HEAD_LENGTH, AnnotationEditError, AnnotationRef, AnnotationState, AnnotationSubtype,

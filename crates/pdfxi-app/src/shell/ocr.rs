@@ -9,28 +9,41 @@
 //! temporary image path.
 
 use std::fmt;
+#[cfg(feature = "pdfium")]
 use std::fs::{File, OpenOptions};
+#[cfg(feature = "pdfium")]
 use std::io::Write;
+#[cfg(feature = "pdfium")]
 use std::path::{Path, PathBuf};
+#[cfg(feature = "pdfium")]
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+#[cfg(feature = "pdfium")]
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, mpsc};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
+#[cfg(feature = "pdfium")]
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use pdfxi_core::Document;
 use pdfxi_edit::{OcrLayerMode, OcrWordPlacement, apply_ocr_text_layer};
 use pdfxi_render::CancellationToken;
+#[cfg(feature = "pdfium")]
 use serde::Deserialize;
 
 use crate::TabId;
 
 /// Recognition resolution. 300 DPI is the accuracy/size sweet spot for print.
+#[cfg(feature = "pdfium")]
 pub(crate) const OCR_DPI: f32 = 300.0;
 /// Hard cap for the sidecar's stdout, matching the CLI's sidecar budget.
+#[cfg(feature = "pdfium")]
 const MAX_OCR_STDOUT: usize = 8 * 1024 * 1024;
 /// Sidecar wall-clock limit; a hung PowerShell must not hang the viewer.
+#[cfg(feature = "pdfium")]
 const OCR_TIMEOUT: Duration = Duration::from_secs(120);
 /// The Windows OCR sidecar embedded at build time.
+#[cfg(feature = "pdfium")]
 const WINDOWS_OCR_SCRIPT: &str = include_str!("../../../../scripts/windows-ocr.ps1");
 
 /// What to do with recognized words.
@@ -87,13 +100,17 @@ pub(crate) struct RecognizedPage {
 
 /// Why an OCR job did not produce a page.
 ///
-/// The UI distinguishes an explicit cancellation and the 120-second timeout
-/// from an ordinary sidecar failure; all three leave the document untouched.
+/// The UI distinguishes an explicit cancellation and the sidecar's 120-second
+/// timeout from an ordinary sidecar failure; all three leave the document
+/// untouched. Cancellation and timeout exist only in the pdfium build, which is
+/// the only build that runs a renderer and the sidecar.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum OcrError {
     /// The user cancelled the job (or the tool/tab closed).
+    #[cfg(feature = "pdfium")]
     Cancelled,
     /// The sidecar exceeded [`OCR_TIMEOUT`].
+    #[cfg(feature = "pdfium")]
     Timeout,
     /// Any other typed failure from rendering or the sidecar.
     Failed(String),
@@ -102,7 +119,9 @@ pub(crate) enum OcrError {
 impl fmt::Display for OcrError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            #[cfg(feature = "pdfium")]
             Self::Cancelled => formatter.write_str("OCR canceled"),
+            #[cfg(feature = "pdfium")]
             Self::Timeout => formatter.write_str("the OCR engine timed out"),
             Self::Failed(message) => formatter.write_str(message),
         }
@@ -227,6 +246,7 @@ impl OcrJob {
     }
 
     /// Whether this job has a real worker thread (not a test-injected job).
+    #[cfg(feature = "pdfium")]
     pub(crate) fn is_live(&self) -> bool {
         self.handle.is_some()
     }
@@ -239,6 +259,7 @@ impl OcrJob {
 /// is later executed. Every file is opened with `create_new`, and the whole
 /// directory is removed on success, setup failure, cancellation, timeout and
 /// wait error.
+#[cfg(feature = "pdfium")]
 struct OcrWorkDir {
     root: PathBuf,
     image: PathBuf,
@@ -247,6 +268,7 @@ struct OcrWorkDir {
     stderr: PathBuf,
 }
 
+#[cfg(feature = "pdfium")]
 impl OcrWorkDir {
     fn from_root(root: PathBuf) -> Self {
         Self {
@@ -296,12 +318,14 @@ impl OcrWorkDir {
     }
 }
 
+#[cfg(feature = "pdfium")]
 #[derive(Debug, Deserialize)]
 struct WordsFile {
     #[serde(default)]
     words: Vec<WordJson>,
 }
 
+#[cfg(feature = "pdfium")]
 #[derive(Debug, Deserialize)]
 struct WordJson {
     text: String,
@@ -394,7 +418,7 @@ fn ocr_error(stage: &str, error: pdfxi_render::RenderError) -> OcrError {
 ///
 /// Returns a message when rendering or the sidecar fails, times out, is
 /// cancelled, or returns no words.
-#[cfg(test)]
+#[cfg(all(test, feature = "pdfium"))]
 pub(crate) fn recognize_document_page(
     document: &Document,
     page: usize,
@@ -507,106 +531,6 @@ pub(crate) fn start_page_ocr(
     }
 }
 
-/// Test-only completion injection for the deterministic Edit PDF job tests.
-#[cfg(test)]
-pub(crate) mod test_support {
-    use super::{OcrError, OcrResult, RecognizedPage};
-    use std::cell::{Cell, RefCell};
-    use std::path::PathBuf;
-    use std::sync::Mutex;
-
-    thread_local! {
-        static COMPLETION: RefCell<Option<OcrResult>> = const { RefCell::new(None) };
-        static PENDING: Cell<bool> = const { Cell::new(false) };
-    }
-
-    /// A complete replacement command line for the Windows sidecar.
-    ///
-    /// `work_dir`, when set, is an existing directory the test created so it
-    /// can observe the child and the files that must be removed. The override is
-    /// global because `recognize_rgba` runs on its own worker thread.
-    #[derive(Clone)]
-    pub(crate) struct SidecarSpec {
-        pub program: String,
-        pub args: Vec<String>,
-        pub work_dir: Option<PathBuf>,
-    }
-
-    static SIDECAR: Mutex<Option<SidecarSpec>> = Mutex::new(None);
-
-    /// Serialize the live-sidecar tests: the command override is global because
-    /// `recognize_rgba` runs on its own worker thread, so two parallel tests
-    /// must not displace each other's `SidecarSpec`.
-    #[cfg(windows)]
-    pub(crate) static LIVE_SIDECAR_LOCK: Mutex<()> = Mutex::new(());
-
-    /// Whether a Windows process with `pid` is still running.
-    ///
-    /// Used by the live cancellation and window-close tests to check that the
-    /// sidecar child really exited, rather than only that a flag was flipped.
-    #[cfg(windows)]
-    pub(crate) fn process_is_alive(pid: u32) -> bool {
-        let script = format!(
-            "if (Get-Process -Id {pid} -ErrorAction SilentlyContinue) {{ 'alive' }} else {{ 'gone' }}"
-        );
-        let output = std::process::Command::new("powershell.exe")
-            .args(["-NoProfile", "-Command", &script])
-            .output()
-            .expect("probe the sidecar process");
-        String::from_utf8_lossy(&output.stdout).contains("alive")
-    }
-
-    /// Inject the next job result so no Windows sidecar is started.
-    pub(crate) fn set_completion(result: Result<RecognizedPage, OcrError>) {
-        COMPLETION.with(|slot| *slot.borrow_mut() = Some(result));
-    }
-
-    /// Make the next job wait indefinitely until the UI cancels it.
-    pub(crate) fn set_pending(pending: bool) {
-        PENDING.with(|flag| flag.set(pending));
-    }
-
-    /// Replace the sidecar command for the live-cleanup test.
-    pub(crate) fn set_sidecar(spec: SidecarSpec) {
-        *SIDECAR.lock().unwrap_or_else(|error| error.into_inner()) = Some(spec);
-    }
-
-    /// Remove only the sidecar override; `clear` deliberately leaves it alone
-    /// so parallel tests cannot displace a live cleanup test's command.
-    pub(crate) fn clear_sidecar() {
-        *SIDECAR.lock().unwrap_or_else(|error| error.into_inner()) = None;
-    }
-
-    /// Remove the thread-local injected behavior.
-    pub(crate) fn clear() {
-        COMPLETION.with(|slot| *slot.borrow_mut() = None);
-        PENDING.with(|flag| flag.set(false));
-    }
-
-    pub(super) fn take() -> Option<OcrResult> {
-        COMPLETION.with(|slot| slot.borrow_mut().take())
-    }
-
-    pub(super) fn pending() -> bool {
-        PENDING.with(|flag| flag.get())
-    }
-
-    pub(super) fn work_dir() -> Option<PathBuf> {
-        SIDECAR
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .as_ref()
-            .and_then(|spec| spec.work_dir.clone())
-    }
-
-    pub(super) fn sidecar_spec() -> Option<SidecarSpec> {
-        SIDECAR
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .clone()
-    }
-}
-
 /// Convert recognized pixel boxes to page points and apply one OCR layer.
 ///
 /// # Errors
@@ -649,12 +573,14 @@ pub(crate) fn apply_words(
 }
 
 /// Write a file that must not already exist inside this job's private directory.
+#[cfg(feature = "pdfium")]
 fn write_new_file(path: &Path, bytes: &[u8]) -> Result<(), std::io::Error> {
     let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
     file.write_all(bytes)
 }
 
 /// Create the output files with `create_new` so no pre-existing file is reused.
+#[cfg(feature = "pdfium")]
 fn new_output_file(path: &Path) -> Result<File, std::io::Error> {
     OpenOptions::new().write(true).create_new(true).open(path)
 }
@@ -664,6 +590,7 @@ fn new_output_file(path: &Path) -> Result<File, std::io::Error> {
 /// Any failure removes the whole private directory, including files created by
 /// earlier steps, so a failed start leaves no multi-megabyte raster and no
 /// executable script behind. The caller owns cleanup after the sidecar exits.
+#[cfg(feature = "pdfium")]
 fn prepare_ocr_files(bmp: &[u8], work: &OcrWorkDir) -> Result<(File, File), OcrError> {
     let fail = |stage: &str, error: std::io::Error| {
         work.cleanup();
@@ -680,6 +607,7 @@ fn prepare_ocr_files(bmp: &[u8], work: &OcrWorkDir) -> Result<(File, File), OcrE
 }
 
 /// Build the sidecar command. Tests may substitute a controllable command.
+#[cfg(feature = "pdfium")]
 fn sidecar_command(work: &OcrWorkDir) -> Command {
     #[cfg(test)]
     if let Some(spec) = test_support::sidecar_spec() {
@@ -703,6 +631,7 @@ fn sidecar_command(work: &OcrWorkDir) -> Command {
 }
 
 /// Kill and reap the sidecar, then remove its whole private directory.
+#[cfg(feature = "pdfium")]
 fn kill_and_cleanup(child: &mut Child, work: &OcrWorkDir) {
     let _ = child.kill();
     let _ = child.wait();
@@ -714,6 +643,7 @@ fn kill_and_cleanup(child: &mut Child, work: &OcrWorkDir) {
 /// The 50 ms wait loop checks `cancel` on every iteration: a cancellation kills
 /// and reaps the child, removes every temporary file and reports a typed
 /// cancellation. The 120-second timeout remains unchanged.
+#[cfg(feature = "pdfium")]
 fn recognize_rgba(
     width: u32,
     height: u32,
@@ -786,6 +716,7 @@ fn recognize_rgba(
 }
 
 /// Parse the sidecar's `{ "words": [...] }` JSON.
+#[cfg(feature = "pdfium")]
 fn parse_words(text: &str) -> Result<Vec<OcrWord>, String> {
     let trimmed = text.trim().trim_start_matches('\u{feff}');
     if trimmed.is_empty() {
@@ -836,6 +767,7 @@ fn parse_words(text: &str) -> Result<Vec<OcrWord>, String> {
 /// Encode tightly packed RGBA pixels as a 24-bit bottom-up BMP.
 ///
 /// Alpha is composited over white so the OCR engine sees a normal page image.
+#[cfg(feature = "pdfium")]
 fn bmp_rgb(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
     let expected = (width as usize)
         .checked_mul(height as usize)
@@ -893,7 +825,7 @@ fn bmp_rgb(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "pdfium"))]
 mod tests {
     use super::*;
 
@@ -1130,5 +1062,113 @@ mod tests {
         assert!(text.contains("Hello"), "text {text:?}");
         assert!(text.contains("OCR"), "text {text:?}");
         assert!(!text.contains("Hello from PDFXI"), "text {text:?}");
+    }
+}
+
+/// Test-only completion injection for the deterministic Edit PDF job tests.
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::{OcrError, OcrResult, RecognizedPage};
+    use std::cell::{Cell, RefCell};
+    #[cfg(feature = "pdfium")]
+    use std::path::PathBuf;
+    #[cfg(feature = "pdfium")]
+    use std::sync::Mutex;
+
+    thread_local! {
+        static COMPLETION: RefCell<Option<OcrResult>> = const { RefCell::new(None) };
+        static PENDING: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// A complete replacement command line for the Windows sidecar.
+    ///
+    /// `work_dir`, when set, is an existing directory the test created so it
+    /// can observe the child and the files that must be removed. The override is
+    /// global because `recognize_rgba` runs on its own worker thread.
+    #[cfg(feature = "pdfium")]
+    #[derive(Clone)]
+    pub(crate) struct SidecarSpec {
+        pub program: String,
+        pub args: Vec<String>,
+        pub work_dir: Option<PathBuf>,
+    }
+
+    #[cfg(feature = "pdfium")]
+    static SIDECAR: Mutex<Option<SidecarSpec>> = Mutex::new(None);
+
+    /// Serialize the live-sidecar tests: the command override is global because
+    /// `recognize_rgba` runs on its own worker thread, so two parallel tests
+    /// must not displace each other's `SidecarSpec`.
+    #[cfg(all(windows, feature = "pdfium"))]
+    pub(crate) static LIVE_SIDECAR_LOCK: Mutex<()> = Mutex::new(());
+
+    /// Whether a Windows process with `pid` is still running.
+    ///
+    /// Used by the live cancellation and window-close tests to check that the
+    /// sidecar child really exited, rather than only that a flag was flipped.
+    #[cfg(all(windows, feature = "pdfium"))]
+    pub(crate) fn process_is_alive(pid: u32) -> bool {
+        let script = format!(
+            "if (Get-Process -Id {pid} -ErrorAction SilentlyContinue) {{ 'alive' }} else {{ 'gone' }}"
+        );
+        let output = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-Command", &script])
+            .output()
+            .expect("probe the sidecar process");
+        String::from_utf8_lossy(&output.stdout).contains("alive")
+    }
+
+    /// Inject the next job result so no Windows sidecar is started.
+    pub(crate) fn set_completion(result: Result<RecognizedPage, OcrError>) {
+        COMPLETION.with(|slot| *slot.borrow_mut() = Some(result));
+    }
+
+    /// Make the next job wait indefinitely until the UI cancels it.
+    pub(crate) fn set_pending(pending: bool) {
+        PENDING.with(|flag| flag.set(pending));
+    }
+
+    /// Replace the sidecar command for the live-cleanup test.
+    #[cfg(feature = "pdfium")]
+    pub(crate) fn set_sidecar(spec: SidecarSpec) {
+        *SIDECAR.lock().unwrap_or_else(|error| error.into_inner()) = Some(spec);
+    }
+
+    /// Remove only the sidecar override; `clear` deliberately leaves it alone
+    /// so parallel tests cannot displace a live cleanup test's command.
+    #[cfg(feature = "pdfium")]
+    pub(crate) fn clear_sidecar() {
+        *SIDECAR.lock().unwrap_or_else(|error| error.into_inner()) = None;
+    }
+
+    /// Remove the thread-local injected behavior.
+    pub(crate) fn clear() {
+        COMPLETION.with(|slot| *slot.borrow_mut() = None);
+        PENDING.with(|flag| flag.set(false));
+    }
+
+    pub(super) fn take() -> Option<OcrResult> {
+        COMPLETION.with(|slot| slot.borrow_mut().take())
+    }
+
+    pub(super) fn pending() -> bool {
+        PENDING.with(|flag| flag.get())
+    }
+
+    #[cfg(feature = "pdfium")]
+    pub(super) fn work_dir() -> Option<PathBuf> {
+        SIDECAR
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .as_ref()
+            .and_then(|spec| spec.work_dir.clone())
+    }
+
+    #[cfg(feature = "pdfium")]
+    pub(super) fn sidecar_spec() -> Option<SidecarSpec> {
+        SIDECAR
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
     }
 }

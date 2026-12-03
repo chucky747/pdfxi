@@ -20,6 +20,7 @@ use crate::ui::{AppCommand, PdfxiApp};
 /// One progress or completion message from the print worker.
 enum PrintEvent {
     /// `done` of `total` page images have reached the driver.
+    #[cfg(feature = "pdfium")]
     Progress { done: usize, total: usize },
     /// The worker finished; the payload is the status line.
     Done(Result<String, String>),
@@ -123,8 +124,12 @@ impl PdfxiApp {
     fn poll_print_job(&mut self, ctx: &egui::Context) {
         let mut finished = None;
         if let Some(job) = &mut self.print_ui.job {
+            // Without pdfium the only event that does not break is absent, so
+            // the drain loop degenerates to a single receive; that is expected.
+            #[cfg_attr(not(feature = "pdfium"), allow(clippy::never_loop))]
             loop {
                 match job.events.try_recv() {
+                    #[cfg(feature = "pdfium")]
                     Ok(PrintEvent::Progress { done, total }) => {
                         job.done = done;
                         job.total = total;

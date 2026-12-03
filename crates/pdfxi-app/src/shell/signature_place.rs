@@ -22,6 +22,12 @@ use crate::{CanvasLayout, CanvasRect, Rotation, TabId};
 /// Width and height, in PDF points, of a placed signature as the page is viewed.
 pub(crate) const SIGNATURE_SIZE_PT: (f32, f32) = (220.0, 56.0);
 
+/// Largest image file the Place signature card will read.
+///
+/// The limit accepts an ordinary phone photo of a signature and still bounds
+/// the read and decode done when the file is chosen.
+const MAX_SIGNATURE_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
+
 /// Padding inside the typed stamp, in PDF points; the ghost text uses the same
 /// inset so its fitted size matches the committed label.
 const SIGNATURE_TEXT_PADDING_PT: f32 = 6.0;
@@ -68,6 +74,17 @@ fn pdf_space_signature_size(rotation: Rotation) -> (f32, f32) {
         (SIGNATURE_SIZE_PT.1, SIGNATURE_SIZE_PT.0)
     } else {
         SIGNATURE_SIZE_PT
+    }
+}
+
+/// Detect a supported signature image from its bytes.
+fn signature_image_format(bytes: &[u8]) -> Option<ImageFormat> {
+    if bytes.starts_with(b"\x89PNG") {
+        Some(ImageFormat::Png)
+    } else if bytes.starts_with(&[0xFF, 0xD8]) {
+        Some(ImageFormat::Jpeg)
+    } else {
+        None
     }
 }
 
@@ -138,6 +155,62 @@ pub fn signature_preview_rect(visible: Rect, pointer: Point, size: (f32, f32)) -
     Rect::saturating(x0, y0, x0 + width, y0 + height)
 }
 
+/// Fit an image's pixel aspect ratio inside a box, in viewed points.
+///
+/// A zero or non-finite pixel size falls back to the box itself instead of
+/// producing an invalid rectangle. The result never exceeds `box_size`.
+fn fitted_image_size(pixels: (u32, u32), box_size: (f32, f32)) -> (f32, f32) {
+    let pixel_width = pixels.0 as f32;
+    let pixel_height = pixels.1 as f32;
+    let box_width = if box_size.0.is_finite() {
+        box_size.0.max(1.0)
+    } else {
+        1.0
+    };
+    let box_height = if box_size.1.is_finite() {
+        box_size.1.max(1.0)
+    } else {
+        1.0
+    };
+    if !pixel_width.is_finite()
+        || !pixel_height.is_finite()
+        || pixel_width <= 0.0
+        || pixel_height <= 0.0
+    {
+        return (box_width, box_height);
+    }
+    let scale = (box_width / pixel_width).min(box_height / pixel_height);
+    (pixel_width * scale, pixel_height * scale)
+}
+
+/// Fit the image inside a signature rectangle while keeping it centred.
+///
+/// `rect` is in PDF user space. On a quarter-turned page the viewed box and the
+/// PDF box swap their axes, so the fitted size is swapped back before the
+/// rectangle is built: the committed image then fills its rectangle exactly and
+/// the viewer's `/Rotate` turns it upright without stretching it (BUG-058).
+fn fit_image_in_signature_rect(rect: Rect, rotation: Rotation, pixels: (u32, u32)) -> Rect {
+    let viewed_box = if rotation.swaps_dimensions() {
+        (rect.height(), rect.width())
+    } else {
+        (rect.width(), rect.height())
+    };
+    let (viewed_width, viewed_height) = fitted_image_size(pixels, viewed_box);
+    let (width, height) = if rotation.swaps_dimensions() {
+        (viewed_height, viewed_width)
+    } else {
+        (viewed_width, viewed_height)
+    };
+    let center_x = (rect.x0() + rect.x1()) * 0.5;
+    let center_y = (rect.y0() + rect.y1()) * 0.5;
+    Rect::saturating(
+        center_x - width / 2.0,
+        center_y - height / 2.0,
+        center_x + width / 2.0,
+        center_y + height / 2.0,
+    )
+}
+
 /// Whether an armed signature card owns a canvas press.
 ///
 /// A press inside the card's own window belongs to the card widgets, so the
@@ -196,6 +269,12 @@ pub(crate) struct SignaturePlaceState {
     pub(crate) draw_points: Vec<(f32, f32)>,
     /// Chosen image file.
     pub(crate) image_path: Option<PathBuf>,
+    /// Decoded pixel size of the chosen image, read once when it is chosen.
+    ///
+    /// Placement fits the image into the signature box by this ratio, so the
+    /// file is never re-read per frame and the preview can draw the real
+    /// outline (BUG-058).
+    pub(crate) image_size: Option<(u32, u32)>,
     /// Typed placement error.
     pub(crate) error: Option<String>,
     /// Whether a page click places the signature right now.
@@ -257,6 +336,7 @@ impl PdfxiApp {
         self.signature_place.error = None;
         self.signature_place.draw_points.clear();
         self.signature_place.image_path = None;
+        self.signature_place.image_size = None;
         // Arm the pre-selected Type mode at once: the preview is available on
         // the first frame, and a click still places. Choosing another mode
         // re-arms it through `mode_chosen` below.
@@ -488,6 +568,18 @@ impl PdfxiApp {
         let Some((page, rect)) = self.signature_target_at(layout, origin, pad_x, pos) else {
             return;
         };
+        // The armed image ghost shows the fitted outline, not the whole box:
+        // what the user sees is the rectangle that placement commits (BUG-058).
+        let rect = if self.signature_place.mode == PlaceMode::Image {
+            let rotation = self
+                .page_display_frame(page)
+                .map_or(Rotation::Deg0, |frame| frame.rotation);
+            self.signature_place.image_size.map_or(rect, |pixels| {
+                fit_image_in_signature_rect(rect, rotation, pixels)
+            })
+        } else {
+            rect
+        };
         ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
         let Some(local) = self.page_pdf_rect_to_local(page, rect) else {
             return;
@@ -675,8 +767,61 @@ impl PdfxiApp {
             .add_filter("Image", &["png", "jpg", "jpeg"])
             .pick_file()
         {
-            self.signature_place.image_path = Some(path);
-            self.signature_place.error = None;
+            self.load_signature_image(&path);
+        }
+    }
+
+    /// Read and validate one signature image, once, when it is chosen.
+    ///
+    /// The file size is capped before the read, the format is detected from the
+    /// bytes, and the decoded pixel size is stored for the aspect fit. A file
+    /// that cannot be read or decoded leaves no image selected and reports the
+    /// reason on the card, so a later Place click cannot embed a broken image
+    /// (BUG-058).
+    pub(crate) fn load_signature_image(&mut self, path: &std::path::Path) {
+        self.signature_place.image_path = None;
+        self.signature_place.image_size = None;
+        let metadata = match std::fs::metadata(path) {
+            Ok(metadata) => metadata,
+            Err(error) => {
+                self.signature_place.error = Some(format!("Could not read the image: {error}"));
+                return;
+            }
+        };
+        if metadata.len() == 0 {
+            self.signature_place.error = Some("The image file is empty".to_owned());
+            return;
+        }
+        if metadata.len() > MAX_SIGNATURE_IMAGE_BYTES {
+            self.signature_place.error = Some(format!(
+                "The image is larger than {} MB; choose a smaller PNG or JPEG",
+                MAX_SIGNATURE_IMAGE_BYTES / (1024 * 1024)
+            ));
+            return;
+        }
+        let bytes = match std::fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                self.signature_place.error = Some(format!("Could not read the image: {error}"));
+                return;
+            }
+        };
+        let Some(format) = signature_image_format(&bytes) else {
+            self.signature_place.error = Some("Choose a PNG or JPEG image".to_owned());
+            return;
+        };
+        match pdfxi_edit::image_dimensions(&bytes, format) {
+            Ok((width, height)) if width > 0 && height > 0 => {
+                self.signature_place.image_path = Some(path.to_path_buf());
+                self.signature_place.image_size = Some((width, height));
+                self.signature_place.error = None;
+            }
+            Ok(_) => {
+                self.signature_place.error = Some("The image has no pixels".to_owned());
+            }
+            Err(error) => {
+                self.signature_place.error = Some(signature_image_error(error));
+            }
         }
     }
 
@@ -703,14 +848,18 @@ impl PdfxiApp {
             .image_path
             .clone()
             .ok_or_else(|| "Choose an image first".to_owned())?;
+        if self.signature_place.image_size.is_none() {
+            self.load_signature_image(&path);
+        }
+        let pixels = self.signature_place.image_size.ok_or_else(|| {
+            self.signature_place
+                .error
+                .clone()
+                .unwrap_or_else(|| "Choose an image first".to_owned())
+        })?;
         let bytes = std::fs::read(&path).map_err(|error| error.to_string())?;
-        let format = if bytes.starts_with(b"\x89PNG") {
-            ImageFormat::Png
-        } else if bytes.starts_with(&[0xFF, 0xD8]) {
-            ImageFormat::Jpeg
-        } else {
-            return Err("Choose a PNG or JPEG image".to_owned());
-        };
+        let format = signature_image_format(&bytes)
+            .ok_or_else(|| "Choose a PNG or JPEG image".to_owned())?;
         let (id, page, rect, mut candidate) = match at {
             Some((page, rect)) => self.placement_target_at(page, rect)?,
             None => self.placement_target()?,
@@ -724,6 +873,12 @@ impl PdfxiApp {
             Rotation::Deg180 => 180,
             Rotation::Deg270 => 270,
         };
+        // Fit, centred, inside the requested viewed box. The rectangle handed
+        // to the library already has the image's aspect ratio, so the image is
+        // never stretched to fill the box (BUG-058). On a quarter turn the
+        // fitted size is expressed on the PDF axes and the library pre-rotates
+        // it back to upright.
+        let rect = fit_image_in_signature_rect(rect, rotation, pixels);
         pdfxi_edit::add_image_rotated(&mut candidate, page, rect, &bytes, format, degrees)
             .map_err(signature_image_error)?;
         self.commit_placement(id, candidate)?;
@@ -975,6 +1130,296 @@ mod tests {
         app.dispatch(AppCommand::PlaceSignature, None);
         assert!(app.signature_place.open);
         (app, id)
+    }
+
+    /// A solid RGB PNG for the aspect-ratio render tests.
+    ///
+    /// The page embeds the image through `pdfxi_edit`, which ignores the chunk
+    /// CRC, so the encoder writes zero CRCs and only the samples matter.
+    #[cfg(feature = "pdfium")]
+    fn solid_png(width: u32, height: u32, color: [u8; 3]) -> Vec<u8> {
+        let mut raw = Vec::new();
+        for _ in 0..height {
+            raw.resize(raw.len() + 1, 0);
+            for _ in 0..width {
+                raw.extend_from_slice(&color);
+            }
+        }
+        let mut zlib = vec![0x78, 0x01];
+        let mut offset = 0;
+        while offset < raw.len() {
+            let length = (raw.len() - offset).min(65_535);
+            let last = offset + length == raw.len();
+            zlib.push(if last { 1 } else { 0 });
+            zlib.extend_from_slice(&(length as u16).to_le_bytes());
+            zlib.extend_from_slice(&(!(length as u16)).to_le_bytes());
+            zlib.extend_from_slice(&raw[offset..offset + length]);
+            offset += length;
+        }
+        let mut a = 1u32;
+        let mut b = 0u32;
+        for byte in &raw {
+            a = (a + u32::from(*byte)) % 65_521;
+            b = (b + a) % 65_521;
+        }
+        zlib.extend_from_slice(&((b << 16) | a).to_be_bytes());
+
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(&width.to_be_bytes());
+        ihdr.extend_from_slice(&height.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+        for (kind, data) in [(b"IHDR", ihdr), (b"IDAT", zlib), (b"IEND", Vec::new())] {
+            png.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            png.extend_from_slice(kind);
+            png.extend_from_slice(&data);
+            png.extend_from_slice(&[0, 0, 0, 0]);
+        }
+        png
+    }
+
+    /// The bounding box of the drawn image on a rendered page, in points.
+    ///
+    /// Any pixel that differs from white counts as image; the page is blank, so
+    /// the box is exactly the placed picture plus at most its antialiased edge.
+    #[cfg(feature = "pdfium")]
+    fn rendered_image_box(page: &RenderedPage, scale: f32) -> (f32, f32) {
+        let (mut left, mut right) = (u32::MAX, 0u32);
+        let (mut top, mut bottom) = (u32::MAX, 0u32);
+        for y in 0..page.height() {
+            for x in 0..page.width() {
+                let index = ((y * page.width() + x) * 4) as usize;
+                let pixels = page.pixels();
+                if pixels[index] < 250 || pixels[index + 1] < 250 || pixels[index + 2] < 250 {
+                    left = left.min(x);
+                    right = right.max(x);
+                    top = top.min(y);
+                    bottom = bottom.max(y);
+                }
+            }
+        }
+        assert!(right >= left && bottom >= top, "the image drew no pixels");
+        (
+            (right - left + 1) as f32 / scale,
+            (bottom - top + 1) as f32 / scale,
+        )
+    }
+
+    /// Place `png` through the real card flow and return the viewed image box.
+    #[cfg(feature = "pdfium")]
+    fn placed_image_box(
+        media: [i64; 4],
+        crop: Option<[i64; 4]>,
+        rotate: i32,
+        rotation: crate::Rotation,
+        png: &[u8],
+    ) -> (f32, f32) {
+        use crate::ui::shell::session::test_support;
+        let (mut app, id) =
+            test_support::app_with_boxes(media, crop, rotate, crate::Zoom::custom(1.0), rotation);
+        app.open_place_signature_dialog();
+        app.signature_place.mode = PlaceMode::Image;
+        // Tests run in parallel and may use equal images, so the name must be
+        // unique per call or one test reads a file another is writing.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let path = temp_dir().join(format!(
+            "signature-aspect-{}-{}.png",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        std::fs::write(&path, png).expect("write the test image");
+        app.load_signature_image(&path);
+        assert!(
+            app.signature_place.error.is_none(),
+            "the image loads: {:?}",
+            app.signature_place.error
+        );
+        app.place_image_signature();
+        assert!(
+            app.signature_place.error.is_none(),
+            "the image places: {:?}",
+            app.signature_place.error
+        );
+        let session = app.sessions.get(&id).expect("the session");
+        let renderer = PdfiumRenderer::from_bytes(session.bytes().to_vec())
+            .expect("PDFium opens the edited bytes");
+        let scale = 2.0;
+        let rendered = renderer
+            .render_page(
+                PageIndex::new(0),
+                scale,
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+            .expect("the edited page renders");
+        let _ = std::fs::remove_file(&path);
+        rendered_image_box(&rendered, scale)
+    }
+
+    /// BUG-058: the fitted size keeps the image's aspect ratio in the box.
+    #[test]
+    fn an_image_fits_the_signature_box_without_stretching() {
+        let box_size = SIGNATURE_SIZE_PT;
+        assert!(near(fitted_image_size((240, 240), box_size).0, 56.0));
+        assert!(near(fitted_image_size((240, 240), box_size).1, 56.0));
+        let wide = fitted_image_size((400, 100), box_size);
+        assert!(near(wide.0, 220.0) && near(wide.1, 55.0));
+        let tall = fitted_image_size((100, 400), box_size);
+        assert!(near(tall.0, 14.0) && near(tall.1, 56.0));
+
+        let full = Rect::new(100.0, 100.0, 320.0, 156.0).expect("a signature box");
+        let square = fit_image_in_signature_rect(full, crate::Rotation::Deg0, (240, 240));
+        assert!(near(square.width(), 56.0) && near(square.height(), 56.0));
+        assert!(near(
+            (square.x0() + square.x1()) / 2.0,
+            (full.x0() + full.x1()) / 2.0
+        ));
+        assert!(near(
+            (square.y0() + square.y1()) / 2.0,
+            (full.y0() + full.y1()) / 2.0
+        ));
+
+        // On a quarter turn the PDF box is 56x220 but the viewed fit is still a
+        // centred 56x56 square.
+        let turned = Rect::new(300.0, 300.0, 356.0, 520.0).expect("a turned box");
+        let square = fit_image_in_signature_rect(turned, crate::Rotation::Deg90, (240, 240));
+        assert!(near(square.width(), 56.0) && near(square.height(), 56.0));
+        assert!(near(
+            (square.x0() + square.x1()) / 2.0,
+            (turned.x0() + turned.x1()) / 2.0
+        ));
+        assert!(near(
+            (square.y0() + square.y1()) / 2.0,
+            (turned.y0() + turned.y1()) / 2.0
+        ));
+    }
+
+    /// BUG-058 render test: a square PNG is square within one pixel at all four
+    /// page rotations.
+    #[cfg(feature = "pdfium")]
+    #[test]
+    fn a_square_image_signature_renders_square_at_every_rotation() {
+        let media = [0, 0, 612, 792];
+        let png = solid_png(240, 240, [200, 40, 40]);
+        for rotation in [
+            crate::Rotation::Deg0,
+            crate::Rotation::Deg90,
+            crate::Rotation::Deg180,
+            crate::Rotation::Deg270,
+        ] {
+            let (width, height) = placed_image_box(media, None, 0, rotation, &png);
+            assert!(
+                (width - height).abs() <= 1.0,
+                "a square image must render square at {rotation:?}: {width} x {height}"
+            );
+            assert!(
+                width <= 58.0 && height <= 58.0,
+                "a 240x240 square fits the 56-point box at {rotation:?}: {width} x {height}"
+            );
+            assert!(width >= 50.0, "the square keeps a useful size: {width}");
+        }
+    }
+
+    /// BUG-058 render test: wide and tall images fit inside the box.
+    #[cfg(feature = "pdfium")]
+    #[test]
+    fn wide_and_tall_image_signatures_fit_the_box() {
+        let media = [0, 0, 612, 792];
+        let wide = placed_image_box(
+            media,
+            None,
+            0,
+            crate::Rotation::Deg0,
+            &solid_png(400, 100, [30, 90, 200]),
+        );
+        assert!(
+            (wide.0 / wide.1 - 4.0).abs() < 0.2,
+            "the wide image keeps its 4:1 ratio: {wide:?}"
+        );
+        assert!(
+            wide.0 <= 222.0 && wide.1 <= 58.0,
+            "the wide image fits the 220x56 box: {wide:?}"
+        );
+
+        let tall = placed_image_box(
+            media,
+            None,
+            0,
+            crate::Rotation::Deg90,
+            &solid_png(100, 400, [30, 160, 60]),
+        );
+        assert!(
+            (tall.1 / tall.0 - 4.0).abs() < 0.2,
+            "the tall image keeps its 1:4 ratio on a turned page: {tall:?}"
+        );
+        assert!(
+            tall.0 <= 58.0 && tall.1 <= 222.0,
+            "the tall image fits the turned 220x56 box: {tall:?}"
+        );
+    }
+
+    /// BUG-058: a CropBox page keeps the aspect ratio too.
+    #[cfg(feature = "pdfium")]
+    #[test]
+    fn a_cropped_page_fits_an_image_signature_without_stretching() {
+        let (width, height) = placed_image_box(
+            [0, 0, 612, 792],
+            Some([50, 60, 562, 732]),
+            0,
+            crate::Rotation::Deg0,
+            &solid_png(240, 240, [120, 40, 160]),
+        );
+        assert!(
+            (width - height).abs() <= 1.0,
+            "a square image is square on a CropBox page: {width} x {height}"
+        );
+    }
+
+    /// BUG-058: an unreadable, oversized or non-image file is refused when it is
+    /// chosen, leaving no image selected and a plain message on the card.
+    #[test]
+    fn choosing_a_bad_image_reports_it_and_selects_nothing() {
+        let (mut app, _id) = app_with_card();
+        app.signature_place.mode = PlaceMode::Image;
+
+        let missing = temp_dir().join("does-not-exist-signature.png");
+        app.load_signature_image(&missing);
+        assert!(app.signature_place.image_path.is_none());
+        assert!(
+            app.signature_place
+                .error
+                .as_deref()
+                .is_some_and(|message| message.starts_with("Could not read the image")),
+            "a missing file is reported: {:?}",
+            app.signature_place.error
+        );
+
+        let garbage = temp_dir().join(format!("garbage-{}.png", std::process::id()));
+        std::fs::write(&garbage, b"not an image at all").expect("write the bad file");
+        app.load_signature_image(&garbage);
+        assert!(app.signature_place.image_size.is_none());
+        assert_eq!(
+            app.signature_place.error.as_deref(),
+            Some("Choose a PNG or JPEG image")
+        );
+
+        let huge = temp_dir().join(format!("huge-{}.png", std::process::id()));
+        let file = std::fs::File::create(&huge).expect("create the huge file");
+        file.set_len(MAX_SIGNATURE_IMAGE_BYTES + 1)
+            .expect("size the huge file");
+        app.load_signature_image(&huge);
+        assert!(app.signature_place.image_path.is_none());
+        assert!(
+            app.signature_place
+                .error
+                .as_deref()
+                .is_some_and(|message| message.contains("larger than")),
+            "the size limit is reported: {:?}",
+            app.signature_place.error
+        );
+
+        let _ = std::fs::remove_file(&garbage);
+        let _ = std::fs::remove_file(&huge);
     }
 
     #[test]
@@ -1941,9 +2386,11 @@ mod tests {
             .page_content(0)
             .expect("page content");
         let content = String::from_utf8_lossy(&content);
+        // A 1x1 image is fitted to the 56-point box height and centred, so on
+        // /Rotate 90 the PDF-space paint is a 56x56 square.
         assert!(
-            content.contains("0.0000 220.0000 -56.0000 0.0000 328.0000 90.0000"),
-            "the image paint must be pre-rotated on /Rotate 90: {content}"
+            content.contains("0.0000 56.0000 -56.0000 0.0000 328.0000 172.0000"),
+            "the image paint must be pre-rotated and fitted on /Rotate 90: {content}"
         );
     }
 
@@ -2213,6 +2660,7 @@ mod tests {
     }
 
     /// Centre a signature crop in a square white tile so a quarter turn is comparable.
+    #[cfg(feature = "pdfium")]
     const RENDER_TILE: usize = 220;
 
     #[cfg(feature = "pdfium")]
@@ -2558,7 +3006,26 @@ mod tests {
                 .iter()
                 .find(|object| object.kind == ObjectKind::Image)
                 .expect("the placed image is listed");
-            assert_viewed_default(&app, 0, placed.rect);
+            // An image keeps its aspect ratio (BUG-058), so the 1x1 test image
+            // is fitted to the box height and centred inside the default box
+            // rather than stretched across it.
+            let image_viewed = app
+                .page_pdf_rect_to_local(0, placed.rect)
+                .expect("the image maps to the viewed page");
+            assert!(
+                near(image_viewed.width, 56.0) && near(image_viewed.height, 56.0),
+                "a square image is fitted to 56x56 as viewed: {image_viewed:?}"
+            );
+            assert!(
+                near(
+                    image_viewed.x + image_viewed.width / 2.0,
+                    typed_viewed.x + typed_viewed.width / 2.0
+                ) && near(
+                    image_viewed.y + image_viewed.height / 2.0,
+                    typed_viewed.y + typed_viewed.height / 2.0
+                ),
+                "the fitted image is centred in the default box: {image_viewed:?} vs {typed_viewed:?}"
+            );
         }
     }
 }

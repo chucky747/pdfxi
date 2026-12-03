@@ -99,11 +99,11 @@
       "min_hits": 1
     },
     {
-      "kind": "click_page_fraction",
-      "description": "Click the first recognized line with Edit text armed",
+      "kind": "click",
+      "description": "Click the words SCANNED LINE ALPHA with Edit text armed (1600x1000 window at 150%)",
       "timeout_ms": 10000,
-      "fx": 0.30,
-      "fy": 0.15,
+      "x": 950,
+      "y": 358,
       "settle_ms": 900
     },
     {

@@ -388,11 +388,13 @@ mod tests {
         app
     }
 
+    #[cfg(feature = "pdfium")]
     fn starts_with(bytes: &[u8], signature: &[u8]) -> bool {
         bytes.starts_with(signature)
     }
 
     #[test]
+    #[cfg(feature = "pdfium")]
     fn every_export_choice_writes_real_bytes() {
         for choice in ExportChoice::ALL {
             let mut app = app_with_excel();
@@ -494,6 +496,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "pdfium")]
     fn page_images_are_written_beside_the_chosen_path() {
         assert!(
             ExportFormat::Png.is_implemented(),

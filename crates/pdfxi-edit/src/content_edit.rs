@@ -1037,6 +1037,27 @@ pub fn add_text_box(
     })
 }
 
+/// The decoded pixel size of a PNG or JPEG image.
+///
+/// Signature placement fits an image inside its box by its own aspect ratio, so
+/// it must know the pixel size before it builds a rectangle. The image is
+/// decoded once here (and again when it is embedded), which also validates the
+/// file and keeps malformed images from reaching the page.
+///
+/// # Errors
+///
+/// Returns the PNG/JPEG decoder error for a malformed or unsupported image.
+pub fn image_dimensions(
+    image_bytes: &[u8],
+    format: ImageFormat,
+) -> Result<(u32, u32), TextEditError> {
+    let image = match format {
+        ImageFormat::Png => ImageData::from_png(image_bytes)?,
+        ImageFormat::Jpeg => ImageData::from_jpeg(image_bytes)?,
+    };
+    Ok((image.width, image.height))
+}
+
 /// Decode an image and place it in `rect` as an image XObject.
 ///
 /// PNG is decoded to eight-bit greyscale or RGB samples (an alpha channel is
@@ -5718,6 +5739,18 @@ mod tests {
             ImageData::from_jpeg(b"not jpeg"),
             Err(TextEditError::Jpeg(_))
         ));
+    }
+
+    /// BUG-058: the size used to fit a signature is the file's own pixel size.
+    #[test]
+    fn image_dimensions_reports_pixels_and_rejects_bad_files() {
+        let png = test_png(7, 3, [10, 20, 30]);
+        assert!(matches!(
+            image_dimensions(&png, ImageFormat::Png),
+            Ok((7, 3))
+        ));
+        assert!(image_dimensions(&png[..20], ImageFormat::Png).is_err());
+        assert!(image_dimensions(&png, ImageFormat::Jpeg).is_err());
     }
 
     /// Add a PNG on page 1 so the written image dictionary can be inspected.
