@@ -98,7 +98,7 @@ T-0410..T-0414. BUG-014 reworded to
 extend the shipped Help window and guide (title-bar Help exists; no `F1`, no
 per-dialog Help control, no task topics) and BUG-012 noted as having no report
 screenshot.
-Next ID: BUG-064
+Next ID: BUG-080
 
 This file is the durable record of user-reported defects and defect-driven
 tasks. It is required for acceptance: a bug is not accepted until its entry here
@@ -127,6 +127,22 @@ is updated with evidence and a verified status.
 
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
+| BUG-064 | P2 | pending | app/ui | Every text box: Too thin, nearly the same gray as its card, no visible edge |
+| BUG-065 | P2 | pending | app/ui | Password prompt: Thin, unlabelled box that stops short of the card edge |
+| BUG-066 | P2 | pending | app/ui | Protect PDF: The owner password hint is cut off |
+| BUG-067 | P2 | pending | app/ui | Sign / Request signature: Boxes have four different widths |
+| BUG-068 | P2 | pending | app/ui | Find bar: Buttons run into the bar's bottom edge; text, checkboxes and buttons sit at different heights |
+| BUG-069 | P2 | pending | app/ui | Bottom bar: "Single pane" is cut off at 1600 wide |
+| BUG-070 | P2 | pending | app/ui | Form fields on the page: The old value shows behind the typed value as ghost text |
+| BUG-071 | P2 | pending | app/ui | Fill & Sign and other cards: Fill & Sign covers the side rail and bottom bar |
+| BUG-072 | P2 | pending | app/ui | Buttons and checkboxes: No main button stands out |
+| BUG-073 | P3 | pending | app/ui | Export panel: The drop-down reaches the window edge |
+| BUG-074 | P3 | pending | app/ui | Toolbar and icons: Labels vanish at 1920 wide although there is room |
+| BUG-075 | P3 | pending | app/ui | Home: Each recent file shows its date twice |
+| BUG-076 | P3 | pending | app/ui | Side panel and title bar: The page name is red like an error, with a blue selection |
+| BUG-077 | P2 | pending | app/ui | Error banner: Raw code and full paths fill the banner (owner's screenshot) |
+| BUG-078 | P3 | pending | qa / tooling | Test tooling: e2e from a build folder without pdfium.dll fails on screen, late |
+| TASK-079 | P2 | pending | app / cli | App log viewer, read-only MCP access, and Diagnose with AI |
 | BUG-063 | P3 | pending | qa / tooling | The UI smoke test loses a copied picture or file from the clipboard |
 | BUG-061 | P3 | pending | app/ui | Switching tabs closes open boxes and loses what was typed in them |
 
@@ -2067,3 +2083,192 @@ corrects.
 - Observed: the test saves only clipboard text, so a picture or file the owner had copied is lost.
 - Expected: the whole clipboard is restored.
 - Left open because: it affects only test runs and needs its own test.
+
+## BUG-064 - Every text box
+
+- Reported: 2026-12-03
+- Priority: P2
+- Status: pending
+- Area: app/ui
+- Source: UX review asked for by the owner
+- Observed: Too thin, nearly the same gray as its card, no visible edge. Hint text is as bright as typed text, so empty boxes look filled in.
+- Expected: One shared style: at least 32 pt tall, visible edge (3:1 contrast), dimmer readable hints, clear focus ring.
+- Acceptance: a test where it can be tested, plus before and after pictures checked by eye in both themes.
+- Evidence: `docs/evidence/ui/UX-REVIEW-2026-12-03.md`.
+
+## BUG-065 - Password prompt
+
+- Reported: 2026-12-03
+- Priority: P2
+- Status: pending
+- Area: app/ui
+- Source: UX review asked for by the owner
+- Observed: Thin, unlabelled box that stops short of the card edge. No show/hide. Open and Cancel look the same.
+- Expected: Label, full-width box, show/hide button, clear main button, Enter and Escape work, plain wrong-password message.
+- Acceptance: a test where it can be tested, plus before and after pictures checked by eye in both themes.
+- Evidence: `docs/evidence/ui/UX-REVIEW-2026-12-03.md`.
+
+## BUG-066 - Protect PDF
+
+- Reported: 2026-12-03
+- Priority: P2
+- Status: pending
+- Area: app/ui
+- Source: UX review asked for by the owner
+- Observed: The owner password hint is cut off. The three boxes start and end at different places.
+- Expected: Labels above full-width boxes, all aligned; longer help below the box.
+- Acceptance: a test where it can be tested, plus before and after pictures checked by eye in both themes.
+- Evidence: `docs/evidence/ui/UX-REVIEW-2026-12-03.md`.
+
+## BUG-067 - Sign / Request signature
+
+- Reported: 2026-12-03
+- Priority: P2
+- Status: pending
+- Area: app/ui
+- Source: UX review asked for by the owner
+- Observed: Boxes have four different widths. Page label and number do not line up. Labels repeat as hints.
+- Expected: Same grid and width for every box.
+- Acceptance: a test where it can be tested, plus before and after pictures checked by eye in both themes.
+- Evidence: `docs/evidence/ui/UX-REVIEW-2026-12-03.md`.
+
+## BUG-068 - Find bar
+
+- Reported: 2026-12-03
+- Priority: P2
+- Status: pending
+- Area: app/ui
+- Source: UX review asked for by the owner
+- Observed: Buttons run into the bar's bottom edge; text, checkboxes and buttons sit at different heights.
+- Expected: One centred row with room around it.
+- Acceptance: a test where it can be tested, plus before and after pictures checked by eye in both themes.
+- Evidence: `docs/evidence/ui/UX-REVIEW-2026-12-03.md`.
+
+## BUG-069 - Bottom bar
+
+- Reported: 2026-12-03
+- Priority: P2
+- Status: pending
+- Area: app/ui
+- Source: UX review asked for by the owner
+- Observed: "Single pane" is cut off at 1600 wide. Page box and drop-downs sit at different heights.
+- Expected: Nothing cut off; extra items go in a More menu; one height.
+- Acceptance: a test where it can be tested, plus before and after pictures checked by eye in both themes.
+- Evidence: `docs/evidence/ui/UX-REVIEW-2026-12-03.md`.
+
+## BUG-070 - Form fields on the page
+
+- Reported: 2026-12-03
+- Priority: P2
+- Status: pending
+- Area: app/ui
+- Source: UX review asked for by the owner
+- Observed: The old value shows behind the typed value as ghost text.
+- Expected: One clean value.
+- Acceptance: a test where it can be tested, plus before and after pictures checked by eye in both themes.
+- Evidence: `docs/evidence/ui/UX-REVIEW-2026-12-03.md`.
+
+## BUG-071 - Fill & Sign and other cards
+
+- Reported: 2026-12-03
+- Priority: P2
+- Status: pending
+- Area: app/ui
+- Source: UX review asked for by the owner
+- Observed: Fill & Sign covers the side rail and bottom bar. Dialogs land on top of open cards with nothing dimmed behind.
+- Expected: Cards open over the page only; questions dim what is behind them.
+- Acceptance: a test where it can be tested, plus before and after pictures checked by eye in both themes.
+- Evidence: `docs/evidence/ui/UX-REVIEW-2026-12-03.md`.
+
+## BUG-072 - Buttons and checkboxes
+
+- Reported: 2026-12-03
+- Priority: P2
+- Status: pending
+- Area: app/ui
+- Source: UX review asked for by the owner
+- Observed: No main button stands out. Unticked checkboxes are nearly invisible. Save, Discard and Cancel look the same.
+- Expected: Main, normal and danger styles; visible checkbox edges.
+- Acceptance: a test where it can be tested, plus before and after pictures checked by eye in both themes.
+- Evidence: `docs/evidence/ui/UX-REVIEW-2026-12-03.md`.
+
+## BUG-073 - Export panel
+
+- Reported: 2026-12-03
+- Priority: P3
+- Status: pending
+- Area: app/ui
+- Source: UX review asked for by the owner
+- Observed: The drop-down reaches the window edge.
+- Expected: Same margins as the rest of the panel.
+- Acceptance: a test where it can be tested, plus before and after pictures checked by eye in both themes.
+- Evidence: `docs/evidence/ui/UX-REVIEW-2026-12-03.md`.
+
+## BUG-074 - Toolbar and icons
+
+- Reported: 2026-12-03
+- Priority: P3
+- Status: pending
+- Area: app/ui
+- Source: UX review asked for by the owner
+- Observed: Labels vanish at 1920 wide although there is room. Open, Files and Document properties share an icon; so do both signature tools. AI Assistant icon is larger than the rest.
+- Expected: Labels shown when they fit, distinct icons, one size.
+- Acceptance: a test where it can be tested, plus before and after pictures checked by eye in both themes.
+- Evidence: `docs/evidence/ui/UX-REVIEW-2026-12-03.md`.
+
+## BUG-075 - Home
+
+- Reported: 2026-12-03
+- Priority: P3
+- Status: pending
+- Area: app/ui
+- Source: UX review asked for by the owner
+- Observed: Each recent file shows its date twice. The Open button is a thin full-width strip. The left panel is empty.
+- Expected: One date, a normal button, useful or hidden panel.
+- Acceptance: a test where it can be tested, plus before and after pictures checked by eye in both themes.
+- Evidence: `docs/evidence/ui/UX-REVIEW-2026-12-03.md`.
+
+## BUG-076 - Side panel and title bar
+
+- Reported: 2026-12-03
+- Priority: P3
+- Status: pending
+- Area: app/ui
+- Source: UX review asked for by the owner
+- Observed: The page name is red like an error, with a blue selection. Bookmark buttons stack unevenly. The notification count floats away from the bell. The storage bar explains nothing.
+- Expected: One selection colour, a tidy toolbar, a badge on the bell, explain or remove the bar.
+- Acceptance: a test where it can be tested, plus before and after pictures checked by eye in both themes.
+- Evidence: `docs/evidence/ui/UX-REVIEW-2026-12-03.md`.
+
+## BUG-077 - Error banner
+
+- Reported: 2026-12-03
+- Priority: P2
+- Status: pending
+- Area: app/ui
+- Source: UX review asked for by the owner
+- Observed: Raw code and full paths fill the banner (owner's screenshot).
+- Expected: Plain sentence, with Details, Copy and Diagnose with AI.
+- Acceptance: a test where it can be tested, plus before and after pictures checked by eye in both themes.
+- Evidence: `docs/evidence/ui/UX-REVIEW-2026-12-03.md`.
+
+## BUG-078 - Test tooling
+
+- Reported: 2026-12-03
+- Priority: P3
+- Status: pending
+- Area: qa / tooling
+- Source: UX review asked for by the owner
+- Observed: e2e from a build folder without pdfium.dll fails on screen, late.
+- Expected: Check first and stop with a clear message.
+- Acceptance: a test where it can be tested, plus before and after pictures checked by eye in both themes.
+- Evidence: `docs/evidence/ui/UX-REVIEW-2026-12-03.md`.
+
+## TASK-079 - App log viewer, read-only MCP access, and Diagnose with AI
+
+- Reported: 2026-12-03
+- Priority: P2
+- Status: pending
+- Area: app / cli
+- Expected: errors are logged without private content, readable in the app and by agents, and can be sent to the AI Assistant only after the person presses Send.
+- Plan: `2026-12-03-pdfxi-app-logs-mcp-dd6a26da`.
