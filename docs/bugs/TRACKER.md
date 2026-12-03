@@ -98,7 +98,7 @@ T-0410..T-0414. BUG-014 reworded to
 extend the shipped Help window and guide (title-bar Help exists; no `F1`, no
 per-dialog Help control, no task topics) and BUG-012 noted as having no report
 screenshot.
-Next ID: BUG-062
+Next ID: BUG-064
 
 This file is the durable record of user-reported defects and defect-driven
 tasks. It is required for acceptance: a bug is not accepted until its entry here
@@ -127,15 +127,17 @@ is updated with evidence and a verified status.
 
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
+| BUG-063 | P3 | pending | qa / tooling | The UI smoke test loses a copied picture or file from the clipboard |
 | BUG-061 | P3 | pending | app/ui | Switching tabs closes open boxes and loses what was typed in them |
 
 ## Recently fixed
 
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
+| BUG-062 | P3 | fixed | qa / tooling | The UI smoke test crashes at cleanup when the clipboard holds no text |
 | TASK-048 | P1 | verified | qa / tooling | Computer-use skill and human-tester agent; all human checks go through it |
 | BUG-060 | P2 | fixed | qa / tooling | The screen-reader check can test and close the wrong PDFXI window |
-| BUG-059 | P3 | verified | app/ui, signatures | The Place signature card stays open after its file is closed (fix T-0477; installed re-check pending) |
+| BUG-059 | P3 | verified | app/ui, signatures | The Place signature card stays open after its file is closed (fix T-0477; checked by hand on 0.1.15, T-0479) |
 | BUG-058 | P3 | verified | app/ui, signatures | An image signature is stretched to fill the signature box (fix T-0472; passed by hand on 0.1.14, T-0474) |
 | BUG-057 | P3 | verified | app/ui, title bar | With 12 or more tabs no tab name is readable, even the active one (fix T-0472; passed by hand on 0.1.14, T-0474) |
 | BUG-050 | P3 | fixed | app / build | The ui-only build (no pdfium) has 22 lint errors and 10 failing tests (fix T-0472; installed re-check pending) |
@@ -2043,3 +2045,25 @@ corrects.
 - Expected: the owner decides: keep closing (safe, current) or remember each box per file.
 - Left open because: closing is the safe choice and the alternative is a new feature.
 - Evidence: `docs/evidence/qa/T-0479.md`.
+
+## BUG-062 - The UI smoke test crashes at cleanup when the clipboard holds no text
+
+- Reported: 2026-12-03
+- Priority: P3
+- Status: fixed
+- Area: qa / tooling
+- Source: `cargo xtask ci` on f2c6a3e
+- Observed: the copy check passed, then restoring an empty clipboard text threw.
+- Fix: an empty saved text clears the clipboard instead.
+- Evidence: the failing run above and the passing rerun recorded in T-0480.
+
+## BUG-063 - The UI smoke test loses a copied picture or file from the clipboard
+
+- Reported: 2026-12-03
+- Priority: P3
+- Status: pending
+- Area: qa / tooling
+- Source: BUG-062 review
+- Observed: the test saves only clipboard text, so a picture or file the owner had copied is lost.
+- Expected: the whole clipboard is restored.
+- Left open because: it affects only test runs and needs its own test.

@@ -635,7 +635,7 @@ try {
             Exit-Real
         }
     } finally {
-        if ($null -ne $savedClipboard) { [System.Windows.Forms.Clipboard]::SetText($savedClipboard) } else { [System.Windows.Forms.Clipboard]::Clear() }
+        if (-not [string]::IsNullOrEmpty($savedClipboard)) { [System.Windows.Forms.Clipboard]::SetText($savedClipboard) } else { [System.Windows.Forms.Clipboard]::Clear() }
     }
     Shot -Name '07-selection-after' | Out-Null
     Close-SmokeUi -Tag 'selection'
