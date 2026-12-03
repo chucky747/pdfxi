@@ -113,6 +113,20 @@ impl PdfxiApp {
         self.print_ui.close();
     }
 
+    /// Close the idle pre-print panel and drop document-scoped choices.
+    ///
+    /// A running job is left alone: it captured the old document's bytes when
+    /// it started and keeps its progress window. Only the panel that would
+    /// start a new job closes. The custom page range named pages of the old
+    /// file, so it returns to All; copies, scale and orientation are user
+    /// preferences and stay.
+    pub(crate) fn reset_print_panel_for_document_change(&mut self) {
+        self.print_ui.panel_open = false;
+        self.print_ui.message = None;
+        self.print_ui.model.range = PrintPageRange::All;
+        self.print_ui.range_text.clear();
+    }
+
     /// Draw the pre-print panel and the progress window, and poll the worker.
     pub(crate) fn print_ui_ui(&mut self, ctx: &egui::Context) {
         self.poll_print_job(ctx);
@@ -395,5 +409,47 @@ fn run_print_worker(
         let _ = events.send(PrintEvent::Done(Err(
             "Printing requires the pdfium feature".to_owned(),
         )));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::OpenOutcome;
+
+    fn fixture(relative: &str) -> std::path::PathBuf {
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(relative)
+    }
+
+    /// BUG-059 review: a custom page range and the panel belong to the file
+    /// that was showing. Switching documents closes the idle panel and returns
+    /// the range to All instead of printing pages of the new file by the old
+    /// document's numbers.
+    #[test]
+    fn a_document_change_closes_the_print_panel_and_resets_the_page_range() {
+        let mut app = PdfxiApp::new();
+        assert!(matches!(
+            app.open_document(&fixture("../../fixtures/minimal.pdf")),
+            OpenOutcome::Opened { .. }
+        ));
+        app.open_print_panel();
+        assert!(app.print_ui.panel_open, "the panel opens");
+        app.print_ui.message = Some("old document message".to_owned());
+        app.print_ui.model.range = PrintPageRange::Custom("3-5".to_owned());
+        app.print_ui.range_text = "3-5".to_owned();
+
+        assert!(matches!(
+            app.open_document(&fixture("../../fixtures/text.pdf")),
+            OpenOutcome::Opened { .. }
+        ));
+
+        assert!(!app.print_ui.panel_open, "the print panel closes");
+        assert!(app.print_ui.message.is_none(), "the old message is dropped");
+        assert_eq!(
+            app.print_ui.model.range,
+            PrintPageRange::All,
+            "the old page range is dropped"
+        );
+        assert!(app.print_ui.range_text.is_empty());
     }
 }

@@ -78,6 +78,19 @@ impl PdfxiApp {
         self.redact.open
     }
 
+    /// Close the Redact card and drop messages that name the old document.
+    ///
+    /// The selection is cleared by the canvas reload when the document changes.
+    /// The cleanup checkboxes are preferences, not document facts, so they stay
+    /// as the user left them; only the per-document result, verification and
+    /// error are dropped.
+    pub(crate) fn reset_redact_card_for_document_change(&mut self) {
+        self.redact.open = false;
+        self.redact.error = None;
+        self.redact.result = None;
+        self.redact.verified = None;
+    }
+
     /// Draw the Redact and sanitize window.
     pub(crate) fn redact_card_ui(&mut self, ctx: &egui::Context) {
         if !self.redact.open {
@@ -209,6 +222,14 @@ impl PdfxiApp {
         let result = self.write_redacted(quads, secrets, path);
         match result {
             Ok(report) => {
+                // Opening the redacted copy is a document change, which clears
+                // the card's per-document fields. Restore this operation's own
+                // result afterwards so the card still reports what it just did
+                // and names the new file (BUG-059).
+                let verified = self.redact.verified.clone();
+                let _ = self.open_document(path);
+                self.redact.open = true;
+                self.redact.verified = verified;
                 self.redact.error = None;
                 self.redact.result = Some(format!("Redacted copy saved to {}", path.display()));
                 self.status = self
@@ -223,7 +244,6 @@ impl PdfxiApp {
                         |name| name.to_string_lossy().into_owned(),
                     ),
                 );
-                let _ = self.open_document(path);
                 Ok(report)
             }
             Err(error) => {
@@ -357,6 +377,12 @@ impl PdfxiApp {
         let result = self.write_sanitized(path);
         match result {
             Ok(removed) => {
+                // Opening the sanitized copy clears the card's per-document
+                // fields; restore this operation's result afterwards (BUG-059).
+                let verified = self.redact.verified.clone();
+                let _ = self.open_document(path);
+                self.redact.open = true;
+                self.redact.verified = verified;
                 self.redact.error = None;
                 self.redact.result = Some(format!("Sanitized copy saved to {}", path.display()));
                 self.status = self
@@ -371,7 +397,6 @@ impl PdfxiApp {
                         |name| name.to_string_lossy().into_owned(),
                     ),
                 );
-                let _ = self.open_document(path);
                 Ok(removed)
             }
             Err(error) => {

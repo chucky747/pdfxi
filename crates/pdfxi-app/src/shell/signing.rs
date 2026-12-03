@@ -541,6 +541,34 @@ impl PdfxiApp {
         self.signing.progress = None;
     }
 
+    /// Close the Sign card and drop the fields that describe the old document.
+    ///
+    /// The password and messages, and the page and appearance text unless a
+    /// verified signature still needs them, belong to the file that was showing; leaving the card open could show the old signer under a new
+    /// document and a request form would send the new file's name with the old
+    /// message. The imported PKCS#12 identity, subject, chain and container path
+    /// are app-wide by design and survive, so switching files never makes the
+    /// user import the container again. The tab-scoped verification result also
+    /// survives: it is guarded by `verification_tab` and shown only for its own
+    /// document.
+    pub(crate) fn reset_signing_card_for_document_change(&mut self) {
+        self.signing.open = false;
+        // The E-signed badge of a verified tab is drawn from these two, so they
+        // stay while a verification is kept; otherwise they belong to the old file.
+        if self.signing.verification_tab.is_none() {
+            self.signing.page = 0;
+            self.signing.appearance.clear();
+        }
+        self.signing.password.clear();
+        self.signing.error = None;
+        self.signing.identity_error = None;
+        self.signing.progress = None;
+        self.signing.focus_request = false;
+        self.signing.window_rect = None;
+        self.signing.scroll_clip_rect = None;
+        self.signing.footer_rect = None;
+    }
+
     /// The next free `Signature-N` sequence for the session's document.
     ///
     /// A reopened signed PDF already carries `Signature-1`, so the counter is
@@ -1936,6 +1964,23 @@ mod tests {
         assert!(!app.signature_badge_visible());
     }
 
+    /// BUG-059 review: the badge is drawn from the signed page and appearance,
+    /// so leaving the signed tab and coming back must not move or rename it.
+    #[test]
+    fn the_signed_page_and_appearance_survive_a_tab_round_trip() {
+        let mut app = PdfxiApp::new();
+        let a = app.state.open_tab("sign-a.pdf");
+        let b = app.state.open_tab("sign-b.pdf");
+        app.dispatch(AppCommand::ActivateTab(a), None);
+        app.signing.verification_tab = Some(a);
+        app.signing.page = 2;
+        app.signing.appearance = "Digitally signed by Pat".to_owned();
+
+        app.dispatch(AppCommand::ActivateTab(b), None);
+        app.dispatch(AppCommand::ActivateTab(a), None);
+        assert_eq!(app.signing.page, 2);
+        assert_eq!(app.signing.appearance, "Digitally signed by Pat");
+    }
     #[test]
     fn sign_command_opens_the_card_and_close_closes_it() {
         let mut app = PdfxiApp::new();

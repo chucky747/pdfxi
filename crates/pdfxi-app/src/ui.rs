@@ -1622,14 +1622,26 @@ impl PdfxiApp {
     /// tab switch, an open and a close all have to clear the same set: the
     /// comment thread window and selection, an in-flight comment drag, reply and
     /// edit text, the note draft and armed note tool, the edit-tool selection
-    /// and drafts, an armed signature placement, and the find results.
+    /// and drafts, the Place signature card, the document-scoped authoring cards
+    /// (Sign, Redact, Organize, Protect, Export, Print and Document properties),
+    /// and the find results. A card that would act on the next file or show the
+    /// old file's name is closed or has its per-document fields dropped
+    /// (BUG-059).
     ///
     /// Call this only when the active tab id really changes (or a new document
-    /// replaces the old one). Re-activating the tab that is already active must
-    /// keep its text, selection, Find results and drafts.
+    /// replaces the old one). Re-activating the tab that is already active, or
+    /// closing a background tab, must keep its text, selection, Find results,
+    /// drafts and open cards.
     fn clear_document_ui_state(&mut self) {
         self.clear_comment_for_document_change();
-        self.clear_signature_placement();
+        self.reset_place_signature_card();
+        self.reset_signing_card_for_document_change();
+        self.reset_redact_card_for_document_change();
+        self.reset_organize_card_for_document_change();
+        self.reset_protect_card_for_document_change();
+        self.reset_export_card_for_document_change();
+        self.reset_print_panel_for_document_change();
+        self.reset_document_properties_for_document_change();
         self.edit.reset_document();
         // "Selected N characters" describes the document that was showing. It
         // must not survive into the next file (BUG-055); a caller that has

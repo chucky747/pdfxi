@@ -1,0 +1,71 @@
+# T-0477 - BUG-059: document-scoped cards outlive their file
+#
+# Defect fix on already-verified rows. No feature-row status changes.
+
+task = "T-0477"
+lane = "app"
+status = "verified"
+evidence = "docs/evidence/app/T-0477.md"
+docs = [
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/shell/bookmarks_panel.rs",
+    "crates/pdfxi-app/src/shell/export_card.rs",
+    "crates/pdfxi-app/src/shell/organize_card.rs",
+    "crates/pdfxi-app/src/shell/print_dialog.rs",
+    "crates/pdfxi-app/src/shell/protect_card.rs",
+    "crates/pdfxi-app/src/shell/redact_card.rs",
+    "crates/pdfxi-app/src/shell/signature_place.rs",
+    "crates/pdfxi-app/src/shell/signing.rs",
+    "crates/pdfxi-app/src/ui/widget_tests.rs",
+    "docs/evidence/app/T-0477.md",
+]
+notes = """
+BUG-059 (P3): the Place signature card stayed open after its document was
+closed or another tab became active, including over Home, with the last image
+name. `clear_document_ui_state` now calls `reset_place_signature_card`, which
+closes the card and clears its tab, mode, typed name, freehand points, image
+path and pixel size, error, armed flag, window rectangle and held press. The
+disarm-only `clear_signature_placement` stays for tool switches and Escape.
+
+The reset runs for a tab switch, a new open, an active close, a force close and
+the last-tab close. A background-tab close, a re-activation of the active tab
+and `close_other_tabs` (which preserves the active id) do not reach it, so the
+card and its chosen image stay. Widget tests use real pointer moves, presses
+and releases on the tab label and the tab close x in separate frames; red
+before, the three active-change tests failed with "the card is closed" (3
+passed, 3 failed), and green after (9 passed).
+
+The same change point was audited for the other document-scoped cards. Sign,
+Redact, Organize, Protect and Document properties now close and drop their
+per-document page, selection, passwords, results and captured rows; Export
+stays open as a tools-panel preference surface but drops the old output path,
+error and progress; Print closes and resets its custom range to All while a
+running job and its captured bytes are untouched. The loaded PFX identity,
+subject, chain and container path are app-wide by design and survive a document
+change; the verification readout survives because it is guarded by
+verification_tab. Redact, Sanitize and Remove protection set their result after
+opening their own output, so the document-change reset cannot erase the
+operation they just completed. Combine, Convert, the Forms/Bookmarks/Comments
+panels, the page menu, notifications and the Assistant panel were left open
+because they do not act on, or show stale facts about, the previous document.
+
+Tests: closing_the_active_tab_closes_and_resets_the_place_signature_card,
+switching_tabs_closes_and_resets_the_place_signature_card,
+closing_the_last_tab_closes_and_resets_the_place_signature_card,
+closing_a_background_tab_keeps_the_place_signature_card_open,
+reactivating_the_active_tab_keeps_the_place_signature_card_open,
+opening_another_document_resets_the_place_signature_card,
+force_closing_the_active_tab_resets_the_place_signature_card,
+closing_other_tabs_keeps_the_place_signature_card_open,
+a_document_change_resets_the_other_document_scoped_cards,
+a_document_change_closes_the_print_panel_and_resets_the_page_range.
+
+Gates (CARGO_TARGET_DIR=target/lanes/app):
+- cargo test -p pdfxi-app --features ui,pdfium -> 924 passed, 0 failed,
+  5 ignored; mcp_edit_verify 1; ui_controls 37.
+- cargo test -p pdfxi-app --features ui -> 759 passed, 0 failed, 4 ignored.
+- cargo test -p pdfxi-app -> 425 passed, 0 failed.
+- cargo clippy -p pdfxi-app --all-targets --all-features -- -D warnings -> exit 0.
+- cargo clippy -p pdfxi-app --all-targets --features ui -- -D warnings -> exit 0.
+- cargo fmt -p pdfxi-app -- --check -> exit 0.
+"""

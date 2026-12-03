@@ -127,7 +127,6 @@ is updated with evidence and a verified status.
 
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
-| BUG-059 | P3 | pending | app/ui, signatures | The Place signature card stays open after its file is closed |
 
 ## Recently fixed
 
@@ -135,6 +134,7 @@ is updated with evidence and a verified status.
 |---|---|---|---|---|
 | TASK-048 | P1 | verified | qa / tooling | Computer-use skill and human-tester agent; all human checks go through it |
 | BUG-060 | P2 | fixed | qa / tooling | The screen-reader check can test and close the wrong PDFXI window |
+| BUG-059 | P3 | fixed | app/ui, signatures | The Place signature card stays open after its file is closed (fix T-0477; installed re-check pending) |
 | BUG-058 | P3 | verified | app/ui, signatures | An image signature is stretched to fill the signature box (fix T-0472; passed by hand on 0.1.14, T-0474) |
 | BUG-057 | P3 | verified | app/ui, title bar | With 12 or more tabs no tab name is readable, even the active one (fix T-0472; passed by hand on 0.1.14, T-0474) |
 | BUG-050 | P3 | fixed | app / build | The ui-only build (no pdfium) has 22 lint errors and 10 failing tests (fix T-0472; installed re-check pending) |
@@ -2011,13 +2011,13 @@ corrects.
 
 - Reported: 2026-12-03
 - Priority: P3
-- Status: pending
+- Status: fixed
 - Area: app/ui, signatures
 - Source: T-0474
 - Observed: close the tab while the card is open: the card stays, also over Home, with the last image name. Using it is refused with a message that it belongs to another tab, so nothing is placed in the wrong file.
 - Expected: the card closes with its file.
-- Left open because: harmless, and a fix needs another release. Next campaign.
-- Evidence: `docs/evidence/qa/T-0474.md`.
+- Fix: every real active-document change (open, activate, close the active tab, force close, close the last tab, replace on open) now closes and fully resets the Place signature card, and the other document-scoped cards with it. A background-tab close, a re-activation of the active tab and `close_other_tabs` deliberately keep it open with its image. `fixed`, not `verified`: the installed build has not been re-checked by hand.
+- Evidence: `docs/evidence/app/T-0477.md` (fix, red-then-green tests); `docs/evidence/qa/T-0474.md` (report).
 
 ## BUG-060 - The screen-reader check can test and close the wrong PDFXI window
 

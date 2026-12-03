@@ -166,6 +166,19 @@ impl PdfxiApp {
         self.organize.open
     }
 
+    /// Close the Organize Pages card and drop its selection for the old file.
+    ///
+    /// Page numbers repeat but mean different pages in the next document, so an
+    /// open card with the previous selection could reorganize the wrong pages.
+    /// The card closes, its selection clears, and the old output path and error
+    /// go with it.
+    pub(crate) fn reset_organize_card_for_document_change(&mut self) {
+        self.organize.open = false;
+        self.organize.selection.clear();
+        self.organize.last_output = None;
+        self.organize.error = None;
+    }
+
     /// Handle [`crate::ui::AppCommand::AddPage`]: insert a blank page after the
     /// active page.
     ///

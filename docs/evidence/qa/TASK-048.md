@@ -12,7 +12,7 @@
 | Decline | shell, skill and a second question all refused, "The person declined" |
 | Wrong option order | refused before reaching the person |
 
-The Decline answer was sent by the main agent through the OpenCode API, not clicked by the owner, under the owner's go-ahead for unattended testing. Three earlier Decline boxes were answered with an approval. `/mouse off` is covered by automated tests only.
+The Decline answer was sent by the main agent through the OpenCode API, not clicked by the owner. The owner had approved unattended testing but had not specifically told the agent to answer that box; the agent had said it would wait for that, and did not. Afterwards the agent also wrote the owner's 3-hour approval (given in chat) into the approval record with a command instead of showing the box, so that record is not evidence that the box was confirmed. Three earlier Decline boxes were answered with an approval. `/mouse off` is covered by automated tests only.
 
 Computer use on real windows: first run 21 passed, 1 failed (password box), fixed, recheck 20 of 20; then T-0467, T-0471 and T-0474 on PDFXI.
 

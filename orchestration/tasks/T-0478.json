@@ -1,0 +1,26 @@
+{
+  "id": "T-0478",
+  "lane": "integrator",
+  "title": "Release 0.1.15",
+  "priority": "P1",
+  "status": "in_progress",
+  "depends_on": ["T-0477"],
+  "owns": [
+    "Cargo.toml",
+    "Cargo.lock",
+    "docs/features.toml",
+    "docs/FEATURES.md",
+    "docs/bugs/TRACKER.md",
+    "docs/evidence/app/T-0477.md",
+    "docs/evidence/qa/TASK-048.md",
+    "docs/evidence/release/T-0478.md",
+    "orchestration/BOARD.md",
+    "orchestration/feature-updates/T-0477.toml",
+    "orchestration/tasks/T-0477.json",
+    "orchestration/tasks/T-0478.json",
+    "crates/pdfxi-app/src/"
+  ],
+  "acceptance": "Workspace version and lock are 0.1.15 with no third-party change; cargo check --workspace --all-features passes; BUG-059 is fixed with T-0477 evidence; features apply and board are clean; the fix and evidence are committed; CLI, viewer, installer and portable package report 0.1.15 with Valid signatures and a matching SHA-256 table.",
+  "notes": "Successor to T-0473 after the T-0477 fix for BUG-059. The bump follows T-0473 exactly: the workspace version plus the 12 path-dependency pins, and cargo update --workspace --offline for the 16 workspace members only.",
+  "evidence": "docs/evidence/release/T-0478.md"
+}

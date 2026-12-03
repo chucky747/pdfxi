@@ -157,6 +157,19 @@ impl PdfxiApp {
         self.export_ui.open
     }
 
+    /// Drop export results that name the document that is no longer showing.
+    ///
+    /// The card stays open because it is a tools-panel section, and its format,
+    /// quality and DPI are user preferences rather than document facts. Only the
+    /// last output path, error and progress note belong to the old file and are
+    /// cleared, so the next Export cannot be mistaken for the previous file's
+    /// result.
+    pub(crate) fn reset_export_card_for_document_change(&mut self) {
+        self.export_ui.last_path = None;
+        self.export_ui.error = None;
+        self.export_ui.progress = None;
+    }
+
     /// Draw the Export card under the Tools panel.
     pub(crate) fn export_card_ui(&mut self, ui: &mut egui::Ui, palette: Palette) {
         if !self.export_ui.open {

@@ -357,6 +357,17 @@ impl PdfxiApp {
         self.properties_state.open = false;
     }
 
+    /// Close Document properties and drop the rows captured for the old file.
+    ///
+    /// The rows are a snapshot taken when the window opened, so keeping the
+    /// window across a document change would show another file's title,
+    /// author, page count and encryption state. The window closes and the
+    /// snapshot is dropped; reopening reads the new active document.
+    pub(crate) fn reset_document_properties_for_document_change(&mut self) {
+        self.properties_state.open = false;
+        self.properties_state.view = None;
+    }
+
     /// Whether the Document properties window is visible.
     #[must_use]
     pub fn document_properties_open(&self) -> bool {

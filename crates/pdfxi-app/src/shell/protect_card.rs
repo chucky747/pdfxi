@@ -79,6 +79,22 @@ impl PdfxiApp {
         self.protect.open
     }
 
+    /// Close the Protect card and drop the passwords and result of the old file.
+    ///
+    /// The Protect and Remove buttons act on whichever document is active, so
+    /// leaving the card open after a tab switch could apply the old password to
+    /// the next file. The permission checkboxes are preferences and stay; the
+    /// typed passwords (secrets), error, result and decrypted path are dropped.
+    pub(crate) fn reset_protect_card_for_document_change(&mut self) {
+        self.protect.open = false;
+        self.protect.user_password.clear();
+        self.protect.owner_password.clear();
+        self.protect.remove_password.clear();
+        self.protect.error = None;
+        self.protect.result = None;
+        self.protect.decrypted_path = None;
+    }
+
     /// The permissions selected in the card.
     fn protect_permissions(&self) -> ProtectPermissions {
         ProtectPermissions {
@@ -280,6 +296,12 @@ impl PdfxiApp {
         let result = self.write_decrypted(source, password, output);
         match result {
             Ok(()) => {
+                // Opening the decrypted copy is a document change, which clears
+                // the card's per-document result and passwords. Restore this
+                // operation's own result afterwards so the card names the new
+                // copy (BUG-059).
+                let _ = self.open_document(output);
+                self.protect.open = true;
                 self.protect.error = None;
                 self.protect.result = Some(format!(
                     "Protection removed; the decrypted copy is at {}",
@@ -289,7 +311,6 @@ impl PdfxiApp {
                 self.protect.remove_password.clear();
                 self.status = format!("Protection removed; decrypted copy at {}", output.display());
                 self.notify_real_event("Protection removed", &output.display().to_string());
-                let _ = self.open_document(output);
                 Ok(())
             }
             Err(error) => {

@@ -4126,3 +4126,453 @@ fn a_document_change_clears_only_a_selection_status() {
         "a page selection is not a character selection"
     );
 }
+
+// ---------------------------------------------------------------------------
+// BUG-059 / T-0477: the Place signature card closes with its document.
+// ---------------------------------------------------------------------------
+
+/// A valid 1x1 RGBA PNG, enough for the signature card to read a pixel size.
+const PLACE_SIGNATURE_TEST_PNG: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+    0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+    0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+    0x42, 0x60, 0x82,
+];
+
+/// Write a signature image under a name unique to this call.
+///
+/// The tests run in parallel and all use the same 1x1 artwork, so a fixed name
+/// would let one test read a file another test was replacing.
+fn place_signature_test_image(label: &str) -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let dir = fixture("../../target/tmp/place-signature-cards");
+    std::fs::create_dir_all(&dir).expect("create the signature-card temp directory");
+    let path = dir.join(format!(
+        "T-0477-{label}-{}-{}.png",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::write(&path, PLACE_SIGNATURE_TEST_PNG).expect("write the test image");
+    path
+}
+
+/// Two open documents: the second is active, plus both tab titles.
+fn two_document_app() -> (PdfxiApp, String, String) {
+    let mut app = PdfxiApp::new();
+    assert!(matches!(
+        app.open_document(&fixture("../../fixtures/minimal.pdf")),
+        OpenOutcome::Opened { .. }
+    ));
+    assert!(matches!(
+        app.open_document(&fixture("../../fixtures/text.pdf")),
+        OpenOutcome::Opened { .. }
+    ));
+    let active = app.state.active_tab_id().expect("the second tab is active");
+    let titles = app.tab_strip_snapshot();
+    let active_title = titles
+        .iter()
+        .find(|(id, _, _)| *id == active)
+        .map(|(_, title, _)| title.clone())
+        .expect("the active tab has a title");
+    let background_title = titles
+        .iter()
+        .find(|(id, _, _)| *id != active)
+        .map(|(_, title, _)| title.clone())
+        .expect("a background tab has a title");
+    (app, active_title, background_title)
+}
+
+/// Open the Place signature card with a real chosen image on the active tab.
+fn open_place_card_with_image(app: &mut PdfxiApp, label: &str) -> PathBuf {
+    app.open_place_signature_dialog();
+    assert!(app.signature_place.open, "the card opens");
+    let image = place_signature_test_image(label);
+    app.load_signature_image(&image);
+    assert!(
+        app.signature_place.error.is_none(),
+        "the test image loads: {:?}",
+        app.signature_place.error
+    );
+    assert!(app.signature_place.image_size.is_some());
+    image
+}
+
+/// Click a tab's label area (not its close x) on separate input frames.
+fn click_tab_label(harness: &mut Harness<'_, PdfxiApp>, title: &str) {
+    let center = harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, title)
+        .rect()
+        .center();
+    click_node_frames(harness, center);
+}
+
+/// Click a tab's close x on separate input frames.
+fn close_tab_through_its_x(harness: &mut Harness<'_, PdfxiApp>, title: &str) {
+    let tab_rect = harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, title)
+        .rect();
+    pointer_move(harness, tab_rect.center());
+    harness.step();
+    let close_center = harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, &format!("Close tab {title}"))
+        .rect()
+        .center();
+    pointer_move(harness, close_center);
+    pointer_press(harness, close_center);
+    pointer_release(harness, close_center);
+    idle_frames(harness);
+}
+
+/// The Place signature card's per-document state is fully back to default.
+fn assert_place_signature_card_reset(app: &PdfxiApp) {
+    assert!(!app.signature_place.open, "the card is closed");
+    assert_eq!(app.signature_place.tab, None, "the card forgets its tab");
+    assert!(
+        app.signature_place.image_path.is_none(),
+        "the last image name is dropped"
+    );
+    assert!(
+        app.signature_place.image_size.is_none(),
+        "the last image size is dropped"
+    );
+    assert!(
+        app.signature_place.draw_points.is_empty(),
+        "the freehand points are dropped"
+    );
+    assert!(
+        app.signature_place.error.is_none(),
+        "the last error is dropped"
+    );
+    assert!(
+        app.signature_place.typed.is_empty(),
+        "the typed name starts from the display name again"
+    );
+    assert!(!app.signature_place.armed, "placement is disarmed");
+    assert!(
+        app.signature_place.window_rect.is_none(),
+        "the old card rectangle is dropped"
+    );
+    assert!(!app.signature_place.press_held, "no gesture is left held");
+}
+
+#[test]
+fn closing_the_active_tab_closes_and_resets_the_place_signature_card() {
+    let (mut app, active_title, _) = two_document_app();
+    let active = app.state.active_tab_id().expect("the active tab");
+    let image = open_place_card_with_image(&mut app, "active-close");
+    app.signature_place.draw_points = vec![(0.1, 0.2), (0.3, 0.4)];
+    app.signature_place.error = Some("stale placement error".to_owned());
+
+    let mut harness = full_harness(app);
+    harness.run_steps(2);
+    close_tab_through_its_x(&mut harness, &active_title);
+
+    let app = harness.state();
+    assert!(app.state.tab(active).is_none(), "the active tab closes");
+    assert_place_signature_card_reset(app);
+    let _ = std::fs::remove_file(image);
+}
+
+#[test]
+fn switching_tabs_closes_and_resets_the_place_signature_card() {
+    let (mut app, _, background_title) = two_document_app();
+    let image = open_place_card_with_image(&mut app, "tab-switch");
+    app.signature_place.draw_points = vec![(0.2, 0.3), (0.4, 0.5)];
+    app.signature_place.error = Some("stale placement error".to_owned());
+
+    let mut harness = full_harness(app);
+    harness.run_steps(2);
+    click_tab_label(&mut harness, &background_title);
+
+    let app = harness.state();
+    assert_eq!(
+        app.state
+            .tab_title(app.state.active_tab_id().expect("a tab is active"))
+            .as_deref(),
+        Some(background_title.as_str()),
+        "the clicked tab is active"
+    );
+    assert_place_signature_card_reset(app);
+    let _ = std::fs::remove_file(image);
+}
+
+#[test]
+fn closing_the_last_tab_closes_and_resets_the_place_signature_card() {
+    let mut app = PdfxiApp::new();
+    assert!(matches!(
+        app.open_document(&fixture("../../fixtures/minimal.pdf")),
+        OpenOutcome::Opened { .. }
+    ));
+    let title = app
+        .tab_strip_snapshot()
+        .first()
+        .map(|(_, title, _)| title.clone())
+        .expect("one tab");
+    let image = open_place_card_with_image(&mut app, "last-close");
+
+    let mut harness = full_harness(app);
+    harness.run_steps(2);
+    close_tab_through_its_x(&mut harness, &title);
+
+    let app = harness.state();
+    assert_eq!(app.state().tab_count(), 0, "the last tab closes");
+    assert_place_signature_card_reset(app);
+    let _ = std::fs::remove_file(image);
+}
+
+#[test]
+fn closing_a_background_tab_keeps_the_place_signature_card_open() {
+    let (mut app, active_title, background_title) = two_document_app();
+    let active = app.state.active_tab_id().expect("the active tab");
+    let image = open_place_card_with_image(&mut app, "background-close");
+
+    let mut harness = full_harness(app);
+    harness.run_steps(2);
+    close_tab_through_its_x(&mut harness, &background_title);
+
+    let app = harness.state();
+    assert_eq!(
+        app.state.active_tab_id(),
+        Some(active),
+        "closing a background tab leaves the active document showing"
+    );
+    assert!(
+        app.signature_place.open,
+        "a background close does not close the card"
+    );
+    assert!(app.signature_place.armed, "placement stays armed");
+    assert_eq!(app.signature_place.tab, Some(active));
+    assert!(
+        app.signature_place.image_path.is_some(),
+        "the chosen image stays while its document is active"
+    );
+    assert!(
+        app.state
+            .tab_title(active)
+            .is_some_and(|title| title == active_title)
+    );
+    let _ = std::fs::remove_file(image);
+}
+
+#[test]
+fn reactivating_the_active_tab_keeps_the_place_signature_card_open() {
+    let (mut app, active_title, _) = two_document_app();
+    let active = app.state.active_tab_id().expect("the active tab");
+    let image = open_place_card_with_image(&mut app, "reactivate");
+
+    let mut harness = full_harness(app);
+    harness.run_steps(2);
+    click_tab_label(&mut harness, &active_title);
+
+    let app = harness.state();
+    assert_eq!(
+        app.state.active_tab_id(),
+        Some(active),
+        "the tab is still active"
+    );
+    assert!(
+        app.signature_place.open,
+        "re-activating the active tab must not close the card"
+    );
+    assert!(app.signature_place.armed, "placement stays armed");
+    assert!(
+        app.signature_place.image_path.is_some(),
+        "the chosen image stays"
+    );
+    let _ = std::fs::remove_file(image);
+}
+
+#[test]
+fn opening_another_document_resets_the_place_signature_card() {
+    let mut app = PdfxiApp::new();
+    assert!(matches!(
+        app.open_document(&fixture("../../fixtures/minimal.pdf")),
+        OpenOutcome::Opened { .. }
+    ));
+    let image = open_place_card_with_image(&mut app, "open-another");
+
+    assert!(matches!(
+        app.open_document(&fixture("../../fixtures/text.pdf")),
+        OpenOutcome::Opened { .. }
+    ));
+    assert_place_signature_card_reset(&app);
+    let _ = std::fs::remove_file(image);
+}
+
+#[test]
+fn force_closing_the_active_tab_resets_the_place_signature_card() {
+    let mut app = PdfxiApp::new();
+    assert!(matches!(
+        app.open_document(&fixture("../../fixtures/minimal.pdf")),
+        OpenOutcome::Opened { .. }
+    ));
+    let active = app.state.active_tab_id().expect("the active tab");
+    let image = open_place_card_with_image(&mut app, "force-close");
+
+    assert!(app.force_close_tab(active), "the tab force-closes");
+    assert_place_signature_card_reset(&app);
+    let _ = std::fs::remove_file(image);
+}
+
+#[test]
+fn closing_other_tabs_keeps_the_place_signature_card_open() {
+    let (mut app, _, _) = two_document_app();
+    let active = app.state.active_tab_id().expect("the active tab");
+    let image = open_place_card_with_image(&mut app, "close-others");
+
+    let outcome = app.close_other_tabs();
+    assert_eq!(outcome.closed.len(), 1, "the background tab closes");
+    assert_eq!(
+        app.state.active_tab_id(),
+        Some(active),
+        "close others keeps the active document showing"
+    );
+    assert!(
+        app.signature_place.open,
+        "the card stays open while its active document is unchanged"
+    );
+    assert_eq!(app.signature_place.tab, Some(active));
+    assert!(app.signature_place.image_path.is_some());
+    let _ = std::fs::remove_file(image);
+}
+
+/// The other cards that describe the active document must not outlive it.
+///
+/// Sign, Redact, Organize and Document properties act on, or present facts
+/// about, the file that was showing, so they close and drop their per-document
+/// fields. Export is a tools-panel section with user preferences; it stays open
+/// but drops the old output path and message. Print is covered by its own test.
+#[test]
+fn a_document_change_resets_the_other_document_scoped_cards() {
+    let mut app = PdfxiApp::new();
+    assert!(matches!(
+        app.open_document(&fixture("../../fixtures/minimal.pdf")),
+        OpenOutcome::Opened { .. }
+    ));
+    let first = app.state.active_tab_id().expect("the first tab");
+    let pfx = fixture("../pdfxi-security/tests/fixtures/pfx/leaf-aes256.pfx");
+    let identity = SigningIdentity::from_pfx(
+        &std::fs::read(&pfx).expect("the pinned PFX fixture is readable"),
+        "pdfxi-test-pfx",
+    )
+    .expect("the pinned PFX imports");
+    let subject = identity.signer_subject();
+    let chain_len = identity.chain_len();
+
+    app.signing.open = true;
+    app.signing.tab = Some(first);
+    app.signing.pfx_path = Some(pfx);
+    app.signing.page = 3;
+    app.signing.appearance = "Digitally signed by the old file".to_owned();
+    app.signing.password = "secret".to_owned();
+    app.signing.error = Some("old signing error".to_owned());
+    app.signing.identity_error = Some("old identity error".to_owned());
+    app.signing.progress = Some("working".to_owned());
+    app.signing.focus_request = true;
+    app.signing.subject = Some(subject.clone());
+    app.signing.chain_len = chain_len;
+    app.signing.identity = Some(identity);
+
+    app.redact.open = true;
+    app.redact.result = Some("Redacted copy saved to old.pdf".to_owned());
+    app.redact.verified = Some("verified old".to_owned());
+    app.redact.error = Some("old redact error".to_owned());
+
+    app.organize.open = true;
+    app.organize.selection.insert(0);
+    app.organize.selection.insert(1);
+    app.organize.last_output = Some(PathBuf::from("old-pages.pdf"));
+    app.organize.error = Some("old organize error".to_owned());
+
+    app.export_ui.open = true;
+    app.export_ui.last_path = Some(PathBuf::from("old-export.docx"));
+    app.export_ui.error = Some("old export error".to_owned());
+    app.export_ui.progress = Some("exporting".to_owned());
+
+    app.protect.open = true;
+    app.protect.user_password = "old-user".to_owned();
+    app.protect.owner_password = "old-owner".to_owned();
+    app.protect.remove_password = "old-remove".to_owned();
+    app.protect.error = Some("old protect error".to_owned());
+    app.protect.result = Some("Protection applied to old.pdf".to_owned());
+    app.protect.decrypted_path = Some(PathBuf::from("old-decrypted.pdf"));
+
+    app.open_document_properties();
+    assert!(app.document_properties_open(), "properties opens");
+
+    assert!(matches!(
+        app.open_document(&fixture("../../fixtures/text.pdf")),
+        OpenOutcome::Opened { .. }
+    ));
+
+    assert!(!app.signing.open, "the Sign card closes with its document");
+    assert_eq!(app.signing.page, 0, "the old page number is dropped");
+    assert!(
+        app.signing.appearance.is_empty(),
+        "the old appearance text is dropped"
+    );
+    assert!(
+        app.signing.password.is_empty(),
+        "the container password is not kept"
+    );
+    assert!(app.signing.error.is_none());
+    assert!(app.signing.identity_error.is_none());
+    assert!(app.signing.progress.is_none());
+    assert!(!app.signing.focus_request);
+    assert!(
+        app.signing.identity.is_some(),
+        "a loaded PFX identity is app-wide and survives"
+    );
+    assert_eq!(app.signing.subject.as_deref(), Some(subject.as_str()));
+    assert_eq!(app.signing.chain_len, chain_len);
+    assert!(app.signing.pfx_path.is_some());
+
+    assert!(!app.redact.open, "the Redact card closes with its document");
+    assert!(app.redact.result.is_none());
+    assert!(app.redact.verified.is_none());
+    assert!(app.redact.error.is_none());
+
+    assert!(
+        !app.organize.open,
+        "the Organize card closes with its document"
+    );
+    assert!(
+        app.organize.selection.is_empty(),
+        "the old page selection is dropped"
+    );
+    assert!(app.organize.last_output.is_none());
+    assert!(app.organize.error.is_none());
+
+    assert!(
+        app.export_ui.open,
+        "the tools-panel Export section stays open"
+    );
+    assert!(
+        app.export_ui.last_path.is_none(),
+        "the old export path is dropped"
+    );
+    assert!(app.export_ui.error.is_none());
+    assert!(app.export_ui.progress.is_none());
+
+    assert!(
+        !app.protect.open,
+        "the Protect card closes with its document"
+    );
+    assert!(app.protect.user_password.is_empty());
+    assert!(app.protect.owner_password.is_empty());
+    assert!(app.protect.remove_password.is_empty());
+    assert!(app.protect.error.is_none());
+    assert!(app.protect.result.is_none());
+    assert!(app.protect.decrypted_path.is_none());
+
+    assert!(
+        !app.document_properties_open(),
+        "Document properties closes with its document"
+    );
+    assert!(
+        app.properties_state.view.is_none(),
+        "the old property rows are dropped"
+    );
+}

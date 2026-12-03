@@ -365,6 +365,28 @@ impl PdfxiApp {
         self.signature_place.window_rect = None;
     }
 
+    /// Close the card and drop every field that describes its document.
+    ///
+    /// The active document changed (a tab switch, an open, or a close), so the
+    /// card may never stay open over the new file or Home with the old image
+    /// name, freehand points or error (BUG-059). The card's mode, typed name,
+    /// chosen image, drawn points and message are per-document and start from
+    /// the defaults again; the display name is re-seeded when the card next
+    /// opens. A background-tab close never reaches this method.
+    pub(crate) fn reset_place_signature_card(&mut self) {
+        self.signature_place.open = false;
+        self.signature_place.tab = None;
+        self.signature_place.mode = PlaceMode::Typed;
+        self.signature_place.typed.clear();
+        self.signature_place.draw_points.clear();
+        self.signature_place.image_path = None;
+        self.signature_place.image_size = None;
+        self.signature_place.error = None;
+        self.signature_place.armed = false;
+        self.signature_place.window_rect = None;
+        self.signature_place.press_held = false;
+    }
+
     /// Whether the armed card targets the active document.
     #[must_use]
     pub(crate) fn signature_placement_armed(&self) -> bool {
