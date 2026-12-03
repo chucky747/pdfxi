@@ -128,12 +128,12 @@ is updated with evidence and a verified status.
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
 | BUG-059 | P3 | pending | app/ui, signatures | The Place signature card stays open after its file is closed |
-| TASK-048 | P1 | in_progress | qa / tooling | Computer-use skill and human-tester agent; all human checks go through it |
 
 ## Recently fixed
 
 | ID | Pri | Status | Area | Summary |
 |---|---|---|---|---|
+| TASK-048 | P1 | verified | qa / tooling | Computer-use skill and human-tester agent; all human checks go through it |
 | BUG-060 | P2 | fixed | qa / tooling | The screen-reader check can test and close the wrong PDFXI window |
 | BUG-058 | P3 | verified | app/ui, signatures | An image signature is stretched to fill the signature box (fix T-0472; passed by hand on 0.1.14, T-0474) |
 | BUG-057 | P3 | verified | app/ui, title bar | With 12 or more tabs no tab name is readable, even the active one (fix T-0472; passed by hand on 0.1.14, T-0474) |
@@ -1867,7 +1867,8 @@ corrects.
 
 - Reported: 2026-12-02
 - Priority: P1
-- Status: in_progress
+- Status: verified
+- Evidence: `docs/evidence/qa/TASK-048.md`. Decline was answered by the main agent, not clicked by the owner.
 - Area: qa / tooling
 - Expected: a skill for using the computer like a person, and a vision subagent that must load it. That agent runs every human check.
 - Acceptance: other tools are refused before the skill loads and allowed after, shown in the running app; the agent completes a real installed check.
