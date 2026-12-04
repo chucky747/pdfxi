@@ -37,9 +37,9 @@ write `orchestration/blockers/<task-id>.md` too.
 ## Cards and subtasks
 
 - Every release or large request has one main card (type `epic`).
-- All its work goes under that card as cards of type `subtask`. The agent tools
-  cannot set a card's parent, so each subtask description starts with
-  `Part of <main card ID>.`
+- All its work goes under that card as cards of type `subtask`. Set `parentID` to
+  the main card's ID when you create each one. To check, list the board with that
+  `parentID`.
 - Limits: at most 5 cards in In Progress and 3 in Review, counting main cards.
 - If a new request has several parts, add a subtask for each part before
   starting.
