@@ -6,6 +6,17 @@ use crate::ui::{AppCommand, PdfxiApp, SplitChoice};
 
 use super::widgets::{shell_divider, shell_icon_button};
 
+/// Bar width, in points, that fits every control with the longest layout name.
+const ROOM_FOR_ALL: f32 = 740.0;
+/// Bar width, in points, that still fits the zoom, full screen and Present icons.
+const ROOM_FOR_ICONS: f32 = 500.0;
+/// Bar width, in points, that still fits the zoom list.
+const ROOM_FOR_ZOOM: f32 = 380.0;
+/// Bar width, in points, that still fits the page count.
+const ROOM_FOR_COUNT: f32 = 280.0;
+/// Space kept free above the More menu, including its own frame.
+const MENU_MARGIN: f32 = 40.0;
+
 impl PdfxiApp {
     /// Draw the one-line status message reported by the last action.
     pub(crate) fn status_line_ui(&mut self, ui: &mut egui::Ui, palette: Palette) {
@@ -19,6 +30,98 @@ impl PdfxiApp {
                 .truncate(),
             );
         });
+    }
+
+    /// Menu for the controls that do not fit a narrow bar (BUG-069).
+    fn bottom_bar_more(
+        &mut self,
+        ui: &mut egui::Ui,
+        room: f32,
+        current_mode: ViewMode,
+        fullscreen: bool,
+        facts: &[String],
+    ) {
+        let mut chosen = None;
+        let button = ui.button("More");
+        button.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "More view options")
+        });
+        // The bar is at the bottom, so the menu always opens upward.
+        let above = egui::Popup::menu(&button)
+            .align(egui::RectAlign::TOP_START)
+            .align_alternatives(&[]);
+        above.show(|ui| {
+            // Wide enough for the longest layout name on one line.
+            ui.set_min_width(170.0);
+            let tallest = (button.rect.top() - MENU_MARGIN).max(80.0);
+            egui::ScrollArea::vertical()
+                .max_height(tallest)
+                // Without this the menu shrinks and hides its lower items.
+                .min_scrolled_height(tallest)
+                .show(ui, |ui| {
+                    ui.spacing_mut().interact_size.y = 24.0;
+                    ui.spacing_mut().button_padding.y = 2.0;
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    for fact in facts {
+                        ui.weak(fact);
+                    }
+                    if room < ROOM_FOR_ZOOM {
+                        for (label, command) in [
+                            ("Fit page", AppCommand::FitPage),
+                            ("Fit width", AppCommand::FitWidth),
+                            ("Actual size", AppCommand::ActualSize),
+                        ] {
+                            if ui.button(label).clicked() {
+                                chosen = Some(command);
+                            }
+                        }
+                    }
+                    if room < ROOM_FOR_ICONS {
+                        let full = if fullscreen {
+                            "Exit full screen"
+                        } else {
+                            "Full screen"
+                        };
+                        for (label, command) in [
+                            ("Zoom out", AppCommand::ZoomOut),
+                            ("Zoom in", AppCommand::ZoomIn),
+                            (full, AppCommand::ToggleFullscreen),
+                            ("Present", AppCommand::StartPresentation),
+                        ] {
+                            if ui.button(label).clicked() {
+                                chosen = Some(command);
+                            }
+                        }
+                        ui.separator();
+                    }
+                    ui.weak("Page layout");
+                    for &mode in ViewMode::ALL {
+                        if ui
+                            .selectable_label(mode == current_mode, mode.label())
+                            .clicked()
+                        {
+                            chosen = Some(AppCommand::SetViewMode(mode));
+                        }
+                    }
+                    ui.separator();
+                    ui.weak("Split view");
+                    let split = self.split_choice();
+                    for &choice in SplitChoice::ALL {
+                        if ui
+                            .selectable_label(choice == split, choice.label())
+                            .clicked()
+                        {
+                            chosen = Some(AppCommand::SetSplit(choice));
+                        }
+                    }
+                });
+            if chosen.is_some() {
+                ui.close();
+            }
+        });
+        if let Some(command) = chosen {
+            self.dispatch(command, Some(ui.ctx()));
+        }
     }
 
     /// Draw the document bar that replaces the old floating page pill.
@@ -38,6 +141,7 @@ impl PdfxiApp {
             .input(|input| input.viewport().fullscreen.unwrap_or(false));
 
         ui.horizontal_centered(|ui| {
+            let room = ui.available_width();
             if shell_icon_button(ui, palette, Icon::ChevronLeft, 24.0, "Previous page")
                 .on_hover_text("Previous page")
                 .clicked()
@@ -62,13 +166,15 @@ impl PdfxiApp {
                 let text = self.page_box.clone();
                 self.dispatch(AppCommand::SubmitPageNumber(text), Some(ui.ctx()));
             }
-            ui.add_space(6.0);
-            ui.label(
-                egui::RichText::new(format!("of {}", count.max(1)))
-                    .size(11.0)
-                    .color(palette.text_muted),
-            );
-            ui.add_space(6.0);
+            if room >= ROOM_FOR_COUNT {
+                ui.add_space(6.0);
+                ui.label(
+                    egui::RichText::new(format!("of {}", count.max(1)))
+                        .size(11.0)
+                        .color(palette.text_muted),
+                );
+                ui.add_space(6.0);
+            }
 
             if shell_icon_button(ui, palette, Icon::ChevronRight, 24.0, "Next page")
                 .on_hover_text("Next page")
@@ -77,99 +183,382 @@ impl PdfxiApp {
                 self.dispatch(AppCommand::NextPage, Some(ui.ctx()));
             }
 
-            shell_divider(ui, palette);
+            if room >= ROOM_FOR_COUNT {
+                shell_divider(ui, palette);
+            }
 
-            let zoom = egui::ComboBox::from_id_salt("shell-zoom")
-                .selected_text(egui::RichText::new(zoom_label).size(10.5))
-                .width(78.0)
-                .show_ui(ui, |ui| {
-                    for percent in [50_u32, 75, 100, 125, 150, 200] {
-                        if ui.selectable_label(false, format!("{percent}%")).clicked() {
-                            self.dispatch(AppCommand::SetZoomPercent(percent), Some(ui.ctx()));
+            if room >= ROOM_FOR_ZOOM {
+                let zoom = egui::ComboBox::from_id_salt("shell-zoom")
+                    .selected_text(egui::RichText::new(&zoom_label).size(10.5))
+                    .width(78.0)
+                    .show_ui(ui, |ui| {
+                        for percent in [50_u32, 75, 100, 125, 150, 200] {
+                            if ui.selectable_label(false, format!("{percent}%")).clicked() {
+                                self.dispatch(AppCommand::SetZoomPercent(percent), Some(ui.ctx()));
+                            }
                         }
-                    }
-                    ui.separator();
-                    if ui.button("Fit page").clicked() {
-                        self.dispatch(AppCommand::FitPage, Some(ui.ctx()));
-                    }
-                    if ui.button("Fit width").clicked() {
-                        self.dispatch(AppCommand::FitWidth, Some(ui.ctx()));
-                    }
-                    if ui.button("Actual size").clicked() {
-                        self.dispatch(AppCommand::ActualSize, Some(ui.ctx()));
-                    }
-                });
-            zoom.response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Zoom")
-            });
-
-            if shell_icon_button(ui, palette, Icon::Minus, 22.0, "Zoom out")
-                .on_hover_text("Zoom out")
-                .clicked()
-            {
-                self.dispatch(AppCommand::ZoomOut, Some(ui.ctx()));
-            }
-            if shell_icon_button(ui, palette, Icon::Plus, 22.0, "Zoom in")
-                .on_hover_text("Zoom in")
-                .clicked()
-            {
-                self.dispatch(AppCommand::ZoomIn, Some(ui.ctx()));
-            }
-            if shell_icon_button(ui, palette, Icon::Fullscreen, 22.0, "Full screen")
-                .on_hover_text(if fullscreen {
-                    "Exit full screen"
-                } else {
-                    "Full screen"
-                })
-                .clicked()
-            {
-                self.dispatch(AppCommand::ToggleFullscreen, Some(ui.ctx()));
-            }
-            if shell_icon_button(ui, palette, Icon::Present, 22.0, "Present")
-                .on_hover_text("Present full screen (Esc to exit)")
-                .clicked()
-            {
-                self.dispatch(AppCommand::StartPresentation, Some(ui.ctx()));
-            }
-
-            shell_divider(ui, palette);
-
-            let layout = egui::ComboBox::from_id_salt("shell-page-layout")
-                .selected_text(egui::RichText::new(current_mode.label()).size(10.5))
-                .width(112.0)
-                .show_ui(ui, |ui| {
-                    for &mode in ViewMode::ALL {
-                        if ui
-                            .selectable_label(mode == current_mode, mode.label())
-                            .clicked()
-                        {
-                            self.dispatch(AppCommand::SetViewMode(mode), Some(ui.ctx()));
+                        ui.separator();
+                        if ui.button("Fit page").clicked() {
+                            self.dispatch(AppCommand::FitPage, Some(ui.ctx()));
                         }
-                    }
-                });
-            layout.response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Page layout")
-            });
-
-            shell_divider(ui, palette);
-
-            let split_choice = self.split_choice();
-            let split = egui::ComboBox::from_id_salt("shell-split")
-                .selected_text(egui::RichText::new(split_choice.label()).size(10.5))
-                .width(104.0)
-                .show_ui(ui, |ui| {
-                    for &choice in SplitChoice::ALL {
-                        if ui
-                            .selectable_label(choice == split_choice, choice.label())
-                            .clicked()
-                        {
-                            self.dispatch(AppCommand::SetSplit(choice), Some(ui.ctx()));
+                        if ui.button("Fit width").clicked() {
+                            self.dispatch(AppCommand::FitWidth, Some(ui.ctx()));
                         }
-                    }
+                        if ui.button("Actual size").clicked() {
+                            self.dispatch(AppCommand::ActualSize, Some(ui.ctx()));
+                        }
+                    });
+                zoom.response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Zoom")
                 });
-            split.response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Split view")
-            });
+            }
+
+            if room >= ROOM_FOR_ICONS {
+                if shell_icon_button(ui, palette, Icon::Minus, 22.0, "Zoom out")
+                    .on_hover_text("Zoom out")
+                    .clicked()
+                {
+                    self.dispatch(AppCommand::ZoomOut, Some(ui.ctx()));
+                }
+                if shell_icon_button(ui, palette, Icon::Plus, 22.0, "Zoom in")
+                    .on_hover_text("Zoom in")
+                    .clicked()
+                {
+                    self.dispatch(AppCommand::ZoomIn, Some(ui.ctx()));
+                }
+                if shell_icon_button(ui, palette, Icon::Fullscreen, 22.0, "Full screen")
+                    .on_hover_text(if fullscreen {
+                        "Exit full screen"
+                    } else {
+                        "Full screen"
+                    })
+                    .clicked()
+                {
+                    self.dispatch(AppCommand::ToggleFullscreen, Some(ui.ctx()));
+                }
+                if shell_icon_button(ui, palette, Icon::Present, 22.0, "Present")
+                    .on_hover_text("Present full screen (Esc to exit)")
+                    .clicked()
+                {
+                    self.dispatch(AppCommand::StartPresentation, Some(ui.ctx()));
+                }
+            }
+            if room >= ROOM_FOR_ALL {
+                shell_divider(ui, palette);
+
+                let layout = egui::ComboBox::from_id_salt("shell-page-layout")
+                    .selected_text(egui::RichText::new(current_mode.label()).size(10.5))
+                    .width(112.0)
+                    .show_ui(ui, |ui| {
+                        for &mode in ViewMode::ALL {
+                            if ui
+                                .selectable_label(mode == current_mode, mode.label())
+                                .clicked()
+                            {
+                                self.dispatch(AppCommand::SetViewMode(mode), Some(ui.ctx()));
+                            }
+                        }
+                    });
+                layout.response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Page layout")
+                });
+
+                shell_divider(ui, palette);
+
+                let split_choice = self.split_choice();
+                let split = egui::ComboBox::from_id_salt("shell-split")
+                    .selected_text(egui::RichText::new(split_choice.label()).size(10.5))
+                    .width(104.0)
+                    .show_ui(ui, |ui| {
+                        for &choice in SplitChoice::ALL {
+                            if ui
+                                .selectable_label(choice == split_choice, choice.label())
+                                .clicked()
+                            {
+                                self.dispatch(AppCommand::SetSplit(choice), Some(ui.ctx()));
+                            }
+                        }
+                    });
+                split.response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Split view")
+                });
+            } else {
+                // Without the zoom list the divider after "Next page" is enough.
+                if room >= ROOM_FOR_ZOOM {
+                    shell_divider(ui, palette);
+                }
+                let mut facts = Vec::new();
+                if room < ROOM_FOR_COUNT {
+                    facts.push(format!("Page {} of {}", current + 1, count.max(1)));
+                }
+                if room < ROOM_FOR_ZOOM {
+                    facts.push(format!("Zoom {zoom_label}"));
+                }
+                self.bottom_bar_more(ui, room, current_mode, fullscreen, &facts);
+            }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::ViewMode;
+    use crate::design::metrics;
+    use crate::ui::{AppCommand, PdfxiApp, SplitChoice};
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+
+    /// The real frame with the Tools panel open, the longest layout name and a
+    /// long page count. `assistant` opens the wider AI Assistant panel.
+    fn bar_harness(width: f32, assistant: bool) -> Harness<'static, PdfxiApp> {
+        let mut app = PdfxiApp::new();
+        app.open_document(
+            &std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/realworld/microsoft-excel-2019-sample.pdf"),
+        );
+        // A build without PDFium does not count the pages itself.
+        if let Some(tab) = app.state.active_tab_mut() {
+            tab.set_page_count(2);
+        }
+        app.dispatch(AppCommand::SetViewMode(ViewMode::TwoPageContinuous), None);
+        if assistant {
+            app.dispatch(AppCommand::AiAssistant, None);
+        }
+        app.tools_open = true;
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(width, 600.0))
+            .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+        harness.run_steps(4);
+        harness
+    }
+
+    const CONTROLS: [&str; 11] = [
+        "Previous page",
+        "Page number",
+        "Next page",
+        "Zoom",
+        "Zoom out",
+        "Zoom in",
+        "Full screen",
+        "Present",
+        "Page layout",
+        "Split view",
+        "More view options",
+    ];
+
+    /// Only the bar, so every width can be tried quickly.
+    fn bar_only(pages: usize) -> Harness<'static, PdfxiApp> {
+        let mut app = PdfxiApp::new();
+        let id = app.state.open_tab("long.pdf");
+        let tab = app.state.tab_mut(id).expect("the tab exists");
+        tab.set_page_count(pages);
+        app.dispatch(AppCommand::SetViewMode(ViewMode::TwoPageContinuous), None);
+        Harness::builder()
+            .with_size(egui::vec2(800.0, metrics::STATUS_BAR))
+            .build_state(
+                |ctx, app: &mut PdfxiApp| {
+                    crate::design::apply(ctx, app.theme);
+                    let palette = crate::design::Palette::for_mode(app.theme);
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(ctx, |ui| app.bottom_bar_ui(ui, palette));
+                },
+                app,
+            )
+    }
+
+    /// BUG-069: at every bar width, with a short and a long page count, nothing
+    /// is cut off or overlaps, and what is not on the bar is in the More menu.
+    #[test]
+    fn bottom_bar_never_cuts_a_control_off() {
+        let frame_margin = 24.0;
+        let smallest =
+            crate::ui::MIN_WINDOW[0] - metrics::RAIL - 300.0 - metrics::TOOLS - frame_margin;
+        for pages in [2, 10_000] {
+            let mut harness = bar_only(pages);
+            for step in 0..=320_u16 {
+                let room = smallest + f32::from(step) * 2.0;
+                harness.set_size(egui::vec2(room, metrics::STATUS_BAR));
+                harness.run_steps(2);
+                let at = format!("bar width {room}, {pages} pages");
+                let more = harness.query_by_label("More view options").is_some();
+                let mut last_right = 0.0;
+                for name in CONTROLS {
+                    let Some(node) = harness.query_by_label(name) else {
+                        assert!(
+                            name == "More view options"
+                                || (more
+                                    && !["Previous page", "Page number", "Next page"]
+                                        .contains(&name)),
+                            "{name} is nowhere at {at}"
+                        );
+                        continue;
+                    };
+                    let rect = node.rect();
+                    assert!(rect.right() <= room, "{name} {rect:?} is cut off at {at}");
+                    assert!(rect.left() >= last_right, "{name} overlaps at {at}");
+                    last_right = rect.right();
+                }
+            }
+        }
+    }
+
+    /// BUG-069: the same in the real window at its smallest size, with both
+    /// side panels.
+    #[test]
+    fn bottom_bar_fits_the_smallest_window() {
+        for assistant in [false, true] {
+            let width = crate::ui::MIN_WINDOW[0];
+            let harness = bar_harness(width, assistant);
+            let rect = harness.get_by_label("More view options").rect();
+            assert!(
+                rect.right() <= width - metrics::TOOLS,
+                "More {rect:?} is cut off, assistant {assistant}"
+            );
+        }
+    }
+
+    /// BUG-069: in the shortest window the menu stays inside it and its last
+    /// item can be scrolled to.
+    #[test]
+    fn more_menu_fits_the_shortest_window() {
+        let [width, height] = crate::ui::MIN_WINDOW;
+        let mut harness = bar_harness(width, true);
+        harness.state_mut().dispatch(AppCommand::ActualSize, None);
+        harness.set_size(egui::vec2(width, height));
+        harness.run_steps(3);
+        harness.get_by_label("More view options").click();
+        harness.run_steps(4);
+        let first = harness.get_by_label_contains("Zoom 1").rect();
+        assert!(first.top() >= 0.0, "the menu starts inside: {first:?}");
+        harness.hover_at(first.center());
+        for _ in 0..8 {
+            harness.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -200.0),
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.run_steps(4);
+        }
+        harness.get_by_label("Stacked").click();
+        harness.run_steps(3);
+        assert_eq!(harness.state().split_choice(), SplitChoice::Stacked);
+    }
+
+    /// BUG-069: the boxes on the bar share one height and one centre line.
+    #[test]
+    fn bottom_bar_boxes_share_a_height() {
+        let harness = bar_harness(1600.0, false);
+        let page = harness.get_by_label("Page number").rect();
+        for name in ["Zoom", "Page layout", "Split view"] {
+            let rect = harness.get_by_label(name).rect();
+            assert!(
+                (rect.height() - page.height()).abs() <= 1.0,
+                "{name} {rect:?}"
+            );
+            assert!((rect.center().y - page.center().y).abs() <= 1.0, "{name}");
+        }
+    }
+
+    /// Open the More menu, choose `item`, and prove the menu closed.
+    fn choose(harness: &mut Harness<'_, PdfxiApp>, item: &str) {
+        harness.get_by_label("More view options").click();
+        harness.run_steps(3);
+        let node = harness
+            .query_all_by_label(item)
+            .find(|node| node.rect().top() > 80.0)
+            .unwrap_or_else(|| panic!("{item} is in the More menu"));
+        node.click();
+        harness.run_steps(3);
+        if !harness.state().is_presenting() {
+            assert!(
+                harness.query_by_label("Side by side").is_none(),
+                "the menu closes after {item}"
+            );
+        }
+    }
+
+    /// BUG-069: in the narrowest window every item in More works and closes it.
+    #[test]
+    fn every_more_item_works_in_the_narrowest_window() {
+        use crate::Zoom;
+        let tab = |harness: &Harness<'_, PdfxiApp>| {
+            let app = harness.state();
+            let tab = app.state.active_tab().expect("a tab is open");
+            (tab.zoom(), tab.view_mode())
+        };
+        let mut harness = bar_harness(crate::ui::MIN_WINDOW[0], true);
+        // Tall enough to show the whole menu; scrolling has its own test.
+        harness.set_size(egui::vec2(crate::ui::MIN_WINDOW[0], 900.0));
+        harness.run_steps(3);
+        for &mode in ViewMode::ALL {
+            choose(&mut harness, mode.label());
+            assert_eq!(tab(&harness).1, mode);
+        }
+        choose(&mut harness, "Actual size");
+        assert_eq!(tab(&harness).0.scale(), Some(1.0));
+        choose(&mut harness, "Zoom in");
+        assert_eq!(tab(&harness).0.scale(), Some(1.25));
+        choose(&mut harness, "Zoom out");
+        assert_eq!(tab(&harness).0.scale(), Some(1.0));
+        choose(&mut harness, "Fit page");
+        assert_eq!(tab(&harness).0, Zoom::FitPage);
+        choose(&mut harness, "Fit width");
+        assert_eq!(tab(&harness).0, Zoom::FitWidth);
+        for choice in [
+            SplitChoice::SideBySide,
+            SplitChoice::Stacked,
+            SplitChoice::Off,
+        ] {
+            choose(&mut harness, choice.label());
+            assert_eq!(harness.state().split_choice(), choice);
+        }
+        choose(&mut harness, "Full screen");
+        choose(&mut harness, "Present");
+        assert!(harness.state().is_presenting());
+    }
+
+    /// BUG-069: the hidden page count and zoom are still readable in More.
+    #[test]
+    fn more_tells_the_page_count_and_zoom_it_hides() {
+        let mut harness = bar_harness(crate::ui::MIN_WINDOW[0], true);
+        harness.state_mut().dispatch(AppCommand::ActualSize, None);
+        let button = harness.get_by_label("More view options").rect();
+        harness.run_steps(2);
+        // A build without PDFium also writes this text on the page.
+        let before = harness.query_all_by_label("Page 1 of 2").count();
+        harness.get_by_label("More view options").click();
+        harness.run_steps(3);
+        let after = harness.query_all_by_label("Page 1 of 2").count();
+        assert_eq!(after, before + 1, "More tells the page count");
+        harness.get_by_label("Zoom 100%");
+        let last = harness.get_by_label("Stacked").rect();
+        assert!(
+            last.bottom() <= button.top(),
+            "the menu {last:?} does not cover its button {button:?}"
+        );
+    }
+
+    /// BUG-069: More opens and answers from the keyboard.
+    #[test]
+    fn more_menu_works_from_the_keyboard() {
+        let mut harness = bar_harness(crate::ui::MIN_WINDOW[0], false);
+        harness.get_by_label("More view options").focus();
+        harness.run_steps(2);
+        harness.key_press(egui::Key::Enter);
+        harness.run_steps(3);
+        harness.get_by_label("Side by side").focus();
+        harness.run_steps(2);
+        harness.key_press(egui::Key::Enter);
+        harness.run_steps(3);
+        assert!(harness.state().is_split());
+        assert!(harness.query_by_label("Side by side").is_none(), "closed");
+    }
+
+    /// BUG-069: the window cannot be made too narrow for the bar.
+    #[test]
+    fn the_window_has_a_minimum_size() {
+        let minimum = crate::ui::window_viewport().min_inner_size;
+        assert_eq!(minimum, Some(crate::ui::MIN_WINDOW.into()));
     }
 }

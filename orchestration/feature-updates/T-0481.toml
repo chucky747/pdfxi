@@ -30,12 +30,13 @@ docs = [
     "crates/pdfxi-app/src/shell/title_bar.rs",
     "crates/pdfxi-app/src/shell/tools_panel.rs",
     "crates/pdfxi-app/src/shell/widgets.rs",
+    "docs/book/src/gui.md",
     "docs/book/src/tools/protect-redact-sanitize.md",
     "docs/evidence/app/T-0481.md",
     "docs/evidence/ui/T-0481/",
 ]
 notes = """
 Offscreen review pictures, BUG-064 text boxes, BUG-065 password prompt,
-BUG-066 Protect card and BUG-068 Find bar. Test names, the failing runs and the
+BUG-066 Protect card, BUG-067 Sign card, BUG-068 Find bar and BUG-069 bottom bar. Test names, the failing runs and the
 gate output are in docs/evidence/app/T-0481.md. Other T-0481 bugs are open.
 """

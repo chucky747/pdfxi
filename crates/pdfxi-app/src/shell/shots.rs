@@ -114,7 +114,7 @@ fn fill_triangle(
 }
 
 /// Run the real frame until it settles and draw it.
-fn draw(app: &mut PdfxiApp, size: egui::Vec2) -> Frame {
+fn draw(app: &mut PdfxiApp, size: egui::Vec2, click: Option<egui::Pos2>) -> Frame {
     let ctx = egui::Context::default();
     let mut textures = HashMap::new();
     let mut output = None;
@@ -125,6 +125,17 @@ fn draw(app: &mut PdfxiApp, size: egui::Vec2) -> Frame {
             focused: true,
             ..Default::default()
         };
+        if let Some(pos) = click.filter(|_| step == 4 || step == 5) {
+            input.events = vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: step == 4,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ];
+        }
         if let Some(viewport) = input.viewports.get_mut(&egui::ViewportId::ROOT) {
             viewport.native_pixels_per_point = Some(SCALE);
         }
@@ -213,6 +224,7 @@ fn screens() -> Vec<(&'static str, PdfxiApp)> {
         ("find", AppCommand::OpenFind),
         ("protect", AppCommand::Protect),
         ("sign", AppCommand::Sign),
+        ("request-signature", AppCommand::RequestSignature),
         ("place-signature", AppCommand::PlaceSignature),
         ("print", AppCommand::Print),
         ("export", AppCommand::Export),
@@ -241,7 +253,32 @@ fn screens() -> Vec<(&'static str, PdfxiApp)> {
     let mut banner = with_document();
     banner.show_open_error("PDFXI could not open \"report.pdf\".");
     out.push(("error-banner", banner));
+    for name in ["bar-1600", "bar-narrow"] {
+        let mut app = with_document();
+        app.tools_open = true;
+        out.push((name, app));
+    }
+    let mut more = with_document();
+    more.dispatch(AppCommand::AiAssistant, None);
+    more.tools_open = true;
+    out.push(("bar-more", more));
     out
+}
+
+/// Where a screen is clicked before its picture, in points.
+fn click(screen: &str) -> Option<egui::Pos2> {
+    // The More button of the narrowest bar.
+    (screen == "bar-more").then(|| pos2(537.0, 552.0))
+}
+
+/// Window size of a screen, in points.
+fn window(screen: &str) -> egui::Vec2 {
+    match screen {
+        // 1600x1000 physical pixels at 150%, where the bar used to be cut off.
+        "bar-1600" => vec2(1067.0, 667.0),
+        "bar-narrow" | "bar-more" => vec2(800.0, 600.0),
+        _ => vec2(1280.0, 800.0),
+    }
 }
 
 #[test]
@@ -263,7 +300,7 @@ fn review_pictures() {
                 continue;
             }
             app.set_theme_for_picture(theme);
-            let frame = draw(&mut app, vec2(1280.0, 800.0));
+            let frame = draw(&mut app, window(screen), click(screen));
             write_bmp(&dir.join(format!("{name}-{screen}.bmp")), &frame);
         }
     }

@@ -20,6 +20,7 @@ use pdfxi_security::{
 
 use super::capabilities::Capability;
 use super::sign_request::{SignRequestStatus, SignRequestTracker, open_mailto, request_mailto_url};
+use super::widgets::{explained_field, text_area, text_box};
 use crate::design::{Icon, icon};
 use crate::ui::{AppCommand, HelpTopic, PdfxiApp};
 
@@ -1053,15 +1054,12 @@ impl PdfxiApp {
                         {
                             choose = true;
                         }
-                        ui.add(
-                            crate::ui::shell::widgets::text_box(&mut self.signing.password)
-                                .password(true)
-                                .hint_text("Container password")
-                                .desired_width(260.0),
-                        )
-                        .on_hover_text(
+                        explained_field(
+                            ui,
+                            "Container password",
                             "Unlocks the PKCS#12 container. It is cleared after the identity \
                      loads and is never saved.",
+                            text_box(&mut self.signing.password).password(true),
                         );
                         match &self.signing.subject {
                             Some(subject) => {
@@ -1097,24 +1095,18 @@ impl PdfxiApp {
 
                         ui.separator();
                         ui.label("Signature options");
-                        ui.horizontal(|ui| {
-                            ui.label("Reason")
-                                .on_hover_text("Why you signed. Optional.");
-                            ui.add(
-                                crate::ui::shell::widgets::text_box(&mut self.signing.reason)
-                                    .hint_text("Optional reason")
-                                    .desired_width(280.0),
-                            );
-                        });
-                        ui.horizontal(|ui| {
-                            ui.label("Location")
-                                .on_hover_text("Where you signed. Optional.");
-                            ui.add(
-                                crate::ui::shell::widgets::text_box(&mut self.signing.location)
-                                    .hint_text("Optional location")
-                                    .desired_width(280.0),
-                            );
-                        });
+                        explained_field(
+                            ui,
+                            "Reason",
+                            "Why you signed. Optional.",
+                            text_box(&mut self.signing.reason).hint_text("Optional"),
+                        );
+                        explained_field(
+                            ui,
+                            "Location",
+                            "Where you signed. Optional.",
+                            text_box(&mut self.signing.location).hint_text("Optional"),
+                        );
                         ui.horizontal(|ui| {
                             ui.label("Page");
                             let mut page_number = self.signing.page.saturating_add(1);
@@ -1126,13 +1118,13 @@ impl PdfxiApp {
                             }
                             ui.label(format!("of {page_count}"));
                         });
-                        ui.label("Appearance")
-                            .on_hover_text("Text drawn on the page where the signature is placed.");
-                        ui.add(
-                            crate::ui::shell::widgets::text_area(&mut self.signing.appearance)
+                        explained_field(
+                            ui,
+                            "Appearance",
+                            "Text drawn on the page where the signature is placed.",
+                            text_area(&mut self.signing.appearance)
                                 .hint_text("Text drawn on the page")
-                                .desired_rows(2)
-                                .desired_width(390.0),
+                                .desired_rows(2),
                         );
 
                         if let Some(error) = &self.signing.error {
@@ -1149,13 +1141,12 @@ impl PdfxiApp {
 
                         ui.separator();
                         let request_heading = ui.heading("Request signature");
-                        ui.label("Recipient email").on_hover_text(
-                    "The address that receives the request. PDFXI opens your own mail client.",
-                );
-                        let recipient = ui.add(
-                            crate::ui::shell::widgets::text_box(&mut self.signing.request_recipient)
-                                .hint_text("Recipient email")
-                                .desired_width(300.0),
+                        let recipient = explained_field(
+                            ui,
+                            "Recipient email",
+                            "The address that receives the request. PDFXI opens your own mail client.",
+                            text_box(&mut self.signing.request_recipient)
+                                .hint_text("name@example.com"),
                         );
                         if focus_request {
                             // BUG-035: the request form is below the identity,
@@ -1165,21 +1156,19 @@ impl PdfxiApp {
                             request_heading.scroll_to_me(Some(egui::Align::Min));
                             recipient.request_focus();
                         }
-                        ui.label("Subject").on_hover_text(
+                        explained_field(
+                            ui,
+                            "Subject",
                             "Email subject. Optional; blank uses the default subject.",
+                            text_box(&mut self.signing.request_subject).hint_text("Optional"),
                         );
-                        ui.add(
-                            crate::ui::shell::widgets::text_box(&mut self.signing.request_subject)
-                                .hint_text("Subject (optional)")
-                                .desired_width(300.0),
-                        );
-                        ui.label("Message")
-                            .on_hover_text("Email body. Optional; blank uses the default message.");
-                        ui.add(
-                            crate::ui::shell::widgets::text_area(&mut self.signing.request_message)
-                                .hint_text("Message (optional)")
-                                .desired_rows(2)
-                                .desired_width(300.0),
+                        explained_field(
+                            ui,
+                            "Message",
+                            "Email body. Optional; blank uses the default message.",
+                            text_area(&mut self.signing.request_message)
+                                .hint_text("Optional")
+                                .desired_rows(2),
                         );
                         if ui
                             .add_enabled(
@@ -2041,6 +2030,58 @@ mod tests {
         }
         harness.get_by_label_contains("PKCS#12 (.pfx/.p12) holds your certificate and private key");
         harness.get_by_label_contains("The container password unlocks that container");
+    }
+
+    /// BUG-067: every box on the Sign card is named, shares both edges, sits
+    /// under its label, and does not repeat that label as its hint.
+    #[test]
+    fn sign_card_boxes_share_one_width_under_their_labels() {
+        use egui::accesskit::Role;
+        let mut app = PdfxiApp::new();
+        app.open_document(
+            &std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/realworld/microsoft-excel-2019-sample.pdf"),
+        );
+        app.dispatch(AppCommand::Sign, None);
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1280.0, 800.0))
+            .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+        harness.run_steps(6);
+        let mut first: Option<egui::Rect> = None;
+        for (name, role) in [
+            ("Container password", Role::PasswordInput),
+            ("Reason", Role::TextInput),
+            ("Location", Role::TextInput),
+            ("Appearance", Role::MultilineTextInput),
+            ("Recipient email", Role::TextInput),
+            ("Subject", Role::TextInput),
+            ("Message", Role::MultilineTextInput),
+        ] {
+            let node = harness.get_by_role_and_label(role, name);
+            let field = node.rect();
+            let label = harness.get_by_role_and_label(Role::Label, name).rect();
+            assert!(label.bottom() <= field.top() + 1.0, "{name} is above");
+            assert!(field.height() >= 32.0, "{name} is {} tall", field.height());
+            let same = *first.get_or_insert(field);
+            assert!((field.left() - same.left()).abs() <= 1.0, "{name} left");
+            assert!((field.right() - same.right()).abs() <= 1.0, "{name} right");
+            assert!(field.width() >= 380.0, "{name} is {} wide", field.width());
+            let access = node.accesskit_node();
+            let hint = access.placeholder().unwrap_or_default();
+            assert!(
+                !hint.to_lowercase().contains(&name.to_lowercase()),
+                "{name} repeats its label: {hint}"
+            );
+            assert!((label.left() - same.left()).abs() <= 1.0, "{name} label");
+        }
+        let page = harness.get_by_role_and_label(Role::Label, "Page").rect();
+        let number = harness.get_by_role(Role::SpinButton).rect();
+        let left = first.map(|field| field.left()).unwrap_or_default();
+        assert!((page.left() - left).abs() <= 1.0, "Page starts on the grid");
+        assert!(
+            (page.center().y - number.center().y).abs() <= 1.0,
+            "Page {page:?} lines up with its number {number:?}"
+        );
     }
 
     /// BUG-013: the only Close button sat in the same row as Sign, halfway down

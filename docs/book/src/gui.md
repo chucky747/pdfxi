@@ -55,6 +55,10 @@ is stale. Use <kbd>Ctrl</kbd>+<kbd>N</kbd>, the **Open a PDF** button, or the
 - The **Split view** picker next to it opens a second pane of the same document:
   Side by side or Stacked, each pane with its own scroll position. Single pane
   closes the split.
+- When the bottom bar is too narrow for every control, the ones that do not fit
+  move into its **More** menu: first **Page layout** and **Split view**, then zoom,
+  **Full screen** and **Present**. In the narrowest bar, More also shows the page
+  count and the zoom. The smallest window is 800 by 400 points.
 - Page rasters are produced by PDFium at the current zoom and display scale, so
   text stays crisp at non-default Windows scaling.
 - The command bar and the page pill cover zoom in, zoom out, fit page, fit

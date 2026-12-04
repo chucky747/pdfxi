@@ -539,6 +539,21 @@ fn app_icon() -> egui::IconData {
     }
 }
 
+/// Smallest window, in points. The width fits the bottom bar with the AI
+/// Assistant and Tools panels open; the height fits a 1280x720 screen at 150%.
+pub(crate) const MIN_WINDOW: [f32; 2] = [800.0, 400.0];
+
+/// The viewer window as it is first created.
+pub(crate) fn window_viewport() -> egui::ViewportBuilder {
+    egui::ViewportBuilder::default()
+        .with_title(app_name())
+        .with_inner_size([1280.0, 800.0])
+        .with_min_inner_size(MIN_WINDOW)
+        .with_decorations(false)
+        .with_resizable(true)
+        .with_icon(std::sync::Arc::new(app_icon()))
+}
+
 /// Launch the native PDFXI viewer window.
 ///
 /// This is the entry point used by the `pdfxi-ui` binary. It builds a
@@ -550,12 +565,7 @@ fn app_icon() -> egui::IconData {
 pub fn run() -> Result<(), String> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title(app_name())
-            .with_inner_size([1280.0, 800.0])
-            .with_decorations(false)
-            .with_resizable(true)
-            .with_icon(std::sync::Arc::new(app_icon())),
+        viewport: window_viewport(),
         ..eframe::NativeOptions::default()
     };
 

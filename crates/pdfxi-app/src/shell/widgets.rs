@@ -365,6 +365,18 @@ pub(crate) fn labelled_field(
         .labelled_by(name.id)
 }
 
+/// A [`labelled_field`] whose label explains itself on hover.
+pub(crate) fn explained_field(
+    ui: &mut egui::Ui,
+    label: &str,
+    help: &str,
+    field: egui::TextEdit<'_>,
+) -> egui::Response {
+    let name = ui.label(label).on_hover_text(help);
+    ui.add(field.desired_width(f32::INFINITY))
+        .labelled_by(name.id)
+}
+
 /// The one filled button that finishes a card or answers a question.
 pub(crate) fn primary_button(palette: Palette, label: &str) -> egui::Button<'_> {
     egui::Button::new(egui::RichText::new(label).color(palette.on_accent()))
