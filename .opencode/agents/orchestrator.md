@@ -1,8 +1,7 @@
-﻿---
+---
 description: "Autonomous DeepSeek orchestrator for PDFXI"
 mode: primary
 model: opencode-go/deepseek-v4.1-flash#high
-steps: 200
 permissions:
   - action: edit
     resource: "*"

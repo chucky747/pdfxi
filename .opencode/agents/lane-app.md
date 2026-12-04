@@ -2,7 +2,6 @@
 description: "Desktop UI and canvas lane"
 mode: subagent
 model: opencode-go/hy4-flash-free
-steps: 140
 permissions:
   - action: edit
     resource: "*"

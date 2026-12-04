@@ -1,8 +1,7 @@
-﻿---
+---
 description: "Read-only correctness and evidence reviewer"
 mode: subagent
 model: opencode-go/hy4-flash-free
-steps: 40
 permissions:
   - action: edit
     resource: "*"

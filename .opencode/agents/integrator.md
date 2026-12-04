@@ -1,8 +1,7 @@
-﻿---
+---
 description: "Single git writer and shared-file integrator"
 mode: subagent
 model: opencode-go/hy4-flash-free
-steps: 60
 permissions:
   - action: edit
     resource: "*"

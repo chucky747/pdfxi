@@ -1,8 +1,7 @@
-﻿---
+---
 description: "Global memory curator and index pruner"
 mode: subagent
 model: opencode-go/longcat-2.5-free
-steps: 40
 permissions:
   - action: edit
     resource: "*"

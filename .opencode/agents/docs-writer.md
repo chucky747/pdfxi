@@ -2,7 +2,6 @@
 description: "Documentation and ADR writer"
 mode: subagent
 model: opencode-go/hy4-flash-free
-steps: 50
 permissions:
   - action: edit
     resource: "*"

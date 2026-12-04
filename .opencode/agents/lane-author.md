@@ -2,7 +2,6 @@
 description: "Editing annotations accessibility lane"
 mode: subagent
 model: opencode-go/hy4-flash-free
-steps: 80
 permissions:
   - action: edit
     resource: "*"
