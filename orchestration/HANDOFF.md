@@ -1,6 +1,8 @@
 # PDFXI handoff — 2026-11-29
 
-> **Start here.** This top section is the live state for a fresh session. The
+> **Start here.** For the live state, use the Kanban board, `git status`,
+> `git log -1 --oneline` and `orchestration/claims/`. The section below is a
+> snapshot from 2026-11-29 (version 0.1.9). The
 > 2026-11-20/21 campaign logs are kept below under
 > [Historical checkpoints](#historical-checkpoints-2026-11-20--2026-11-21) for
 > provenance; do not treat them as current.
@@ -10,7 +12,7 @@
 > Follow `KANBAN-WORKFLOW.md`: every bug needs a card before work starts.
 > `docs/bugs/TRACKER.md` is history only since 2026-12-03.
 
-## Live state
+## State on 2026-11-29 (version 0.1.9)
 
 - Repository: `https://github.com/chucky747/pdfxi`, branch `main`, no branches,
   no worktrees. Everything since 0.1.4 is local and **not pushed**.
@@ -18,9 +20,9 @@
   (`docs(board): record 0.1.9 verification [T-0395 T-0396]`). Check
   `git log -1 --oneline`; the commit on top of `53215fe` only touches this file,
   `RULES.md` and `docs/bugs/TRACKER.md`.
-- Worktree: clean after this handoff commit. `docs/bugs/TRACKER.md` and the
+- Worktree then: clean after that handoff commit. `docs/bugs/TRACKER.md` and the
   RULES.md bug-tracker change were introduced in the same commit.
-- Claims: none (`orchestration/claims/` is empty).
+- Claims then: none (`orchestration/claims/` is empty).
 - Features: **146 rows, 142 verified (58 gui, 84 cli)**
   (`cargo xtask features verify` prints `FEATURES OK`).
 - Gates on the current tree:
@@ -44,12 +46,7 @@
     `A7F7F0D9F6E6A558C6368607C4A52CB66E7E70E9205C55B3854D32B52E2BCBF4`
   - install, probe and screenshots: `docs/evidence/release/T-0396.md` and
     `docs/evidence/release/T-0396/`.
-- Old bug tracker (history only): `docs/bugs/TRACKER.md`. Open on 2026-11-29: BUG-001 (Recent tiles), BUG-003
-  (Edit text needs a separate Recognize step), BUG-004 (whole-page image
-  selection on scans), BUG-006 (no top-bar zoom buttons), TASK-002
-  (taste-skill audit/install), TASK-005 (human-like e2e test framework).
-  Recently fixed: BUG-007 (Ctrl+wheel zoom, 0.1.9), BUG-008 (inline edits and
-  reflow resize, 0.1.8).
+- Open work: see the Kanban board. `docs/bugs/TRACKER.md` is history only.
 
 ### Release line
 
@@ -115,10 +112,8 @@ filter pages, OCR on a scanned page, inline edit + resize, Ctrl+wheel routing.
    range covers the file, not that the identity is trusted.
 7. **Redaction limits:** vector paths under a mark are not removed; the
    independent verifier scans UTF-8/UTF-16LE text only.
-8. **Open tracker items** are the next user-facing queue: BUG-001, BUG-003,
-   BUG-004, BUG-006, TASK-002, TASK-005. BUG-003 and BUG-004 overlap: make Edit
-   text auto-run OCR on an image-only page and prefer recognized text runs in
-   text-edit hit-testing.
+8. **The user-facing queue is on the Kanban board** (`KANBAN-WORKFLOW.md`). The tracker
+   is history only.
 9. **Releases 0.1.4-0.1.9 are untagged local checkpoints.** Tag only after a
    clean `goal-verify --all` and the project's release policy allows it.
 
