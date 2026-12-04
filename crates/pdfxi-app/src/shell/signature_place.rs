@@ -989,7 +989,7 @@ impl PdfxiApp {
                     PlaceMode::Typed => {
                         ui.label("Signature name");
                         ui.add(
-                            egui::TextEdit::singleline(&mut self.signature_place.typed)
+                            crate::ui::shell::widgets::text_box(&mut self.signature_place.typed)
                                 .hint_text("Type your name")
                                 .desired_width(260.0),
                         );

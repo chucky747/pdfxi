@@ -2093,7 +2093,7 @@ impl PdfxiApp {
             .show(ctx, |ui| {
                 ui.label(format!("Page {}", draft.page + 1));
                 let text_box = ui.add(
-                    egui::TextEdit::multiline(&mut draft.text)
+                    crate::ui::shell::widgets::text_area(&mut draft.text)
                         .hint_text("Write a comment")
                         .desired_rows(4)
                         .desired_width(280.0),
@@ -2490,7 +2490,7 @@ impl PdfxiApp {
                 }
                 let reply_field = ui.add_enabled(
                     !locked,
-                    egui::TextEdit::singleline(&mut self.comments.reply_text)
+                    crate::ui::shell::widgets::text_box(&mut self.comments.reply_text)
                         .hint_text("Reply")
                         .desired_width(ui.available_width()),
                 );
@@ -2559,7 +2559,7 @@ impl PdfxiApp {
                 });
                 if self.comments.editing {
                     ui.add(
-                        egui::TextEdit::multiline(&mut self.comments.edit_text)
+                        crate::ui::shell::widgets::text_area(&mut self.comments.edit_text)
                             .desired_rows(3)
                             .desired_width(ui.available_width()),
                     );

@@ -1517,7 +1517,7 @@ impl PdfxiApp {
                     ui.separator();
                     let value = self.forms.choice_text.clone();
                     if ui
-                        .text_edit_singleline(&mut self.forms.choice_text)
+                        .add(super::widgets::text_box(&mut self.forms.choice_text))
                         .lost_focus()
                         && self.forms.choice_text != value
                     {

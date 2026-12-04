@@ -617,7 +617,7 @@ impl PdfxiApp {
                 let focus = self.assistant_chat.take_focus_input();
                 let mut input = self.assistant_chat.take_input();
                 let response = ui.add(
-                    egui::TextEdit::singleline(&mut input)
+                    crate::ui::shell::widgets::text_box(&mut input)
                         .hint_text("Ask about this document")
                         .desired_width(f32::INFINITY),
                 );

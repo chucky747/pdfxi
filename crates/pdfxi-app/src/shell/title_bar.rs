@@ -783,7 +783,10 @@ impl PdfxiApp {
             .collapsible(false)
             .show(ctx, |ui| {
                 ui.label("Shown on comments and signatures. It stays on this machine.");
-                ui.add(egui::TextEdit::singleline(&mut self.identity_name).desired_width(220.0));
+                ui.add(
+                    crate::ui::shell::widgets::text_box(&mut self.identity_name)
+                        .desired_width(220.0),
+                );
                 if ui.button("Save").clicked() {
                     self.dispatch(
                         AppCommand::SetDisplayName(self.identity_name.clone()),

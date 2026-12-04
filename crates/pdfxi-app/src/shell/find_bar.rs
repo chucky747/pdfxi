@@ -33,9 +33,15 @@ impl PdfxiApp {
     /// toggles rebuild the search with new options; Next/Previous navigate with
     /// wrap-around and request a scroll to the current match.
     pub(crate) fn find_ui(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
+        #[cfg(test)]
+        {
+            self.find_bar_rect = Some(ui.max_rect());
+        }
+        ui.horizontal_centered(|ui| {
+            // `scripts/ui-smoke.ps1` waits for this exact text.
             ui.label("Find:");
-            let response = ui.text_edit_singleline(&mut self.find_query);
+            let response =
+                ui.add(super::widgets::text_box(&mut self.find_query).desired_width(260.0));
             response.widget_info(|| {
                 egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Find text")
             });

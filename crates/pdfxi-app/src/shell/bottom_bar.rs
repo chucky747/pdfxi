@@ -1,7 +1,7 @@
 //! Bottom document bar: page navigation, page box, zoom and full screen.
 
 use crate::ViewMode;
-use crate::design::{Icon, Palette};
+use crate::design::{Icon, Palette, metrics};
 use crate::ui::{AppCommand, PdfxiApp, SplitChoice};
 
 use super::widgets::{shell_divider, shell_icon_button};
@@ -49,8 +49,9 @@ impl PdfxiApp {
                 self.page_box = (current + 1).to_string();
             }
             let response = ui.add_sized(
-                egui::vec2(42.0, 24.0),
-                egui::TextEdit::singleline(&mut self.page_box)
+                egui::vec2(48.0, metrics::CONTROL),
+                super::widgets::text_box(&mut self.page_box)
+                    .margin(egui::Margin::symmetric(4, 4))
                     .horizontal_align(egui::Align::Center),
             );
             response.widget_info(|| {

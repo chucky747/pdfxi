@@ -708,12 +708,12 @@ impl PdfxiApp {
                     .color(palette.text),
             );
             ui.add(
-                egui::TextEdit::singleline(&mut self.assistant.pair_url)
+                crate::ui::shell::widgets::text_box(&mut self.assistant.pair_url)
                     .hint_text("Service address")
                     .desired_width(f32::INFINITY),
             );
             ui.add(
-                egui::TextEdit::singleline(&mut self.assistant.pair_code)
+                crate::ui::shell::widgets::text_box(&mut self.assistant.pair_code)
                     .hint_text("Pairing code")
                     .password(true)
                     .desired_width(f32::INFINITY),

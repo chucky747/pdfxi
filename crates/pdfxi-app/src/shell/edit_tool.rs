@@ -1065,7 +1065,7 @@ impl PdfxiApp {
                 ui.horizontal(|ui| {
                     ui.label("Text");
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.edit.draft_text)
+                        crate::ui::shell::widgets::text_box(&mut self.edit.draft_text)
                             .hint_text("Text to place")
                             .desired_width(220.0),
                     );
@@ -1080,7 +1080,7 @@ impl PdfxiApp {
                     ui.separator();
                     ui.label("Replace text");
                     ui.add(
-                        egui::TextEdit::multiline(&mut self.edit.edit_text)
+                        crate::ui::shell::widgets::text_area(&mut self.edit.edit_text)
                             .desired_rows(3)
                             .desired_width(f32::INFINITY),
                     );

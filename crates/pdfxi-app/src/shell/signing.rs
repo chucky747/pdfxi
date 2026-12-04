@@ -1054,7 +1054,7 @@ impl PdfxiApp {
                             choose = true;
                         }
                         ui.add(
-                            egui::TextEdit::singleline(&mut self.signing.password)
+                            crate::ui::shell::widgets::text_box(&mut self.signing.password)
                                 .password(true)
                                 .hint_text("Container password")
                                 .desired_width(260.0),
@@ -1101,7 +1101,7 @@ impl PdfxiApp {
                             ui.label("Reason")
                                 .on_hover_text("Why you signed. Optional.");
                             ui.add(
-                                egui::TextEdit::singleline(&mut self.signing.reason)
+                                crate::ui::shell::widgets::text_box(&mut self.signing.reason)
                                     .hint_text("Optional reason")
                                     .desired_width(280.0),
                             );
@@ -1110,7 +1110,7 @@ impl PdfxiApp {
                             ui.label("Location")
                                 .on_hover_text("Where you signed. Optional.");
                             ui.add(
-                                egui::TextEdit::singleline(&mut self.signing.location)
+                                crate::ui::shell::widgets::text_box(&mut self.signing.location)
                                     .hint_text("Optional location")
                                     .desired_width(280.0),
                             );
@@ -1129,7 +1129,7 @@ impl PdfxiApp {
                         ui.label("Appearance")
                             .on_hover_text("Text drawn on the page where the signature is placed.");
                         ui.add(
-                            egui::TextEdit::multiline(&mut self.signing.appearance)
+                            crate::ui::shell::widgets::text_area(&mut self.signing.appearance)
                                 .hint_text("Text drawn on the page")
                                 .desired_rows(2)
                                 .desired_width(390.0),
@@ -1153,7 +1153,7 @@ impl PdfxiApp {
                     "The address that receives the request. PDFXI opens your own mail client.",
                 );
                         let recipient = ui.add(
-                            egui::TextEdit::singleline(&mut self.signing.request_recipient)
+                            crate::ui::shell::widgets::text_box(&mut self.signing.request_recipient)
                                 .hint_text("Recipient email")
                                 .desired_width(300.0),
                         );
@@ -1169,14 +1169,14 @@ impl PdfxiApp {
                             "Email subject. Optional; blank uses the default subject.",
                         );
                         ui.add(
-                            egui::TextEdit::singleline(&mut self.signing.request_subject)
+                            crate::ui::shell::widgets::text_box(&mut self.signing.request_subject)
                                 .hint_text("Subject (optional)")
                                 .desired_width(300.0),
                         );
                         ui.label("Message")
                             .on_hover_text("Email body. Optional; blank uses the default message.");
                         ui.add(
-                            egui::TextEdit::multiline(&mut self.signing.request_message)
+                            crate::ui::shell::widgets::text_area(&mut self.signing.request_message)
                                 .hint_text("Message (optional)")
                                 .desired_rows(2)
                                 .desired_width(300.0),

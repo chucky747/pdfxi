@@ -56,8 +56,8 @@ fn password_dialog_keeps_the_prompt_after_a_wrong_password() {
         .with_size(egui::vec2(1000.0, 700.0))
         .build_state(|ctx, app| app.password_dialog_ui(ctx), app);
     harness.run();
-    harness.get_by_label("This document is encrypted. Enter its open password.");
-    harness.get_by_label("Open").click();
+    harness.get_by_label("This PDF is locked. Type its password to open it.");
+    harness.get_by_label("Open document").click();
     harness.run();
 
     assert!(harness.state().password_prompt_open());
@@ -3890,7 +3890,7 @@ fn a_note_added_while_a_popup_is_open_is_still_draggable() {
 #[test]
 fn a_visible_popup_does_not_block_a_drag_on_another_note() {
     let mut app = app_with_measured_letter();
-    for (x, y, text) in [(120.0_f32, 300.0_f32, "One"), (320.0, 120.0, "Two")] {
+    for (x, y, text) in [(120.0_f32, 300.0_f32, "One"), (320.0, 640.0, "Two")] {
         app.dispatch(
             AppCommand::AddNote {
                 page: 0,

@@ -803,6 +803,9 @@ pub struct PdfxiApp {
     find_open: bool,
     /// Set when the query field must take keyboard focus on its next frame.
     find_focus: bool,
+    /// Where the find bar was drawn, for the layout test.
+    #[cfg(test)]
+    find_bar_rect: Option<egui::Rect>,
     /// Set when navigation should scroll to the current match next frame.
     pending_scroll: bool,
     /// Set when a placement should scroll its rectangle into view next frame.
@@ -2277,7 +2280,8 @@ impl PdfxiApp {
         if copy {
             self.dispatch(AppCommand::CopySelection, Some(ctx));
         }
-        if escape {
+        // Escape in the password prompt only cancels the prompt (BUG-065).
+        if escape && !self.password_prompt_open() {
             if self.assistant_chat.is_thinking() {
                 self.dispatch(AppCommand::AssistantStop, Some(ctx));
             } else {
@@ -2621,6 +2625,25 @@ impl eframe::App for PdfxiApp {
             self.presentation_update(ctx);
             return;
         }
+        self.frame_ui(ctx);
+    }
+}
+
+impl PdfxiApp {
+    /// Force a theme for an offscreen review picture.
+    #[cfg(test)]
+    pub(crate) fn set_theme_for_picture(&mut self, theme: ThemePreference) {
+        self.theme_preference = theme;
+    }
+
+    /// Show an open error for an offscreen review picture.
+    #[cfg(test)]
+    pub(crate) fn show_open_error(&mut self, message: &str) {
+        self.open_error_banner = Some(message.to_owned());
+    }
+
+    /// Draw one complete frame of the viewer: the shell and every open card.
+    pub(crate) fn frame_ui(&mut self, ctx: &egui::Context) {
         self.window_resize_handles(ctx);
         self.handle_keyboard(ctx);
         self.pump_text_extraction();
@@ -2807,6 +2830,7 @@ impl PdfxiApp {
 
         if self.find_open {
             egui::TopBottomPanel::top("shell_find")
+                .exact_height(metrics::FIND_BAR)
                 .frame(shell_panel_frame(palette, 14))
                 .show(ctx, |ui| self.find_ui(ui));
         }

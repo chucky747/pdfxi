@@ -75,15 +75,21 @@ pub(crate) struct PasswordPrompt {
     pub(crate) input: String,
     /// Typed error from the previous attempt, if any.
     pub(crate) error: Option<String>,
+    /// Whether the typed password is readable on screen.
+    pub(crate) reveal: bool,
+    /// Whether the box still has to take the keyboard.
+    pub(crate) focus_pending: bool,
 }
 
 impl PasswordPrompt {
-    fn new(path: &Path) -> Self {
+    pub(crate) fn new(path: &Path) -> Self {
         Self {
             path: path.to_path_buf(),
             title: display_name_from_path(path),
             input: String::new(),
             error: None,
+            reveal: false,
+            focus_pending: true,
         }
     }
 }
@@ -176,6 +182,8 @@ impl PdfxiApp {
                     .password_prompt
                     .get_or_insert_with(|| PasswordPrompt::new(path));
                 prompt.error = Some(SessionError::WrongPassword.to_string());
+                // Put the caret back in the box so the next try can be typed.
+                prompt.focus_pending = true;
                 self.status = SessionError::WrongPassword.to_string();
                 OpenOutcome::PasswordRequired {
                     path: path.to_path_buf(),

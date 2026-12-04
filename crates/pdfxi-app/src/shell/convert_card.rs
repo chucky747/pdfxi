@@ -122,7 +122,7 @@ impl PdfxiApp {
                 ui.horizontal(|ui| {
                     ui.label("Title");
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.convert.title)
+                        crate::ui::shell::widgets::text_box(&mut self.convert.title)
                             .hint_text("Optional PDF title")
                             .desired_width(240.0),
                     );

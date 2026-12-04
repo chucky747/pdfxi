@@ -39,7 +39,7 @@ impl PdfxiApp {
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let search = ui.add(
-                    egui::TextEdit::singleline(&mut self.tools_search)
+                    crate::ui::shell::widgets::text_box(&mut self.tools_search)
                         .hint_text("Search tools")
                         .desired_width(112.0),
                 );

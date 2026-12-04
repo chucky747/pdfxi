@@ -37,6 +37,8 @@ pub(crate) mod protect_card;
 pub mod rail;
 pub(crate) mod redact_card;
 pub mod session;
+#[cfg(test)]
+mod shots;
 pub mod side_panel;
 pub(crate) mod sign_request;
 pub(crate) mod signature_place;

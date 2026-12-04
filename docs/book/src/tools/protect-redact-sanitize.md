@@ -7,16 +7,22 @@ three write a **new file** and never overwrite the source in place
 
 ## Protect PDF
 
-The **Protect PDF** card has masked user and owner password fields, checkboxes
-for printing, copying, annotations, and form filling, and a **Protect and save
-as...** action (default `<stem>-protected.pdf`). Empty user and owner passwords
-are a typed configuration error. Encryption is AES-256 (revision 6) with fresh
-random keys and salts on every save.
+The **Protect PDF** card has masked boxes for the password that opens the PDF and
+for the owner password, checkboxes for printing, copying, annotations, and form
+filling, and a **Protect and save as...** action (default
+`<stem>-protected.pdf`). With an owner password set, the opening password may be
+empty; then anyone can open the PDF. Leaving both empty is refused. Encryption is
+AES-256 (revision 6) with fresh random keys and salts on every save.
 
-The saved file is reopened with the security reader to confirm that the correct
-password works, the wrong and missing passwords are rejected, and the permission
-bits match the selected grants. A **Remove protection...** section reads a
-protected file with a password and writes a decrypted copy, then opens it.
+The automated tests reopen a saved file with the security reader. They confirm
+that the correct password works, a wrong password is rejected, a missing one is
+rejected when an opening password is set, and the permission bits match the
+selected grants. The app itself does not reopen the file after saving.
+
+A **Remove protection...** section reads a protected file with its owner password
+and writes a decrypted copy, then opens it. If the owner password was left empty
+when the file was protected, the password that opens the file is also the owner
+password.
 
 Permissions are advisory: a reader that ignores the `/P` mask can still open the
 file. See [Security](../security.md).

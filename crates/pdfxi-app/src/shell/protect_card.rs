@@ -12,7 +12,11 @@ use pdfxi_security::{
     Permission, ProtectOptions, ProtectPermissions, protect_document, remove_protection,
 };
 
+use super::widgets::{labelled_field, text_box};
 use crate::ui::PdfxiApp;
+
+/// Height of the card's title bar and margins, kept free around its body.
+const CARD_CHROME: f32 = 100.0;
 
 /// State of the Protect PDF window.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -124,66 +128,79 @@ impl PdfxiApp {
         let mut remove_pick = false;
         let mut open_decrypted = false;
 
+        // The panels are drawn first, so this is the space over the page only.
+        let area = ctx.available_rect();
+        let body_height = (area.height() - CARD_CHROME).max(80.0);
         egui::Window::new("Protect PDF")
             .open(&mut open)
-            .resizable(true)
-            .default_width(380.0)
+            .resizable([true, false])
+            .default_size(egui::vec2(380.0, body_height))
+            .constrain_to(area)
             .show(ctx, |ui| {
-                ui.heading("Password protection");
-                ui.horizontal(|ui| {
-                    ui.label("User password");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.protect.user_password)
-                            .password(true)
-                            .hint_text("Required to open")
-                            .desired_width(200.0),
-                    );
-                });
-                ui.horizontal(|ui| {
-                    ui.label("Owner password");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.protect.owner_password)
-                            .password(true)
-                            .hint_text("Optional; reuses the user password")
-                            .desired_width(200.0),
-                    );
-                });
-                ui.label("Allow");
-                ui.checkbox(&mut self.protect.allow_print, "Printing");
-                ui.checkbox(&mut self.protect.allow_copy, "Copying text and images");
-                ui.checkbox(&mut self.protect.allow_annotate, "Annotations");
-                ui.checkbox(&mut self.protect.allow_forms, "Form filling");
-                if ui.button("Protect and save as...").clicked() {
-                    protect_save = true;
-                }
+                egui::ScrollArea::vertical()
+                    .id_salt("protect-card-body")
+                    .max_height(body_height)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        // Tight rows keep the whole card visible without scrolling
+                        // in a normal window.
+                        ui.spacing_mut().item_spacing.y = 4.0;
+                        ui.heading("Password protection");
+                        labelled_field(
+                            ui,
+                            "Password to open the PDF",
+                            text_box(&mut self.protect.user_password).password(true),
+                        );
+                        ui.weak("Leave empty to let anyone open it.");
+                        ui.add_space(8.0);
+                        labelled_field(
+                            ui,
+                            "Owner password",
+                            text_box(&mut self.protect.owner_password).password(true),
+                        );
+                        ui.weak(
+                    "Needed to remove the protection. Leave empty to use the password above.",
+                );
+                        ui.add_space(8.0);
+                        ui.label("Allow");
+                        ui.scope(|ui| {
+                            // A tight list keeps the whole card above the bottom bar.
+                            ui.spacing_mut().interact_size.y = 24.0;
+                            ui.spacing_mut().item_spacing.y = 4.0;
+                            ui.checkbox(&mut self.protect.allow_print, "Printing");
+                            ui.checkbox(&mut self.protect.allow_copy, "Copying text and images");
+                            ui.checkbox(&mut self.protect.allow_annotate, "Annotations");
+                            ui.checkbox(&mut self.protect.allow_forms, "Form filling");
+                        });
+                        if ui.button("Protect and save as...").clicked() {
+                            protect_save = true;
+                        }
 
-                ui.separator();
-                ui.heading("Remove protection");
-                ui.horizontal(|ui| {
-                    ui.label("Password");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.protect.remove_password)
-                            .password(true)
-                            .hint_text("Password of the encrypted PDF")
-                            .desired_width(200.0),
-                    );
-                });
-                if ui.button("Remove protection...").clicked() {
-                    remove_pick = true;
-                }
-                if let Some(path) = &self.protect.decrypted_path {
-                    ui.label(format!("Decrypted copy: {}", path.display()));
-                    if ui.button("Open decrypted copy").clicked() {
-                        open_decrypted = true;
-                    }
-                }
+                        ui.separator();
+                        ui.heading("Remove protection");
+                        labelled_field(
+                            ui,
+                            "Owner password of the protected PDF",
+                            text_box(&mut self.protect.remove_password).password(true),
+                        );
+                        ui.weak("If the PDF has only one password, use that one.");
+                        if ui.button("Remove protection...").clicked() {
+                            remove_pick = true;
+                        }
+                        if let Some(path) = &self.protect.decrypted_path {
+                            ui.label(format!("Decrypted copy: {}", path.display()));
+                            if ui.button("Open decrypted copy").clicked() {
+                                open_decrypted = true;
+                            }
+                        }
 
-                if let Some(result) = &self.protect.result {
-                    ui.label(result);
-                }
-                if let Some(error) = &self.protect.error {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
-                }
+                        if let Some(result) = &self.protect.result {
+                            ui.label(result);
+                        }
+                        if let Some(error) = &self.protect.error {
+                            ui.colored_label(ui.visuals().error_fg_color, error);
+                        }
+                    });
             });
 
         if protect_save {

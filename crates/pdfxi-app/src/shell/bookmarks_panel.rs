@@ -201,6 +201,11 @@ impl PdfxiApp {
                         ui.label(egui::RichText::new(count_label).color(palette.text_muted));
                         ui.add_space(4.0);
                         ui.horizontal_wrapped(|ui| {
+                            // Narrow panel: less padding keeps the pairs
+                            // "Rename, Delete" and "Move up, Move down" on one
+                            // row each, so nothing is cut off below.
+                            ui.spacing_mut().button_padding.x = 7.0;
+                            ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
                             if ui
                                 .add_enabled(writable, egui::Button::new("Add bookmark"))
                                 .on_hover_text("Add a bookmark at the current page")
@@ -250,8 +255,10 @@ impl PdfxiApp {
                         if self.bookmarks.renaming.is_some() {
                             ui.horizontal(|ui| {
                                 let response = ui.add(
-                                    egui::TextEdit::singleline(&mut self.bookmarks.draft_title)
-                                        .desired_width(180.0),
+                                    crate::ui::shell::widgets::text_box(
+                                        &mut self.bookmarks.draft_title,
+                                    )
+                                    .desired_width(180.0),
                                 );
                                 if ui.button("Save").clicked()
                                     || (response.lost_focus()

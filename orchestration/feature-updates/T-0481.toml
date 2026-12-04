@@ -1,0 +1,41 @@
+# T-0481 - screen design fixes
+#
+# Design fixes on already-verified rows. No feature-row status changes.
+
+task = "T-0481"
+lane = "app"
+status = "in_progress"
+evidence = "docs/evidence/app/T-0481.md"
+docs = [
+    "crates/pdfxi-app/src/design.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/ui/widget_tests.rs",
+    "crates/pdfxi-app/src/shell/assistant_chat.rs",
+    "crates/pdfxi-app/src/shell/assistant_connect.rs",
+    "crates/pdfxi-app/src/shell/bookmarks_panel.rs",
+    "crates/pdfxi-app/src/shell/bottom_bar.rs",
+    "crates/pdfxi-app/src/shell/comments.rs",
+    "crates/pdfxi-app/src/shell/convert_card.rs",
+    "crates/pdfxi-app/src/shell/dialogs.rs",
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "crates/pdfxi-app/src/shell/find_bar.rs",
+    "crates/pdfxi-app/src/shell/forms.rs",
+    "crates/pdfxi-app/src/shell/mod.rs",
+    "crates/pdfxi-app/src/shell/print_dialog.rs",
+    "crates/pdfxi-app/src/shell/protect_card.rs",
+    "crates/pdfxi-app/src/shell/session.rs",
+    "crates/pdfxi-app/src/shell/shots.rs",
+    "crates/pdfxi-app/src/shell/signature_place.rs",
+    "crates/pdfxi-app/src/shell/signing.rs",
+    "crates/pdfxi-app/src/shell/title_bar.rs",
+    "crates/pdfxi-app/src/shell/tools_panel.rs",
+    "crates/pdfxi-app/src/shell/widgets.rs",
+    "docs/book/src/tools/protect-redact-sanitize.md",
+    "docs/evidence/app/T-0481.md",
+    "docs/evidence/ui/T-0481/",
+]
+notes = """
+Offscreen review pictures, BUG-064 text boxes, BUG-065 password prompt,
+BUG-066 Protect card and BUG-068 Find bar. Test names, the failing runs and the
+gate output are in docs/evidence/app/T-0481.md. Other T-0481 bugs are open.
+"""

@@ -204,7 +204,7 @@ impl PdfxiApp {
                 });
                 if pages {
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.print_ui.range_text)
+                        crate::ui::shell::widgets::text_box(&mut self.print_ui.range_text)
                             .hint_text("e.g. 1-3,5")
                             .desired_width(160.0),
                     );

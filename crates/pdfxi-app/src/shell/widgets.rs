@@ -1,6 +1,6 @@
 //! Shared shell widgets: panel frames, icon buttons, and caption chrome.
 
-use crate::design::{Icon, Palette, TitlePalette, icon};
+use crate::design::{Icon, Palette, TitlePalette, icon, metrics};
 use crate::settings::WindowControlStyle;
 
 /// Panel background frame with horizontal padding.
@@ -339,4 +339,35 @@ pub(crate) fn shell_divider(ui: &mut egui::Ui, palette: Palette) {
         ],
         egui::Stroke::new(1.0_f32, palette.border),
     );
+}
+
+/// The one single-line text box used by every card and panel (BUG-064).
+pub(crate) fn text_box(text: &mut dyn egui::TextBuffer) -> egui::TextEdit<'_> {
+    egui::TextEdit::singleline(text)
+        .margin(egui::Margin::symmetric(10, 4))
+        .min_size(egui::vec2(0.0, metrics::CONTROL))
+        .vertical_align(egui::Align::Center)
+}
+
+/// The multi-line partner of `text_box`.
+pub(crate) fn text_area(text: &mut dyn egui::TextBuffer) -> egui::TextEdit<'_> {
+    egui::TextEdit::multiline(text).margin(egui::Margin::symmetric(10, 7))
+}
+
+/// A label above a full-width text box, named after the label.
+pub(crate) fn labelled_field(
+    ui: &mut egui::Ui,
+    label: &str,
+    field: egui::TextEdit<'_>,
+) -> egui::Response {
+    let name = ui.label(label);
+    ui.add(field.desired_width(f32::INFINITY))
+        .labelled_by(name.id)
+}
+
+/// The one filled button that finishes a card or answers a question.
+pub(crate) fn primary_button(palette: Palette, label: &str) -> egui::Button<'_> {
+    egui::Button::new(egui::RichText::new(label).color(palette.on_accent()))
+        .fill(palette.accent)
+        .stroke(egui::Stroke::NONE)
 }

@@ -50,6 +50,10 @@ pub struct Palette {
     pub canvas: Color32,
     /// Hairline borders.
     pub border: Color32,
+    /// Fill of text boxes and unticked checkboxes.
+    pub field: Color32,
+    /// Edge of text boxes, buttons and checkboxes (3:1 on panel and field).
+    pub control_border: Color32,
     /// Primary text.
     pub text: Color32,
     /// Secondary text.
@@ -69,6 +73,17 @@ pub struct Palette {
 }
 
 impl Palette {
+    /// Text color that reads best on the accent fill of a main button.
+    #[must_use]
+    pub fn on_accent(&self) -> Color32 {
+        let dark = Color32::from_rgb(0x12, 0x12, 0x12);
+        if contrast_ratio(Color32::WHITE, self.accent) >= 4.5 {
+            Color32::WHITE
+        } else {
+            dark
+        }
+    }
+
     /// Neutral, paper-like light theme.
     #[must_use]
     pub fn light() -> Self {
@@ -79,6 +94,8 @@ impl Palette {
             surface_hover: Color32::from_rgb(0xe8, 0xe8, 0xe8),
             canvas: Color32::from_rgb(0xf0, 0xf0, 0xf0),
             border: Color32::from_rgb(0xe0, 0xe0, 0xe0),
+            field: Color32::from_rgb(0xff, 0xff, 0xff),
+            control_border: Color32::from_rgb(0x8c, 0x8c, 0x8c),
             text: Color32::from_rgb(0x1a, 0x1a, 0x1a),
             text_muted: Color32::from_rgb(0x6e, 0x6e, 0x6e),
             accent: Color32::from_rgb(0xe4, 0x00, 0x2b),
@@ -100,6 +117,8 @@ impl Palette {
             surface_hover: Color32::from_rgb(0x30, 0x30, 0x30),
             canvas: Color32::from_rgb(0x0e, 0x0e, 0x0e),
             border: Color32::from_rgb(0x33, 0x33, 0x33),
+            field: Color32::from_rgb(0x12, 0x12, 0x12),
+            control_border: Color32::from_rgb(0x76, 0x76, 0x76),
             text: Color32::from_rgb(0xf5, 0xf5, 0xf5),
             text_muted: Color32::from_rgb(0xa0, 0xa0, 0xa0),
             accent: Color32::from_rgb(0xff, 0x4b, 0x4b),
@@ -281,7 +300,9 @@ pub fn apply(ctx: &egui::Context, mode: ThemeMode) {
     let mut style = (*ctx.style()).clone();
 
     style.spacing.item_spacing = vec2(8.0, 8.0);
-    style.spacing.button_padding = vec2(10.0, 6.0);
+    style.spacing.button_padding = vec2(12.0, 6.0);
+    style.spacing.interact_size = vec2(40.0, metrics::CONTROL);
+    style.spacing.icon_width = 18.0;
     style.spacing.menu_margin = egui::Margin::same(8);
     style.spacing.window_margin = egui::Margin::same(14);
     style.spacing.indent = 16.0;
@@ -293,14 +314,26 @@ pub fn apply(ctx: &egui::Context, mode: ThemeMode) {
     style.visuals.panel_fill = palette.panel;
     style.visuals.window_fill = palette.panel;
     style.visuals.extreme_bg_color = palette.surface;
+    style.visuals.text_edit_bg_color = Some(palette.field);
+    // Hints must not inherit the text color: a hint that looks like typed text
+    // makes an empty box look filled in (BUG-064).
+    style.visuals.weak_text_color = Some(palette.text_muted);
     style.visuals.faint_bg_color = palette.surface;
-    style.visuals.override_text_color = Some(palette.text);
+    style.visuals.override_text_color = None;
     style.visuals.window_stroke = Stroke::new(1.0_f32, palette.border);
     style.visuals.selection.bg_fill = palette.accent_soft;
     style.visuals.selection.stroke = Stroke::new(1.0_f32, palette.accent);
     style.visuals.hyperlink_color = palette.accent;
     style.visuals.widgets.noninteractive.bg_fill = palette.panel;
-    style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, palette.text_muted);
+    style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, palette.text);
+    style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, palette.border);
+    style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, palette.control_border);
+    style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, palette.text_muted);
+    style.visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, palette.accent);
+    style.visuals.widgets.open.bg_stroke = Stroke::new(1.0_f32, palette.accent);
+    style.visuals.widgets.open.bg_fill = palette.surface_hover;
+    style.visuals.widgets.open.weak_bg_fill = palette.surface_hover;
+    style.visuals.widgets.open.fg_stroke = Stroke::new(1.0_f32, palette.text);
     style.visuals.widgets.inactive.bg_fill = palette.surface;
     style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, palette.text);
     style.visuals.widgets.inactive.weak_bg_fill = palette.surface;
@@ -312,13 +345,18 @@ pub fn apply(ctx: &egui::Context, mode: ThemeMode) {
     style.visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, palette.accent);
 
     for (corner, radius) in [
-        (&mut style.visuals.widgets.inactive.corner_radius, 8u8),
-        (&mut style.visuals.widgets.hovered.corner_radius, 8),
-        (&mut style.visuals.widgets.active.corner_radius, 8),
-        (&mut style.visuals.widgets.noninteractive.corner_radius, 8),
+        (&mut style.visuals.widgets.inactive.corner_radius, 6u8),
+        (&mut style.visuals.widgets.hovered.corner_radius, 6),
+        (&mut style.visuals.widgets.active.corner_radius, 6),
+        (&mut style.visuals.widgets.noninteractive.corner_radius, 6),
     ] {
         *corner = egui::CornerRadius::same(radius);
     }
+    style.visuals.widgets.open.corner_radius = egui::CornerRadius::same(6);
+    style.visuals.error_fg_color = palette.accent;
+    style
+        .text_styles
+        .insert(egui::TextStyle::Heading, egui::FontId::proportional(16.0));
 
     ctx.set_style(style);
 }
@@ -930,6 +968,10 @@ pub fn icon(painter: &egui::Painter, rect: Rect, glyph: Icon, color: Color32) {
 pub mod metrics {
     /// Title bar height.
     pub const TITLE_BAR: f32 = 46.0;
+    /// Height of every text box, button and drop-down.
+    pub const CONTROL: f32 = 32.0;
+    /// Find bar: one control with room above and below.
+    pub const FIND_BAR: f32 = 48.0;
     /// Command toolbar height.
     pub const TOOL_BAR: f32 = 56.0;
     /// Left icon rail width.
@@ -1110,6 +1152,32 @@ mod tests {
         }
         assert!(contrast_ratio(palette.text_muted, palette.panel) >= 4.5);
         assert!(contrast_ratio(palette.accent, palette.panel) >= 3.0);
+    }
+
+    /// BUG-064 and BUG-072: text boxes and checkboxes have a visible edge.
+    #[test]
+    fn control_edges_are_visible_in_both_themes() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let ctx = egui::Context::default();
+            apply(&ctx, mode);
+            let style = ctx.style();
+            let palette = Palette::for_mode(mode);
+            let edge = style.visuals.widgets.inactive.bg_stroke;
+            assert!(edge.width >= 1.0, "{mode:?}: edge width {}", edge.width);
+            for behind in [palette.panel, style.visuals.text_edit_bg_color()] {
+                let ratio = contrast_ratio(edge.color, behind);
+                assert!(ratio >= 3.0, "{mode:?}: edge contrast {ratio}");
+            }
+            assert!(style.spacing.interact_size.y >= 32.0);
+            // A checkbox whose corners reach its middle looks like a radio button.
+            let corner = f32::from(style.visuals.widgets.inactive.corner_radius.nw);
+            assert!(
+                corner <= style.spacing.icon_width / 3.0,
+                "checkbox corner {corner}"
+            );
+            let error = contrast_ratio(style.visuals.error_fg_color, palette.panel);
+            assert!(error >= 4.5, "{mode:?}: error text contrast {error}");
+        }
     }
 
     #[test]
