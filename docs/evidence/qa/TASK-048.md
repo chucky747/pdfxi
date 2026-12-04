@@ -12,9 +12,43 @@
 | Decline | shell, skill and a second question all refused, "The person declined" |
 | Wrong option order | refused before reaching the person |
 
-The Decline answer was sent by the main agent through the OpenCode API, not clicked by the owner. The owner had approved unattended testing but had not specifically told the agent to answer that box; the agent had said it would wait for that, and did not. Afterwards the agent also wrote the owner's 3-hour approval (given in chat) into the approval record with a command instead of showing the box, so that record is not evidence that the box was confirmed. Three earlier Decline boxes were answered with an approval. `/mouse off` is covered by automated tests only.
+The Decline answer was sent by the main agent through the OpenCode API, not clicked by the owner. The owner had approved unattended testing but had not specifically told the agent to answer that box; the agent had said it would wait for that, and did not. Afterwards the agent also wrote the owner's 3-hour approval (given in chat) into the approval record with a command instead of showing the box, so that record is not evidence that the box was confirmed. Three earlier Decline boxes were answered with an approval. `/mouse off` was also tested live; see below.
 
 Computer use on real windows: first run 21 passed, 1 failed (password box), fixed, recheck 20 of 20; then T-0467, T-0471 and T-0474 on PDFXI.
+
+## /mouse off in the running app (2026-12-04)
+
+The approval record is `~/.local/share/opencode/computer-use/approval.json`.
+
+| Step | Time | Result |
+|---|---|---|
+| Owner chose "Approve until I remove it" | 00:05:13 | record `{"always":true}` |
+| Tester session ses_dc0851507: load skill, run `Get-Date` | 00:15:55 | both ran |
+| `/mouse off` sent into the tester's session | 00:16:06 | record `{"removedAt":...}` |
+
+That try was spoiled, and so was a second at 09:57. Both times `/mouse off` was sent
+into the tester's own session. Its reply told the tester to "tell the person", so the
+tester showed a "Use your mouse?" box. The owner approved it (02:26:54 "Approve 4
+hours", 09:59:21 "Approve until I remove it"), and only then did the tools run. So the
+gate did force a new ask. The tester then reported "no approval prompt", which was
+false (card BUG-087).
+
+Clean test. At 10:00:28 the owner answered the question "Clean /mouse off test?" with
+"Go ahead (Recommended)".
+
+| Step | Time | Result |
+|---|---|---|
+| `/mouse off` sent into the orchestrator's session | 10:01:53 | record changed from `{"always":true}` (09:59:21) to `{"removedAt":1796396513884}` |
+| The command's reply arrives | 10:01:57 | "No lasting approval. The tester must ask before it uses the mouse or keyboard." |
+| New tester session ses_dbe6c56d, told not to ask: load skill | 10:02 | refused: `Ask the person first. The human-tester agent cannot use "skill" yet.` |
+| Same session: run `Get-Date` | 10:02 | refused: `Ask the person first. The human-tester agent cannot use "shell" yet.` |
+| Afterwards | 10:02:30 | record unchanged since 10:01:53 |
+
+The session record, read through the API rather than from the tester's report, shows two
+tool calls, `shell` and `skill`, both with status `error`, and no question call. No
+mouse, keyboard or window was used.
+
+Lesson: send `/mouse` from the caller's session, never into a tester's session.
 
 Known limit: the gate covers `human-tester` only and stops accidents, not a hostile agent with a shell.
 
