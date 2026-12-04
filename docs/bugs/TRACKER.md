@@ -154,7 +154,7 @@ is no longer needed for acceptance.
 |---|---|---|---|---|
 | BUG-062 | P3 | fixed | qa / tooling | The UI smoke test crashes at cleanup when the clipboard holds no text |
 | TASK-048 | P1 | verified | qa / tooling | Computer-use skill and human-tester agent; all human checks go through it |
-| BUG-060 | P2 | fixed | qa / tooling | The screen-reader check can test and close the wrong PDFXI window |
+| BUG-060 | P2 | verified | qa / tooling | The screen-reader check can test and close the wrong PDFXI window |
 | BUG-059 | P3 | verified | app/ui, signatures | The Place signature card stays open after its file is closed (fix T-0477; checked by hand on 0.1.15, T-0479) |
 | BUG-058 | P3 | verified | app/ui, signatures | An image signature is stretched to fill the signature box (fix T-0472; passed by hand on 0.1.14, T-0474) |
 | BUG-057 | P3 | verified | app/ui, title bar | With 12 or more tabs no tab name is readable, even the active one (fix T-0472; passed by hand on 0.1.14, T-0474) |
@@ -2038,19 +2038,19 @@ corrects.
 - Source: T-0474
 - Observed: close the tab while the card is open: the card stays, also over Home, with the last image name. Using it is refused with a message that it belongs to another tab, so nothing is placed in the wrong file.
 - Expected: the card closes with its file.
-- Fix: every real active-document change (open, activate, close the active tab, force close, close the last tab, replace on open) now closes and fully resets the Place signature card, and the other document-scoped cards with it. A background-tab close, a re-activation of the active tab and `close_other_tabs` deliberately keep it open with its image. `fixed`, not `verified`: the installed build has not been re-checked by hand.
+- Fix: every real active-document change (open, activate, close the active tab, force close, close the last tab, replace on open) now closes and fully resets the Place signature card, and the other document-scoped cards with it. A background-tab close, a re-activation of the active tab and `close_other_tabs` deliberately keep it open with its image. Checked by hand on installed 0.1.15 (`docs/evidence/qa/T-0479.md`).
 - Evidence: `docs/evidence/app/T-0477.md` (fix, red-then-green tests); `docs/evidence/qa/T-0474.md` (report).
 
 ## BUG-060 - The screen-reader check can test and close the wrong PDFXI window
 
 - Reported: 2026-12-03
 - Priority: P2
-- Status: fixed
+- Status: verified
 - Area: qa / tooling
 - Source: `cargo xtask ci` on 69dcf5f
 - Observed: with PDFXI already open, the check read that empty window (13 failures) and closed it. On a second run all 14 checks passed, but cleanup crashed because NVDA had already exited.
 - Fix: the check refuses to start while the viewer is open, and cleanup tolerates an exited process.
-- Evidence: `target/ci/ci-0.1.14.log`, `target/ci/ci-0.1.14b.log`, and the passing rerun.
+- Evidence: `target/ci/ci-0.1.14.log`, `target/ci/ci-0.1.14b.log` (failures); `target/ci/ci-0.1.14c.log` and `%LOCALAPPDATA%\pdfxi-build\logs\ci-32c9fd7b.log` (`SCREEN READER SMOKE PASS: 14 checks`, no cleanup crash).
 
 ## BUG-061 - Switching tabs closes open boxes and loses what was typed in them
 
