@@ -1,0 +1,54 @@
+# T-0489 - BUG-088 OCR window-close test must not depend on PowerShell startup
+#
+# No docs/features.toml row changes: this is a deterministic-test fix. The
+# user-visible OCR cancellation behaviour is unchanged; only how the tests
+# observe the sidecar child changed.
+
+task = "T-0489"
+lane = "app"
+status = "verified"
+evidence = "docs/evidence/app/T-0489.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "crates/pdfxi-app/src/shell/ocr.rs",
+    "docs/evidence/app/T-0489.md",
+]
+notes = """
+feature_rows stays empty: no feature-parity row changed.
+
+Root cause: closing_the_window_cancels_the_ocr_job started powershell.exe as a
+stand-in sidecar and waited up to 15 s for it to write $PID to started.pid.
+That made the test depend on fresh-PowerShell startup under load, and shortening
+the deadline reproduces the failure at the PID-file gate. The same handshake
+existed in a_clean_os_close_cancels_ocr_before_exit and in
+cancelling_the_sidecar_kills_the_child_and_removes_the_work_directory.
+
+Fix: test_support::SidecarSpec gained `spawned`, a channel the worker feeds with
+Child::id() immediately after spawn (recognize_rgba -> record_spawned). The
+tests use `waitfor.exe /t 30 PdfxiOcrSidecar` as a single native long-running
+stand-in and receive the PID from the channel, so nothing waits on PowerShell or
+on a child-written file. process_is_alive now uses tasklist.exe instead of
+PowerShell. All assertions are unchanged: alive before close/cancel, job
+dropped, child dead afterwards, private work directory removed.
+
+Owns path mismatch to resolve: the task owns only
+"crates/pdfxi-app/src/shell/edit_tool.rs", but the spawn hook lives in
+"crates/pdfxi-app/src/shell/ocr.rs" (SidecarSpec and recognize_rgba). No other
+claim covered ocr.rs. The integrator should add that path to the task owns entry
+if it is reused. The ocr.rs additions are all #[cfg(test)] (SidecarSpec,
+record_spawned, process_is_alive); the call site is a #[cfg(test)] block inside
+recognize_rgba, so production behaviour is untouched.
+
+Verification (CARGO_TARGET_DIR=target/lanes/app):
+- closing_the_window_cancels_the_ocr_job five consecutive runs -> 5/5 ok
+  (0.76-0.99 s each); before the fix a 1 ms start deadline failed at the old
+  PID-file gate.
+- cargo test -p pdfxi-app --features ui,pdfium --lib -> 951 passed, 0 failed,
+  5 ignored.
+- cargo clippy -p pdfxi-app --all-targets --features ui,pdfium -- -D warnings
+  -> exit 0.
+- cargo fmt --all --check -> exit 0 (this also formats pre-existing import-order
+  drift in shell/ocr.rs).
+No commit; claim released.
+"""

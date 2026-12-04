@@ -3275,8 +3275,6 @@ mod tests {
     use egui_kittest::Harness;
     use egui_kittest::kittest::{NodeT, Queryable};
     use std::sync::atomic::{AtomicU64, Ordering};
-    #[cfg(feature = "pdfium")]
-    use std::time::Instant;
 
     /// BUG-014: the Edit PDF card carries a named Help control.
     #[test]
@@ -3302,6 +3300,30 @@ mod tests {
     /// job behavior so parallel tests cannot leak a completion into each other.
     fn reset_ocr() {
         super::super::ocr::test_support::clear();
+    }
+
+    /// A deterministic stand-in for the Windows OCR sidecar, returning a channel
+    /// that carries its PID.
+    ///
+    /// `waitfor.exe` is a single native process that blocks for 30 s; unlike
+    /// PowerShell it has no script-startup phase. The worker reports the PID
+    /// from `Child::id()` the instant it spawns the child, so the close tests
+    /// never wait for the child to write a file or finish initializing.
+    #[cfg(all(windows, feature = "pdfium"))]
+    fn blocking_sidecar(root: &std::path::Path) -> std::sync::mpsc::Receiver<u32> {
+        use super::super::ocr::test_support as ocr_test;
+        let (spawned, pid_rx) = std::sync::mpsc::channel();
+        ocr_test::set_sidecar(ocr_test::SidecarSpec {
+            program: "waitfor.exe".to_owned(),
+            args: vec![
+                "/t".to_owned(),
+                "30".to_owned(),
+                "PdfxiOcrSidecar".to_owned(),
+            ],
+            work_dir: Some(root.to_path_buf()),
+            spawned: Some(spawned),
+        });
+        pid_rx
     }
 
     /// An image-only page opened in a fresh app with the Edit tool active.
@@ -4398,9 +4420,12 @@ mod tests {
         }
 
         // The fast loop above proves both flags converge and both tokens are
-        // flipped. On Windows it is also proved against a real controllable
-        // sidecar: the close must kill the child and remove its private work
-        // directory before the process would exit, not just flip a flag.
+        // flipped. On Windows it is also proved against a controllable
+        // stand-in sidecar: the close must kill the child and remove its
+        // private work directory before the process would exit, not just flip
+        // a flag. The child is `waitfor.exe` and its PID comes from
+        // `Child::id()` at spawn, so nothing waits on PowerShell startup or on
+        // the child writing a file.
         #[cfg(all(windows, feature = "pdfium"))]
         {
             use super::super::ocr::test_support as ocr_test;
@@ -4417,16 +4442,7 @@ mod tests {
             ));
             let _ = std::fs::remove_dir_all(&root);
             std::fs::create_dir(&root).expect("create the window-close work directory");
-            let marker = root.join("started.pid");
-            let command = format!(
-                "[System.IO.File]::WriteAllText('{}', [string]$PID); Start-Sleep -Seconds 30",
-                marker.display()
-            );
-            ocr_test::set_sidecar(ocr_test::SidecarSpec {
-                program: "powershell.exe".to_owned(),
-                args: vec!["-NoProfile".to_owned(), "-Command".to_owned(), command],
-                work_dir: Some(root.clone()),
-            });
+            let pid_rx = blocking_sidecar(&root);
 
             let mut app = ocr_image_app("window-close-real");
             assert!(app.start_ocr_job(0, OcrMode::Editable, None, true));
@@ -4435,25 +4451,9 @@ mod tests {
                 "start_page_ocr must store the worker handle for the close to wait on"
             );
 
-            // WriteAllText is not atomic: the file may exist while it is still
-            // empty or half-written. Poll until a whole u32 parses instead of
-            // reading once after `exists()`.
-            let deadline = Instant::now() + Duration::from_secs(15);
-            let mut pid = None;
-            while pid.is_none() && Instant::now() < deadline {
-                if let Ok(text) = std::fs::read_to_string(&marker) {
-                    pid = text.trim().parse::<u32>().ok();
-                }
-                if pid.is_none() {
-                    std::thread::sleep(Duration::from_millis(25));
-                }
-            }
-            let pid = pid.unwrap_or_else(|| {
-                panic!(
-                    "the sidecar never wrote a numeric PID to {} before the deadline",
-                    marker.display()
-                )
-            });
+            let pid = pid_rx
+                .recv_timeout(Duration::from_secs(10))
+                .expect("the OCR worker must spawn its sidecar before the window close");
             assert!(
                 ocr_test::process_is_alive(pid),
                 "sidecar {pid} should be running before the window close"
@@ -4556,9 +4556,10 @@ mod tests {
         );
         reset_ocr();
 
-        // On Windows the same clean branch is proved against a real sleeping
-        // sidecar: the close must kill the child and remove its private work
-        // directory before the process would exit. No process::exit is called.
+        // On Windows the same clean branch is proved against a controllable
+        // stand-in sidecar: the close must kill the child and remove its
+        // private work directory before the process would exit. No
+        // process::exit is called. The PID comes from `Child::id()` at spawn.
         #[cfg(all(windows, feature = "pdfium"))]
         {
             use super::super::ocr::test_support as ocr_test;
@@ -4575,16 +4576,7 @@ mod tests {
             ));
             let _ = std::fs::remove_dir_all(&root);
             std::fs::create_dir(&root).expect("create the clean-close work directory");
-            let marker = root.join("started.pid");
-            let command = format!(
-                "[System.IO.File]::WriteAllText('{}', [string]$PID); Start-Sleep -Seconds 30",
-                marker.display()
-            );
-            ocr_test::set_sidecar(ocr_test::SidecarSpec {
-                program: "powershell.exe".to_owned(),
-                args: vec!["-NoProfile".to_owned(), "-Command".to_owned(), command],
-                work_dir: Some(root.clone()),
-            });
+            let pid_rx = blocking_sidecar(&root);
 
             let mut app = ocr_image_app("clean-os-close-real");
             assert!(app.start_ocr_job(0, OcrMode::Editable, None, true));
@@ -4592,24 +4584,9 @@ mod tests {
                 app.edit.ocr_job.as_ref().expect("a live job").is_live(),
                 "start_page_ocr must store a real worker for the clean close to join"
             );
-            // Poll until a whole u32 is present; WriteAllText can leave an
-            // empty or partial file briefly after `exists()` becomes true.
-            let deadline = Instant::now() + Duration::from_secs(15);
-            let mut pid = None;
-            while pid.is_none() && Instant::now() < deadline {
-                if let Ok(text) = std::fs::read_to_string(&marker) {
-                    pid = text.trim().parse::<u32>().ok();
-                }
-                if pid.is_none() {
-                    std::thread::sleep(Duration::from_millis(25));
-                }
-            }
-            let pid = pid.unwrap_or_else(|| {
-                panic!(
-                    "the sidecar never wrote a numeric PID to {} before the deadline",
-                    marker.display()
-                )
-            });
+            let pid = pid_rx
+                .recv_timeout(Duration::from_secs(10))
+                .expect("the OCR worker must spawn its sidecar before the clean OS close");
             assert!(
                 ocr_test::process_is_alive(pid),
                 "sidecar {pid} should be running before the clean OS close"

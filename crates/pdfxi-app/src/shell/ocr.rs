@@ -668,6 +668,10 @@ fn recognize_rgba(
             work.cleanup();
             OcrError::Failed(format!("start the Windows OCR engine: {error}"))
         })?;
+    // Report the child the instant it exists; tests must not wait for the
+    // child's own startup to learn its PID.
+    #[cfg(test)]
+    test_support::record_spawned(&child);
 
     let deadline = Instant::now() + OCR_TIMEOUT;
     let status = loop {
@@ -925,9 +929,12 @@ mod tests {
         );
     }
 
-    /// A real Windows sidecar is replaced by a sleeping PowerShell command.
-    /// Cancellation must kill that child and remove the private work directory
-    /// before the job is dropped, not merely flip the in-memory flags.
+    /// A real Windows sidecar is replaced by a stand-in `waitfor.exe` process,
+    /// a single native process that blocks for 30 s. Its PID is reported from
+    /// `Child::id()` at spawn, so the test does not depend on how fast a child
+    /// initializes. Cancellation must kill that child and remove the private
+    /// work directory before the job is dropped, not merely flip the in-memory
+    /// flags.
     #[test]
     #[cfg(windows)]
     fn cancelling_the_sidecar_kills_the_child_and_removes_the_work_directory() {
@@ -944,39 +951,24 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir(&root).expect("create the live sidecar work directory");
-        let marker = root.join("started.pid");
-        let command = format!(
-            "[System.IO.File]::WriteAllText('{}', [string]$PID); Start-Sleep -Seconds 30",
-            marker.display()
-        );
+        let (spawned, pid_rx) = std::sync::mpsc::channel();
         test_support::set_sidecar(test_support::SidecarSpec {
-            program: "powershell.exe".to_owned(),
-            args: vec!["-NoProfile".to_owned(), "-Command".to_owned(), command],
+            program: "waitfor.exe".to_owned(),
+            args: vec![
+                "/t".to_owned(),
+                "30".to_owned(),
+                "PdfxiOcrSidecar".to_owned(),
+            ],
             work_dir: Some(root.clone()),
+            spawned: Some(spawned),
         });
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = Arc::clone(&cancel);
         let handle = thread::spawn(move || recognize_rgba(2, 2, &[255; 16], &worker_cancel));
 
-        // WriteAllText is not atomic: the file may exist while it is still
-        // empty or half-written. Poll until a whole u32 parses instead of
-        // reading once after `exists()`.
-        let deadline = Instant::now() + Duration::from_secs(15);
-        let mut pid = None;
-        while pid.is_none() && Instant::now() < deadline {
-            if let Ok(text) = std::fs::read_to_string(&marker) {
-                pid = text.trim().parse::<u32>().ok();
-            }
-            if pid.is_none() {
-                thread::sleep(Duration::from_millis(25));
-            }
-        }
-        let pid = pid.unwrap_or_else(|| {
-            panic!(
-                "the sidecar never wrote a numeric PID to {} before the deadline",
-                marker.display()
-            )
-        });
+        let pid = pid_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the OCR worker must spawn its sidecar");
         assert!(
             test_support::process_is_alive(pid),
             "sidecar {pid} should be running before cancel"
@@ -1091,6 +1083,14 @@ pub(crate) mod test_support {
         pub program: String,
         pub args: Vec<String>,
         pub work_dir: Option<PathBuf>,
+        /// Optional observer that receives the sidecar's PID the instant the
+        /// worker spawns it.
+        ///
+        /// Tests use this instead of making the child write its PID to a file:
+        /// the PID is available from [`std::process::Child::id`] as soon as
+        /// `spawn` returns, so the test never waits for the child's own
+        /// startup (for example a slow PowerShell init under CPU load).
+        pub spawned: Option<std::sync::mpsc::Sender<u32>>,
     }
 
     #[cfg(feature = "pdfium")]
@@ -1106,16 +1106,33 @@ pub(crate) mod test_support {
     ///
     /// Used by the live cancellation and window-close tests to check that the
     /// sidecar child really exited, rather than only that a flag was flipped.
+    /// Uses `tasklist.exe` rather than PowerShell: a native probe has no
+    /// script-startup cost and therefore cannot time out under CPU load.
     #[cfg(all(windows, feature = "pdfium"))]
     pub(crate) fn process_is_alive(pid: u32) -> bool {
-        let script = format!(
-            "if (Get-Process -Id {pid} -ErrorAction SilentlyContinue) {{ 'alive' }} else {{ 'gone' }}"
-        );
-        let output = std::process::Command::new("powershell.exe")
-            .args(["-NoProfile", "-Command", &script])
+        let filter = format!("PID eq {pid}");
+        let Ok(output) = std::process::Command::new("tasklist.exe")
+            .args(["/FI", &filter, "/NH", "/FO", "CSV"])
             .output()
-            .expect("probe the sidecar process");
-        String::from_utf8_lossy(&output.stdout).contains("alive")
+        else {
+            return false;
+        };
+        // A live row is `"image","pid",...`; the "no tasks" message is
+        // localized, so only the quoted PID column is matched.
+        String::from_utf8_lossy(&output.stdout).contains(&format!("\"{pid}\""))
+    }
+
+    /// Report the sidecar's PID to a test that installed [`SidecarSpec::spawned`].
+    #[cfg(feature = "pdfium")]
+    pub(super) fn record_spawned(child: &std::process::Child) {
+        let sender = SIDECAR
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .as_ref()
+            .and_then(|spec| spec.spawned.clone());
+        if let Some(sender) = sender {
+            let _ = sender.send(child.id());
+        }
     }
 
     /// Inject the next job result so no Windows sidecar is started.
