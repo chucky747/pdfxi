@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 const REQUIRED_M0_PATHS: &[&str] = &[
     "AGENTS.md",
     "RULES.md",
+    "KANBAN-WORKFLOW.md",
     ".gitignore",
     "Cargo.toml",
     "rust-toolchain.toml",
@@ -1647,6 +1648,12 @@ fn e2e_ci_step() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Kanban rules must exist, or the goal check fails.
+    #[test]
+    fn kanban_workflow_is_a_required_file() {
+        assert!(REQUIRED_M0_PATHS.contains(&"KANBAN-WORKFLOW.md"));
+    }
 
     #[test]
     fn glob_overlap_detects_prefixes() {

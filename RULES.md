@@ -17,8 +17,10 @@ The source of truth, in order:
 2. `docs/PLAN.md` — campaigns, milestones, lane map, risks.
 3. `docs/features.toml` and `docs/FEATURES.md` — feature parity matrix.
 4. `docs/ARCHITECTURE.md` — crate boundaries and contracts.
-5. `orchestration/BOARD.md` and `orchestration/tasks/` — live work state.
-6. `docs/bugs/TRACKER.md` — live bug tracker and acceptance record.
+5. `orchestration/tasks/` — claims and file ownership. `orchestration/BOARD.md`
+   is a view made from them, not a second board.
+6. The Kanban board and `KANBAN-WORKFLOW.md` — live work, bugs and acceptance record.
+   `docs/bugs/TRACKER.md` is history only.
 7. Your lane file in `.opencode/agents/`.
 
 If these disagree, stop editing and write an ADR or a blocker. Never guess a
@@ -34,8 +36,13 @@ public interface into existence.
 - Report evidence, not claims. Paste command output, test names, file paths, and
   benchmark numbers.
 - Keep status updates short. The board is the durable state, not the chat.
-- Every new bug must be added to `docs/bugs/TRACKER.md` with a `BUG-NNN` ID
-  before work starts. Do not track defects only in chat or a plan file.
+- **Always check `KANBAN-WORKFLOW.md` and the Kanban board** before starting,
+  changing or finishing work, and follow it. No work without a card. Every new bug
+  gets a card with a `BUG-NNN` ID before work starts. Do not track defects only in
+  chat or a plan file.
+- A card moves Todo, In Progress, Review, Done. The `reviewer` subagent checks every
+  card in Review. Findings send it back to In Progress. Only the reviewer's `ACCEPT`
+  moves it to Done.
 - **Subagent model restriction.** Dispatch subagents only with
   `opencode-go/hy4-flash-free` or `opencode-go/deepseek-v4.1-flash`. Never
   dispatch a Claude model as a subagent, and never omit the model on a dispatch
@@ -74,7 +81,7 @@ git branch <new-branch>
   orchestrator and wait for reassignment.
 - Read anything; write only your claim. Shared files are integrator-owned:
   - `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`
-  - `AGENTS.md`, `RULES.md`, `README.md`, `LICENSE`, `NOTICE`
+  - `AGENTS.md`, `RULES.md`, `KANBAN-WORKFLOW.md`, `README.md`, `LICENSE`, `NOTICE`
   - `.opencode/**`, `opencode.json`
   - `orchestration/**`
   - `xtask/**`, `.github/**`
@@ -169,8 +176,8 @@ A task is verified only when all of the following are true:
 5. Evidence is pasted into the task record.
 6. The claim is released and the integrator has snapshotted the verified paths.
 7. A memory inbox note exists.
-8. The issue is recorded in `docs/bugs/TRACKER.md` with its current status and
-   evidence. Acceptance is invalid if the tracker entry is missing or stale.
+8. Its Kanban card has the evidence and the reviewer's `ACCEPT`, and is in Done.
+   Acceptance is invalid if the card is missing or stale.
 
 ## 11. Git conventions
 

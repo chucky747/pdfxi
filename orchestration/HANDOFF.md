@@ -6,9 +6,9 @@
 > provenance; do not treat them as current.
 >
 > Durable sources of truth: `docs/GOAL.md`, `docs/PLAN.md`,
-> `docs/features.toml`, `docs/bugs/TRACKER.md`, `orchestration/BOARD.md`, and
-> `orchestration/tasks/*.json`. `RULES.md` now requires a `BUG-NNN` tracker
-> entry before work starts and again at acceptance.
+> `docs/features.toml`, the Kanban board, and `orchestration/tasks/*.json`.
+> Follow `KANBAN-WORKFLOW.md`: every bug needs a card before work starts.
+> `docs/bugs/TRACKER.md` is history only since 2026-12-03.
 
 ## Live state
 
@@ -44,7 +44,7 @@
     `A7F7F0D9F6E6A558C6368607C4A52CB66E7E70E9205C55B3854D32B52E2BCBF4`
   - install, probe and screenshots: `docs/evidence/release/T-0396.md` and
     `docs/evidence/release/T-0396/`.
-- Bug tracker: `docs/bugs/TRACKER.md`. Open: BUG-001 (Recent tiles), BUG-003
+- Old bug tracker (history only): `docs/bugs/TRACKER.md`. Open on 2026-11-29: BUG-001 (Recent tiles), BUG-003
   (Edit text needs a separate Recognize step), BUG-004 (whole-page image
   selection on scans), BUG-006 (no top-bar zoom buttons), TASK-002
   (taste-skill audit/install), TASK-005 (human-like e2e test framework).
@@ -137,10 +137,10 @@ cargo xtask features verify
 cargo xtask goal-verify --all
 ```
 
-Before starting a reported defect: add it to `docs/bugs/TRACKER.md` with the
-next `BUG-NNN`, then `cargo xtask claim <task> --lane <lane>`. At acceptance,
-update the tracker entry with tests, evidence paths and the installed-build
-result. A stale or missing tracker entry invalidates acceptance (RULES §2 and
+Before starting a reported defect: add a Kanban card with the next `BUG-NNN`,
+then `cargo xtask claim <task> --lane <lane>`. Put tests, evidence paths and the
+installed-build result on the card. Follow `KANBAN-WORKFLOW.md`. A stale or
+missing card invalidates acceptance (RULES §2 and
 §10).
 
 For UI probes, the posted-message harness lives at

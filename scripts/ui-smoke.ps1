@@ -635,7 +635,19 @@ try {
             Exit-Real
         }
     } finally {
-        if (-not [string]::IsNullOrEmpty($savedClipboard)) { [System.Windows.Forms.Clipboard]::SetText($savedClipboard) } else { [System.Windows.Forms.Clipboard]::Clear() }
+        # A busy clipboard must not replace the real failure with its own.
+        try {
+            if ([string]::IsNullOrEmpty($savedClipboard)) {
+                [System.Windows.Forms.Clipboard]::Clear()
+                Add-Content -LiteralPath $script:Log -Value 'CLIPBOARD restore=cleared'
+            } else {
+                [System.Windows.Forms.Clipboard]::SetText($savedClipboard)
+                Add-Content -LiteralPath $script:Log -Value 'CLIPBOARD restore=text'
+            }
+        } catch {
+            Write-Output "CLIPBOARD restore failed: $($_.Exception.Message)"
+            Add-Content -LiteralPath $script:Log -Value "CLIPBOARD restore=failed $($_.Exception.Message)"
+        }
     }
     Shot -Name '07-selection-after' | Out-Null
     Close-SmokeUi -Tag 'selection'

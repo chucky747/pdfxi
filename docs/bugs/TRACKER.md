@@ -1,5 +1,8 @@
 # PDFXI Bug Tracker
 
+> **History only since 2026-12-03.** Live work is on the Kanban board. Follow
+> `KANBAN-WORKFLOW.md`. Do not add new items here.
+
 Last updated: Thu 2026-12-03 - BUG-050, BUG-057 and BUG-058 are `fixed` on
 0.1.14 (`docs/evidence/app/T-0472.md`); the installed re-check is pending.
 TASK-005 is `verified`; its real-mouse runs are recorded in T-0465.
@@ -98,13 +101,12 @@ T-0410..T-0414. BUG-014 reworded to
 extend the shipped Help window and guide (title-bar Help exists; no `F1`, no
 per-dialog Help control, no task topics) and BUG-012 noted as having no report
 screenshot.
-Next ID: BUG-080
+Last IDs used here: BUG-078 and TASK-079. New IDs go on the Kanban board.
 
-This file is the durable record of user-reported defects and defect-driven
-tasks. It is required for acceptance: a bug is not accepted until its entry here
-is updated with evidence and a verified status.
+This file was the durable record of user-reported defects until 2026-12-03. It
+is no longer needed for acceptance.
 
-## Rules
+## Old rules (history only, do not follow)
 
 - Every new bug is recorded here before work starts, using the next `BUG-NNN`
   ID. Do not keep defects only in chat, a plan file, or a commit message.

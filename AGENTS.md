@@ -8,14 +8,17 @@ repository live in `RULES.md`.
 ## Read order
 
 1. `RULES.md`
-2. `docs/GOAL.md`
-3. `docs/PLAN.md`
-4. `orchestration/BOARD.md`
-5. `docs/ARCHITECTURE.md`
-6. Your lane file in `.opencode/agents/`
+2. `KANBAN-WORKFLOW.md`
+3. `docs/GOAL.md`
+4. `docs/PLAN.md`
+5. `orchestration/BOARD.md`
+6. `docs/ARCHITECTURE.md`
+7. Your lane file in `.opencode/agents/`
 
 ## Non-negotiables
 
+- **Always check `KANBAN-WORKFLOW.md` and the Kanban board** before starting,
+  changing or finishing work. Only the reviewer's `ACCEPT` moves a card to Done.
 - Never ask the user a question. Record a blocker in `orchestration/blockers/`
   and keep other lanes moving.
 - Never run `git checkout`, `git switch`, `git worktree`, `git reset --hard`,
