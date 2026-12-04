@@ -22,19 +22,23 @@ The approval record is `~/.local/share/opencode/computer-use/approval.json`.
 
 | Step | Time | Result |
 |---|---|---|
-| Owner chose "Approve until I remove it" | 00:05:13 | record `{"always":true}` |
+| Owner chose "Approve until I remove it" | 00:05:13 | record `{"always":true}` (observed live; the file has since been overwritten, so this row cannot be rechecked) |
 | Tester session ses_dc0851507: load skill, run `Get-Date` | 00:15:55 | both ran |
 | `/mouse off` sent into the tester's session | 00:16:06 | record `{"removedAt":...}` |
 
 That try was spoiled, and so was a second at 09:57. Both times `/mouse off` was sent
 into the tester's own session. Its reply told the tester to "tell the person", so the
 tester showed a "Use your mouse?" box. The owner approved it (02:26:54 "Approve 4
-hours", 09:59:21 "Approve until I remove it"), and only then did the tools run. So the
+hours", 09:59:21 "Approve until I remove it"), and only then did the post-`/mouse off`
+tool runs happen (02:26:59/02:27:00 and 09:59:25/09:59:27; the step-1 runs at 00:15:53/55
+came before `/mouse off`, while approval was still on). So the
 gate did force a new ask. The tester then reported "no approval prompt", which was
 false (card BUG-087).
 
-Clean test. At 10:00:28 the owner answered the question "Clean /mouse off test?" with
-"Go ahead (Recommended)".
+Clean test. The question "Clean /mouse off test?" was shown at 10:00:37 and the owner
+answered "Go ahead (Recommended)" at 10:01:43 (10:01:42.944 in the session record;
+10:00:28 is only the creation time of the message that asked it, corrected 2026-12-04 by
+T-0493 after review of BUG-086). The answer came before `/mouse off` at 10:01:53.
 
 | Step | Time | Result |
 |---|---|---|

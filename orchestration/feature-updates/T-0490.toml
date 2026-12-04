@@ -1,0 +1,51 @@
+# T-0490 - BUG-087: human-tester report must list questions asked
+#
+# Global OpenCode config change (computer-use plugin, human-tester agent and
+# skill). No PDFXI feature row changes.
+
+task = "T-0490"
+lane = "qa"
+status = "verified"
+evidence = "docs/evidence/qa/T-0490.md"
+docs = [
+    "docs/evidence/qa/T-0490.md",
+]
+feature_rows = []
+promoted_rows = []
+notes = """
+BUG-087: the global human-tester agent asked "Use your mouse?" but its final
+report only said "no approval prompt, no refusal text". The report rule is now
+in the agent text and the computer-use skill: list every question with its
+exact text and the answer, in order, or write exactly "Questions asked: none".
+
+The computer-use plugin now records every completed question tool call per
+session and agent (src/gate.ts: AskedQuestion, questionsOf, Gate.questions,
+Gate.forget) and appends a gate note to the request system parts for gated
+agents (src/note.ts: gateNoteFor, writeGateNote; src/index.ts context hook).
+An older note is replaced, not duplicated. Questions survive a normal run end
+and are dropped on session.deleted. The note text is flattened, capped at 500
+characters per answer/question and 50 questions per session, and the question
+store is capped at 200 sessions with oldest-first eviction.
+
+The no-/mouse rule is now on caller-visible surfaces: the human-tester agent
+description, the /mouse command description in src/index.ts (constant in
+src/mouse.ts), and README.md. The tester text no longer says to ignore a /mouse
+that reaches its session; it says approval may already have changed and must be
+reported. Tests in test/note.test.ts cover the caller surfaces, note gating,
+replacement and deletion; test/gate.test.ts covers the per-session and global
+bounds.
+
+VERIFICATION (bun 1.4.5, Windows):
+- Red: old caller surfaces -> 3 failed (agent description, README, tester
+  wording); note helpers stubbed with the old inline behavior -> 3 failed
+  (gated agent, replacement, deleted session); trim disabled -> 1 failed
+  (oldest session evicted).
+- Green: bun test -> 44 passed, 0 failed, 237 expect() calls, 3 files.
+- bun x tsc --noEmit -> exit 0.
+- opencode api post /api/location/reload -> silent success; opencode debug
+  agents contains the new report and caller text; opencode debug config -> exit 0.
+
+Paths in the evidence are shown as ~/.config/... on purpose, for portability.
+The changes are in the global config, not this repository; only this fragment
+and docs/evidence/qa/T-0490.md live here.
+"""
