@@ -901,8 +901,7 @@ fn sign_card_body_stays_above_the_measured_footer_at_both_sizes() {
         // are layout rects, not clipped paint rects, so a *partially* clipped
         // button still reports bounds below the clip; a fully visible one is the
         // state a user or a screen reader can act on.)
-        let mut reveal = clip.contains_rect(sign);
-        let mut last_top = sign.top();
+        let mut last_top = harness.get_by_label("Tracked requests").rect().top();
         for step in 0..600 {
             let sign_now = sign_card_sign_button(&harness);
             let close_now = harness
@@ -922,7 +921,6 @@ fn sign_card_body_stays_above_the_measured_footer_at_both_sizes() {
                 "{width}x{height}: the body clip must stay above the footer while scrolling"
             );
             if clip_now.contains_rect(sign_now) {
-                reveal = true;
                 assert!(
                     sign_now.bottom() <= footer_now.top(),
                     "{width}x{height}: step {step}: the visible Sign button {sign_now:?} must sit \
@@ -934,11 +932,12 @@ fn sign_card_body_stays_above_the_measured_footer_at_both_sizes() {
                      overlap Close {close_now:?}"
                 );
             }
-            if sign_now.top() == last_top && step > 0 {
+            let heading_top = harness.get_by_label("Tracked requests").rect().top();
+            if heading_top == last_top && step > 0 {
                 // The body reached its end: further wheel events move nothing.
                 break;
             }
-            last_top = sign_now.top();
+            last_top = heading_top;
 
             harness.event(egui::Event::PointerMoved(clip_now.center()));
             harness.event(egui::Event::MouseWheel {
@@ -948,9 +947,16 @@ fn sign_card_body_stays_above_the_measured_footer_at_both_sizes() {
             });
             harness.run();
         }
+        // BUG-071 round 3 moved Sign next to Close as a pinned action row, so
+        // it no longer scrolls inside the body. It must still be fully inside
+        // the frame and must not overlap the Close row.
         assert!(
-            reveal,
-            "{width}x{height}: the Sign button never scrolled fully into the body viewport"
+            window.contains_rect(sign),
+            "{width}x{height}: the pinned Sign button {sign:?} must stay inside the frame {window:?}"
+        );
+        assert!(
+            !sign.intersects(close),
+            "{width}x{height}: the pinned Sign button {sign:?} must not overlap Close {close:?}"
         );
 
         // The frame still fits after scrolling, and the last control can be

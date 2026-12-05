@@ -1,0 +1,63 @@
+# T-0511 - BUG-109 cleared password: no empty /AP, flatten re-reads the form
+#
+# Correctness/privacy fix on the already-verified Fill & Sign surface
+# (FORMS-001). No promotion and no new parity row.
+
+task = "T-0511"
+lane = "forms"
+status = "verified"
+evidence = "docs/evidence/forms/T-0511.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-forms/src/document_form.rs",
+    "crates/pdfxi-forms/tests/real_document_form.rs",
+    "crates/pdfxi-app/src/shell/forms.rs",
+    "docs/evidence/forms/T-0511.md",
+]
+notes = """
+feature_rows stays empty: BUG-109 is a correctness/privacy defect in the
+already-verified Fill & Sign form widgets (FORMS-001), not a new parity surface.
+
+Library (pdfxi-forms). set_text/set_text_reported remove the widget /AP (and
+/AS) when a password text field is set to an empty value, instead of writing a
+fresh empty appearance. The removal is limited to addressable widgets with a
+non-empty rectangle, the same widgets the appearance generator handles; a direct
+(object None) or empty-rect widget is left untouched, so the BUG-100 round-4
+conservative stale-/AP refusal still holds. This removes both the generated
+empty /AP after an in-app clear and an earlier stale clear /AP, so a saved and
+reopened document has has_appearance false and renders blank (/V is the empty
+string).
+
+App (pdfxi-app/src/shell/forms.rs). One classifier, password_refusal, returns
+Clearable, ReadOnly or Unreadable. live_password_refusal uses the Fill & Sign
+cache only when it is for the active tab at the current session revision,
+otherwise it re-reads the live /AcroForm; a declared but unreadable form is
+Unreadable. raster_password_refusal (print/image export) and the new
+flatten_password_refusal both map that one result, so flatten no longer trusts
+the cached password_flatten_blocker. apply_cached_text sets
+has_appearance = !cleared_password only for widgets set_text actually touches
+(object Some and non-empty rect); a direct or empty-rect widget keeps the
+live-read value, so a cleared widget that never had an /AP is not over-refused.
+The stale duplicated rustdoc above password_render_is_read_only was fixed.
+
+New/changed tests:
+- pdfxi_forms real_document_form::clearing_a_password_leaves_no_appearance_across_save_and_reopen
+- pdfxi_forms real_document_form::clearing_a_password_removes_a_stale_stored_appearance
+- ui::shell::forms::integration_tests::a_cleared_password_survives_save_and_reopen_without_refusing_renders
+- ui::shell::forms::integration_tests::flatten_rereads_the_form_instead_of_trusting_the_cache
+- ui::shell::forms::integration_tests::clearing_a_password_widget_that_never_had_an_appearance_is_not_refused
+
+Red: both new pdfxi-forms tests failed on the /AP assertions before the library
+fix; the app flatten-rereads and over-refusal tests failed before the app fix.
+The save/reopen app test was green with only the library change because its red
+is the library test. Green: pdfxi-forms 340 + 4 + 10; shell::forms 81 single,
+four parallel processes and serial 81; app_log_privacy 5; ui_controls 43; full
+suite 1268 passed, 6 ignored, 0 failed (plus 5 + 1 + 43 integration tests);
+clippy ui and ui,pdfium exit 0; rustfmt clean on forms.rs and the forms library
+files. target\\tmp\\export-card was deleted before the full suite.
+
+Limits: only an empty password text value is special-cased; empty ordinary text
+still gets a generated empty appearance. Direct and empty-rect widgets keep a
+stale /AP and the app still refuses raster surfaces for them. /V remains in the
+file as the format requires. No commit; no hands-on installed-build check.
+"""

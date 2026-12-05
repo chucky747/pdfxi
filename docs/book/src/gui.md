@@ -121,6 +121,82 @@ and the **Edit PDF** card each have a named Help control. It opens the matching
 topic with its heading expanded and highlighted, and leaves the dialog open so
 the pending comment, signature or edit is not lost.
 
+## Cards and questions
+
+Every floating card (**Protect PDF**, **Sign**, **Redact and sanitize**,
+**Organize Pages**, **Combine Files**, **Convert to PDF**, **Fill & Sign**,
+**Print**, **PDFXI help**, **Notifications**, **App log**, **Document
+properties**, **Place signature**, **Edit PDF**, **Your name**, **Open
+errors**, **File changed on disk**, the page menu and the small popovers) opens
+inside the page area: the space left after the title bar, the left rail and side
+panel, the right tools panel, the status line and the bottom bar. A card never
+covers that chrome. Fixed-width cards shrink to the page, wrap their text and
+scroll their body when the page is narrow; one a person drags is kept inside the
+page. The same holds at the smallest supported window (800x400 points), at 2x
+display scaling, and with the assistant, rail and tools panels all open.
+
+While a question is open (password, unsaved changes, file changed, print,
+printing, App log Clear, Fill & Sign flatten, or the Diagnose preview) a
+translucent scrim dims everything behind it in both themes. The scrim takes every
+pointer press over the rail, toolbar, page and any other card, so they do
+nothing. The shell widgets behind it are also disabled in the accessibility tree,
+including the error banner and its Diagnose with AI, Details, Copy and Dismiss
+controls, and other floating cards are not drawn while a question is open, so a
+screen reader cannot invoke them either. Opening a question also closes every
+shell menu and combo box that was already showing (the title-bar gear, the
+bottom-bar **More** menu, and the zoom, page-layout and split lists), so a menu
+item cannot sit above the scrim and run behind the question; a list the question
+itself opens stays open while the same question remains. The comment thread
+window is hidden the same way and returns when the question is answered. The
+question's own controls, its window close button and its resize border stay live. Two platform behaviours remain: Alt+F4
+is owned by Windows (a second press closes the window after the question is
+answered), and closing the application's window is always possible. The one
+deliberate content exception is the armed Fill & Sign flatten step, which keeps
+the page form editor typable; its pointer clicks are still blocked. Keyboard
+ownership is described next.
+
+## Keys while a question is open
+
+A password prompt, an unsaved-changes prompt, the file-changed dialog, the print
+panel, the printing progress window, the App log Clear confirmation, the armed
+Fill & Sign **Confirm flatten** step, and the **Diagnose with AI** preview each
+own the keyboard until they are answered. Escape cancels or dismisses the
+question; on the Diagnose preview it sends nothing.
+
+The password prompt, the unsaved-changes prompt, the file-changed dialog, the
+print progress window, and the Diagnose preview take focus for their first
+control when they open. Tab and Shift+Tab cycle through the controls of the
+password prompt, unsaved-changes prompt, file-changed dialog, print progress and
+print panel, and wrap at the ends. Space and Enter press the focused button. The
+letter shortcuts that duplicate a button (S for Save, D for Discard, O for
+Overwrite) also work while one of those questions has focus. When focus is
+behind one of these questions, the shell consumes Space, Enter, Tab and
+Shift+Tab, the arrows, Home/End, Page Up/Page Down, Delete and Backspace, and
+strips text, paste, copy, cut and IME input, so the control behind does not act.
+
+The print panel is text-bearing. It focuses the All radio when it opens; the
+Pages radio reveals the range field, which takes focus only after Pages is
+chosen. The password field takes focus when the password prompt opens. The App
+log Clear confirmation and the inline flatten step do not take a first control
+on open. The App log keeps its search box and Clear/Keep buttons in the App log
+window; if focus is elsewhere, the shell strips text. The inline flatten step
+keeps the Fill & Sign form editor live on the page. This is the one deliberate
+exception to the rule that a question blocks the surface behind it: the page
+control that holds focus, normally that editor, receives the text, and the forms
+panel handles Tab as its own commit and field traversal. Until the forms panel
+publishes the editor id, the shell cannot tell the editor from another page
+control. The print progress Cancel is reachable with Tab, Space and Enter.
+
+Pressing Alt+F4 a second time keeps the question already showing and closes the
+window after it is answered.
+
+When two questions are somehow open, only one owns Escape. The ownership order
+is the Diagnose preview, then the App log Clear confirmation, then the
+file-changed dialog, then the unsaved-changes prompt, then the password prompt,
+then the Fill & Sign flatten step, then the print panel and print progress. This
+is the order the keyboard router tests them in, so two accidentally-open
+questions cannot both act.
+
 ## Assistant
 
 The AI Assistant is live and connects only to the OpenCode service on this

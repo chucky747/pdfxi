@@ -1,0 +1,89 @@
+# T-0491 - App log with a viewer inside PDFXI (TASK-079a)
+
+# No docs/features.toml row changes: this is a new diagnostic surface, not a
+# feature-parity row.
+
+task = "T-0491"
+lane = "app"
+status = "verified"
+evidence = "docs/evidence/app/T-0491.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/app_log.rs",
+    "crates/pdfxi-app/src/app_log/shots.rs",
+    "crates/pdfxi-app/src/lib.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/shell/app_log_window.rs",
+    "crates/pdfxi-app/src/shell/commands.rs",
+    "crates/pdfxi-app/src/shell/forms.rs",
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "crates/pdfxi-app/src/shell/help.rs",
+    "crates/pdfxi-app/src/shell/mod.rs",
+    "crates/pdfxi-app/src/shell/print_dialog.rs",
+    "crates/pdfxi-app/src/bin/pdfxi-ui.rs",
+    "crates/pdfxi-app/tests/app_log_privacy.rs",
+    "crates/pdfxi-app/tests/ui_controls.rs",
+    "docs/decisions/0017-app-log.md",
+    "docs/book/src/app-log.md",
+    "docs/evidence/app/T-0491.md",
+    "docs/evidence/ui/T-0491/",
+]
+notes = '''
+feature_rows stays empty: the app log is diagnostics, and no parity row changed.
+
+Reviewer round 2:
+1. Split the form banner into a typed read `error` and an XFA/JavaScript
+   `notice`; the watcher reads only the error. An authored /XFA document logs no
+   Error and keeps a real form success event.
+2. Every failure path now notes a fixed event: Fill & Sign refusals, flatten
+   blocker/error, reset no-model/zero-applied, Undo/Redo/SetDocumentTitle,
+   OCR start/result failures (typed OcrFailed, not EditFailed) and Find with no
+   document (SearchFailed). Tests assert one fixed Error and no success.
+3. Clear is fire-and-forget (`request_clear` + later-frame reload), never waits;
+   a full channel reports failure and records AppFailed. Stalled-writer test.
+4. Reader snapshots and re-stats both files, re-reads a changed file, de-dupes
+   by (time, pid, session, area, message) and sorts newest first; a test hook
+   injects a rotation between the two opens (red: 2 rows, green: 3 unique).
+5. path_end prefers the last known document extension, so a versioned directory
+   `...\My Docs (v2.1)\secret.pdf` becomes `secret.pdf`; sanitize_message's
+   rustdoc matches.
+6. The privacy test now drives a successful editable-choice selection whose
+   field and value are sentinels; no sentinel reaches the log and no Forms Error
+   is written.
+7. A Clear failure notes FailureEvent::AppFailed as well as the window notice.
+8. The watcher logs a changed typed identity while a slot stays visible and
+   limits identical events to 5/minute plus one fixed suppression warning.
+9. Evidence uses real newlines; forms.rs attribution kept; SUMMARY.md line is
+   still the integrator's; T-0487.json untouched this round.
+10. ADR 0017 now says fixed constants except sanitized panic/startup paths, and
+    covers the notice, rate limit, reader dedupe and Clear request. Fragment and
+    evidence use the same pictures wording.
+
+Minimal outside-claim edit: shell/edit_tool.rs gets one typed `ocr_failed` flag
+(set/cleared on the OCR branches and reset_document) so OCR can emit OcrFailed;
+no other behaviour changed. forms.rs is in T-0491's owns. No edits to
+side_panel.rs, bookmarks_panel.rs, export_card.rs, protect_card.rs, dialogs.rs,
+tools_panel.rs or ocr.rs.
+
+Final gates (CARGO_TARGET_DIR=target/lanes/app2, ui,pdfium):
+- cargo test -p pdfxi-app --features ui,pdfium -- --test-threads=1 -> 1039 lib
+  passed, 0 failed, 6 ignored; app_log_privacy 5 passed; mcp_edit_verify 1
+  passed; ui_controls 38 passed; TEST_SERIAL_EXIT=0.
+- --lib app_log -> 29 passed; --test app_log_privacy -> 5 passed;
+  --test ui_controls -> 38 passed.
+- RUSTDOCFLAGS=-D warnings cargo doc -p pdfxi-app --no-deps -> DOC_EXIT=0.
+- cargo clippy -p pdfxi-app --all-targets --features ui,pdfium -- -D warnings
+  -> CLIPPY_EXIT=0.
+- cargo fmt --all --check -> FMT_ALL_EXIT=0.
+- Claim released after the gates. No commit.
+
+The default parallel full suite intermittently fails only in two OCR
+liveness-probe tests (tasklist.exe did not finish within 5s, in another lane's
+shell/edit_tool.rs + shell/ocr.rs test support). Both pass individually and the
+serial full suite above passes; BUG-093 (mx9n6pjn-5r-irme3z) tracks the flake.
+
+Pictures: the window layout did not change in round 2. The four reviewed files
+in docs/evidence/ui/T-0491/ were looked at again in both themes and at 800x600;
+they were not regenerated because there was no visual change.
+'''
+

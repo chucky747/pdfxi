@@ -3,6 +3,10 @@
 # Usage:
 #   powershell -NoProfile -File scripts/capture-ui.ps1 -Out docs/evidence/ui/light.png
 #   powershell -NoProfile -File scripts/capture-ui.ps1 -Out dark.png -Arguments '--dark'
+#   powershell -NoProfile -File scripts/capture-ui.ps1 -Out shot.png -Exe <exe> -PdfiumPath <pdfium.dll>
+#
+# Copy pdfium.dll from the PDFium cache beside the viewer; the check runs
+# before the first window opens.
 #
 # The script starts the built viewer, waits for its largest visible top-level
 # window, captures that window to a PNG, then closes it. It never installs or
@@ -11,6 +15,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [string]$Exe = '',
+    [string]$PdfiumPath = '',
     [string]$Arguments = '',
     [int]$WaitMs = 4000
 )
@@ -30,6 +35,9 @@ if (-not $Exe) {
 if (-not $Exe -or -not (Test-Path -LiteralPath $Exe -PathType Leaf)) {
     throw "pdfxi-ui.exe not found; build it with: cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium"
 }
+# Stop before the first window when the viewer cannot load PDFium.
+. (Join-Path $PSScriptRoot 'pdfium-preflight.ps1')
+$PdfiumPath = Assert-ViewerPdfium -Exe $Exe -PdfiumPath $PdfiumPath
 
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms

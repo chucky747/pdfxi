@@ -1,0 +1,58 @@
+# T-0501 - BUG-093: the live OCR sidecar tests stop using a tasklist probe
+#
+# Test-only fix in already-shipped OCR cancellation behaviour. No
+# feature-parity row changes: the shipped controls and their behaviour are
+# unchanged; only how the tests observe the stand-in sidecar changed.
+
+task = "T-0501"
+lane = "app"
+status = "verified"
+evidence = "docs/evidence/app/T-0501.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/ocr.rs",
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "docs/evidence/app/T-0501.md",
+]
+notes = """
+feature_rows stays empty: this repairs the liveness observation behind the
+existing OCR cancellation and window-close tests, not user-visible behaviour.
+The two Kanban cards for this symptom (mx9n7hhz-5v-g3mz9t and
+mx9n6pjn-5r-irme3z) are both covered by this task.
+
+Cause, confirmed from captured failures (five consecutive loaded full-suite
+runs, all red): process_is_alive answered "is the sidecar alive?" with a
+tasklist.exe run bounded by a 5 s deadline. Under the parallel suite plus other
+lanes building, process creation and the system-wide enumeration exceeded the
+deadline, so a genuinely running sidecar became Err("tasklist.exe did not
+finish within 5s") and the alive-before assertion panicked. The panicking test
+then left its waitfor.exe child alive, and because ocr.rs and edit_tool.rs each
+had their own signal-name counter starting at 0, the next live test spawned
+waitfor with the same PdfxiOcrSidecar<pid>0 name; a second waitfor waiting on a
+name already being waited on exits immediately, so that test failed with
+"sidecar <pid> should be running before cancel". Both failures always appeared
+together for that reason.
+
+Fix: recognize_rgba wraps the spawned Child in SidecarChild(Arc<Mutex<Child>>)
+and, in test builds, reports the exact handle with the PID (SpawnedSidecar).
+test_support::child_is_alive answers with Child::try_wait -- one
+WaitForSingleObject(handle, 0) on that one process: no external process, no
+enumeration, no deadline, no PID-reuse ambiguity. Ok(false) is a real
+observation of exit; Err still fails the test and is never "dead" (BUG-089).
+One signal-name generator (test_support::stand_in_command) is used by both
+modules, so two tests can never mint the same name even when a failed test
+leaves a child behind. StandInCleanup kills and reaps the stand-in and removes
+its work directory on drop, so a panicking assertion cannot leak either into
+the next test. The tasklist probe, its retry policy and its three unit tests
+were removed because nothing uses them any more; the BUG-089 guarantee is now
+structural.
+
+Red first: the new contract test, run against the old 5 s tasklist policy with
+a deterministic 6 s stall simulating the loaded box, failed with
+"query the running stand-in: tasklist.exe did not finish within 5s"; with the
+handle query it passes in microseconds and still reports a reaped child dead.
+
+Verification (CARGO_TARGET_DIR=target/lanes/app): 20 consecutive full
+pdfxi-app --lib runs under four busy-loop processes, all green; clippy and
+rustfmt on the changed files; no waitfor.exe left behind by the runs.
+"""

@@ -1,0 +1,83 @@
+﻿# T-0500 - BUG-091: the Pages list and the Bookmarks dock at 800x400
+#
+# A layout and reachability bug fix on already-shipped controls. No new
+# feature-parity row.
+
+task = "T-0500"
+lane = "app"
+status = "verified"
+evidence = "docs/evidence/app/T-0500.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/side_panel.rs",
+    "crates/pdfxi-app/src/shell/bookmarks_panel.rs",
+    "docs/evidence/app/T-0500.md",
+    "docs/evidence/ui/T-0500/before/light-800x400.png",
+    "docs/evidence/ui/T-0500/before/dark-800x400.png",
+    "docs/evidence/ui/T-0500/before/light-800x600.png",
+    "docs/evidence/ui/T-0500/before/dark-800x600.png",
+    "docs/evidence/ui/T-0500/before/light-1280x800.png",
+    "docs/evidence/ui/T-0500/before/dark-1280x800.png",
+    "docs/evidence/ui/T-0500/after/light-800x400.png",
+    "docs/evidence/ui/T-0500/after/dark-800x400.png",
+    "docs/evidence/ui/T-0500/after/light-800x400-scrolled.png",
+    "docs/evidence/ui/T-0500/after/dark-800x400-scrolled.png",
+    "docs/evidence/ui/T-0500/after/light-800x600.png",
+    "docs/evidence/ui/T-0500/after/dark-800x600.png",
+    "docs/evidence/ui/T-0500/after/light-1280x800.png",
+    "docs/evidence/ui/T-0500/after/dark-1280x800.png",
+]
+notes = """
+feature_rows stays empty: this is a clipping and reachability bug in the
+existing Pages panel, not a new parity row.
+
+Root cause: pages_panel_ui created the Bookmarks dock after the Pages header
+with default_height 220 and height_range 96..=360. egui clamps the dock to the
+space left after the header, which at 800x400 is 174 points, so the dock took
+the whole remainder. The thumbnail ScrollArea then had zero available height,
+yet egui still laid out and painted its tiles; they were drawn over the
+already-painted Bookmarks header and "0 bookmarks" line. The dock also had a
+second, nested ScrollArea (pages_bookmarks_body) that swallowed the wheel, so
+Move up / Move down could not be reached in a short panel.
+
+Fix:
+- side_panel.rs caps the dock each frame to (available - 96).clamp(0, 360)
+  points, so the pages list always keeps at least a 96-point scrolling viewport;
+  at 800x600 and 1280x800 the 220-point default is under the cap, so the roomy
+  layout and content-sized dock are unchanged.
+- bookmarks_panel.rs drops the nested ScrollArea; the dock owns the only one.
+- reveal_on_focus (gained_focus, not has_focus) gives every bookmark button and
+  row a one-shot keyboard reveal, and page tiles get the same one-shot reveal
+  next to the existing follow-active scroll.
+
+Tests run the real shell at 800x400, 800x600 and 1280x800, pixels per point
+1.0/1.5/2.0, light and dark:
+- pages_and_bookmarks_do_not_overlap_at_documented_sizes_and_scales
+- every_page_and_bookmark_control_is_reachable
+- a_focused_bookmark_control_is_revealed_once
+- a_roomy_window_keeps_the_dock_and_needs_no_scrollbar
+The test-only metrics are cfg(test); the fallback path count is pinned so the
+tests also run under --features ui without PDFium. Four cfg(pdfium) picture
+tests write BMPs only when PDFXI_PAGES_SHOTS is set.
+
+Red/green: the overlap test failed at 800x400 with the thumbnail viewport
+[92 160]-[272 224] against the dock [92 160]-[272 334]; it is green now.
+Scoped results: 8 passed (ui), 12 passed (ui,pdfium). Workspace gates after the
+other app-lane files settled: cargo test -p pdfxi-app --features ui,pdfium exit
+0 (lib 1039 passed, 6 ignored; app_log_privacy 5; mcp_edit_verify 1; ui_controls
+38; doc-tests 0); cargo test -p pdfxi-app --features ui --lib exit 0 (861
+passed, 5 ignored); cargo clippy -p pdfxi-app --all-targets --features ui,pdfium
+-- -D warnings exit 0; cargo fmt --all --check exit 0. Earlier runs while T-0491
+and T-0497 were mid-edit failed only in their own app_log_window/export_card
+code; the OCR tests also flaked under the parallel run but pass in isolation and
+in the final run.
+
+Pictures in docs/evidence/ui/T-0500/{before,after} were drawn by a local
+test-only copy of the shell/shots.rs rasterizer (whose module belongs to
+another task) with no window and no pointer input; BMPs converted to PNG with
+System.Drawing and removed. All twelve frames were looked at. The before 800x400
+frames reproduce the clipping; the after 800x600 and 1280x800 frames show the
+unchanged roomy layout.
+
+Claim released. No commit.
+"""

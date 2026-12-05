@@ -1,0 +1,145 @@
+# T-0512 - BUG-071 cards open over the page only; questions dim and block
+#
+# Shell placement, input and dimming behaviour, not a feature-parity surface:
+# no docs/features.toml row changes.
+
+task = "T-0512"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/app/T-0512.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/shell/widgets.rs",
+    "crates/pdfxi-app/src/shell/dialogs.rs",
+    "crates/pdfxi-app/src/shell/keyboard.rs",
+    "crates/pdfxi-app/src/shell/document_view.rs",
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "crates/pdfxi-app/src/shell/shots.rs",
+    "crates/pdfxi-app/src/shell/signing.rs",
+    "crates/pdfxi-app/src/shell/print_dialog.rs",
+    "crates/pdfxi-app/src/shell/app_log_window.rs",
+    "crates/pdfxi-app/src/shell/help.rs",
+    "crates/pdfxi-app/src/shell/bookmarks_panel.rs",
+    "crates/pdfxi-app/src/shell/redact_card.rs",
+    "crates/pdfxi-app/src/shell/notifications.rs",
+    "crates/pdfxi-app/src/shell/convert_card.rs",
+    "crates/pdfxi-app/src/shell/organize_card.rs",
+    "crates/pdfxi-app/src/shell/signature_place.rs",
+    "crates/pdfxi-app/src/shell/title_bar.rs",
+    "crates/pdfxi-app/src/shell/comments.rs",
+    "crates/pdfxi-app/src/shell/forms.rs",
+    "crates/pdfxi-app/src/shell/diagnose.rs",
+    "crates/pdfxi-app/src/shell/protect_card.rs",
+    "docs/book/src/gui.md",
+    "docs/evidence/app/T-0512.md",
+    "docs/evidence/ui/T-0512/",
+]
+notes = """
+BUG-071: every floating card opens only over the page (central) rect at the real
+800x400 minimum, at 1280x800, at 2.0 scale, and with the assistant, rail and
+tools panels all open. `page_card_area` leaves 40 points for the egui window
+frame and title bar, so content capped to it paints inside the page. Fixed-width
+cards cap to the page, wrap text, and scroll (vertical body or egui window
+scroll); on a narrow page the title bar shows a short display title while the
+window id stays the full title. Edit PDF now sits directly in the page; the old
+ui.rs id seed is removed.
+
+A translucent scrim (`question_scrim`, now documented) paints over the whole
+window while `modal_open()` is `Some`, in both themes. It is a late `Middle`
+area; cards are `Middle`, the shell is `Background`, and question windows are
+`Foreground`. The canvas reads raw wheel/press/drag/pinch state, so
+`document_view.rs` now gates all of it while a question is open. Shell surfaces
+are disabled with `ui.disable()` and other cards are not drawn while a question
+is open, so AccessKit cannot invoke them. The armed flatten step keeps its page
+form editor typable (BUG-082) but its pointer path stays gated.
+
+Tests: `every_card_opens_inside_the_page` (800x400, 800x600, 1280x800, 2x, and
+assistant+tools at 800x400 and 1280x800),
+`diagnose_preview_opens_inside_the_page`,
+`a_question_scrim_layers_above_cards_and_below_the_question`,
+`a_flatten_confirmation_blocks_page_presses_and_wheel`,
+`an_open_question_blocks_accesskit_clicks_on_the_shell`,
+`the_scrim_keeps_escape_and_enter_on_the_question`,
+`the_scrim_is_visible_and_theme_aware`. Pictures: the evidence folder holds 54
+PNG and 20 BMP files; the 800x400 set is 38 PNGs plus a 400 BMP for Print and
+Edit in both themes.
+
+Round 3 (review): every scrolling card now keeps its normal frame and inner
+margin, shows a visible scrollbar at rest, and pins its primary action row above
+the scrolling body. `page_card_area` shrinks its inset on a narrow/short page
+and keeps the egui window frame inside the page; `CARD_WINDOW_CHROME` and
+`card_body_height` account for the title bar and frame; `card_scroll` sets
+`min_scrolled_height` so egui's 64-point default no longer pushes a footer off
+the page. The floating scroll bars keep zero allocated width but have a visible
+dormant handle/track in both themes. Diagnose uses a compact frame and derives
+its body from `ui.available_height()` because the error banner leaves a short
+page. New test `primary_actions_stay_visible_inside_the_page` checks each card's
+primary action rect is inside its window and the page at 800x400 in the default
+and assistant+tools layouts.
+
+Gates (round 3): app lib 1278/0/6 serial and parallel, keyboard 50/0 (includes
+the primary-action test), ui_controls 46/0, app_log_privacy 5/0, clippy ui and
+ui,pdfium exit 0, fmt exit 0. Pictures: 38 new 800x400 PNGs in
+`docs/evidence/ui/T-0512/` (19 cards x 2 themes); all 38 were opened and
+checked by eye. The folder totals 54 PNG and 20 BMP; only Print and Edit keep a
+400 BMP.
+
+Round 4 (orchestrator picture check): card content width now subtracts both
+egui frame margins (`card_window_width`), and the card window margin is 8
+points, so the frame, close button, body text and footer all stay inside the
+page with the same inner margin. App log uses a vertical body, a wrapped
+filter row as the first row, a narrow one-row-per-log list instead of the
+five-column grid, and Open folder in the footer on wide pages. Edit PDF pins
+its selection status and keeps a section boundary before the Text field; Print
+keeps its radio row whole; Password/Protect show their helper rows; Sign hides
+its long reference paragraph at 800x400; Place signature pins its place action.
+New tests `every_card_right_edge_fits_the_page` and
+`card_body_keeps_its_margin_and_shows_whole_rows` (red first, then green).
+
+Gates (round 4): app lib 1280/0/6 serial and parallel, ui_controls 46/0,
+app_log_privacy 5/0, clippy ui and ui,pdfium exit 0, fmt exit 0. All 38 800x400
+PNGs were regenerated and inspected in both themes (54 PNG and 20 BMP in the
+folder; only Print and Edit have a 400 BMP).
+
+Limits: Alt+F4 and the platform window close stay available; a question's own
+resize border works; the flatten form editor is the one deliberate AccessKit/key
+exception; at the extreme assistant+tools 800-wide page some long button labels
+use a short form; scroll viewports can still show the top of the next control at
+the bottom as a scroll affordance, but every primary action and status row is
+pinned whole; no installed build was produced.
+
+Round 5 (reviewer): the error banner is now disabled with the rest of the shell
+while a question is open (`block_behind_question` plus `response.enabled()` in
+its four AccessKit controls), so Dismiss and Diagnose with AI cannot be invoked
+behind a password prompt. Short painted labels keep their full AccessKit names
+through `accessible_name` / `accessible_name_as` / `shell_button_named`
+(edit_tool, app_log_window, dialogs, help, organize_card, protect_card,
+redact_card, signature_place). New tests
+`an_open_question_blocks_accesskit_on_the_error_banner` and
+`short_painted_labels_keep_full_accessible_names` (both red first). Evidence
+counts corrected: 54 PNG and 20 BMP, only Print/Edit have a 400 BMP;
+`CARD_WINDOW_CHROME` 80; gui.md names the error banner. `forms.rs` also carries
+pre-existing T-0508 BUG-100/101 hunks (including a non-test expect at
+forms.rs:2294); the integrator must separate them. `protect_card.rs` is in the
+T-0512 owns list.
+
+Round 5 gates: app lib 1282/0/6 serial and parallel, keyboard 54/0, ui_controls
+46/0, app_log_privacy 5/0, clippy ui and ui,pdfium exit 0, fmt exit 0. The 400
+pictures were not regenerated because painted labels and banner geometry did not
+change; the round-4 set remains current. `ui_controls.rs` gained one
+FUNCTION_ALLOWLIST entry for the `shell_button_named` control factory.
+
+Round 6 (reviewer): the comment thread window is hidden while a question owns
+the frame (state kept), every egui popup/menu closes on the transition into a
+question (only on a modal change, so a question's own popups survive), and short
+window titles and headings keep their full AccessKit name. New tests
+`a_question_hides_the_comment_popup_so_delete_cannot_run_behind_it`,
+`an_open_question_closes_the_shell_menu_that_was_showing`, and
+`narrow_window_titles_keep_the_full_accessible_name` (all red first). The stale
+"protect_card.rs is not in the owns list" paragraph is removed; the owns list
+contains it. `primary_action_groups` now lists only full AccessKit names.
+Round 6 gates: app lib 1285/0/6 serial and parallel, keyboard 56/0, comments
+60/0, ui_controls 46/0, app_log_privacy 5/0, clippy ui and ui,pdfium exit 0,
+fmt exit 0. The 400-picture set is unchanged.
+"""

@@ -10,6 +10,7 @@
 //! `pdfxi-security`, `pdfxi-edit` and `pdfxi-document` entry points and shows
 //! their typed results.
 
+use std::fmt;
 use std::path::{Path, PathBuf};
 
 use pdfxi_edit::{Point, add_text_note};
@@ -107,6 +108,40 @@ pub(crate) struct SigningUiState {
     /// reservation is measured from the real row (BUG-028). `None` until the
     /// card has been drawn once.
     pub(crate) footer_rect: Option<egui::Rect>,
+}
+
+impl fmt::Debug for SigningUiState {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let pfx_name = self.pfx_path.as_deref().and_then(Path::file_name);
+        let tracker_name = self.tracker_path.as_deref().and_then(Path::file_name);
+        formatter
+            .debug_struct("SigningUiState")
+            .field("open", &self.open)
+            .field("tab", &self.tab)
+            .field("pfx_path", &pfx_name)
+            .field("password", &"<redacted>")
+            .field("identity_loaded", &self.identity.is_some())
+            .field("subject", &self.subject)
+            .field("chain_len", &self.chain_len)
+            .field("identity_error", &self.identity_error)
+            .field("reason", &self.reason)
+            .field("location", &self.location)
+            .field("page", &self.page)
+            .field("appearance", &self.appearance)
+            .field("signatures", &self.signatures)
+            .field("progress", &self.progress)
+            .field("error", &self.error)
+            .field("verification_tab", &self.verification_tab)
+            .field("verification_error", &self.verification_error)
+            .field("request_recipient", &self.request_recipient)
+            .field("request_subject", &self.request_subject)
+            .field("request_message", &self.request_message)
+            .field("tracker_loaded", &self.tracker.is_some())
+            .field("tracker_path", &tracker_name)
+            .field("tracker_error", &self.tracker_error)
+            .field("focus_request", &self.focus_request)
+            .finish_non_exhaustive()
+    }
 }
 
 /// One signature request assembled from the card's fields.
@@ -539,6 +574,7 @@ impl PdfxiApp {
     /// kept so reopening the card is cheap and history is visible.
     pub(crate) fn close_sign_dialog(&mut self) {
         self.signing.open = false;
+        self.signing.password.clear();
         self.signing.progress = None;
     }
 
@@ -561,6 +597,11 @@ impl PdfxiApp {
             self.signing.appearance.clear();
         }
         self.signing.password.clear();
+        self.signing.reason.clear();
+        self.signing.location.clear();
+        self.signing.request_recipient.clear();
+        self.signing.request_subject.clear();
+        self.signing.request_message.clear();
         self.signing.error = None;
         self.signing.identity_error = None;
         self.signing.progress = None;
@@ -985,270 +1026,278 @@ impl PdfxiApp {
         // an auto-sized window offers only its previous content height. The
         // default height below breaks that feedback loop in practice, and the
         // maximum is the hard bound: the card can never open taller than this.
-        let card_height = sign_card_height(ctx.content_rect().height(), window_chrome);
+        // BUG-071: the bound is the page rect, not the whole client, so the
+        // card cannot open over the title bar or bottom bar.
+        let page = super::widgets::page_card_area(ctx);
+        let card_height = sign_card_height(page.height(), window_chrome);
         let mut scroll_clip_rect = None;
         let mut footer_rect = None;
         let window = egui::Window::new("Sign")
             .open(&mut visible)
             .collapsible(false)
             .resizable(true)
-            .default_width(430.0)
+            .default_width(430.0_f32.min(super::widgets::card_window_width(page)))
             .default_height(card_height)
             .max_height(card_height)
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .show(ctx, |ui| {
+            .max_width(super::widgets::card_window_width(page))
+            // BUG-071: centre in the page, not the whole window.
+            .pivot(egui::Align2::CENTER_CENTER)
+            .fixed_pos(super::widgets::page_center(ctx))
+            .constrain_to(page);
+        let window = window.show(ctx, |ui| {
+            ui.set_max_width(ui.available_width());
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+            // At the 800x400 minimum the card keeps only its scrolling body and
+            // its pinned Sign/Close row: the heading and the long explanation
+            // are reference material, not controls, and would push the row out.
+            if page.height() >= 260.0 {
                 ui.heading("Certificate signature");
                 ui.label(
                     egui::RichText::new(
                         "Choose a PKCS#12 identity, set the appearance text, then sign. \
-                         The signature is written as an incremental revision.",
+                             The signature is written as an incremental revision.",
                     )
                     .size(11.0)
                     .color(ui.visuals().weak_text_color()),
                 );
                 ui.separator();
+            }
 
-                // BUG-028: the pinned footer is reserved from its own row, not
-                // from a fixed chrome constant. The height is composed from the
-                // live style and fonts (the gaps, the separator and the Close
-                // button), and `available_height` is the room the capped window
-                // really offers below the header. The body therefore ends a
-                // whole inset above the separator instead of running into it.
-                let footer_height = sign_card_footer_height(ui.ctx(), ui.style());
-                let body_max_height = sign_card_body_height(ui.available_height(), footer_height)
-                    .min(sign_card_body_screen_cap(
-                        ctx.content_rect().height(),
-                        window_chrome,
-                        footer_height,
-                    ));
+            // BUG-028: the pinned footer is reserved from its own row, not
+            // from a fixed chrome constant. The height is composed from the
+            // live style and fonts (the gaps, the separator and the Close
+            // button), and `available_height` is the room the capped window
+            // really offers below the header. The body therefore ends a
+            // whole inset above the separator instead of running into it.
+            let footer_height = sign_card_footer_height(ui.ctx(), ui.style());
+            let body_max_height = sign_card_body_height(ui.available_height(), footer_height).min(
+                sign_card_body_screen_cap(page.height(), window_chrome, footer_height),
+            );
 
-                let body = egui::ScrollArea::vertical()
-                    .id_salt("sign-card-body")
-                    .max_height(body_max_height)
-                    .show(ui, |ui| {
-                        ui.label("Identity").on_hover_text(
-                            "The certificate and private key that sign this document. \
+            let body =
+                super::widgets::card_scroll("sign-card-body", body_max_height).show(ui, |ui| {
+                    ui.label("Identity").on_hover_text(
+                        "The certificate and private key that sign this document. \
                      They stay on this machine.",
-                        );
+                    );
+                    // Long reference paragraph: on the 800x400 page it would be
+                    // cut by the short body, so it is shown only when there is
+                    // room. The Identity hover text above covers the short case.
+                    if page.height() >= 260.0 {
                         ui.label(
                             egui::RichText::new(
                                 "PKCS#12 (.pfx/.p12) holds your certificate and private key; \
-                         PFX is the common Windows name. Use the file from your \
-                         certificate issuer or IT. The container password unlocks \
-                         that container.",
+                             PFX is the common Windows name. Use the file from your \
+                             certificate issuer or IT. The container password unlocks \
+                             that container.",
                             )
                             .size(11.0)
                             .color(ui.visuals().weak_text_color()),
                         );
-                        let path_label = self.signing.pfx_path.as_ref().map_or_else(
-                            || "No PKCS#12 container chosen".to_owned(),
-                            |path| path.display().to_string(),
-                        );
-                        ui.label(path_label);
-                        if ui
-                            .button("Choose PFX...")
-                            .on_hover_text(
-                                "Open a PKCS#12 file (.pfx or .p12) from your certificate issuer or IT",
-                            )
-                            .clicked()
-                        {
-                            choose = true;
-                        }
-                        explained_field(
-                            ui,
-                            "Container password",
-                            "Unlocks the PKCS#12 container. It is cleared after the identity \
-                     loads and is never saved.",
-                            text_box(&mut self.signing.password).password(true),
-                        );
-                        match &self.signing.subject {
-                            Some(subject) => {
-                                ui.label(format!("Signer: {subject}"));
-                                ui.label(format!(
-                                    "Certificate chain: {} certificate(s)",
-                                    self.signing.chain_len
-                                ));
-                            }
-                            None => {
-                                ui.label("Signer: identity not loaded");
-                            }
-                        };
-                        if ui
-                            .add_enabled(
-                                self.signing_can_load(),
-                                egui::Button::new("Load identity"),
-                            )
-                            .on_disabled_hover_text("Choose a PFX file and type its password first")
-                            .clicked()
-                        {
-                            load = true;
-                        }
-                        if let Some(error) = &self.signing.identity_error {
-                            ui.colored_label(ui.visuals().error_fg_color, error);
-                        }
-                        if ui.button("Certificate identity help").clicked() {
-                            help_identity = true;
-                        }
-                        if let Some(progress) = &self.signing.progress {
-                            ui.label(progress);
-                        }
-
-                        ui.separator();
-                        ui.label("Signature options");
-                        explained_field(
-                            ui,
-                            "Reason",
-                            "Why you signed. Optional.",
-                            text_box(&mut self.signing.reason).hint_text("Optional"),
-                        );
-                        explained_field(
-                            ui,
-                            "Location",
-                            "Where you signed. Optional.",
-                            text_box(&mut self.signing.location).hint_text("Optional"),
-                        );
-                        ui.horizontal(|ui| {
-                            ui.label("Page");
-                            let mut page_number = self.signing.page.saturating_add(1);
-                            if ui
-                                .add(egui::DragValue::new(&mut page_number).range(1..=page_count))
-                                .changed()
-                            {
-                                self.signing.page = page_number.saturating_sub(1);
-                            }
-                            ui.label(format!("of {page_count}"));
-                        });
-                        explained_field(
-                            ui,
-                            "Appearance",
-                            "Text drawn on the page where the signature is placed.",
-                            text_area(&mut self.signing.appearance)
-                                .hint_text("Text drawn on the page")
-                                .desired_rows(2),
-                        );
-
-                        if let Some(error) = &self.signing.error {
-                            ui.colored_label(ui.visuals().error_fg_color, error);
-                        }
-                        ui.horizontal(|ui| {
-                            if ui
-                                .add_enabled(self.signing_ready(), egui::Button::new("Sign"))
-                                .clicked()
-                            {
-                                sign = true;
-                            }
-                        });
-
-                        ui.separator();
-                        let request_heading = ui.heading("Request signature");
-                        let recipient = explained_field(
-                            ui,
-                            "Recipient email",
-                            "The address that receives the request. PDFXI opens your own mail client.",
-                            text_box(&mut self.signing.request_recipient)
-                                .hint_text("name@example.com"),
-                        );
-                        if focus_request {
-                            // BUG-035: the request form is below the identity,
-                            // options and appearance controls. Bring the section
-                            // heading to the top of the body clip and put the
-                            // caret in the field the status names.
-                            request_heading.scroll_to_me(Some(egui::Align::Min));
-                            recipient.request_focus();
-                        }
-                        explained_field(
-                            ui,
-                            "Subject",
-                            "Email subject. Optional; blank uses the default subject.",
-                            text_box(&mut self.signing.request_subject).hint_text("Optional"),
-                        );
-                        explained_field(
-                            ui,
-                            "Message",
-                            "Email body. Optional; blank uses the default message.",
-                            text_area(&mut self.signing.request_message)
-                                .hint_text("Optional")
-                                .desired_rows(2),
-                        );
-                        if ui
-                            .add_enabled(
-                                self.signing.request_recipient.contains('@'),
-                                egui::Button::new("Send request"),
-                            )
-                            .clicked()
-                        {
-                            request = true;
-                        }
-                        if let Some(error) = &self.signing.tracker_error {
-                            ui.colored_label(ui.visuals().error_fg_color, error);
-                        }
-                        if ui.button("Signature request help").clicked() {
-                            help_request = true;
-                        }
-
-                        ui.separator();
-                        ui.heading("Tracked requests");
-                        if let Some(tracker) = &self.signing.tracker {
-                            if tracker.all().is_empty() {
-                                ui.label("No requests yet.");
-                            }
-                            let awaiting = tracker.pending().count();
-                            if awaiting > 0 {
-                                ui.label(format!("{awaiting} awaiting a signed copy"));
-                            }
-                            for request in tracker.all() {
-                                let document = request.document().file_name().map_or_else(
-                                    || request.document().display().to_string(),
-                                    |name| name.to_string_lossy().into_owned(),
-                                );
-                                let status = match request.status() {
-                                    SignRequestStatus::Pending => "pending",
-                                    SignRequestStatus::Signed => "signed",
-                                };
-                                ui.label(format!(
-                                    "{} - {} - {status}",
-                                    request.recipient(),
-                                    document
-                                ));
-                            }
-                        } else {
-                            ui.label("No requests yet.");
-                        }
-
-                        self.signature_verification_ui(ui);
-                        // BUG-028: the body keeps this inset below its last
-                        // control, so scrolling to the end leaves the last
-                        // control a whole inset above the clip bottom instead
-                        // of flush against the pinned footer.
-                        ui.add_space(SIGN_CARD_BODY_BOTTOM_INSET);
-                    });
-                scroll_clip_rect = Some(body.inner_rect);
-
-                // The Close row is deliberately outside the scroll area: it
-                // stays visible at every window height (BUG-015). The first
-                // cursor position after the body is the top of the separator,
-                // so the recorded band starts at the painted footer, not at
-                // the body boundary above it.
-                let footer_top = ui.cursor().top();
-                ui.separator();
-                let close_row = ui.horizontal(|ui| {
+                    }
+                    let path_label = self.signing.pfx_path.as_ref().map_or_else(
+                        || "No PKCS#12 container chosen".to_owned(),
+                        |path| path.display().to_string(),
+                    );
+                    ui.label(path_label);
                     if ui
-                        .button("Close")
-                        .on_hover_text("Close this card; the loaded identity is kept")
+                        .button("Choose PFX...")
+                        .on_hover_text(
+                            "Open a PKCS#12 file (.pfx or .p12) from your certificate issuer or IT",
+                        )
                         .clicked()
                     {
-                        close = true;
+                        choose = true;
                     }
+                    explained_field(
+                        ui,
+                        "Container password",
+                        "Unlocks the PKCS#12 container. It is cleared after the identity \
+                     loads and is never saved.",
+                        text_box(&mut self.signing.password).password(true),
+                    );
+                    match &self.signing.subject {
+                        Some(subject) => {
+                            ui.label(format!("Signer: {subject}"));
+                            ui.label(format!(
+                                "Certificate chain: {} certificate(s)",
+                                self.signing.chain_len
+                            ));
+                        }
+                        None => {
+                            ui.label("Signer: identity not loaded");
+                        }
+                    };
+                    if ui
+                        .add_enabled(self.signing_can_load(), egui::Button::new("Load identity"))
+                        .on_disabled_hover_text("Choose a PFX file and type its password first")
+                        .clicked()
+                    {
+                        load = true;
+                    }
+                    if let Some(error) = &self.signing.identity_error {
+                        ui.colored_label(ui.visuals().error_fg_color, error);
+                    }
+                    if ui.button("Certificate identity help").clicked() {
+                        help_identity = true;
+                    }
+                    if let Some(progress) = &self.signing.progress {
+                        ui.label(progress);
+                    }
+
+                    ui.separator();
+                    ui.label("Signature options");
+                    explained_field(
+                        ui,
+                        "Reason",
+                        "Why you signed. Optional.",
+                        text_box(&mut self.signing.reason).hint_text("Optional"),
+                    );
+                    explained_field(
+                        ui,
+                        "Location",
+                        "Where you signed. Optional.",
+                        text_box(&mut self.signing.location).hint_text("Optional"),
+                    );
+                    ui.horizontal(|ui| {
+                        ui.label("Page");
+                        let mut page_number = self.signing.page.saturating_add(1);
+                        if ui
+                            .add(egui::DragValue::new(&mut page_number).range(1..=page_count))
+                            .changed()
+                        {
+                            self.signing.page = page_number.saturating_sub(1);
+                        }
+                        ui.label(format!("of {page_count}"));
+                    });
+                    explained_field(
+                        ui,
+                        "Appearance",
+                        "Text drawn on the page where the signature is placed.",
+                        text_area(&mut self.signing.appearance)
+                            .hint_text("Text drawn on the page")
+                            .desired_rows(2),
+                    );
+
+                    if let Some(error) = &self.signing.error {
+                        ui.colored_label(ui.visuals().error_fg_color, error);
+                    }
+                    ui.separator();
+                    let request_heading = ui.heading("Request signature");
+                    let recipient = explained_field(
+                        ui,
+                        "Recipient email",
+                        "The address that receives the request. PDFXI opens your own mail client.",
+                        text_box(&mut self.signing.request_recipient).hint_text("name@example.com"),
+                    );
+                    if focus_request {
+                        // BUG-035: the request form is below the identity,
+                        // options and appearance controls. Bring the section
+                        // heading to the top of the body clip and put the
+                        // caret in the field the status names.
+                        request_heading.scroll_to_me(Some(egui::Align::Min));
+                        recipient.request_focus();
+                    }
+                    explained_field(
+                        ui,
+                        "Subject",
+                        "Email subject. Optional; blank uses the default subject.",
+                        text_box(&mut self.signing.request_subject).hint_text("Optional"),
+                    );
+                    explained_field(
+                        ui,
+                        "Message",
+                        "Email body. Optional; blank uses the default message.",
+                        text_area(&mut self.signing.request_message)
+                            .hint_text("Optional")
+                            .desired_rows(2),
+                    );
+                    if ui
+                        .add_enabled(
+                            self.signing.request_recipient.contains('@'),
+                            egui::Button::new("Send request"),
+                        )
+                        .clicked()
+                    {
+                        request = true;
+                    }
+                    if let Some(error) = &self.signing.tracker_error {
+                        ui.colored_label(ui.visuals().error_fg_color, error);
+                    }
+                    if ui.button("Signature request help").clicked() {
+                        help_request = true;
+                    }
+
+                    ui.separator();
+                    ui.heading("Tracked requests");
+                    if let Some(tracker) = &self.signing.tracker {
+                        if tracker.all().is_empty() {
+                            ui.label("No requests yet.");
+                        }
+                        let awaiting = tracker.pending().count();
+                        if awaiting > 0 {
+                            ui.label(format!("{awaiting} awaiting a signed copy"));
+                        }
+                        for request in tracker.all() {
+                            let document = request.document().file_name().map_or_else(
+                                || request.document().display().to_string(),
+                                |name| name.to_string_lossy().into_owned(),
+                            );
+                            let status = match request.status() {
+                                SignRequestStatus::Pending => "pending",
+                                SignRequestStatus::Signed => "signed",
+                            };
+                            ui.label(format!("{} - {} - {status}", request.recipient(), document));
+                        }
+                    } else {
+                        ui.label("No requests yet.");
+                    }
+
+                    self.signature_verification_ui(ui);
+                    // BUG-028: the body keeps this inset below its last
+                    // control, so scrolling to the end leaves the last
+                    // control a whole inset above the clip bottom instead
+                    // of flush against the pinned footer.
+                    ui.add_space(SIGN_CARD_BODY_BOTTOM_INSET);
                 });
-                // Record the painted footer band from the separator to the
-                // Close button's bottom edge, together with the gap the body
-                // keeps above it, so the widget tests can prove the clip ends
-                // clear of the pinned row (BUG-028).
-                footer_rect = Some(egui::Rect::from_min_max(
-                    egui::pos2(body.inner_rect.left(), footer_top),
-                    egui::pos2(body.inner_rect.right(), close_row.response.rect.bottom()),
-                ));
+            scroll_clip_rect = Some(body.inner_rect);
+
+            // The Sign action row is pinned with the Close row, so the primary
+            // action is visible even when the body is short.
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(self.signing_ready(), egui::Button::new("Sign"))
+                    .clicked()
+                {
+                    sign = true;
+                }
             });
+
+            // The Close row is deliberately outside the scroll area: it
+            // stays visible at every window height (BUG-015). The first
+            // cursor position after the body is the top of the separator,
+            // so the recorded band starts at the painted footer, not at
+            // the body boundary above it.
+            let footer_top = ui.cursor().top();
+            ui.separator();
+            let close_row = ui.horizontal(|ui| {
+                if ui
+                    .button("Close")
+                    .on_hover_text("Close this card; the loaded identity is kept")
+                    .clicked()
+                {
+                    close = true;
+                }
+            });
+            // Record the painted footer band from the separator to the
+            // Close button's bottom edge, together with the gap the body
+            // keeps above it, so the widget tests can prove the clip ends
+            // clear of the pinned row (BUG-028).
+            footer_rect = Some(egui::Rect::from_min_max(
+                egui::pos2(body.inner_rect.left(), footer_top),
+                egui::pos2(body.inner_rect.right(), close_row.response.rect.bottom()),
+            ));
+        });
         // Record the painted frame so the widget test can prove the bounded
         // layout instead of trusting the screen-relative arithmetic alone.
         if let Some(window) = window {
@@ -1375,7 +1424,7 @@ fn badge_visible_for(
 /// whole card; the body then keeps scrolling rather than collapsing to
 /// nothing. The residual short-window risk is recorded in
 /// `docs/evidence/ui/T-0420.md`.
-const SIGN_CARD_MIN_BODY_HEIGHT: f32 = 120.0;
+const SIGN_CARD_MIN_BODY_HEIGHT: f32 = 32.0;
 
 /// Margin the Sign card leaves above and below itself on the screen.
 const SIGN_CARD_SCREEN_MARGIN: f32 = 48.0;
@@ -1401,7 +1450,7 @@ const SIGN_CARD_SEPARATOR_HEIGHT: f32 = 6.0;
 ///
 /// The nominal extra 120 points cover the header (heading and introduction) and
 /// the pinned footer on a window too short to fit the measured rows.
-const SIGN_CARD_MIN_HEIGHT: f32 = SIGN_CARD_MIN_BODY_HEIGHT + 120.0;
+const SIGN_CARD_MIN_HEIGHT: f32 = SIGN_CARD_MIN_BODY_HEIGHT + 60.0;
 
 /// Vertical furniture egui's [`egui::Window`] paints around the card content.
 ///
@@ -1676,6 +1725,39 @@ mod tests {
     use egui_kittest::kittest::{NodeT, Queryable};
     use pdfxi_document::DocumentSession;
 
+    /// BUG-080: formatting the Sign card state with `{:?}` must never print the
+    /// PKCS#12 container password.
+    #[test]
+    fn signing_card_debug_redacts_the_pfx_password() {
+        const SECRET: &str = "P@ssw0rd-pfx-5a6b";
+        let state = SigningUiState {
+            open: true,
+            pfx_path: Some(PathBuf::from(r"C:\private\identity\leaf.pfx")),
+            password: SECRET.to_owned(),
+            tracker_path: Some(PathBuf::from(r"C:\private\requests\tracker.json")),
+            ..SigningUiState::default()
+        };
+        let rendered = format!("{state:?}");
+        assert!(
+            !rendered.contains(SECRET),
+            "the Debug output leaked the container password: {rendered:?}"
+        );
+        assert!(rendered.contains("<redacted>"));
+        assert!(
+            rendered.contains("leaf.pfx"),
+            "the file name stays visible: {rendered:?}"
+        );
+        assert!(rendered.contains("tracker.json"));
+        assert!(
+            !rendered.contains("private"),
+            "the directory is not printed: {rendered:?}"
+        );
+        assert!(
+            rendered.contains("open: true"),
+            "non-secret fields stay visible: {rendered:?}"
+        );
+    }
+
     /// A harness showing the Sign card for an open, unsaved tab.
     fn sign_card_harness() -> Harness<'static, PdfxiApp> {
         sign_card_harness_with(|_| {})
@@ -1708,7 +1790,7 @@ mod tests {
         );
         assert_eq!(sign_card_body_height(300.0, footer), 300.0 - footer - 12.0);
         assert_eq!(
-            sign_card_body_height(150.0, footer),
+            sign_card_body_height(50.0, footer),
             SIGN_CARD_MIN_BODY_HEIGHT
         );
         assert_eq!(
@@ -1736,7 +1818,7 @@ mod tests {
             sign_card_height(667.0, chrome),
             667.0 - chrome - SIGN_CARD_SCREEN_MARGIN
         );
-        assert_eq!(sign_card_height(300.0, chrome), SIGN_CARD_MIN_HEIGHT);
+        assert_eq!(sign_card_height(120.0, chrome), SIGN_CARD_MIN_HEIGHT);
         assert!(sign_card_height(1000.0, chrome) > SIGN_CARD_MIN_HEIGHT);
     }
 

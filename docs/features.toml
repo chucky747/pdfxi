@@ -3619,8 +3619,11 @@ and 4-byte /Perms padding from the OS CSPRNG; Algorithms 8-10 wrap the key in
 remove-protection. Proven on the Excel 2019 sample with two different protects,
 password/owner/wrong-password cases, permission flags, unchanged text, title
 preservation, and an independent PDFium decrypt plus text and metadata read.
-Advisory permissions, deterministic AES stream IVs, no PFX (T-0249), and no
-shell wiring yet; the app shell task lands `verified` per ADR 0012.
+Advisory permissions, deterministic AES stream IVs and no PFX (T-0249) remain
+known limits. The Protect PDF card now wires this library path in the app shell
+(T-0263, T-0496, T-0499): it saves through a verified sibling temp file before
+replacing the original, reopens the saved file to confirm the typed passwords
+and permissions, and clears typed passwords when the card closes.
 """
 priority = "P1"
 status = "verified"

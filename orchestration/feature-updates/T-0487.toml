@@ -1,0 +1,57 @@
+# T-0487 - BUG-080 no Debug output may print a typed password or secret
+#
+# No docs/features.toml row changes: this hardens diagnostic formatting on
+# existing password-protected-document, signing and assistant-connection
+# surfaces. The fragment records the changed types and the verification
+# evidence for the integrator.
+
+task = "T-0487"
+lane = "security"
+status = "verified"
+evidence = "docs/evidence/security/T-0487.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/session.rs",
+    "crates/pdfxi-app/src/shell/protect_card.rs",
+    "crates/pdfxi-app/src/shell/signing.rs",
+    "crates/pdfxi-app/src/shell/commands.rs",
+    "crates/pdfxi-app/src/shell/dialogs.rs",
+    "crates/pdfxi-app/src/shell/assistant_connect.rs",
+    "crates/pdfxi-assistant/src/endpoint.rs",
+    "docs/evidence/security/T-0487.md",
+]
+notes = """
+feature_rows stays empty: no feature-parity row changed. This removes leaks in
+diagnostic formatting; user-visible protect, open-password, signing and
+connection behaviour is unchanged.
+
+A documented public SecretText newtype in session.rs keeps the value but prints
+"<redacted>" from Debug. AppCommand::SubmitPassword now carries SecretText (the
+variant line and one import were the only commands.rs edits); submit_password
+takes SecretText and dialogs.rs wraps the typed value. PasswordPrompt,
+ProtectUiState, SigningUiState, ConnectTarget and RegistrationFile all have
+manual redacting Debug impls; SigningUiState prints only pfx/tracker file names,
+never directories.
+
+Path note: the earlier "protect.rs" owns entry was stale. The Protect card state
+is in shell/protect_card.rs, which the updated owns list names and which was
+the file edited.
+
+Six regression tests format each state/command with {:?}, assert the synthetic
+secret is absent, assert "<redacted>" is present, and assert a non-secret field
+stays visible. Five failed against the derived Debug before the fixes.
+
+Verification (CARGO_TARGET_DIR=target/lanes/security), final green runs:
+- cargo test -p pdfxi-app --features ui,pdfium -> exit 0; lib 968 passed,
+  0 failed, 5 ignored; app_log_privacy 2; mcp_edit_verify 1; ui_controls 38.
+- cargo clippy -p pdfxi-app --all-targets --features ui,pdfium -- -D warnings
+  -> exit 0.
+- cargo test -p pdfxi-assistant --lib -> 57 passed, 0 failed.
+- cargo clippy -p pdfxi-assistant --all-targets -- -D warnings -> exit 0.
+- rustfmt --check on the seven changed source files -> exit 0.
+- cargo fmt --all --check -> exit 0.
+
+The concurrent app lane T-0491 was editing app_log files during this round; two
+intermediate runs were red only in its half-finished files, and the final runs
+above are fully green. No T-0491 file was edited. No commit; claim released.
+"""

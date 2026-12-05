@@ -1,0 +1,62 @@
+# T-0503 - BUG-090 and BUG-092: the Export card's quality row, plain failures
+# and the always-reveal request.
+#
+# Presentation and behaviour fixes on an existing surface. No feature-parity
+# rows: Export itself is already tracked and unchanged.
+
+task = "T-0503"
+lane = "app"
+status = "verified"
+evidence = "docs/evidence/app/T-0503.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/export_card.rs",
+    "crates/pdfxi-app/src/shell/tools_panel.rs",
+    "docs/evidence/app/T-0503.md",
+    "docs/evidence/ui/T-0503/before/dark-800x600-100.png",
+    "docs/evidence/ui/T-0503/before/dark-800x600-150.png",
+    "docs/evidence/ui/T-0503/before/dark-1280x800-100.png",
+    "docs/evidence/ui/T-0503/before/dark-1280x800-150.png",
+    "docs/evidence/ui/T-0503/before/light-800x600-100.png",
+    "docs/evidence/ui/T-0503/before/light-800x600-150.png",
+    "docs/evidence/ui/T-0503/before/light-1280x800-100.png",
+    "docs/evidence/ui/T-0503/before/light-1280x800-150.png",
+    "docs/evidence/ui/T-0503/after/dark-800x600-100.png",
+    "docs/evidence/ui/T-0503/after/dark-800x600-150.png",
+    "docs/evidence/ui/T-0503/after/dark-1280x800-100.png",
+    "docs/evidence/ui/T-0503/after/dark-1280x800-150.png",
+    "docs/evidence/ui/T-0503/after/light-800x600-100.png",
+    "docs/evidence/ui/T-0503/after/light-800x600-150.png",
+    "docs/evidence/ui/T-0503/after/light-1280x800-100.png",
+    "docs/evidence/ui/T-0503/after/light-1280x800-150.png",
+]
+notes = """
+BUG-090: the JPEG quality row is now a label above the slider. The slider's
+accessible name is attached to that label with Response::labelled_by, the
+number box keeps its 32-point control height, and the whole row fits the
+180-point panel content box at 800x600, 1280x800 and 800x400 at 1.0/1.5/2.0
+scale in both themes. A failed export stores a plain summary ("Export failed:
+PDFXI could not write the file. Check that the folder exists and that you may
+save there.") plus details from T-0502's shell::user_error::UserError, which
+uses app_log::sanitize_message and explains OS codes, so no drive letter, user
+name, full path or bare raw code reaches the card or the status line. The
+last-export line now shows only "name.ext in <folder>" with the full path on
+hover and behind a Copy path button; the test reads the click frame's
+clipboard command.
+
+BUG-092: there is one reveal mechanism. handle_export_command always sets
+ExportUiState::reveal; tools_panel.rs consumes it where it owns the scroll
+viewport, because only that code knows the card's position inside the rows.
+The old tools_panel EXPORT_OPEN_ID closed-to-open transition and the card-side
+scroll_to_rect are deleted. The request is one-shot, works when the card was
+already open and the panel was closed after scrolling to the top, and does not
+fight the wheel.
+
+Both fixes edit export_card.rs and tools_panel.rs only. No dialogs.rs,
+session.rs, user_error.rs, error_banner.rs or protect_card.rs edits.
+
+Pictures: the before set is produced by a test-only
+PDFXI_EXPORT_LEGACY_POLISH switch that draws the old slider row, the full
+last-export path and the raw IO/path message; the after set is the shipped
+layout. Both themes, 800x600 and 1280x800, 1.0 and 1.5 scale.
+"""

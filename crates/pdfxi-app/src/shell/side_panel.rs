@@ -13,6 +13,44 @@ use pdfxi_render::{CancellationToken, thumbnail::ThumbnailSpec};
 use super::capabilities::{Capability, RailItem};
 use super::widgets::shell_icon_button;
 
+/// Test-only: id under which the thumbnail scroll geometry is recorded.
+#[cfg(test)]
+const THUMBNAILS_SCROLL_ID: &str = "pdfxi.pages_panel.thumbnails_scroll";
+
+/// Test-only: id under which the bookmark scroll geometry is recorded.
+#[cfg(test)]
+const BOOKMARKS_SCROLL_ID: &str = "pdfxi.pages_panel.bookmarks_scroll";
+
+/// Test-only: id under which the whole Pages panel geometry is recorded.
+#[cfg(test)]
+const PAGES_LAYOUT_ID: &str = "pdfxi.pages_panel.layout";
+
+/// Test-only: the drawn geometry of the Pages panel in one frame, in points.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug)]
+struct PagesLayout {
+    /// The side panel content box (inside its margins).
+    panel: egui::Rect,
+    /// The visible part of the thumbnail scroll area.
+    thumbnails_viewport: egui::Rect,
+    /// The thumbnail content size (all page tiles).
+    thumbnails_content: egui::Vec2,
+    /// The bookmark dock when it was drawn.
+    bookmarks: Option<BookmarkDockLayout>,
+}
+
+/// Test-only: the drawn geometry of the bookmark dock in one frame, in points.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug)]
+struct BookmarkDockLayout {
+    /// The dock's own rectangle.
+    panel: egui::Rect,
+    /// The visible part of its scroll area.
+    viewport: egui::Rect,
+    /// The dock content size.
+    content: egui::Vec2,
+}
+
 /// One PDF listed from the shared folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SharedEntry {
@@ -442,6 +480,10 @@ impl PdfxiApp {
 
     /// Pages panel: header, grid/list toggle, optional organise actions.
     fn pages_panel_ui(&mut self, ui: &mut egui::Ui, palette: Palette) {
+        #[cfg(test)]
+        let panel_rect = ui.max_rect();
+        #[cfg(test)]
+        let mut bookmarks_layout: Option<BookmarkDockLayout> = None;
         let page_count = self.state.active_tab().map_or(0, |tab| tab.page_count());
         ui.horizontal(|ui| {
             ui.label(
@@ -485,20 +527,79 @@ impl PdfxiApp {
         // The bookmark section is its own bottom panel above the storage meter.
         // Drawing it after the thumbnail scroll area clipped it entirely and
         // let "Add bookmark" overlap the storage meter in short windows.
+        //
+        // The dock never takes the whole remaining height: at the 800x400
+        // minimum that left the thumbnail scroll area with zero height, and its
+        // tiles painted over the "Bookmarks" header (BUG-091). Always keep a
+        // scrolling pages list above the dock; both regions scroll when the
+        // panel is short, and the dock keeps its 220-point default when there
+        // is room.
+        const THUMBNAILS_MIN_HEIGHT: f32 = 96.0;
         if self.capabilities.contains(Capability::Bookmarks) && self.state.active_tab_id().is_some()
         {
-            egui::TopBottomPanel::bottom("pages_bookmarks")
+            let available = ui.available_height();
+            let max_dock = (available - THUMBNAILS_MIN_HEIGHT).clamp(0.0, 360.0);
+            let min_dock = 96.0_f32.min(max_dock);
+            let dock = egui::TopBottomPanel::bottom("pages_bookmarks")
                 .resizable(true)
                 .default_height(220.0)
-                .height_range(96.0..=360.0)
+                .height_range(min_dock..=max_dock)
                 .frame(egui::Frame::new())
                 .show_inside(ui, |ui| {
-                    egui::ScrollArea::vertical()
+                    let scroll = egui::ScrollArea::vertical()
                         .id_salt("pages_bookmarks_scroll")
                         .show(ui, |ui| self.bookmarks_section_ui(ui, palette));
+                    #[cfg(test)]
+                    ui.ctx().data_mut(|data| {
+                        data.insert_temp(
+                            egui::Id::new(BOOKMARKS_SCROLL_ID),
+                            (scroll.inner_rect, scroll.content_size),
+                        );
+                    });
+                    #[cfg(not(test))]
+                    let _ = scroll;
                 });
+            #[cfg(test)]
+            {
+                let (viewport, content) = ui
+                    .ctx()
+                    .data(|data| {
+                        data.get_temp::<(egui::Rect, egui::Vec2)>(egui::Id::new(
+                            BOOKMARKS_SCROLL_ID,
+                        ))
+                    })
+                    .unwrap_or((egui::Rect::NOTHING, egui::Vec2::ZERO));
+                bookmarks_layout = Some(BookmarkDockLayout {
+                    panel: dock.response.rect,
+                    viewport,
+                    content,
+                });
+            }
+            #[cfg(not(test))]
+            let _ = dock;
         }
         self.thumbnails_ui(ui);
+
+        #[cfg(test)]
+        {
+            let (thumbnails_viewport, thumbnails_content) = ui
+                .ctx()
+                .data(|data| {
+                    data.get_temp::<(egui::Rect, egui::Vec2)>(egui::Id::new(THUMBNAILS_SCROLL_ID))
+                })
+                .unwrap_or((egui::Rect::NOTHING, egui::Vec2::ZERO));
+            ui.ctx().data_mut(|data| {
+                data.insert_temp(
+                    egui::Id::new(PAGES_LAYOUT_ID),
+                    PagesLayout {
+                        panel: panel_rect,
+                        thumbnails_viewport,
+                        thumbnails_content,
+                        bookmarks: bookmarks_layout,
+                    },
+                );
+            });
+        }
     }
 
     /// Home panel: a short recent hint, no second open action.
@@ -618,6 +719,11 @@ impl PdfxiApp {
                         if response.clicked() {
                             clicked = Some(page);
                         }
+                        // Keyboard focus reveals the tile once; it never
+                        // re-scrolls on later frames (BUG-091 review).
+                        if response.gained_focus() {
+                            response.scroll_to_me(Some(egui::Align::Center));
+                        }
                         if follow && is_active {
                             response.scroll_to_me(Some(egui::Align::Center));
                         }
@@ -633,6 +739,20 @@ impl PdfxiApp {
             }
         });
 
+        #[cfg(test)]
+        ui.ctx().data_mut(|data| {
+            let viewport = egui::Rect::from_min_size(
+                output.inner_rect.min,
+                egui::vec2(
+                    output.inner_rect.width(),
+                    output.content_size.y.min(output.inner_rect.height()),
+                ),
+            );
+            data.insert_temp(
+                egui::Id::new(THUMBNAILS_SCROLL_ID),
+                (viewport, output.content_size),
+            );
+        });
         self.thumbs.set_scroll_offset(output.state.offset.y);
         self.thumb_follow_active = false;
         if let Some(page) = clicked {
@@ -707,6 +827,11 @@ impl PdfxiApp {
                     if response.clicked() {
                         clicked = Some(page);
                     }
+                    // Keyboard focus reveals the tile once; it never re-scrolls
+                    // on later frames (BUG-091 review).
+                    if response.gained_focus() {
+                        response.scroll_to_me(Some(egui::Align::Center));
+                    }
                     if follow && is_active {
                         response.scroll_to_me(Some(egui::Align::Center));
                     }
@@ -715,6 +840,20 @@ impl PdfxiApp {
             });
         });
 
+        #[cfg(test)]
+        ui.ctx().data_mut(|data| {
+            let viewport = egui::Rect::from_min_size(
+                output.inner_rect.min,
+                egui::vec2(
+                    output.inner_rect.width(),
+                    output.content_size.y.min(output.inner_rect.height()),
+                ),
+            );
+            data.insert_temp(
+                egui::Id::new(THUMBNAILS_SCROLL_ID),
+                (viewport, output.content_size),
+            );
+        });
         self.thumbs.set_scroll_offset(output.state.offset.y);
         self.thumb_follow_active = false;
         if let Some(page) = clicked {
@@ -814,6 +953,352 @@ mod tests {
         let target = dir.join(name);
         std::fs::copy(fixture(fixture_name), &target).expect("copy the fixture");
         target
+    }
+
+    // -----------------------------------------------------------------------
+    // BUG-091 / T-0500: the Pages list and the Bookmarks dock.
+    // -----------------------------------------------------------------------
+
+    use crate::settings::ThemePreference;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+
+    /// The documented window sizes, in points.
+    const SIZES: [(f32, f32); 3] = [(800.0, 400.0), (800.0, 600.0), (1280.0, 800.0)];
+
+    /// The documented display scales.
+    const SCALES: [f32; 3] = [1.0, 1.5, 2.0];
+
+    /// Both themes a review picture uses.
+    const THEMES: [(ThemePreference, &str); 2] = [
+        (ThemePreference::Light, "light"),
+        (ThemePreference::Dark, "dark"),
+    ];
+
+    /// A Pages-panel app on a real fixture with a known page count.
+    ///
+    /// The page count is pinned because the non-PDFium build has no renderer
+    /// to fill it in; the tiles and the bookmark dock are shell layout, so this
+    /// keeps the regression test running under both feature sets.
+    fn pages_app(fixture_name: &str, page_count: usize) -> PdfxiApp {
+        let mut app = PdfxiApp::new();
+        let outcome = app.open_document(&fixture(fixture_name));
+        assert!(
+            matches!(outcome, crate::OpenOutcome::Opened { .. }),
+            "the fixture must open: {outcome:?}"
+        );
+        if let Some(tab) = app.state.active_tab_mut() {
+            tab.set_page_count(page_count);
+        }
+        app.active_rail = RailItem::Pages;
+        app
+    }
+
+    /// The Pages panel with one bookmark selected, so Rename/Delete/Move are
+    /// enabled and focusable.
+    fn selected_bookmarks_app() -> PdfxiApp {
+        let mut app = pages_app("powerpoint-slides.pdf", 3);
+        app.bookmarks.selected = Some(vec![0]);
+        app
+    }
+
+    fn pages_harness(
+        size: egui::Vec2,
+        scale: f32,
+        theme: ThemePreference,
+        app: PdfxiApp,
+    ) -> Harness<'static, PdfxiApp> {
+        let mut app = app;
+        app.set_theme_for_picture(theme);
+        Harness::builder()
+            .with_size(size)
+            .with_pixels_per_point(scale)
+            .build_state(|ctx, app| app.frame_ui(ctx), app)
+    }
+
+    /// The drawn Pages panel geometry recorded by the last frame.
+    fn pages_layout(harness: &Harness<'_, PdfxiApp>) -> PagesLayout {
+        harness
+            .ctx
+            .data(|data| data.get_temp::<PagesLayout>(egui::Id::new(PAGES_LAYOUT_ID)))
+            .expect("the Pages panel records its layout")
+    }
+
+    /// AccessKit bounds are physical pixels; panel geometry is in points.
+    fn scaled(rect: egui::Rect, scale: f32) -> egui::Rect {
+        egui::Rect::from_min_max(rect.min * scale, rect.max * scale)
+    }
+
+    fn wheel(harness: &mut Harness<'_, PdfxiApp>, at: egui::Pos2, lines: f32) {
+        harness.event(egui::Event::PointerMoved(at));
+        harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, -lines),
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+
+    fn button_rect(harness: &Harness<'_, PdfxiApp>, label: &str) -> egui::Rect {
+        harness
+            .get_by_role_and_label(egui::accesskit::Role::Button, label)
+            .rect()
+    }
+
+    fn context(width: f32, height: f32, scale: f32, theme: &str) -> String {
+        format!("{width}x{height} at {scale}x ({theme})")
+    }
+
+    /// BUG-091: at every documented size and scale the page thumbnail viewport
+    /// must end above the Bookmarks dock. Before the fix the dock was clamped to
+    /// the whole remaining height, the thumbnail scroll area was laid out with
+    /// zero height, and its tiles painted over the "Bookmarks" header and its
+    /// "0 bookmarks" line.
+    #[test]
+    fn pages_and_bookmarks_do_not_overlap_at_documented_sizes_and_scales() {
+        for scale in SCALES {
+            for (width, height) in SIZES {
+                for (theme, theme_name) in THEMES {
+                    let app = pages_app("microsoft-excel-2019-sample.pdf", 2);
+                    let mut harness = pages_harness(egui::vec2(width, height), scale, theme, app);
+                    harness.run_steps(3);
+                    let label = context(width, height, scale, theme_name);
+                    let layout = pages_layout(&harness);
+                    let px = harness.ctx.pixels_per_point();
+                    let viewport = scaled(layout.thumbnails_viewport, px);
+                    let dock = layout.bookmarks.expect("the bookmark dock is drawn");
+                    let dock_panel = scaled(dock.panel, px);
+                    let panel = scaled(layout.panel, px);
+                    let header = button_rect(&harness, "Bookmarks");
+
+                    assert!(
+                        panel.contains_rect(viewport),
+                        "{label}: the thumbnail viewport {viewport:?} must stay inside the \
+                         panel {panel:?}"
+                    );
+                    assert!(
+                        panel.contains_rect(dock_panel),
+                        "{label}: the bookmark dock {dock_panel:?} must stay inside the panel \
+                         {panel:?}"
+                    );
+                    assert!(
+                        viewport.height() > 0.0,
+                        "{label}: the thumbnail viewport must have height, got {viewport:?}"
+                    );
+                    assert!(
+                        dock_panel.height() > 0.0,
+                        "{label}: the bookmark dock must have height, got {dock_panel:?}"
+                    );
+                    assert!(
+                        viewport.bottom() <= dock_panel.top() + 0.5,
+                        "{label}: the thumbnail viewport {viewport:?} must end at or above the \
+                         bookmark dock {dock_panel:?}"
+                    );
+                    assert!(
+                        header.top() >= viewport.bottom() - 0.5,
+                        "{label}: the Bookmarks header {header:?} must sit below the thumbnail \
+                         viewport {viewport:?}"
+                    );
+                    assert!(
+                        dock_panel.contains_rect(header),
+                        "{label}: the Bookmarks header {header:?} must be inside the dock \
+                         {dock_panel:?}"
+                    );
+
+                    // The first tile is visible at the top of the list; later
+                    // tiles are reached by scrolling (covered by the
+                    // reachability test). Whatever part of a tile is visible
+                    // must never paint over the dock header.
+                    let first = button_rect(&harness, "Page 1");
+                    let first_visible = first.intersect(viewport);
+                    assert!(
+                        first_visible.height() > 0.0 && first_visible.width() > 0.0,
+                        "{label}: page 1 tile {first:?} must be at least partly visible in the \
+                         thumbnail viewport {viewport:?}"
+                    );
+                    for page in 1..=2 {
+                        let tile = button_rect(&harness, &format!("Page {page}"));
+                        let visible = tile.intersect(viewport);
+                        assert!(
+                            !visible.intersects(header),
+                            "{label}: the visible part of page {page} ({visible:?}) must not \
+                             intersect the Bookmarks header {header:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// BUG-091: every page tile and every bookmark button can be reached at the
+    /// documented sizes and scales, even when the two regions must share a short
+    /// panel. The last bookmark button is "Move down".
+    #[test]
+    fn every_page_and_bookmark_control_is_reachable() {
+        for scale in SCALES {
+            for (width, height) in SIZES {
+                for (theme, theme_name) in THEMES {
+                    let app = pages_app("microsoft-excel-2019-sample.pdf", 2);
+                    let mut harness = pages_harness(egui::vec2(width, height), scale, theme, app);
+                    harness.run_steps(3);
+                    let label = context(width, height, scale, theme_name);
+                    let layout = pages_layout(&harness);
+                    let px = harness.ctx.pixels_per_point();
+                    let viewport = scaled(layout.thumbnails_viewport, px);
+                    let dock = layout.bookmarks.expect("the bookmark dock is drawn");
+                    let dock_viewport = scaled(dock.viewport, px).expand(0.5);
+                    // Pointer positions are logical points; AccessKit bounds are
+                    // physical pixels at the harness scale.
+                    let thumbnails_input = layout.thumbnails_viewport;
+                    let dock_input = dock.viewport;
+
+                    // The last page must be clickable after wheeling the list.
+                    let mut steps = 0;
+                    let mut visible = egui::Rect::NOTHING;
+                    while steps < 400 {
+                        let tile = button_rect(&harness, "Page 2");
+                        visible = tile.intersect(viewport);
+                        if visible.height() >= 24.0 && visible.width() >= 24.0 {
+                            break;
+                        }
+                        wheel(&mut harness, thumbnails_input.center(), 1.0);
+                        harness.run_steps(3);
+                        steps += 1;
+                    }
+                    assert!(
+                        visible.height() >= 24.0 && visible.width() >= 24.0,
+                        "{label}: page 2 never became clickable in {viewport:?}: last visible \
+                         {visible:?} after {steps} wheel steps"
+                    );
+
+                    // Every bookmark button in reading order must be reachable.
+                    for control in ["Add bookmark", "Rename", "Delete", "Move up", "Move down"] {
+                        let mut steps = 0;
+                        while !dock_viewport.contains_rect(button_rect(&harness, control))
+                            && steps < 400
+                        {
+                            wheel(&mut harness, dock_input.center(), 1.0);
+                            harness.run_steps(3);
+                            steps += 1;
+                        }
+                        let rect = button_rect(&harness, control);
+                        assert!(
+                            dock_viewport.contains_rect(rect),
+                            "{label}: {control} {rect:?} must be reachable inside the dock \
+                             {dock_viewport:?}, still off-screen after {steps} wheel steps"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// BUG-091: a keyboard-focused bookmark button is revealed once, then never
+    /// fights the user's wheel (the earlier `has_focus()` + `scroll_to_me` on
+    /// every frame was rejected for exactly that).
+    #[test]
+    fn a_focused_bookmark_control_is_revealed_once() {
+        let (width, height) = (800.0, 400.0);
+        let mut harness = pages_harness(
+            egui::vec2(width, height),
+            1.5,
+            ThemePreference::Light,
+            selected_bookmarks_app(),
+        );
+        harness.run_steps(3);
+        let layout = pages_layout(&harness);
+        let px = harness.ctx.pixels_per_point();
+        let dock = layout.bookmarks.expect("the bookmark dock is drawn");
+        let dock_viewport = scaled(dock.viewport, px).expand(0.5);
+        let dock_input = dock.viewport;
+        let label = "800x400 at 1.5x (light)";
+
+        let before = button_rect(&harness, "Move down");
+        assert!(
+            !dock_viewport.contains_rect(before),
+            "{label}: Move down {before:?} must start below the dock viewport {dock_viewport:?}"
+        );
+
+        harness
+            .get_by_role_and_label(egui::accesskit::Role::Button, "Move down")
+            .focus();
+        harness.run_steps(3);
+        let revealed = button_rect(&harness, "Move down");
+        assert!(
+            dock_viewport.contains_rect(revealed),
+            "{label}: focusing Move down must reveal it once: {revealed:?} not inside \
+             {dock_viewport:?}"
+        );
+
+        // The user wheels it away while it still has focus.
+        let mut steps = 0;
+        while dock_viewport.contains_rect(button_rect(&harness, "Move down")) && steps < 200 {
+            wheel(&mut harness, dock_input.center(), -1.0);
+            harness.run_steps(3);
+            steps += 1;
+        }
+        let away = button_rect(&harness, "Move down");
+        assert!(
+            !dock_viewport.contains_rect(away),
+            "{label}: the user must be able to wheel a focused control out of view: {away:?} \
+             still inside {dock_viewport:?}"
+        );
+
+        // No input: the one-shot reveal must not fire again.
+        harness.run_steps(6);
+        let after = button_rect(&harness, "Move down");
+        assert!(
+            !dock_viewport.contains_rect(after),
+            "{label}: a focused control must not fight the wheel: {after:?} came back inside \
+             {dock_viewport:?}"
+        );
+    }
+
+    /// BUG-091: with plenty of room the dock keeps its natural content height
+    /// and neither the pages nor the bookmarks need a scrollbar.
+    #[test]
+    fn a_roomy_window_keeps_the_dock_and_needs_no_scrollbar() {
+        for scale in SCALES {
+            for (theme, theme_name) in THEMES {
+                let app = pages_app("microsoft-excel-2019-sample.pdf", 2);
+                let mut harness = pages_harness(egui::vec2(1280.0, 800.0), scale, theme, app);
+                harness.run_steps(3);
+                let label = context(1280.0, 800.0, scale, theme_name);
+                let layout = pages_layout(&harness);
+                let dock = layout.bookmarks.expect("the bookmark dock is drawn");
+
+                assert!(
+                    (dock.panel.height() - dock.content.y).abs() < 2.0,
+                    "{label}: the dock must shrink to its content when there is room, got {} \
+                     for content {:?}",
+                    dock.panel.height(),
+                    dock.content
+                );
+                assert!(
+                    dock.panel.height() > 180.0,
+                    "{label}: the roomy window must not shrink the dock like a short one, got {}",
+                    dock.panel.height()
+                );
+                assert!(
+                    layout.thumbnails_content.y <= layout.thumbnails_viewport.height() + 0.5,
+                    "{label}: two pages must fit without a thumbnail scrollbar: content {:?}, \
+                     viewport {:?}",
+                    layout.thumbnails_content,
+                    layout.thumbnails_viewport
+                );
+                assert!(
+                    dock.content.y <= dock.viewport.height() + 0.5,
+                    "{label}: the bookmark content must fit without a dock scrollbar: content \
+                     {:?}, viewport {:?}",
+                    dock.content,
+                    dock.viewport
+                );
+                assert!(
+                    layout.thumbnails_viewport.height() > 300.0,
+                    "{label}: the roomy window must keep a full-height pages list, got {:?}",
+                    layout.thumbnails_viewport
+                );
+            }
+        }
     }
 
     #[test]
@@ -956,5 +1441,261 @@ mod tests {
             "the imported annotation persists through save and reopen"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Offscreen pictures for this task.
+    ///
+    /// This mirrors the software rasterizer in `shell/shots.rs`, which fixes a
+    /// window size per screen and is owned by another task. It is test-only,
+    /// opens no window and uses no pointer input.
+    #[cfg(feature = "pdfium")]
+    mod pictures {
+        use super::{ThemePreference, pages_app};
+        use crate::ui::PdfxiApp;
+        use egui::{Color32, ColorImage, TextureId, pos2, vec2};
+        use std::collections::HashMap;
+        use std::path::{Path, PathBuf};
+
+        /// Physical pixels per UI point, matching the review desktop.
+        const SCALE: f32 = 1.5;
+
+        struct Frame {
+            width: usize,
+            height: usize,
+            pixels: Vec<Color32>,
+        }
+
+        fn apply_textures(
+            textures: &mut HashMap<TextureId, ColorImage>,
+            delta: &egui::TexturesDelta,
+        ) {
+            for (id, change) in &delta.set {
+                let egui::ImageData::Color(image) = &change.image;
+                match change.pos {
+                    None => {
+                        textures.insert(*id, (**image).clone());
+                    }
+                    Some([left, top]) => {
+                        let target = textures.get_mut(id).expect("patched texture exists");
+                        for y in 0..image.size[1] {
+                            for x in 0..image.size[0] {
+                                target[(left + x, top + y)] = image[(x, y)];
+                            }
+                        }
+                    }
+                }
+            }
+            for id in &delta.free {
+                textures.remove(id);
+            }
+        }
+
+        fn sample(texture: &ColorImage, u: f32, v: f32) -> [f32; 4] {
+            let [w, h] = texture.size;
+            let x = (u * w as f32 - 0.5).clamp(0.0, (w - 1) as f32);
+            let y = (v * h as f32 - 0.5).clamp(0.0, (h - 1) as f32);
+            let (x0, y0) = (x as usize, y as usize);
+            let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
+            let (fx, fy) = (x.fract(), y.fract());
+            let mut out = [0.0; 4];
+            for (px, py, weight) in [
+                (x0, y0, (1.0 - fx) * (1.0 - fy)),
+                (x1, y0, fx * (1.0 - fy)),
+                (x0, y1, (1.0 - fx) * fy),
+                (x1, y1, fx * fy),
+            ] {
+                for (channel, value) in out.iter_mut().zip(texture[(px, py)].to_array()) {
+                    *channel += f32::from(value) / 255.0 * weight;
+                }
+            }
+            out
+        }
+
+        fn fill_triangle(
+            frame: &mut Frame,
+            clip: egui::Rect,
+            v: [egui::epaint::Vertex; 3],
+            texture: &ColorImage,
+        ) {
+            let p: Vec<egui::Pos2> = v.iter().map(|vertex| vertex.pos * SCALE).collect();
+            let area = (p[1] - p[0]).x * (p[2] - p[0]).y - (p[1] - p[0]).y * (p[2] - p[0]).x;
+            if area.abs() < 1e-6 {
+                return;
+            }
+            let bounds = egui::Rect::from_points(&p).intersect(clip);
+            let x_range = bounds.left().floor().max(0.0) as usize
+                ..(bounds.right().ceil().max(0.0) as usize).min(frame.width);
+            for y in bounds.top().floor().max(0.0) as usize
+                ..(bounds.bottom().ceil().max(0.0) as usize).min(frame.height)
+            {
+                for x in x_range.clone() {
+                    let at = pos2(x as f32 + 0.5, y as f32 + 0.5);
+                    if !clip.contains(at) {
+                        continue;
+                    }
+                    let edge = |a: egui::Pos2, b: egui::Pos2| {
+                        ((b - a).x * (at - a).y - (b - a).y * (at - a).x) / area
+                    };
+                    let w = [edge(p[1], p[2]), edge(p[2], p[0]), edge(p[0], p[1])];
+                    if w.iter().any(|part| *part < 0.0) {
+                        continue;
+                    }
+                    let mix = |get: &dyn Fn(&egui::epaint::Vertex) -> f32| {
+                        (0..3).map(|i| get(&v[i]) * w[i]).sum::<f32>()
+                    };
+                    let texel = sample(texture, mix(&|q| q.uv.x), mix(&|q| q.uv.y));
+                    let color: Vec<f32> = (0..4)
+                        .map(|i| mix(&|q| f32::from(q.color.to_array()[i])) / 255.0 * texel[i])
+                        .collect();
+                    let target = &mut frame.pixels[y * frame.width + x];
+                    let old = target.to_array();
+                    let blend = |i: usize| {
+                        ((color[i] + f32::from(old[i]) / 255.0 * (1.0 - color[3])) * 255.0).round()
+                            as u8
+                    };
+                    *target = Color32::from_rgb(blend(0), blend(1), blend(2));
+                }
+            }
+        }
+
+        /// Run the real frame until it settles and draw it. With `scroll`, the
+        /// last frames wheel at that point so the picture shows the dock's
+        /// scrolled-to-end state.
+        fn draw(app: &mut PdfxiApp, size: egui::Vec2, scroll: Option<egui::Pos2>) -> Frame {
+            let ctx = egui::Context::default();
+            let mut textures = HashMap::new();
+            let mut output = None;
+            for step in 0..8 {
+                let mut input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), size)),
+                    time: Some(f64::from(step) * 0.5),
+                    focused: true,
+                    ..Default::default()
+                };
+                if let Some(at) = scroll.filter(|_| step >= 4) {
+                    input.events = vec![
+                        egui::Event::PointerMoved(at),
+                        egui::Event::MouseWheel {
+                            unit: egui::MouseWheelUnit::Line,
+                            delta: vec2(0.0, -20.0),
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ];
+                }
+                if let Some(viewport) = input.viewports.get_mut(&egui::ViewportId::ROOT) {
+                    viewport.native_pixels_per_point = Some(SCALE);
+                }
+                let run = ctx.run(input, |ctx| app.frame_ui(ctx));
+                apply_textures(&mut textures, &run.textures_delta);
+                output = Some(run);
+            }
+            let output = output.expect("at least one frame ran");
+            let (width, height) = ((size.x * SCALE) as usize, (size.y * SCALE) as usize);
+            let mut frame = Frame {
+                width,
+                height,
+                pixels: vec![Color32::BLACK; width * height],
+            };
+            for primitive in ctx.tessellate(output.shapes, SCALE) {
+                let egui::epaint::Primitive::Mesh(mesh) = primitive.primitive else {
+                    continue;
+                };
+                let Some(texture) = textures.get(&mesh.texture_id) else {
+                    continue;
+                };
+                let clip = egui::Rect::from_min_max(
+                    (primitive.clip_rect.min.to_vec2() * SCALE).to_pos2(),
+                    (primitive.clip_rect.max.to_vec2() * SCALE).to_pos2(),
+                );
+                for corner in mesh.indices.as_chunks::<3>().0 {
+                    let vertex = |i: usize| mesh.vertices[corner[i] as usize];
+                    fill_triangle(&mut frame, clip, [vertex(0), vertex(1), vertex(2)], texture);
+                }
+            }
+            frame
+        }
+
+        /// Write an uncompressed 24-bit bitmap, so no image encoder is needed.
+        fn write_bmp(path: &Path, frame: &Frame) {
+            let row = (frame.width * 3).next_multiple_of(4);
+            let size = 54 + row * frame.height;
+            let mut out = Vec::with_capacity(size);
+            out.extend_from_slice(b"BM");
+            out.extend_from_slice(&(size as u32).to_le_bytes());
+            for value in [0, 54, 40, frame.width as u32, frame.height as u32] {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+            out.extend_from_slice(&[1, 0, 24, 0]);
+            out.extend_from_slice(&[0; 24]);
+            for y in (0..frame.height).rev() {
+                let start = out.len();
+                for x in 0..frame.width {
+                    let [r, g, b, _] = frame.pixels[y * frame.width + x].to_array();
+                    out.extend_from_slice(&[b, g, r]);
+                }
+                out.resize(start + row, 0);
+            }
+            std::fs::write(path, out).expect("write the picture");
+        }
+
+        fn write_pictures(size: egui::Vec2, suffix: &str) {
+            let Some(dir) = std::env::var_os("PDFXI_PAGES_SHOTS")
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+            else {
+                return;
+            };
+            std::fs::create_dir_all(&dir).expect("picture folder");
+            for (theme, name) in [
+                (ThemePreference::Dark, "dark"),
+                (ThemePreference::Light, "light"),
+            ] {
+                let mut app = pages_app("microsoft-excel-2019-sample.pdf", 2);
+                app.set_theme_for_picture(theme);
+                let frame = draw(&mut app, size, None);
+                write_bmp(&dir.join(format!("{name}-{suffix}.bmp")), &frame);
+            }
+        }
+
+        /// BUG-091: the 800x400 minimum window with the dock wheeled to its end,
+        /// so the last bookmark controls are visible.
+        #[test]
+        fn pages_panel_800x400_scrolled_review_pictures() {
+            let Some(dir) = std::env::var_os("PDFXI_PAGES_SHOTS")
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+            else {
+                return;
+            };
+            std::fs::create_dir_all(&dir).expect("picture folder");
+            for (theme, name) in [
+                (ThemePreference::Dark, "dark"),
+                (ThemePreference::Light, "light"),
+            ] {
+                let mut app = pages_app("microsoft-excel-2019-sample.pdf", 2);
+                app.set_theme_for_picture(theme);
+                // Points inside the dock at 800x400.
+                let frame = draw(&mut app, vec2(800.0, 400.0), Some(pos2(180.0, 300.0)));
+                write_bmp(&dir.join(format!("{name}-800x400-scrolled.bmp")), &frame);
+            }
+        }
+
+        /// BUG-091: the 800x400 minimum window in both themes.
+        #[test]
+        fn pages_panel_800x400_review_pictures() {
+            write_pictures(vec2(800.0, 400.0), "800x400");
+        }
+
+        /// BUG-091: the default review window in both themes.
+        #[test]
+        fn pages_panel_1280x800_review_pictures() {
+            write_pictures(vec2(1280.0, 800.0), "1280x800");
+        }
+
+        /// BUG-091: the 800x600 window in both themes.
+        #[test]
+        fn pages_panel_800x600_review_pictures() {
+            write_pictures(vec2(800.0, 600.0), "800x600");
+        }
     }
 }

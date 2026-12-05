@@ -41,6 +41,12 @@ fn main() {
 /// Log a startup failure and show it, then return to the caller to exit.
 fn report_startup_failure(message: &str) {
     let log_path = append_log(message);
+    let app_log = pdfxi_app::app_log::AppLog::platform();
+    app_log.error(
+        pdfxi_app::app_log::Area::App,
+        &format!("startup failure: {message}"),
+    );
+    app_log.flush();
     let detail = match &log_path {
         Some(path) => format!("Details were written to:\n{}", path.display()),
         None => "No log file could be written.".to_owned(),
@@ -59,6 +65,9 @@ fn install_panic_hook() {
             .map(|location| format!("{}:{}", location.file(), location.line()))
             .unwrap_or_else(|| "unknown location".to_owned());
         let log_path = append_log(&format!("{message}\n  at {location}"));
+        // A panic is also an app-log error, so the in-app log explains the
+        // crash on the next start. The hook must never panic itself.
+        pdfxi_app::app_log::log_panic(&message, &location);
         let detail = match &log_path {
             Some(path) => format!("Details were written to:\n{}", path.display()),
             None => "No log file could be written.".to_owned(),

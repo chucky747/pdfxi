@@ -1,0 +1,105 @@
+# T-0497 - BUG-081 and BUG-073: the Export card shows its options and keeps its margins
+#
+# Bug fixes on already-shipped controls. No feature-parity row changes.
+
+task = "T-0497"
+lane = "app"
+status = "verified"
+evidence = "docs/evidence/app/T-0497.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/export_card.rs",
+    "docs/evidence/app/T-0497.md",
+    "docs/evidence/ui/T-0497/before/light-export.png",
+    "docs/evidence/ui/T-0497/before/dark-export.png",
+    "docs/evidence/ui/T-0497/before-legacy/light-export.png",
+    "docs/evidence/ui/T-0497/before-legacy/dark-export.png",
+    "docs/evidence/ui/T-0497/after/light-export.png",
+    "docs/evidence/ui/T-0497/after/dark-export.png",
+    "docs/evidence/ui/T-0497/popup-open/light-export-popup-100.png",
+    "docs/evidence/ui/T-0497/popup-open/dark-export-popup-100.png",
+    "docs/evidence/ui/T-0497/popup-open/light-export-popup-150.png",
+    "docs/evidence/ui/T-0497/popup-open/dark-export-popup-150.png",
+]
+notes = """
+feature_rows stays empty: this is a visibility and margin bug in the existing
+Export card, not a new parity row.
+
+Current layout: the shell calls only tools_panel_ui. That function draws the
+rows and then export_card_ui as the last part of the same egui::ScrollArea
+content. There is no EXPORT_CARD_RESERVE and the shell no longer calls
+export_card_ui itself.
+
+BUG-081: AppCommand::Export sets tools_open and export_ui.reveal. Two reveal
+paths scroll the card into the panel viewport: the transition reveal in
+tools_panel.rs (EXPORT_OPEN_ID, on the frame export_ui.open turns true) and the
+Export re-click flag in export_card.rs (export_ui.reveal, set by every Export
+command, including when the card is already open). Both call scroll_to_rect in
+the same frame and the card's call runs last, so the last request wins. Neither
+path persists anything: shell_prefs and shell.toml are untouched, pinned by a
+temp-shell_prefs_path test. Keeping the card docked avoids the BUG-071 overlay
+class.
+
+Known limit (pre-existing): closing the Tools panel while the card is open
+leaves export_ui.open set, so the status line keeps saying "Export: choose a
+format, then Export" with no card on screen. toggle_tools in ui.rs is outside
+this task.
+
+BUG-073: the format ComboBox asked for a fixed 190 points inside a 206-point
+panel with 14/12 insets (180-point content box). The width is now
+ui.available_width().min(190.0). The popup items keep the app's standard
+metrics::CONTROL height (32 points) and the popup's own ScrollArea scrolls the
+formats inside egui's default maximum height; no compact-row exception.
+
+Red/green: BUG-081 first failed on its tools_open assertion; the popup test
+failed in the no-pdfium build (six formats, "saw 6") and now counts implemented
+choices; the removed custom key handler failed the focus-elsewhere guard
+("ArrowDown/Enter with the search field focused must not change the format",
+left Docx, right Text) when it was restored temporarily. All are green:
+export_card tests are 11 passed without pdfium and 14 passed with it.
+
+Keyboard selection is egui's standard behaviour: focus the combo button, press
+Enter/Space to open, Tab to an item, press Enter to select. The card reads no
+arrow or Enter keys and never moves the highlight. A selection that changes the
+format closes the popup, because egui's pointer-only CloseOnClick does not see
+keyboard activation.
+
+Tests run the real frame at 1280x800 and 800x600:
+- opening_export_shows_its_format_options_with_the_tools_panel_closed; the
+  card's own Export button is selected below its label, not the command-bar
+  tile.
+- opening_export_does_not_change_the_saved_tools_panel_preference.
+- export_without_a_document_reports_it_and_does_not_open_the_card also asserts
+  !tools_open.
+- opening_export_reveals_the_card_inside_the_scroll_viewport uses the card's
+  recorded rect and the panel clip rect it was drawn inside (the Tools panel's
+  own metrics are private to tools_panel.rs).
+- the_export_reveal_is_one_shot_and_does_not_fight_the_wheel wheels the panel
+  away, runs eight no-input frames and asserts the card stays put.
+- the_format_picker_keeps_the_panel_side_margins at pixels per point
+  1.0/1.5/2.0.
+- the_format_popup_stays_inside_the_screen_and_reaches_every_choice at pixels
+  per point 1.0/1.5/2.0: popup on screen, item widths inside the picker, every
+  implemented choice reached by scrolling the popup, visible items on screen.
+- the_picker_uses_egui_keyboard_selection_without_double_moving: focus combo,
+  Enter opens, Tab to a later item, Enter selects exactly it, popup closes, the
+  closed picker shows it.
+- arrows_and_enter_leave_the_format_and_search_text_alone: closed popup and open
+  popup with the search field focused; format and search text unchanged.
+- escape_closes_the_format_popup_without_changing_it.
+
+Pictures drawn by the mouse-free software rasterizer with synthetic events, in
+docs/evidence/ui/T-0497/: before/ (BUG-081, panel closed), before-legacy/
+(BUG-073, old 190-point width), after/ (fixed card), and popup-open/ (open menu
+at 1.0 and 1.5 scale, both themes). All were looked at.
+
+BUG-092 note: reviewer finding 6 (re-click reveal while the card is already
+open) is tracked on BUG-092; this task does not change or test that path.
+
+Gates: export_card tests 11 passed (no pdfium) and 14 passed (pdfium);
+ui_controls 38 passed; clippy with ui and ui,pdfium exit 0; rustfmt on
+export_card.rs exit 0; cargo fmt --all --check exit 0.
+
+Claim re-claimed and released. Only crates/pdfxi-app/src/shell/export_card.rs
+was edited.
+"""

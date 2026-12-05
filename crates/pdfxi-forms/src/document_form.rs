@@ -936,6 +936,10 @@ struct AppearanceUpdate {
 
 /// Set a text field value and regenerate its widget appearances.
 ///
+/// Setting a password text field to an empty value removes each widget's normal
+/// `/AP` instead of writing a fresh empty appearance, so a saved and reopened
+/// document has no stored appearance a render surface could show (BUG-109).
+///
 /// # Errors
 ///
 /// Returns [`AcroFormError::UnknownField`], [`AcroFormError::WrongFieldKind`],
@@ -949,7 +953,9 @@ pub fn set_text(doc: &mut Document, name: &str, value: &str) -> Result<(), AcroF
 ///
 /// Behaves exactly like [`set_text`] but returns an [`AppearanceReport`] that
 /// names the font used for every regenerated widget and whether it was the
-/// field's own `/DA` font or the base-14 fallback.
+/// field's own `/DA` font or the base-14 fallback. A password cleared to an
+/// empty value removes its widgets' `/AP` and reports no regenerated widgets
+/// (BUG-109).
 ///
 /// # Errors
 ///
@@ -1127,6 +1133,15 @@ fn apply_value(
     let allocator = Allocator::new(doc, model)?;
     let mut report = AppearanceReport::default();
 
+    // BUG-109: clearing a password to an empty value removes the widget `/AP`
+    // instead of writing a fresh empty appearance. A stored `/AP` (even an empty
+    // one) is what makes a reopened document look like it might still render an
+    // earlier clear value, so the app's re-read guard refuses print, image
+    // export and flatten. Removing it lets a genuinely blank field render blank.
+    let clear_password = field.kind == FormFieldKind::Text
+        && field.flags.contains(FieldFlags::PASSWORD)
+        && value.as_text().is_some_and(str::is_empty);
+
     let mut field_dictionary = dictionary_of(doc, &Object::Reference(field_id))?;
     let mut field_dirty = write_value;
 
@@ -1183,6 +1198,24 @@ fn apply_value(
         } else {
             dictionary_of(doc, &Object::Reference(widget_id))?
         };
+        if clear_password && !widget.rect.is_empty() {
+            // Only addressable widgets with a non-empty rectangle are handled by
+            // the appearance generator. A direct (`object` None) or empty-rect
+            // widget is left alone, so the app keeps its conservative stale-/AP
+            // refusal for those (BUG-100 round 4). Removing `/AP` and `/AS` here
+            // also clears a stale clear value from an earlier appearance.
+            let changed = dictionary.remove("AP").is_some();
+            let state_changed = dictionary.remove("AS").is_some();
+            if changed || state_changed {
+                if widget_id == field_id {
+                    field_dictionary = dictionary;
+                    field_dirty = true;
+                } else {
+                    doc.set_object(widget_id, Object::Dictionary(dictionary))?;
+                }
+            }
+            continue;
+        }
         if let Some((update, widget_report)) = build_widget_appearance(
             doc,
             &acroform,

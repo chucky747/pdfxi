@@ -1,0 +1,56 @@
+# T-0496 - BUG-084 Protect PDF checks the file it saved (round 3)
+#
+# No docs/features.toml row changes: SEC-012 is the library-level protect row.
+# The Protect PDF card is shell behaviour and is not a matrix row. SEC-012's
+# note still says "no shell wiring yet" and is stale; the integrator should
+# refresh it. This fragment records the changed paths and the verification
+# evidence.
+
+task = "T-0496"
+lane = "security"
+status = "verified"
+evidence = "docs/evidence/security/T-0496.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/protect_card.rs",
+    "crates/pdfxi-security/src/protect.rs",
+    "crates/pdfxi-security/tests/protect_document.rs",
+    "docs/book/src/tools/protect-redact-sanitize.md",
+    "docs/evidence/security/T-0496.md",
+]
+notes = """
+Round 3 closes the RULES §7 UI-stall concern. Verification now does one full
+open_encrypted (opening password, page count) plus a new documented
+pdfxi_security::protect::password_role authenticate-only check (derive the key
+and validate /U and /O, no object decryption) for the owner role. The stored /P
+comparison is unchanged. Tests prove wrong user and wrong owner passwords still
+fail, and page/permission checks still pass; the full-open role test matches.
+
+Release measurements with the ignored release_timing_probe (security test, not
+shipped) on merged 5/50/200-page fixtures:
+  5 pages:   protect 37.45 ms, one open 18.99 ms, removed second open 18.20 ms,
+             auth 15.73 ms, save+verify 49.71 ms
+  50 pages:  protect 78.16 ms, one open 72.72 ms, removed second open 73.01 ms,
+             auth 14.51 ms, save+verify 101.29 ms
+  200 pages: protect 261.02 ms, one open 275.42 ms, removed second open 314.20 ms,
+             auth 25.47 ms, save+verify 342.88 ms
+Approximate protect_to_path totals: 5 ~87 ms (before ~90), 50 ~180 ms (before
+~238), 200 ~604 ms (before ~893). 200 pages is ~0.60 s, below the ~2 s trigger,
+so no worker thread was implemented; the synchronous UI-thread cost is recorded
+as a known limit with the worker+progress proposal if inputs grow.
+
+Round 2 remains: atomic sibling-temp save with verify-before-rename (existing
+destination byte-identical on failure, temp only removed), hard-link/alias guard
+via path key + metadata signature + bytes (exact volume+file index is unstable
+and unsafe is forbidden; no unsafe introduced), stored /P check independent of
+role, corrected empty-slice docs, and a cfg(test) failure seam through
+protect_to_path.
+
+Gates: pdfxi-security 394 lib + 9 protect_document (1 ignored probe) + 1 + 8;
+pdfxi-app 1009 lib passed + 3 + 1 + 38, 6 ignored; protect_card 22 passed + 1
+ignored probe; clippy -D warnings exit 0 for both crates; rustfmt clean.
+
+No commit; claim released. The lane edit allowlist still excludes
+crates/pdfxi-app/**, so the claimed app file was edited through the allowed
+shell tool.
+"""

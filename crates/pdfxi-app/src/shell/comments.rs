@@ -2085,45 +2085,57 @@ impl PdfxiApp {
         let mut save = false;
         let mut cancel = false;
         let mut help = false;
+        let page = super::widgets::page_card_area(ctx);
+        let body_height = super::widgets::card_body_height(page, 90.0);
         egui::Window::new("Add comment")
             .collapsible(false)
             .resizable(true)
-            .default_width(300.0)
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .default_width(300.0_f32.min(super::widgets::card_window_width(page)))
+            .max_width(super::widgets::card_window_width(page))
+            .max_height(page.height())
+            .order(egui::Order::Middle)
+            .pivot(egui::Align2::CENTER_CENTER)
+            .fixed_pos(super::widgets::page_area(ctx).center())
+            .constrain_to(page)
             .show(ctx, |ui| {
-                ui.label(format!("Page {}", draft.page + 1));
-                let text_box = ui.add(
-                    crate::ui::shell::widgets::text_area(&mut draft.text)
-                        .hint_text("Write a comment")
-                        .desired_rows(4)
-                        .desired_width(280.0),
-                );
-                // BUG-045 (reopened by T-0467): the card opens on the *press*
-                // frame, and a focus request made there is lost again when the
-                // matching release lands on the canvas as a click. The request
-                // therefore stays pending while the pointer is down, is retried
-                // on the frames after the release, and stops the moment the box
-                // really holds focus. It is also bounded, so it can never steal
-                // the keyboard later from a field the user picked.
-                text_box.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Comment text")
-                });
-                if self.comments.note_draft_focus {
-                    let pointer_down = ui.ctx().input(|input| input.pointer.any_down());
-                    if text_box.has_focus() {
-                        self.comments.note_draft_focus = false;
-                    } else if !pointer_down && self.comments.note_draft_focus_frames > 0 {
-                        self.comments.note_draft_focus_frames -= 1;
-                        text_box.request_focus();
-                        if self.comments.note_draft_focus_frames == 0 {
+                ui.set_max_width(ui.available_width());
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                super::widgets::card_scroll("note-draft-body", body_height).show(ui, |ui| {
+                    ui.label(format!("Page {}", draft.page + 1));
+                    let text_box = ui.add(
+                        crate::ui::shell::widgets::text_area(&mut draft.text)
+                            .hint_text("Write a comment")
+                            .desired_rows(4)
+                            .desired_width((ui.available_width() - 8.0).max(80.0)),
+                    );
+                    // BUG-045 (reopened by T-0467): the card opens on the *press*
+                    // frame, and a focus request made there is lost again when the
+                    // matching release lands on the canvas as a click. The request
+                    // therefore stays pending while the pointer is down, is retried
+                    // on the frames after the release, and stops the moment the box
+                    // really holds focus. It is also bounded, so it can never steal
+                    // the keyboard later from a field the user picked.
+                    text_box.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Comment text")
+                    });
+                    if self.comments.note_draft_focus {
+                        let pointer_down = ui.ctx().input(|input| input.pointer.any_down());
+                        if text_box.has_focus() {
                             self.comments.note_draft_focus = false;
+                        } else if !pointer_down && self.comments.note_draft_focus_frames > 0 {
+                            self.comments.note_draft_focus_frames -= 1;
+                            text_box.request_focus();
+                            if self.comments.note_draft_focus_frames == 0 {
+                                self.comments.note_draft_focus = false;
+                            }
                         }
                     }
-                }
-                if let Some(error) = &self.comments.error {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
-                }
-                ui.horizontal(|ui| {
+                    if let Some(error) = &self.comments.error {
+                        ui.colored_label(ui.visuals().error_fg_color, error);
+                    }
+                });
+                ui.separator();
+                ui.horizontal_wrapped(|ui| {
                     if ui.button("Save").clicked() {
                         save = true;
                     }
@@ -2418,6 +2430,14 @@ impl PdfxiApp {
         if !self.comments.popup_open {
             return;
         }
+        // BUG-071 round 6: a comment thread is its own `egui::Window`, so the
+        // disabled canvas Ui does not reach its controls. Hide the window while
+        // a question owns the frame, but keep `popup_open` so it comes back
+        // when the question is answered; otherwise AccessKit could Delete the
+        // annotation behind the question.
+        if self.modal_open().is_some() {
+            return;
+        }
         let ctx = ui.ctx().clone();
         if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
             self.dispatch(AppCommand::CloseAnnotationPopup, Some(&ctx));
@@ -2462,8 +2482,10 @@ impl PdfxiApp {
             .map(|entry| entry.view.clone())
             .collect();
         let mut open = true;
+        let area = super::widgets::page_card_area(&ctx);
         let response = egui::Window::new(format!("Comment - {}", view.author))
             .fixed_pos(position)
+            .constrain_to(area)
             .max_width(360.0)
             .max_height((screen.height() - 32.0).max(160.0))
             .resizable(false)
@@ -3463,7 +3485,7 @@ mod integration_tests {
     use crate::ui::{canvas_pad_x, layout_for_state};
     use crate::{CanvasSize, OpenOutcome, ViewMode, Zoom};
     use egui_kittest::Harness;
-    use egui_kittest::kittest::Queryable;
+    use egui_kittest::kittest::{NodeT, Queryable};
     use pdfxi_core::{Dictionary, Document, Object};
     use std::path::{Path, PathBuf};
 
@@ -3662,6 +3684,64 @@ mod integration_tests {
         assert!(
             harness.state().comments.popup_open,
             "opening Help must leave the thread open"
+        );
+    }
+
+    /// BUG-071 round 6: the comment thread is its own `egui::Window`, so the
+    /// canvas block does not disable its Ui. While a question owns the frame
+    /// the thread must not be drawn, or a screen reader could Delete the
+    /// annotation behind the question. The popup state is kept, not cleared.
+    #[test]
+    fn a_question_hides_the_comment_popup_so_delete_cannot_run_behind_it() {
+        let mut app = open_excel();
+        app.dispatch(
+            AppCommand::AddNote {
+                page: 0,
+                x: 72.0,
+                y: 500.0,
+                contents: "Root comment".to_owned(),
+            },
+            None,
+        );
+        let id = app.annotations()[0].view.id.clone();
+        app.open_annotation_popup(0, &id);
+        assert!(app.comments.popup_open);
+        let before = app.annotation_count();
+        let tab = app.state.active_tab_id().expect("an active tab");
+        app.save_conflict = Some(crate::ui::shell::session::SaveConflict {
+            id: tab,
+            path: PathBuf::from("first.pdf"),
+        });
+        assert!(
+            app.modal_open().is_some(),
+            "the save conflict question opens"
+        );
+
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(900.0, 700.0))
+            .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+        harness.run_steps(8);
+        assert!(
+            harness.state().comments.popup_open,
+            "the popup state must survive the question"
+        );
+        assert!(
+            harness
+                .query_all_by_label("Delete")
+                .all(|node| node.accesskit_node().is_disabled()),
+            "the comment Delete button is enabled in the accessibility tree behind a question"
+        );
+        assert!(
+            harness.query_all_by_label("Comment help").next().is_none(),
+            "the comment thread is drawn behind a question"
+        );
+
+        harness.key_press(egui::Key::Delete);
+        harness.run_steps(3);
+        assert_eq!(
+            harness.state().annotation_count(),
+            before,
+            "an annotation was deleted behind the question"
         );
     }
 

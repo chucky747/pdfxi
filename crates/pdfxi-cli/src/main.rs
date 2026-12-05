@@ -88,6 +88,8 @@ mod home;
 mod id;
 /// pdfxi interactions: audit /AA additional actions.
 mod interactions;
+/// `pdfxi mcp`: read-only application-log MCP server over stdio.
+mod mcp;
 /// pdfxi media: media annotations and the HTML5 replacement envelope.
 mod media;
 /// pdfxi media3d: read /3D annotations and extract payloads.
@@ -1208,6 +1210,14 @@ enum Command {
         #[arg(long)]
         once: bool,
     },
+    /// Serve the read-only application-log MCP server over stdin and stdout.
+    ///
+    /// Implements JSON-RPC 2.0 / Model Context Protocol framing by hand. The
+    /// server exposes four read-only tools (`log_recent`, `log_search`,
+    /// `log_errors`, `app_status`), no write, shell, file-path or network tool,
+    /// and bounded output. It exits cleanly on EOF. `PDFXI_LOG_DIR` overrides
+    /// the log directory for an isolated test or capture run.
+    Mcp,
     /// Enumerate and resolve scriptable automation operations.
     Ops {
         /// The registry operation to perform.
@@ -5353,6 +5363,7 @@ fn run_cli() -> anyhow::Result<()> {
             json,
         } => repair::run_repair(&input, &output, json),
         Command::Api { once } => api::run_api(once),
+        Command::Mcp => mcp::run(),
         Command::Ops { command } => match command {
             OpsCommand::List { json } => ops::run_list(json),
             OpsCommand::Resolve {

@@ -54,10 +54,10 @@
 //!    `pdfxi-document` still refuses to save an encrypted session.
 //!
 //! Removing protection follows the same shape: [`remove_protection`] takes the
-//! session bytes and the open password, returns plaintext, and the shell reloads
-//! it. Protection and protection removal are full rewrites, so they flatten
-//! incremental revisions and invalidate any signature that covered earlier
-//! bytes; the sessions report that boundary separately.
+//! session bytes and the owner password, returns plaintext, and the shell
+//! reloads it. Protection and protection removal are full rewrites, so they
+//! flatten incremental revisions and invalidate any signature that covered
+//! earlier bytes; the sessions report that boundary separately.
 //!
 //! # Honest limits
 //!
@@ -88,12 +88,14 @@
 //!
 //! No password, key, or document content is ever logged or carried in an error.
 
-use pdfxi_core::Document;
+use pdfxi_core::{Dictionary, Document, Object, ObjectId};
 
+use crate::crypto::sha;
 use crate::encryption::EncryptionMethod;
 use crate::encryption_writer::{EncryptOptions, encrypt_document, open_encrypted};
 use crate::error::{Result, SecurityError};
-use crate::permissions::Permission;
+use crate::permissions::{PasswordRole, Permission};
+use crate::standard_handler::{SecurityParameters, StandardSecurityHandler};
 
 /// Longest password the revision 5/6 standard handler hashes.
 ///
@@ -330,6 +332,47 @@ impl ProtectOptions {
     }
 }
 
+/// Overwrite every byte of a password buffer, including spare capacity, with 0.
+///
+/// `resize` to the current capacity writes the whole allocation in place and
+/// does not reallocate; `black_box` and a compiler fence keep the stores
+/// observable, then the length goes back to zero. Best effort: safe Rust has no
+/// volatile store, and a block freed by an earlier reallocation is not
+/// reachable from here. Returns the capacity that was overwritten.
+fn overwrite_bytes(bytes: &mut Vec<u8>) -> usize {
+    let capacity = bytes.capacity();
+    if capacity == 0 {
+        return 0;
+    }
+    bytes.resize(capacity, 0);
+    bytes.fill(0);
+    std::hint::black_box(bytes.as_mut_slice());
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+    capacity
+}
+
+/// Overwrite and clear a password buffer.
+fn zeroize_bytes(bytes: &mut Vec<u8>) {
+    if overwrite_bytes(bytes) > 0 {
+        bytes.clear();
+    }
+}
+
+impl Drop for ProtectOptions {
+    /// Best-effort overwrite of the password copies this type owns.
+    ///
+    /// [`ProtectOptions::new`] and [`ProtectOptions::with_owner_password`] clone
+    /// the caller's password into `Vec<u8>`; dropping those copies without
+    /// overwriting them would leave the plaintext in freed memory. The whole
+    /// allocation, including spare capacity, is filled with zeros first.
+    fn drop(&mut self) {
+        zeroize_bytes(&mut self.user_password);
+        if let Some(owner) = self.owner_password.as_mut() {
+            zeroize_bytes(owner);
+        }
+    }
+}
+
 /// Return `true` when the last [`ENCRYPT_SCAN_BYTES`] contain an `/Encrypt` key.
 ///
 /// A name boundary prevents a false positive on `/EncryptMetadata`. The scan is
@@ -431,20 +474,263 @@ pub fn protect_document(source: &Document, options: ProtectOptions) -> Result<Ve
     Ok(bytes)
 }
 
+/// Upper bound on the object-number scan used to find the encryption dictionary.
+const ENCRYPT_OBJECT_SCAN_LIMIT: u32 = 1_000_000;
+
+/// Locate the indirect standard `/Encrypt` dictionary of a protected document.
+///
+/// The writer emits a classic cross-reference table with generation 0 and an
+/// indirect encryption dictionary, so scanning the declared object range is
+/// enough. The input slice is never modified.
+fn standard_encrypt_dictionary(bytes: &[u8]) -> Result<Dictionary> {
+    let document = Document::from_bytes(bytes.to_vec())
+        .map_err(|error| SecurityError::EncryptedDocumentInvalid(error.to_string()))?;
+    let size = document
+        .trailer_size()
+        .map_err(|error| SecurityError::EncryptedDocumentInvalid(error.to_string()))?
+        .unwrap_or(0);
+    for number in 1..=size.min(ENCRYPT_OBJECT_SCAN_LIMIT) {
+        let Ok(object) = document.object(ObjectId::new(number, 0)) else {
+            continue;
+        };
+        let Some(dictionary) = object.as_dictionary() else {
+            continue;
+        };
+        if dictionary.get("Filter").and_then(Object::as_name) == Some("Standard") {
+            return Ok(dictionary.clone());
+        }
+    }
+    Err(SecurityError::EncryptedDocumentInvalid(
+        "no standard /Encrypt dictionary was found".to_owned(),
+    ))
+}
+
+/// Read a required integer field from an encryption dictionary.
+fn dictionary_integer(dictionary: &Dictionary, key: &str) -> Result<i64> {
+    dictionary.get(key).and_then(Object::as_i64).ok_or_else(|| {
+        SecurityError::EncryptedDocumentInvalid(format!("missing or invalid /{key}"))
+    })
+}
+
+/// Read a required string field from an encryption dictionary.
+fn dictionary_bytes(dictionary: &Dictionary, key: &str) -> Result<Vec<u8>> {
+    match dictionary.get(key) {
+        Some(Object::String(bytes)) => Ok(bytes.clone()),
+        _ => Err(SecurityError::EncryptedDocumentInvalid(format!(
+            "missing or invalid /{key}"
+        ))),
+    }
+}
+
+/// Read an optional string field from an encryption dictionary.
+fn optional_dictionary_bytes(dictionary: &Dictionary, key: &str) -> Vec<u8> {
+    dictionary
+        .get(key)
+        .and_then(|value| match value {
+            Object::String(bytes) => Some(bytes.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+/// Whether the V4 crypt filter selects AES for streams rather than RC4.
+fn dictionary_aes_streams(dictionary: &Dictionary) -> bool {
+    let Some(name) = dictionary.get("StmF").and_then(Object::as_name) else {
+        return false;
+    };
+    dictionary
+        .get("CF")
+        .and_then(Object::as_dictionary)
+        .and_then(|filters| filters.get(name))
+        .and_then(Object::as_dictionary)
+        .and_then(|filter| filter.get("CFM"))
+        .and_then(Object::as_name)
+        .is_some_and(|cfm| cfm == "AESV2" || cfm == "AESV3")
+}
+
+/// Build [`SecurityParameters`] from an encryption dictionary and document ID.
+fn parameters_from_standard_dictionary(
+    dictionary: &Dictionary,
+    id_first: [u8; 16],
+) -> Result<SecurityParameters> {
+    let revision = u8::try_from(dictionary_integer(dictionary, "R")?)
+        .map_err(|_| SecurityError::EncryptedDocumentInvalid("/R out of range".to_owned()))?;
+    let version = u8::try_from(dictionary_integer(dictionary, "V")?)
+        .map_err(|_| SecurityError::EncryptedDocumentInvalid("/V out of range".to_owned()))?;
+    let key_length_bits = u16::try_from(dictionary_integer(dictionary, "Length")?)
+        .map_err(|_| SecurityError::EncryptedDocumentInvalid("/Length out of range".to_owned()))?;
+    let p = (dictionary_integer(dictionary, "P")? as i32) as u32;
+    Permission::from_p_word(p)?;
+    let encrypt_metadata = dictionary
+        .get("EncryptMetadata")
+        .and_then(|value| match value {
+            Object::Boolean(flag) => Some(*flag),
+            _ => None,
+        })
+        .unwrap_or(true);
+    Ok(SecurityParameters {
+        revision,
+        version,
+        key_length_bits,
+        o: dictionary_bytes(dictionary, "O")?,
+        u: dictionary_bytes(dictionary, "U")?,
+        p,
+        id_first: id_first.to_vec(),
+        encrypt_metadata,
+        ue: optional_dictionary_bytes(dictionary, "UE"),
+        oe: optional_dictionary_bytes(dictionary, "OE"),
+        perms: optional_dictionary_bytes(dictionary, "Perms"),
+        aes_streams: dictionary_aes_streams(dictionary),
+    })
+}
+
+/// Locate the byte range of the newest classic trailer dictionary.
+fn newest_trailer_bytes(bytes: &[u8]) -> Option<&[u8]> {
+    let startxref = bytes
+        .windows(9)
+        .rposition(|window| window == b"startxref")?;
+    let before = &bytes[..startxref];
+    let trailer = before.windows(7).rposition(|window| window == b"trailer")?;
+    Some(&before[trailer..startxref])
+}
+
+/// Parse the first hexadecimal string at or after `from`.
+fn hex_string_after(data: &[u8], from: usize) -> Option<(Vec<u8>, usize)> {
+    let relative = data.get(from..)?.iter().position(|&byte| byte == b'<')?;
+    let start = from + relative;
+    let end = start
+        + 1
+        + data
+            .get(start + 1..)?
+            .iter()
+            .position(|&byte| byte == b'>')?;
+    let mut bytes = Vec::new();
+    let mut high = None;
+    for &byte in &data[start + 1..end] {
+        if byte.is_ascii_whitespace() {
+            continue;
+        }
+        let digit = u8::try_from((byte as char).to_digit(16)?).ok()?;
+        if let Some(hi) = high.take() {
+            bytes.push((hi << 4) | digit);
+        } else {
+            high = Some(digit);
+        }
+    }
+    if let Some(hi) = high {
+        bytes.push(hi << 4);
+    }
+    Some((bytes, end + 1))
+}
+
+/// Read the first `/ID` element from the classic trailer, normalized to 16 bytes.
+fn trailer_first_id(bytes: &[u8]) -> Option<[u8; 16]> {
+    let trailer = newest_trailer_bytes(bytes)?;
+    let id_position = trailer.windows(3).position(|window| window == b"/ID")?;
+    let after = trailer.get(id_position + 3..)?;
+    let bracket = after.iter().position(|&byte| byte == b'[')?;
+    let (first, _) = hex_string_after(after, bracket + 1)?;
+    if first.is_empty() {
+        return None;
+    }
+    let mut id = [0u8; 16];
+    let take = first.len().min(16);
+    id[..take].copy_from_slice(&first[..take]);
+    if take < 16 {
+        let extra = sha::sha256(&first);
+        id[take..].copy_from_slice(&extra[..16 - take]);
+    }
+    Some(id)
+}
+
+/// Read the raw `/P` permission mask stored in a protected document.
+///
+/// The `/P` word records the grants the owner selected. It is independent of
+/// the password role: opening with the owner password widens the effective
+/// rights to [`Permission::ALL`], but `/P` still holds the user mask. A verifier
+/// that compares the stored word therefore checks the selected grants even when
+/// the owner password equals the user password.
+///
+/// Only the indirect standard `/Encrypt` dictionary written by this crate's
+/// encrypting writer is read. The input slice is never modified.
+///
+/// # Errors
+///
+/// - [`SecurityError::DocumentNotEncrypted`] when the input has no `/Encrypt`
+///   entry.
+/// - [`SecurityError::EncryptedDocumentInvalid`] when the document cannot be
+///   parsed, no standard `/Encrypt` dictionary is found, or `/P` is missing or
+///   not a valid permission mask.
+///
+/// No password or document content is included in an error value.
+pub fn stored_permission_mask(bytes: &[u8]) -> Result<Permission> {
+    if !has_encrypt_entry(bytes) {
+        return Err(SecurityError::DocumentNotEncrypted);
+    }
+    let dictionary = standard_encrypt_dictionary(bytes)?;
+    let value = dictionary_integer(&dictionary, "P")?;
+    Permission::from_p_word((value as i32) as u32)
+}
+
+/// Authenticate a password without decrypting the document.
+///
+/// Derives the file key and validates the supplied password against the
+/// standard security handler's `/U` and `/O` entries. No object, stream, or page
+/// is decrypted, so this is the cheap role check used after a protected file has
+/// been written. The owner entry is tried first; a password that matches only
+/// the user entry returns [`PasswordRole::User`], and a one-password document
+/// (owner password equals user password) returns [`PasswordRole::Owner`].
+///
+/// The document ID is read from the classic trailer written by this crate's
+/// encrypting writer. Revisions 5 and 6 do not use it for key derivation, so a
+/// missing ID is tolerated for them.
+///
+/// # Errors
+///
+/// Returns the same typed errors as [`crate::open_encrypted`] for a missing or
+/// wrong password ([`SecurityError::WrongPassword`]), a malformed encryption
+/// dictionary, an unsupported method, or invalid key parameters.
+///
+/// No password or document content is included in an error value.
+pub fn password_role(bytes: &[u8], password: &[u8]) -> Result<PasswordRole> {
+    if !has_encrypt_entry(bytes) {
+        return Err(SecurityError::DocumentNotEncrypted);
+    }
+    let dictionary = standard_encrypt_dictionary(bytes)?;
+    let revision = dictionary_integer(&dictionary, "R")?;
+    let id_first = match trailer_first_id(bytes) {
+        Some(id) => id,
+        None if revision >= 5 => [0u8; 16],
+        None => {
+            return Err(SecurityError::EncryptedDocumentInvalid(
+                "the trailer has no /ID".to_owned(),
+            ));
+        }
+    };
+    let params = parameters_from_standard_dictionary(&dictionary, id_first)?;
+    let handler = StandardSecurityHandler::new(params)?;
+    let decryptor = handler.authenticate(password)?;
+    Ok(decryptor.permissions_of_session().role())
+}
+
 /// Remove password protection from an encrypted PDF.
 ///
-/// The password may be the user (open) password or the owner password. The
-/// returned bytes are a full, deterministic [`pdfxi_core::Document::save`]
-/// rewrite with no `/Encrypt` entry, so incremental revisions and earlier
-/// signatures are flattened. The input slice is never modified.
+/// The password must be the owner (permissions) password. A user (open)
+/// password unlocks reading but is refused with
+/// [`SecurityError::OwnerPasswordRequired`], because removing protection would
+/// otherwise strip the owner's permission mask. The returned bytes are a full,
+/// deterministic [`pdfxi_core::Document::save`] rewrite with no `/Encrypt`
+/// entry, so incremental revisions and earlier signatures are flattened. The
+/// input slice is never modified.
 ///
 /// # Errors
 ///
 /// - [`SecurityError::DocumentNotEncrypted`] when the input has no `/Encrypt`
 ///   entry.
 /// - [`SecurityError::WrongPassword`] when the password matches neither role.
-///   An empty slice is a real password: it succeeds only when the document was
-///   written with an empty user password.
+///   An empty slice is a real password: it succeeds only when the document has
+///   empty user and empty owner passwords. With a distinct owner password it is
+///   refused with [`SecurityError::OwnerPasswordRequired`].
 /// - [`SecurityError::OwnerPasswordRequired`] when only the user (open)
 ///   password matches: unlocking reading must not strip the owner's
 ///   permission restrictions.
@@ -471,6 +757,28 @@ pub fn remove_protection(bytes: &[u8], password: &[u8]) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The password copies `ProtectOptions` owns are overwritten across the
+    /// whole allocation, then cleared.
+    #[test]
+    fn protect_options_overwrite_their_password_copies_on_drop() {
+        let mut bytes = Vec::with_capacity(64);
+        bytes.extend_from_slice(b"secret");
+        bytes.extend_from_slice(b"-and-a-longer-old-tail-that-occupies-capacity");
+        let buffer = bytes.as_ptr();
+        let capacity = bytes.capacity();
+        let overwritten = overwrite_bytes(&mut bytes);
+        assert_eq!(overwritten, capacity);
+        assert_eq!(bytes.len(), capacity, "the whole allocation is written");
+        assert_eq!(bytes.as_ptr(), buffer, "no reallocation");
+        assert!(
+            bytes.iter().all(|&byte| byte == 0),
+            "every byte including spare capacity is zeroed"
+        );
+        zeroize_bytes(&mut bytes);
+        assert!(bytes.is_empty());
+        assert_eq!(bytes.capacity(), capacity);
+    }
 
     fn permission_names(permissions: ProtectPermissions) -> Vec<&'static str> {
         let mut names = Vec::new();

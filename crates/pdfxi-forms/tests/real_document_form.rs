@@ -401,6 +401,125 @@ fn need_appearances_is_detected_and_repair_clears_it() {
     }
 }
 
+/// Build a one-page AcroForm with one password text field.
+///
+/// `stale_appearance` adds a stored `/AP` stream whose content paints that
+/// text, mirroring a widget that still carries an earlier clear value.
+fn password_document(value: &str, stale_appearance: Option<&str>) -> Document {
+    let widget = match stale_appearance {
+        Some(_) => format!(
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (secret-field) \
+             /Ff 8192 /V ({value}) /Rect [20 80 140 100] /F 4 /P 3 0 R \
+             /AP << /N 7 0 R >> >>"
+        ),
+        None => format!(
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (secret-field) \
+             /Ff 8192 /V ({value}) /Rect [20 80 140 100] /F 4 /P 3 0 R >>"
+        ),
+    };
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] \
+         /Resources << >> /Contents 4 0 R /Annots [6 0 R] >>"
+            .to_owned(),
+        "<< /Length 0 >>\nstream\n\nendstream".to_owned(),
+        "<< /Fields [6 0 R] /DA (/Helv 10 Tf 0 g) /NeedAppearances false >>".to_owned(),
+        widget,
+    ];
+    if let Some(stale_appearance) = stale_appearance {
+        let paint = format!("BT /F1 10 Tf 2 6 Td ({stale_appearance}) Tj ET\n");
+        objects.push(format!(
+            "<< /Type /XObject /Subtype /Form /FormType 1 \
+             /BBox [0 0 120 20] /Resources << >> /Length {} >>\n\
+             stream\n{paint}endstream",
+            paint.len()
+        ));
+    }
+
+    let mut pdf = String::from("%PDF-1.7\n");
+    let mut offsets = Vec::new();
+    for (index, body) in objects.iter().enumerate() {
+        offsets.push(pdf.len());
+        pdf.push_str(&format!("{} 0 obj\n{body}\nendobj\n", index + 1));
+    }
+    let xref = pdf.len();
+    pdf.push_str(&format!(
+        "xref\n0 {}\n0000000000 65535 f \n",
+        objects.len() + 1
+    ));
+    for offset in &offsets {
+        pdf.push_str(&format!("{offset:010} 00000 n \n"));
+    }
+    pdf.push_str(&format!(
+        "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+        objects.len() + 1
+    ));
+    Document::from_bytes(pdf.into_bytes()).expect("password fixture parses")
+}
+
+#[test]
+fn clearing_a_password_leaves_no_appearance_across_save_and_reopen() {
+    const SENTINEL: &str = "S3NT1NEL-PW-4a5b";
+    let mut doc = password_document(SENTINEL, None);
+    set_text(&mut doc, "secret-field", "").expect("clear the password");
+
+    let saved = save_and_reopen(&doc);
+    let model = read_acroform(&saved).expect("read the reopened form");
+    let field = model.field("secret-field").expect("password field");
+    assert_eq!(field.value.as_text(), Some(""), "the stored value is empty");
+    assert!(
+        field.widgets.iter().all(|widget| !widget.has_appearance),
+        "a cleared password must not carry a fresh empty /AP after reopen"
+    );
+    let widget = field.widgets[0].object.expect("widget id");
+    assert!(
+        !dictionary(&saved, widget).contains_key("AP"),
+        "the reopened widget must not carry /AP"
+    );
+    assert!(
+        !contains(
+            &saved.save().expect("save reopened bytes"),
+            SENTINEL.as_bytes()
+        ),
+        "the cleared sentinel must not survive in the saved bytes"
+    );
+
+    let mut flattened = saved;
+    let report = flatten(&mut flattened).expect("flatten the cleared form");
+    assert_eq!(report.fields, 1, "the cleared field must still flatten");
+}
+
+#[test]
+fn clearing_a_password_removes_a_stale_stored_appearance() {
+    const STALE: &str = "STALE-PW-0f3a";
+    let mut doc = password_document("", Some(STALE));
+    let before = read_acroform(&doc).expect("read the fixture form");
+    assert!(
+        before
+            .field("secret-field")
+            .expect("password field")
+            .widgets
+            .iter()
+            .any(|widget| widget.has_appearance),
+        "precondition: the fixture carries a stored /AP"
+    );
+
+    set_text(&mut doc, "secret-field", "").expect("clear the password");
+    let saved = save_and_reopen(&doc);
+    let model = read_acroform(&saved).expect("read the reopened form");
+    let field = model.field("secret-field").expect("password field");
+    assert!(
+        field.widgets.iter().all(|widget| !widget.has_appearance),
+        "a stale /AP must be removed by the clear"
+    );
+    let widget = field.widgets[0].object.expect("widget id");
+    assert!(
+        !dictionary(&saved, widget).contains_key("AP"),
+        "the stale /AP must not survive save and reopen"
+    );
+}
+
 #[test]
 fn invalid_requests_return_typed_errors() {
     let mut doc = load();

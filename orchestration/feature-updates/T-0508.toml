@@ -1,0 +1,178 @@
+# T-0508 - BUG-100 password form fields masked; BUG-101 Tab commits the draft
+#
+# Correctness/privacy fixes on the already-verified Fill & Sign surface
+# (FORMS-001), rounds 2-3 after review. No promotion and no new parity row. The
+# regression tests are cited below; the integrator may add them to FORMS-001's
+# test list.
+
+task = "T-0508"
+lane = "forms"
+status = "verified"
+evidence = "docs/evidence/forms/T-0508.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/forms.rs",
+    "crates/pdfxi-app/src/shell/print_dialog.rs",
+    "crates/pdfxi-app/src/shell/export_card.rs",
+    "docs/evidence/forms/T-0508.md",
+    "docs/evidence/ui/T-0508/light-rest-150.png",
+    "docs/evidence/ui/T-0508/light-editing-150.png",
+    "docs/evidence/ui/T-0508/dark-rest-150.png",
+    "docs/evidence/ui/T-0508/dark-editing-150.png",
+    "docs/evidence/ui/T-0508/panel-light.png",
+    "docs/evidence/ui/T-0508/panel-dark.png",
+]
+notes = """
+feature_rows stays empty: BUG-100 and BUG-101 are correctness/privacy defects
+in the already-verified Fill & Sign form widgets (FORMS-001), not new parity
+surfaces.
+
+BUG-100. field_is_password is FormFieldKind::Text plus FieldFlags::PASSWORD
+(bit 14). PASSWORD_MASK is a fixed eight-bullet string, so no surface reveals
+the length of a stored password. field_display_value masks form_field_values
+(panel and public read surface) and form_draft masks a focused password draft.
+The resting overlay always paints an opaque input face and the mask, even when
+/V is empty (a stale clear /AP must not show through), because
+pdfxi-forms::appearance does not mask /V and PDFium may paint the clear value
+into the raster. The bullets use palette.text on the palette.field face, which
+is 17.4:1 in light and 17.2:1 in dark; the previous FIELD_INK was 1.14:1 on the
+dark face (the pixel test measured 1.17:1 before the change). The editor uses egui's .password(true), which paints one bullet per
+character, reports the PasswordInput AccessKit role, and refuses Copy and Cut.
+Password commits call set_form_text directly so the raw value never enters
+AppCommand's derived Debug. FormsUiState has a manual Debug that prints a field
+count, the active field name and [redacted] for the draft buffer and choice
+text, never the model values. The draft buffer is zeroized with the BUG-083
+overwrite/clear helper (copied locally because protect_card's is module-private)
+and Drop scrubs it. editor_id/pending_undo_clear plus clear_text_edit_undo_history
+clear egui's TextEditState history on commit, Escape, Tab/Shift+Tab, click-away
+and document change.
+
+BUG-100 round 2. Flatten is refused while any password field holds a value,
+with the plain sentence "This form has a password field: flattening would write
+the password into the page. Clear it first."; the library's generated
+appearance writes /V verbatim and flatten copies it into page content, and an
+app-side masked appearance would need library changes. The test fills a fresh
+sentinel, proves PDFium page text is clean before flatten, dispatches Flatten,
+and proves the sentinel is absent from PDFium page text, the painted shapes and
+the AccessKit tree after the refusal. XFDF and FDF export copy the model without
+password fields before export (the library only skips NO_EXPORT, and PASSWORD
+does not imply it) and the panel says "Password fields are never exported.";
+the tests read the exported bytes and assert the sentinel is absent, the plain
+value present, and the status names one skipped password field.
+
+BUG-101. Tab and Shift+Tab in form_widgets_ui commit the current draft through
+apply_form_edit (the Enter/click-away path) before focus_transition, then move.
+A committed field seeds the next field's draft from its stored value. A refused
+commit keeps the field and draft, re-requests focus and shows the hint;
+reject_form_draft no longer discards. memory.move_focus(FocusDirection::None)
+makes the custom traversal authoritative (egui's own Tab move otherwise caused
+a spurious focus loss one frame later). Escape cancels and clears history.
+
+BUG-101 round 2. widget_order skips read_only fields, and a read-only text,
+choice, checkbox or radio widget never opens an editor or popup (it still
+exposes its masked value to accessibility). This removes the review's permanent
+Tab trap; a real Tab and Shift+Tab pass over a read-only field. Tab, Enter and
+click-away skip the session edit when the draft equals the stored display value,
+so traversing unchanged fields adds no revision, undo step or dirty marker; a
+changed field adds exactly one. Escape is now exercised through a real key
+event, click-away through a real pointer click, and Enter commits a typed value.
+Integration tests wrap last->first and first->last through form_widgets_ui. The
+hint now says Tab/Shift+Tab commit the draft and move; the editor is
+deliberately single-line, so Tab always moves rather than inserting a tab.
+
+BUG-102 family. Every test artifact now uses a per-call private temp file with
+Drop cleanup (the old shared export.xfdf/xfdf files raced four parallel
+processes); capture copies are best-effort.
+
+New/changed tests:
+- ui::shell::forms::integration_tests::password_fields_are_masked_at_rest_in_the_panel_and_in_accesskit
+- ui::shell::forms::integration_tests::a_password_editor_paints_bullets_and_disables_copy
+- ui::shell::forms::integration_tests::tab_commits_a_password_field_and_moves_to_the_next_field
+- ui::shell::forms::integration_tests::shift_tab_commits_the_plain_draft_and_moves_backward
+- ui::shell::forms::integration_tests::a_correctable_refusal_keeps_focus_and_the_typed_value
+- ui::shell::forms::integration_tests::pressing_escape_cancels_a_password_editor_and_clears_its_history
+- ui::shell::forms::integration_tests::committing_a_password_field_clears_the_editor_undo_history
+- ui::shell::forms::integration_tests::a_password_value_never_reaches_the_app_log_or_debug_output
+- ui::shell::forms::integration_tests::scrub_secret_overwrites_the_buffer_then_clears_it
+- ui::shell::forms::integration_tests::password_review_pictures
+- ui::shell::forms::integration_tests::flatten_refuses_when_a_password_field_has_a_value
+- ui::shell::forms::integration_tests::xfdf_and_fdf_exports_skip_password_fields
+- ui::shell::forms::integration_tests::the_resting_password_mask_is_readable_in_both_themes
+- ui::shell::forms::integration_tests::an_empty_password_field_is_still_covered_at_rest
+- ui::shell::forms::integration_tests::tab_passes_over_a_read_only_field
+- ui::shell::forms::integration_tests::tab_through_unchanged_fields_adds_no_revision
+- ui::shell::forms::integration_tests::clicking_away_commits_and_clears_the_password_undo_history
+- ui::shell::forms::integration_tests::enter_commits_a_typed_value
+- ui::shell::forms::integration_tests::tab_from_the_last_field_wraps_to_the_first
+- ui::shell::forms::integration_tests::shift_tab_from_the_first_field_wraps_to_the_last
+- ui::shell::forms::tests::widget_order_skips_read_only_fields
+- ui::shell::forms::integration_tests::flatten_refuses_a_password_field_with_a_stale_appearance
+- ui::shell::forms::integration_tests::print_and_image_export_refuse_a_password_value
+- ui::shell::forms::integration_tests::clearing_case_only_and_whitespace_only_edits_each_add_one_revision
+- ui::shell::forms::integration_tests::tab_from_a_multi_select_choice_moves_instead_of_trapping
+- ui::shell::forms::integration_tests::tab_releases_the_field_when_the_active_tab_becomes_read_only
+- ui::shell::forms::integration_tests::print_and_image_export_refuse_a_stale_password_appearance
+- ui::shell::forms::integration_tests::start_print_job_refuses_a_password_filled_after_the_panel_opened
+- ui::shell::forms::integration_tests::a_read_only_password_refusal_does_not_say_clear_it_first
+- ui::shell::forms::integration_tests::clearing_a_password_lets_print_and_image_export_run
+- ui::shell::forms::integration_tests::clearing_a_field_without_a_regenerated_appearance_still_refuses_raster_renders
+- ui::shell::forms::integration_tests::flatten_of_a_read_only_password_field_uses_the_read_only_sentence
+- ui::shell::forms::integration_tests::the_raster_guard_rereads_the_form_instead_of_trusting_the_cache
+- ui::shell::forms::integration_tests::an_unreadable_acroform_refuses_raster_print_and_image_export
+
+Round-2 red: seven new tests failed on the pre-fix code (flatten not refused,
+XFDF skipped 0 not 1, dark resting contrast 1.17:1, Shift+Tab landed on the
+read-only field, three unchanged Tabs added three revisions, an empty password
+field had no covering face, and widget_order kept the read-only field). Round-2
+green: shell::forms 65 passed in four parallel processes (65/65 each) and serial
+65; pdfxi-forms 340 + 4 + 8 passed. Pictures at docs/evidence/ui/T-0508 were
+regenerated from the green build and looked at: light/dark rest show eight
+bullets on a readable face, editing shows sixteen bullets, and both panels show
+the mask plus "Password fields are never exported." Limits: the document undo
+stack still holds /V (the PDF's stored value), forms_model() exposes
+FormField.value, and pdfxi-forms still writes the raw value into generated
+appearances, so the app overlay/refusal is the protection. No commit; no
+hands-on check.
+
+Round 3. One shared predicate, model_has_password_render_risk, is true when a
+password field holds a value OR any widget carries a stored /AP (which may hold
+an earlier clear value). Flatten, open_print_panel, start_print_job and image
+export all call it, so those surfaces cannot drift apart. password_render_refusal
+returns the plain clear-it-first sentence for an editable session and a
+read-only sentence (never clear it first) for a read-only tab, a permissions
+mask that denies filling, or a field with the read-only flag.
+write_export/export_document_to refuse PNG, JPEG and TIFF while text, Office and
+HTML export still run. An in-app clear regenerates
+the appearance, so apply_cached_text drops the stored-appearance risk and the
+clear-it-first instruction really lets print, export and flatten proceed. Fill &
+Sign panel close disarms a pending flatten confirmation. BUG-101 round 3: a
+multi-select choice whose draft equals the displayed value is skipped by
+apply_form_edit and set_form_choice compares the whole display value, so Tab
+moves instead of trapping; a field active when the tab turns read-only releases
+focus on Tab. Recorded limits: saving keeps /V, transient draft copies, Pages
+thumbnails still rasterise the appearance, hidden widgets and multi-page order
+are untested model limits, Tab with no active field is not consumed.
+Round-3 red: with the predicate reverted to value-only the stale-appearance
+print/export and read-only tests failed (59 passed, 3 failed); with the
+value-or-appearance predicate but the cleared flag kept, the clearing test
+failed. Round-3 green: shell::forms 74 in four parallel processes and serial 74;
+pdfxi-forms 340 + 4 + 8; app_log_privacy 5; ui_controls 39; full suite 1255
+passed, 6 ignored, 0 failed; clippy lib and all-targets green for ui and
+ui,pdfium; rustfmt clean on forms.rs, print_dialog.rs and export_card.rs.
+Round 4 (review of round 3). apply_cached_text clears the stored-appearance flag
+only for widgets set_text regenerates (object Some and rect non-empty); a
+direct or empty-rect widget keeps the old /AP and the guard still refuses
+(empty-rect stale-/AP fixture, print/export/flatten). The clear test now checks
+the rendered raster through the image-export renderer, flatten page text and the
+written PNG. Flatten of a read-only field uses
+PASSWORD_FLATTEN_REFUSAL_READ_ONLY and never says Clear it first. The raster
+guard uses the cache only when it is for the active tab at the current session
+revision, otherwise it re-reads the live AcroForm; an /AcroForm that cannot be
+read is refused with PASSWORD_RENDER_UNREADABLE_REFUSAL. Tests: absent cache,
+stale revision after a direct edit, unreadable form. start_print_job test is
+green only (removing the guard would open the Windows print dialog; the test
+exercises the guard). Round-4 red: 4 new tests failed with the fixes reverted
+(62 passed, 4 failed). Round-4 green: shell::forms 78 in four parallel processes
+and serial 78; pdfxi-forms 340 + 4 + 8; app_log_privacy 5; ui_controls 39; full
+suite 1262 passed, 6 ignored, 0 failed; clippy lib and all-targets green for ui
+and ui,pdfium; rustfmt clean on forms.rs, print_dialog.rs and export_card.rs."""

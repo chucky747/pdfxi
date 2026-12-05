@@ -8,8 +8,10 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use pdfxi_core::Document;
+use pdfxi_security::protect::{password_role, stored_permission_mask};
 use pdfxi_security::{
     DecryptionReport, EncryptionMethod, PasswordRole, Permission, ProtectOptions,
     ProtectPermissions, SecurityError, open_encrypted, protect_document, remove_protection,
@@ -529,6 +531,149 @@ fn explicit_aes128_and_rc4_revisions_are_covered() {
         ),
         Err(SecurityError::Configuration(_))
     ));
+}
+
+/// Release timing probe for the Protect save path. Not part of the normal
+/// suite; point `PDFXI_TIMING_PDF` at a PDF and run with
+/// `cargo test --release -p pdfxi-security --test protect_document release_timing_probe -- --ignored --nocapture`.
+#[test]
+#[ignore = "timing probe; run with --release --ignored --nocapture"]
+fn release_timing_probe() {
+    let Ok(path) = std::env::var("PDFXI_TIMING_PDF") else {
+        eprintln!("set PDFXI_TIMING_PDF to a PDF path");
+        return;
+    };
+    let source = fs::read(&path).expect("read the timing PDF");
+    let document = Document::from_bytes(source).expect("the timing PDF parses");
+    let pages = document.page_count().expect("page count");
+    let options = || {
+        ProtectOptions::new(b"timing-secret")
+            .with_owner_password(b"timing-owner")
+            .with_permissions(restricted())
+    };
+
+    let start = Instant::now();
+    let protected = protect_document(&document, options()).expect("protect the timing PDF");
+    let protect_time = start.elapsed();
+
+    let start = Instant::now();
+    let (opened, _) =
+        open_encrypted(&protected, Some(b"timing-secret")).expect("open the timing PDF");
+    let open_time = start.elapsed();
+
+    // Round 2 performed this second full open for the owner role; it is kept
+    // here only so the evidence can show what the authenticate-only check
+    // replaced.
+    let start = Instant::now();
+    let _ = open_encrypted(&protected, Some(b"timing-owner")).expect("second full open");
+    let second_open_time = start.elapsed();
+
+    let start = Instant::now();
+    let role = password_role(&protected, b"timing-owner").expect("authenticate the owner");
+    let auth_time = start.elapsed();
+
+    assert_eq!(opened.page_count().expect("opened pages"), pages);
+    assert_eq!(role, PasswordRole::Owner);
+
+    // Mimic the app save: temp write, one reopen, stored /P, auth, rename.
+    let output = Path::new(&path).with_extension("timing-out.pdf");
+    let temporary = Path::new(&path).with_extension("timing-tmp.pdf");
+    let start = Instant::now();
+    fs::write(&temporary, &protected).expect("write the temp file");
+    let saved_bytes = fs::read(&temporary).expect("read the temp file back");
+    let (saved, _) = open_encrypted(&saved_bytes, Some(b"timing-secret")).expect("reopen the temp");
+    let _ = saved.page_count().expect("saved pages");
+    let _ = stored_permission_mask(&saved_bytes).expect("stored mask");
+    let _ = password_role(&saved_bytes, b"timing-owner").expect("authenticate the temp");
+    fs::rename(&temporary, &output).expect("rename the temp");
+    let save_verify_time = start.elapsed();
+    let _ = fs::remove_file(&output);
+
+    eprintln!(
+        "TIMING {pages} pages: protect={protect_time:?} open={open_time:?} \
+second_open={second_open_time:?} auth={auth_time:?} save_verify={save_verify_time:?}"
+    );
+}
+
+#[test]
+fn authenticate_only_password_role_matches_the_full_open() {
+    let source = Document::from_bytes(fs::read(fixture(FIXTURE)).expect("fixture")).expect("parse");
+    let protected = protect_document(
+        &source,
+        ProtectOptions::new(USER_PASSWORD)
+            .with_owner_password(b"owner-t0256")
+            .with_permissions(restricted()),
+    )
+    .expect("protect with two passwords");
+
+    // Authenticate-only: no object decryption, same roles as the full open.
+    assert_eq!(
+        password_role(&protected, USER_PASSWORD),
+        Ok(PasswordRole::User)
+    );
+    assert_eq!(
+        password_role(&protected, b"owner-t0256"),
+        Ok(PasswordRole::Owner)
+    );
+    assert_eq!(
+        password_role(&protected, b"wrong"),
+        Err(SecurityError::WrongPassword)
+    );
+    assert_eq!(
+        password_role(&protected, b""),
+        Err(SecurityError::WrongPassword)
+    );
+
+    // A single password authenticates as the owner (one-password convention).
+    let single = protect_document(&source, ProtectOptions::new(USER_PASSWORD))
+        .expect("protect with one password");
+    assert_eq!(
+        password_role(&single, USER_PASSWORD),
+        Ok(PasswordRole::Owner)
+    );
+
+    let plaintext = fs::read(fixture(FIXTURE)).expect("fixture");
+    assert_eq!(
+        password_role(&plaintext, USER_PASSWORD),
+        Err(SecurityError::DocumentNotEncrypted)
+    );
+}
+
+#[test]
+fn stored_permission_mask_reads_the_written_p_word() {
+    let source_bytes = fs::read(fixture(FIXTURE)).expect("read the fixture");
+    let source = Document::from_bytes(source_bytes.clone()).expect("fixture parses");
+
+    let two_passwords = protect_document(
+        &source,
+        ProtectOptions::new(USER_PASSWORD)
+            .with_owner_password(b"owner-t0256")
+            .with_permissions(restricted()),
+    )
+    .expect("protect with two passwords");
+    assert_eq!(
+        stored_permission_mask(&two_passwords),
+        Ok(restricted().to_permission().expect("consistent grants"))
+    );
+
+    // A single password opens in the Owner role, whose effective rights are
+    // Permission::ALL, but the stored /P must still carry the selected mask.
+    let single = protect_document(
+        &source,
+        ProtectOptions::new(USER_PASSWORD).with_permissions(ProtectPermissions::READ_ONLY),
+    )
+    .expect("protect with one password");
+    assert_eq!(
+        stored_permission_mask(&single),
+        Ok(ProtectPermissions::READ_ONLY
+            .to_permission()
+            .expect("consistent grants"))
+    );
+
+    assert_eq!(
+        stored_permission_mask(&source_bytes),
+        Err(SecurityError::DocumentNotEncrypted)
+    );
 }
 
 #[test]

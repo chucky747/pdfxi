@@ -43,6 +43,9 @@
 - [Signing and verification](signing.md)
 - [Assistant](assistant.md)
 - [Privacy and local data](privacy.md)
+- [App log](app-log.md)
+- [MCP access to the app log](mcp.md)
+- [Diagnose with AI](diagnose.md)
 
 # Reference
 

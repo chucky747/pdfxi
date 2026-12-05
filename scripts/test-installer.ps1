@@ -31,6 +31,15 @@ produces a fresh one under target\tmp\installer-test\package.
 .PARAMETER PdfiumDir
 PDFium payload directory (bin\pdfium.dll). Defaults to the package.ps1 lookup.
 
+.PARAMETER PdfiumPath
+Explicit path to the DLL the viewer will load. It must be
+<install>\pdfium.dll; the preflight rejects any other location because release
+builds load only the DLL beside the executable.
+
+.PARAMETER PreflightOnly
+Run only the viewer PDFium preflight for <WorkDir>\install\pdfxi-ui.exe and
+exit. scripts/tests/test-pdfium-preflight.ps1 uses it; no build or install runs.
+
 .PARAMETER WorkDir
 Scratch root. Defaults to target\tmp\installer-test. Everything the test creates
 lives below it, except the smoke identity registry entry and shortcuts, which
@@ -41,14 +50,38 @@ param(
     [string]$TargetDir = '',
     [string]$StagingDir = '',
     [string]$PdfiumDir = '',
+    [string]$PdfiumPath = '',
     [string]$WorkDir = '',
     [switch]$SkipBuild,
+    [switch]$PreflightOnly,
     [int]$ViewerSeconds = 5
 )
 
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path $PSScriptRoot -Parent
+
+# The one preflight used by both the real launch below and -PreflightOnly, so a
+# test can prove the installed-viewer Start-Process is guarded by this code.
+function Assert-InstalledViewerPdfium {
+    param(
+        [Parameter(Mandatory = $true)][string]$Viewer,
+        [string]$PdfiumPath = ''
+    )
+    . (Join-Path $PSScriptRoot 'pdfium-preflight.ps1')
+    return (Assert-ViewerPdfium -Exe $Viewer -PdfiumPath $PdfiumPath)
+}
+
+# Test hook: run only the viewer PDFium preflight for the smoke install path.
+# scripts/tests/test-pdfium-preflight.ps1 uses it; no build or install runs.
+if ($PreflightOnly) {
+    $preflightWork = if ($WorkDir) { [System.IO.Path]::GetFullPath($WorkDir) } else { Join-Path $root 'target\tmp\installer-test' }
+    $preflightViewer = Join-Path (Join-Path $preflightWork 'install') 'pdfxi-ui.exe'
+    $resolved = Assert-InstalledViewerPdfium -Viewer $preflightViewer -PdfiumPath $PdfiumPath
+    Write-Output "PREFLIGHT OK viewer=$preflightViewer pdfium=$resolved"
+    exit 0
+}
+
 $script:Passes = 0
 $script:Failures = 0
 
@@ -348,6 +381,8 @@ if (Test-Path -LiteralPath $smokeShortcut -PathType Leaf) {
 
 # --- launch the installed viewer ------------------------------------------
 if (Test-Path -LiteralPath $installedViewer -PathType Leaf) {
+    # Stop before the first viewer window when its folder lacks PDFium.
+    $PdfiumPath = Assert-InstalledViewerPdfium -Viewer $installedViewer -PdfiumPath $PdfiumPath
     $viewerProcess = Start-Process -FilePath $installedViewer -ArgumentList @("`"$fixture`"") -WorkingDirectory $installDir -PassThru
     Start-Sleep -Seconds $ViewerSeconds
     $viewerProcess.Refresh()

@@ -777,23 +777,36 @@ impl PdfxiApp {
             return;
         }
         let mut open = self.identity_open;
+        let page = super::widgets::page_card_area(ctx);
         egui::Window::new("Your name")
             .open(&mut open)
             .resizable(false)
             .collapsible(false)
+            .default_pos(page.min)
+            .max_width(super::widgets::card_window_width(page))
+            .max_height(page.height())
+            .constrain_to(page)
             .show(ctx, |ui| {
-                ui.label("Shown on comments and signatures. It stays on this machine.");
-                ui.add(
-                    crate::ui::shell::widgets::text_box(&mut self.identity_name)
-                        .desired_width(220.0),
-                );
-                if ui.button("Save").clicked() {
-                    self.dispatch(
-                        AppCommand::SetDisplayName(self.identity_name.clone()),
-                        Some(ui.ctx()),
-                    );
-                    self.identity_open = false;
-                }
+                ui.set_max_width(ui.available_width());
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                egui::ScrollArea::vertical()
+                    .id_salt("identity-body")
+                    .max_height(super::widgets::card_body_height(page, 40.0))
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.label("Shown on comments and signatures. It stays on this machine.");
+                        ui.add(
+                            crate::ui::shell::widgets::text_box(&mut self.identity_name)
+                                .desired_width(220.0_f32.min(page.width() - 30.0).max(80.0)),
+                        );
+                        if ui.button("Save").clicked() {
+                            self.dispatch(
+                                AppCommand::SetDisplayName(self.identity_name.clone()),
+                                Some(ui.ctx()),
+                            );
+                            self.identity_open = false;
+                        }
+                    });
             });
         self.identity_open = open && self.identity_open;
     }

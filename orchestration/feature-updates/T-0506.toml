@@ -1,0 +1,119 @@
+# T-0506 - BUG-070: one clean value at the field's own scale
+#
+# A correctness/presentation fix on the already-verified Fill & Sign surface
+# (FORMS-001). No promotion and no new parity row. Eleven new regression tests
+# are cited below; the integrator may add them to FORMS-001's test list.
+
+task = "T-0506"
+lane = "forms"
+status = "verified"
+evidence = "docs/evidence/forms/T-0506.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/forms.rs",
+    "docs/evidence/forms/T-0506.md",
+    "docs/evidence/ui/T-0506/before/dark-editing-25.png",
+    "docs/evidence/ui/T-0506/before/dark-editing-150.png",
+    "docs/evidence/ui/T-0506/before/dark-editing-800.png",
+    "docs/evidence/ui/T-0506/before/dark-committed-25.png",
+    "docs/evidence/ui/T-0506/before/dark-committed-150.png",
+    "docs/evidence/ui/T-0506/before/dark-committed-800.png",
+    "docs/evidence/ui/T-0506/before/light-editing-25.png",
+    "docs/evidence/ui/T-0506/before/light-editing-150.png",
+    "docs/evidence/ui/T-0506/before/light-editing-800.png",
+    "docs/evidence/ui/T-0506/before/light-committed-25.png",
+    "docs/evidence/ui/T-0506/before/light-committed-150.png",
+    "docs/evidence/ui/T-0506/before/light-committed-800.png",
+    "docs/evidence/ui/T-0506/after/dark-editing-25.png",
+    "docs/evidence/ui/T-0506/after/dark-editing-150.png",
+    "docs/evidence/ui/T-0506/after/dark-editing-800.png",
+    "docs/evidence/ui/T-0506/after/dark-committed-25.png",
+    "docs/evidence/ui/T-0506/after/dark-committed-150.png",
+    "docs/evidence/ui/T-0506/after/dark-committed-800.png",
+    "docs/evidence/ui/T-0506/after/light-editing-25.png",
+    "docs/evidence/ui/T-0506/after/light-editing-150.png",
+    "docs/evidence/ui/T-0506/after/light-editing-800.png",
+    "docs/evidence/ui/T-0506/after/light-committed-25.png",
+    "docs/evidence/ui/T-0506/after/light-committed-150.png",
+    "docs/evidence/ui/T-0506/after/light-committed-800.png",
+    "docs/evidence/ui/T-0506/after/panel-light.png",
+    "docs/evidence/ui/T-0506/after/panel-dark.png",
+]
+notes = """
+feature_rows stays empty: BUG-070 is a correctness/presentation defect in the
+already-verified Fill & Sign form widgets (FORMS-001), not a new parity
+surface.
+
+Reviewer round 3 (BUG-100/101/102 are separate cards and are not touched):
+
+1. SECURITY/PERFORMANCE. da_font_size now reads at most 1 KiB, uses an iterator
+   and no Vec, and accepts only finite positive sizes before Tf; 0, negative,
+   NaN, inf and 1e400 fall back to the bounded 0.62*height estimate.
+   field_font_size(scale, on_screen_height, field) applies
+   bound_field_font: the final on-screen size is always finite and at most
+   min(0.9*on-screen field height, 200 pt), with a 1 pt floor where the field
+   can hold it (a sub-1 pt field uses its cap as the floor). The commit cover
+   and value paint with painter.with_clip_rect(rect); the editor is built in a
+   scope with set_clip_rect(rect). A 10 MB /DA is scanned in well under 100 ms.
+   Tests cover missing/empty/0/negative/NaN/inf/1e400/999999/72-at-800%/10, a
+   0.5 pt /Rect, a non-finite scale and a non-finite height, plus a 10 MB time
+   bound; every result is finite and inside the cap.
+
+2. ROTATION. field_font_size uses layout.scale(), not
+   rect.height()/widget.rect.height(). A 10 pt /DA at 150% paints 15 pt on
+   Rotate 0, 90, 180 and 270; before the fix 90/270 painted 75 pt. The 90/270
+   editor box is still the axis-aligned mapped rectangle, so its text is
+   horizontal in a tall/narrow box; that pre-existing overlay orientation is
+   reported in the evidence and was not changed (rotated text layout is not
+   simple).
+
+3. PANEL BUTTONS. Apply is shell_button Main; Reset, Export XFDF and Export FDF
+   are Normal; the choice popup Clear is Danger. AppCommand dispatch and the
+   label/AccessKit names are unchanged. A 2-column grid keeps the four exchange
+   buttons readable instead of squeezing Export FDF in the narrow panel. A test
+   reads the painted fill and border behind each label and compares it with
+   palette.button_style(kind).idle; panel-light/panel-dark pictures were looked
+   at.
+
+4. TEST HYGIENE. unique_temp(name, ext) uses the process id plus an atomic
+   counter for a private child directory. TempPath deletes its file and that
+   directory on Drop; fixtures and BMP frames use it, and bmp_pixel bounds-checks
+   the header, dimensions and offset. After a 4-process parallel run
+   target/tmp/pdfxi-t0506 has 0 files and 0 child directories; only the shared
+   empty root remains (removing it raced parallel writes).
+
+5. NO APPEARANCE. An app-level fixture has a stored /V with no /AP and
+   NeedAppearances false. PDFium synthesizes it: the real frame has 604 ink
+   pixels inside the field, and the edge-only overlay paints no second value
+   and no opaque cover. The dependency on PDFium synthesis is recorded;
+   FormWidget::has_appearance remains available for a future fallback.
+
+9/10. The memory note now says the size is the effective /DA scaled by zoom
+   (10 pt -> 80 pt at 800%), not height*0.62, and the gate text is current.
+
+Red (round-2 implementation + the new tests): 25 passed, 7 failed: 0 /DA
+accepted; editor font 750 vs field 30; 72 pt at 800% painted 576; 0.5 pt widget
+painted 40; Rotate 90 painted 75 vs 15; Apply used the legacy #F2F2F2 fill; the
+long value clip was the whole 400x200 panel. Green: 44 passed (33 existing + 11
+new), four parallel processes with no --test-threads all 44/44, and serial
+44/44. One 4x run hit the pre-existing BUG-102 shared
+target/lanes/app3/t0243b-out race in
+xfdf_export_import_round_trips_and_rejects_unknown_fields; the immediate rerun
+was clean. BUG-102 is not touched.
+
+Gates (CARGO_TARGET_DIR=target/lanes/forms, ui,pdfium):
+- cargo test -p pdfxi-forms -> 340 lib + 4 appearance + 8 real_document passed.
+- cargo test -p pdfxi-app --features ui,pdfium -- --test-threads=1 -> 1161 lib
+  passed, 0 failed, 6 ignored; app_log_privacy 5; mcp_edit_verify 1; ui_controls
+  39.
+- cargo test ... --test ui_controls -> 39 passed; --test app_log_privacy -> 5.
+- cargo clippy -p pdfxi-app --all-targets --features ui,pdfium -- -D warnings
+  -> exit 0; --features ui -> exit 0.
+- cargo fmt --all --check -> exit 0.
+
+Pictures: docs/evidence/ui/T-0506/{before,after}/{light,dark}-{editing,
+committed}-{25,150,800}.png plus after/panel-{light,dark}.png, drawn mouse-free
+with the shell rasterizer and looked at.
+
+Claim released. No commit.
+"""

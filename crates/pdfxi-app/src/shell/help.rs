@@ -19,9 +19,9 @@ pub(crate) const PRIVACY_TEXT: &str = "The library, recent files, stars and disp
 ///
 /// One string so the window, the tests and the user guide cannot drift apart on
 /// the `F1` entry.
-pub(crate) const KEYBOARD_SHORTCUTS_TEXT: &str = "F1 help, Ctrl+O open, Ctrl+F find, Ctrl+W close the tab, \
-     Ctrl+Tab switch tabs, Ctrl+0 fit page, Ctrl+1 actual size, Ctrl+2 fit width, \
-     Ctrl+= / Ctrl+- zoom, Ctrl+R rotate, Ctrl+Shift+R rotate back.";
+pub(crate) const KEYBOARD_SHORTCUTS_TEXT: &str = "F1 help, Ctrl+Shift+L app log, Ctrl+O open, Ctrl+F find, \
+     Ctrl+W close the tab, Ctrl+Tab switch tabs, Ctrl+0 fit page, Ctrl+1 actual size, \
+     Ctrl+2 fit width, Ctrl+= / Ctrl+- zoom, Ctrl+R rotate, Ctrl+Shift+R rotate back.";
 
 /// The "Themes and window controls" help section.
 pub(crate) const THEMES_TEXT: &str = "The gear menu switches between light, dark and the system theme, and \
@@ -194,76 +194,113 @@ impl PdfxiApp {
         // scroll area stays usable afterwards.
         let scroll_pending = std::mem::take(&mut self.help_scroll_pending);
         let mut scrolled = false;
-        // BUG-016: the window is bounded by the screen and scrolls, and the
-        // task topics come before the long privacy text, so opening Help at
-        // 1600x1000 shows the topics without hunting for a scrollbar.
-        let max_height = (ctx.content_rect().height() - 140.0).max(240.0);
-        egui::Window::new("PDFXI help")
+        // BUG-016: the window is bounded and scrolls, and the task topics come
+        // before the long privacy text, so opening Help shows the topics
+        // without hunting for a scrollbar. BUG-071: the bound is the page rect,
+        // so Help never covers the rail, title bar or bottom bar.
+        let page = super::widgets::page_card_area(ctx);
+        let body_height = super::widgets::card_body_height(page, 80.0);
+        let narrow = page.width() < 240.0;
+        let window = egui::Window::new(if narrow { "Help" } else { "PDFXI help" })
+            .id(egui::Id::new("PDFXI help"))
             .open(&mut open)
-            .resizable(false)
+            .resizable(true)
             .collapsible(false)
+            .default_pos(page.min)
+            .default_width(super::widgets::card_window_width(page))
+            .max_width(super::widgets::card_window_width(page))
+            .max_height(page.height())
+            .constrain_to(page)
             .show(ctx, |ui| {
-                ui.set_min_width(380.0);
-                egui::ScrollArea::vertical()
-                    .id_salt("help-body")
-                    .max_height(max_height)
-                    .show(ui, |ui| {
-                        let starting = HelpTopic::GettingStarted;
-                        ui.label(egui::RichText::new(starting.title()).strong());
-                        ui.label(starting.body());
+                ui.set_max_width(ui.available_width());
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                super::widgets::card_scroll("help-body", body_height).show(ui, |ui| {
+                    let starting = HelpTopic::GettingStarted;
+                    ui.label(egui::RichText::new(starting.title()).strong());
+                    ui.label(starting.body());
 
-                        ui.separator();
-                        ui.label(egui::RichText::new("Task topics").strong());
-                        for topic in HelpTopic::ALL {
-                            if topic == HelpTopic::GettingStarted {
-                                // The opening section above already covers it.
-                                continue;
-                            }
-                            let active = self.help_topic == Some(topic);
-                            let title = egui::RichText::new(topic.title()).strong();
-                            let title = if active { title.color(accent) } else { title };
-                            let mut header = egui::CollapsingHeader::new(title)
-                                .id_salt(topic.id())
-                                .default_open(active);
-                            if active {
-                                header = header.open(Some(true));
-                            }
-                            let response = header.show(ui, |ui| {
-                                ui.label(topic.body());
-                            });
-                            if active && scroll_pending && !scrolled {
-                                response
-                                    .header_response
-                                    .scroll_to_me(Some(egui::Align::Center));
-                                scrolled = true;
-                            }
+                    ui.separator();
+                    ui.label(egui::RichText::new("Task topics").strong());
+                    for topic in HelpTopic::ALL {
+                        if topic == HelpTopic::GettingStarted {
+                            // The opening section above already covers it.
+                            continue;
                         }
-
-                        ui.separator();
-                        for (title, body) in [
-                            ("Keyboard shortcuts", KEYBOARD_SHORTCUTS_TEXT),
-                            ("Themes and window controls", THEMES_TEXT),
-                        ] {
-                            ui.label(egui::RichText::new(title).strong());
-                            ui.label(body);
-                            ui.add_space(6.0);
+                        let active = self.help_topic == Some(topic);
+                        let title = egui::RichText::new(topic.title()).strong();
+                        let title = if active { title.color(accent) } else { title };
+                        let mut header = egui::CollapsingHeader::new(title)
+                            .id_salt(topic.id())
+                            .default_open(active);
+                        if active {
+                            header = header.open(Some(true));
                         }
-                        // The long privacy paragraph is reference material, not
-                        // a task, so it starts collapsed and cannot push the
-                        // task topics out of the opening view.
-                        egui::CollapsingHeader::new("Privacy: what leaves this machine")
-                            .id_salt("privacy")
-                            .default_open(false)
-                            .show(ui, |ui| {
-                                ui.label(PRIVACY_TEXT);
-                            });
+                        let response = header.show(ui, |ui| {
+                            ui.label(topic.body());
+                        });
+                        if active && scroll_pending && !scrolled {
+                            response
+                                .header_response
+                                .scroll_to_me(Some(egui::Align::Center));
+                            scrolled = true;
+                        }
+                    }
 
+                    ui.separator();
+                    for (title, body) in [
+                        ("Keyboard shortcuts", KEYBOARD_SHORTCUTS_TEXT),
+                        ("Themes and window controls", THEMES_TEXT),
+                    ] {
+                        ui.label(egui::RichText::new(title).strong());
+                        ui.label(body);
                         ui.add_space(6.0);
-                        if ui.button("Open user guide").clicked() {
-                            self.dispatch(AppCommand::OpenUserGuide, Some(ui.ctx()));
-                        }
+                    }
+                    // The long privacy paragraph is reference material, not
+                    // a task, so it starts collapsed and cannot push the
+                    // task topics out of the opening view.
+                    let privacy = egui::CollapsingHeader::new(if narrow {
+                        "Privacy"
+                    } else {
+                        "Privacy: what leaves this machine"
+                    })
+                    .id_salt("privacy")
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        ui.label(PRIVACY_TEXT);
                     });
+                    if narrow {
+                        super::widgets::accessible_name(
+                            &privacy.header_response,
+                            "Privacy: what leaves this machine",
+                        );
+                    }
+                });
+                ui.separator();
+                ui.horizontal_wrapped(|ui| {
+                    // The full label sets the window's minimum width in a wide
+                    // page. A narrow page needs the short label, or the two
+                    // buttons make the card wider than the page itself.
+                    let guide = if narrow { "Guide" } else { "Open user guide" };
+                    let log = if narrow { "Log" } else { "App log" };
+                    let guide_button = ui.button(guide);
+                    if narrow {
+                        super::widgets::accessible_name(&guide_button, "Open user guide");
+                    }
+                    if guide_button.clicked() {
+                        self.dispatch(AppCommand::OpenUserGuide, Some(ui.ctx()));
+                    }
+                    let log_button = ui.button(log);
+                    if narrow {
+                        super::widgets::accessible_name(&log_button, "App log");
+                    }
+                    if log_button.clicked() {
+                        self.dispatch(AppCommand::OpenAppLog, Some(ui.ctx()));
+                    }
+                });
             });
+        if narrow && let Some(window) = &window {
+            super::widgets::accessible_window_name(&window.response, "PDFXI help");
+        }
         if !open {
             self.close_help();
         } else {
@@ -317,6 +354,7 @@ mod tests {
         harness.get_by_label_contains("crosshair");
         harness.get_by_label("Task topics");
         harness.get_by_label("Open user guide");
+        harness.get_by_label("App log");
         assert_eq!(
             harness.state().help_topic(),
             Some(HelpTopic::Comments),

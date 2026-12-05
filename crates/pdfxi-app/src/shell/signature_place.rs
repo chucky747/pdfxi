@@ -962,12 +962,28 @@ impl PdfxiApp {
         let mut choose_image = false;
         let mut mode_chosen = false;
         let mut help = false;
-        let window = egui::Window::new("Place signature")
-            .open(&mut open)
-            .resizable(false)
-            .default_width(340.0)
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
+        let page = super::widgets::page_card_area(ctx);
+        let narrow = page.width() < 240.0;
+        let body_height = super::widgets::card_body_height(page, if narrow { 90.0 } else { 42.0 });
+        let inner_width = (page.width() - 30.0).max(100.0);
+        let window = egui::Window::new(if narrow {
+            "Place sig."
+        } else {
+            "Place signature"
+        })
+        .id(egui::Id::new("Place signature"))
+        .open(&mut open)
+        .resizable(false)
+        .default_pos(page.min)
+        .default_width(340.0_f32.min(super::widgets::card_window_width(page)))
+        .max_width(super::widgets::card_window_width(page))
+        .max_height(page.height())
+        .constrain_to(page)
+        .show(ctx, |ui| {
+            ui.set_max_width(ui.available_width());
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+            super::widgets::card_scroll("place-signature-body", body_height).show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
                     mode_chosen |= ui
                         .selectable_value(&mut self.signature_place.mode, PlaceMode::Typed, "Type")
                         .clicked();
@@ -979,34 +995,27 @@ impl PdfxiApp {
                         .clicked();
                 });
                 ui.separator();
-                ui.label(
-                    egui::RichText::new(
-                        "Image signatures are placed as page content and cannot be dragged.",
-                    )
-                    .small(),
-                );
+                if page.height() >= 300.0 || matches!(self.signature_place.mode, PlaceMode::Image) {
+                    ui.label(
+                        egui::RichText::new(
+                            "Image signatures are placed as page content and cannot be dragged.",
+                        )
+                        .small(),
+                    );
+                }
                 match self.signature_place.mode {
                     PlaceMode::Typed => {
                         ui.label("Signature name");
                         ui.add(
                             crate::ui::shell::widgets::text_box(&mut self.signature_place.typed)
                                 .hint_text("Type your name")
-                                .desired_width(260.0),
+                                .desired_width(260.0_f32.min(inner_width)),
                         );
-                        if ui
-                            .add_enabled(
-                                !self.signature_place.typed.trim().is_empty(),
-                                egui::Button::new("Place typed signature"),
-                            )
-                            .clicked()
-                        {
-                            place = true;
-                        }
                     }
                     PlaceMode::Drawn => {
                         ui.label("Draw your signature in the box");
                         let (response, painter) =
-                            ui.allocate_painter(egui::vec2(260.0, 80.0), egui::Sense::drag());
+                            ui.allocate_painter(egui::vec2(inner_width, 80.0), egui::Sense::drag());
                         let pad = response.rect;
                         painter.rect_filled(pad, 4.0, ui.visuals().extreme_bg_color);
                         if response.dragged()
@@ -1037,15 +1046,6 @@ impl PdfxiApp {
                                 egui::Stroke::new(1.5_f32, ui.visuals().text_color()),
                             ));
                         }
-                        if ui
-                            .add_enabled(
-                                self.signature_place.draw_points.len() >= 2,
-                                egui::Button::new("Place drawn signature"),
-                            )
-                            .clicked()
-                        {
-                            place = true;
-                        }
                     }
                     PlaceMode::Image => {
                         if ui.button("Choose image...").clicked() {
@@ -1057,25 +1057,61 @@ impl PdfxiApp {
                                 |name| name.to_string_lossy().into_owned(),
                             ));
                         }
-                        if ui
-                            .add_enabled(
-                                self.signature_place.image_path.is_some(),
-                                egui::Button::new("Place image signature"),
-                            )
-                            .clicked()
-                        {
-                            place = true;
-                        }
                     }
                 }
                 if let Some(error) = &self.signature_place.error {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
+            });
+            // The primary place action is pinned below the scrolling form, so it
+            // is visible even when the 800x400 body only shows the fields.
+            let (place_enabled, place_label, place_accessible) = match self.signature_place.mode {
+                PlaceMode::Typed => (
+                    !self.signature_place.typed.trim().is_empty(),
+                    if narrow {
+                        "Place typed"
+                    } else {
+                        "Place typed signature"
+                    },
+                    "Place typed signature",
+                ),
+                PlaceMode::Drawn => (
+                    self.signature_place.draw_points.len() >= 2,
+                    if narrow {
+                        "Place drawn"
+                    } else {
+                        "Place drawn signature"
+                    },
+                    "Place drawn signature",
+                ),
+                PlaceMode::Image => (
+                    self.signature_place.image_path.is_some(),
+                    if narrow {
+                        "Place image"
+                    } else {
+                        "Place image signature"
+                    },
+                    "Place image signature",
+                ),
+            };
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                let place_button = ui.add_enabled(place_enabled, egui::Button::new(place_label));
+                if narrow {
+                    super::widgets::accessible_name(&place_button, place_accessible);
+                }
+                if place_button.clicked() {
+                    place = true;
+                }
                 if ui.button("Signature placement help").clicked() {
                     help = true;
                 }
             });
+        });
         if let Some(response) = window {
+            if narrow {
+                super::widgets::accessible_window_name(&response.response, "Place signature");
+            }
             self.signature_place.window_rect = Some(response.response.rect);
         }
         if mode_chosen {

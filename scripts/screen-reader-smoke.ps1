@@ -8,6 +8,10 @@
 # Usage:
 #   powershell -NoProfile -File scripts/screen-reader-smoke.ps1 `
 #     -Exe "$env:LOCALAPPDATA\Programs\PDFXI\pdfxi-ui.exe"
+#   powershell -NoProfile -File scripts/screen-reader-smoke.ps1 -Exe <exe> -PdfiumPath <pdfium.dll>
+#
+# Copy pdfium.dll from the PDFium cache beside the viewer; the check runs
+# before NVDA or the viewer starts.
 #
 # NVDA resolution order: -NvdaPath, $env:PDFXI_NVDA, the portable copy under
 # target\tools\nvda-portable, the installed Program Files locations, PATH.
@@ -17,6 +21,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Exe,
     [string]$FixtureDir = '',
     [string]$OutDir = '',
+    [string]$PdfiumPath = '',
     [string]$NvdaPath = '',
     [int]$WaitMs = 5000
 )
@@ -28,6 +33,9 @@ if (-not $OutDir) { $OutDir = Join-Path $root 'target\tmp\screen-reader' }
 $OutDir = [System.IO.Path]::GetFullPath($OutDir)
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $Exe = (Resolve-Path -LiteralPath $Exe).Path
+# Stop before NVDA or the viewer starts when the viewer cannot load PDFium.
+. (Join-Path $PSScriptRoot 'pdfium-preflight.ps1')
+$pdfiumDll = Assert-ViewerPdfium -Exe $Exe -PdfiumPath $PdfiumPath
 $fixture = Join-Path $FixtureDir 'pdfxi-forms-selfmade.pdf'
 if (-not (Test-Path -LiteralPath $fixture -PathType Leaf)) { throw "fixture not found: $fixture" }
 
@@ -103,7 +111,7 @@ Start-Sleep -Milliseconds 500
 . (Join-Path $PSScriptRoot 'ui-harness.ps1')
 $script:RvUi = $Exe
 $script:RvDir = $OutDir
-$script:PdfiumDll = Join-Path (Split-Path $Exe -Parent) 'pdfium.dll'
+$script:PdfiumDll = $pdfiumDll
 
 # The harness finds and closes the viewer by its path. An open window would be
 # tested and closed instead of the fixture window, so refuse to start.

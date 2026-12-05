@@ -1,0 +1,59 @@
+# T-0510 - BUG-099: the no-dead-controls gate scans shell_button(
+#
+# A gate change in the ui_controls test only. No feature-parity row: this
+# strengthens the existing no-dead-controls check, it does not add or change a
+# user-visible surface.
+
+task = "T-0510"
+lane = "app"
+status = "verified"
+evidence = "docs/evidence/app/T-0510.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/tests/ui_controls.rs",
+    "docs/evidence/app/T-0510.md",
+]
+notes = """
+BUG-099: CONTROL_PATTERNS lists shell_button( and primary_button(, and
+FUNCTION_ALLOWLIST has the matching factory entries immediately before
+shell_icon_button. A shell_button or primary_button constructed in a function
+with no dispatch(/AppCommand fails the real-source gate even when the response
+is stored in a let binding and never gets a same-function .clicked().
+
+Reviewer round 2: is_test_cfg was a substring test and skipped shipping modules
+behind any(test, ...), not(any(test, ...)) and feature = "test-support". It now
+accepts only #[cfg(test)] and #[cfg(all(test, ...))] (test first, top-level
+argument parsing that respects nesting and strings); each rejected form has a
+scan test that must still report a dead shell_button. brace_delta was a per-line
+counter that mis-parsed the multi-line r#"{"# at ocr.rs:967 and ended the real
+ocr tests module at line 981 instead of 1193; it is now brace_deltas, a small
+stateful lexer over the whole source that handles line/nested block comments,
+string escapes, byte strings, raw strings with any number of #, and char
+literals while leaving lifetimes alone. A real-ocr test pins the whole extent,
+and a safety test places a dead shell_button after a cfg(test) module (plain and
+one containing a raw-string brace) and requires the finding.
+
+Red first for round 2: the old substring is_test_cfg failed
+scanner_scans_modules_behind_other_cfg_predicates (left 0, right 1 for
+#[cfg(feature = "test-support")]); the old per-line counter failed the real-ocr
+test with "left: 980, right: 1192". Round 1 was already red on the wrong kind
+(.clicked() instead of shell_button()).
+
+Audit of every production shell_button call site: convert_card_ui,
+page_menu_ui, organize_card_ui, combine_card_ui and redact_card_ui are
+function-allowlisted; forms_panel_ui dispatches ApplyFormEdit/ResetFormFields/
+FlattenForm/import-export dialogs; print_panel_ui and print_progress_ui
+dispatch ConfirmPrint/CancelPrint; widgets::shell_button is the factory itself.
+No shipped shell_button is wired to nothing. primary_button( has the same
+shape: password_dialog_ui is allowlisted, empty_home_ui dispatches OpenDialog,
+the last call is a cfg(test) test.
+
+text_box and labelled_field were checked and deliberately left out: they return
+text-entry widgets, callers act on .changed(), and a click on their response is
+already caught by the generic .clicked() pattern.
+
+Gates on the app lane (TEMP/TMP under target/tmp): ui_controls 46 passed / 0
+failed (old 39 stay green plus 7 new), app lib 1268 passed / 0 failed / 6
+ignored, clippy ui and ui,pdfium clean with -D warnings, cargo fmt --all --check
+exit 0.
+"""

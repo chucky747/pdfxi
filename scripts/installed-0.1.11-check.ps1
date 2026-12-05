@@ -70,6 +70,7 @@
 param(
     [string]$Exe = '',
     [string]$Cli = '',
+    [string]$PdfiumPath = '',
     [string]$FixtureDir = '',
     [string]$OutDir = '',
     [int]$WaitMs = 3500,
@@ -84,8 +85,16 @@ $ErrorActionPreference = 'Stop'
 $root = if ($RepoRoot) { [System.IO.Path]::GetFullPath($RepoRoot) } else { Split-Path $PSScriptRoot -Parent }
 if (-not $Exe) { $Exe = Join-Path $env:LOCALAPPDATA 'Programs\PDFXI\pdfxi-ui.exe' }
 if (-not $Cli) { $Cli = Join-Path (Split-Path $Exe -Parent) 'pdfxi.exe' }
-if (-not $FixtureDir) { $FixtureDir = Join-Path $root 'docs\evidence\release\T-0415\fixtures' }
-if (-not $OutDir) { $OutDir = Join-Path $root 'docs\evidence\release\T-0415' }
+if (-not $FixtureDir) {
+    # A fixture-only run must never write under release evidence; keep its
+    # default fixture directory beside the scratch log under target\tmp.
+    $FixtureDir = if ($FixturesOnly) { Join-Path $root 'target\tmp\installed-0.1.11-check-fixtures\fixtures' } else { Join-Path $root 'docs\evidence\release\T-0415\fixtures' }
+}
+if (-not $OutDir) {
+    # A fixture-only run must never rewrite release evidence; keep its scratch
+    # log under target\tmp unless the caller names a directory explicitly.
+    $OutDir = if ($FixturesOnly) { Join-Path $root 'target\tmp\installed-0.1.11-check-fixtures' } else { Join-Path $root 'docs\evidence\release\T-0415' }
+}
 $Bug010Dir = Join-Path $root 'fixtures\e2e\bug010'
 $OutDir = [System.IO.Path]::GetFullPath($OutDir)
 $FixtureDir = [System.IO.Path]::GetFullPath($FixtureDir)
@@ -786,6 +795,10 @@ if ($FixturesOnly) {
 }
 if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) { throw "viewer not found: $Exe" }
 if (-not (Test-Path -LiteralPath $Cli -PathType Leaf)) { throw "CLI not found: $Cli" }
+# Stop before the first viewer window when the viewer cannot load PDFium.
+# -FixturesOnly exits above and still needs no viewer or DLL.
+. (Join-Path $PSScriptRoot 'pdfium-preflight.ps1')
+$PdfiumPath = Assert-ViewerPdfium -Exe $Exe -PdfiumPath $PdfiumPath
 if (-not (Test-Path -LiteralPath $pdf -PathType Leaf)) {
     $source = Join-Path $root 'target\lanes\author\t0230-out\annotated.pdf'
     if (Test-Path -LiteralPath $source -PathType Leaf) {

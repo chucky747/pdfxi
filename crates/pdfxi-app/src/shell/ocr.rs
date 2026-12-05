@@ -531,6 +531,44 @@ pub(crate) fn start_page_ocr(
     }
 }
 
+/// A test job with a live worker that ignores cancellation for `hold`.
+///
+/// The worker signals `started` as soon as it observes cancellation, then keeps
+/// running for `hold`; a close that waits for it can be observed between those
+/// two points.
+#[cfg(test)]
+pub(crate) fn blocking_job_for_test(
+    hold: std::time::Duration,
+    started: mpsc::Sender<()>,
+) -> OcrJob {
+    let (sender, receiver) = mpsc::channel();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let worker_cancel = Arc::clone(&cancel);
+    let handle = std::thread::spawn(move || {
+        while !worker_cancel.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let _ = started.send(());
+        // Deliberately ignore the cancel flag: the close must wait.
+        std::thread::sleep(hold);
+        let _ = sender.send(Err(OcrError::Failed("test job finished".to_owned())));
+    });
+    OcrJob {
+        receiver,
+        cancel,
+        render_cancel: CancellationToken::new(),
+        phase: Arc::new(AtomicU8::new(OcrPhase::Recognizing as u8)),
+        tab: TabId::from_u64(0),
+        page: 0,
+        mode: OcrMode::Editable,
+        target: None,
+        expected_revision: 0,
+        expected_bytes: 0,
+        handle: Some(handle),
+        _keepalive: None,
+    }
+}
+
 /// Convert recognized pixel boxes to page points and apply one OCR layer.
 ///
 /// # Errors
@@ -630,9 +668,63 @@ fn sidecar_command(work: &OcrWorkDir) -> Command {
     command
 }
 
+/// The running sidecar process, behind the handle the tests observe.
+///
+/// [`Child`] is not cloneable, so a live-sidecar test cannot hold the process
+/// the worker spawned. Sharing one `Child` through an `Arc<Mutex<_>>` lets the
+/// test answer "is the sidecar still running?" with a single
+/// `WaitForSingleObject(handle, 0)` on the exact process this job started.
+///
+/// The earlier probe ran `tasklist.exe` under a 5 s deadline to answer the same
+/// question. Under the parallel full-suite load that spawn plus the
+/// system-wide process enumeration exceeded the deadline, so a live sidecar
+/// became a probe error and the test failed (BUG-093). A handle query has no
+/// deadline, no external process and no PID-reuse ambiguity. The mutex is
+/// uncontended in production: the worker is the only user, and a test reads it
+/// only between worker steps.
+#[cfg(feature = "pdfium")]
+struct SidecarChild {
+    handle: Arc<std::sync::Mutex<Child>>,
+}
+
+#[cfg(feature = "pdfium")]
+impl SidecarChild {
+    /// Wrap the freshly spawned process.
+    fn new(child: Child) -> Self {
+        Self {
+            handle: Arc::new(std::sync::Mutex::new(child)),
+        }
+    }
+
+    /// A clone of the OS handle for a live-sidecar test.
+    #[cfg(test)]
+    fn shared(&self) -> test_support::SharedChild {
+        Arc::clone(&self.handle)
+    }
+
+    /// Lock the handle; a poisoned lock still owns a valid `Child`.
+    fn lock(&self) -> std::sync::MutexGuard<'_, Child> {
+        self.handle
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+    }
+
+    fn try_wait(&self) -> std::io::Result<Option<std::process::ExitStatus>> {
+        self.lock().try_wait()
+    }
+
+    fn kill(&self) -> std::io::Result<()> {
+        self.lock().kill()
+    }
+
+    fn wait(&self) -> std::io::Result<std::process::ExitStatus> {
+        self.lock().wait()
+    }
+}
+
 /// Kill and reap the sidecar, then remove its whole private directory.
 #[cfg(feature = "pdfium")]
-fn kill_and_cleanup(child: &mut Child, work: &OcrWorkDir) {
+fn kill_and_cleanup(child: &SidecarChild, work: &OcrWorkDir) {
     let _ = child.kill();
     let _ = child.wait();
     work.cleanup();
@@ -659,7 +751,7 @@ fn recognize_rgba(
     }
     let work = OcrWorkDir::create()?;
     let (stdout_file, stderr_file) = prepare_ocr_files(&bmp, &work)?;
-    let mut child = sidecar_command(&work)
+    let child = sidecar_command(&work)
         .stdin(Stdio::null())
         .stdout(Stdio::from(stdout_file))
         .stderr(Stdio::from(stderr_file))
@@ -668,15 +760,17 @@ fn recognize_rgba(
             work.cleanup();
             OcrError::Failed(format!("start the Windows OCR engine: {error}"))
         })?;
-    // Report the child the instant it exists; tests must not wait for the
-    // child's own startup to learn its PID.
+    let child = SidecarChild::new(child);
+    // Report the child the instant it exists. A test receives the exact
+    // process handle, not a PID to look up later, so child startup speed,
+    // machine load and PID reuse cannot change the liveness answer.
     #[cfg(test)]
-    test_support::record_spawned(&child);
+    test_support::record_spawned(&child, &work.root);
 
     let deadline = Instant::now() + OCR_TIMEOUT;
     let status = loop {
         if cancel.load(Ordering::SeqCst) {
-            kill_and_cleanup(&mut child, &work);
+            kill_and_cleanup(&child, &work);
             return Err(OcrError::Cancelled);
         }
         match child.try_wait() {
@@ -684,11 +778,11 @@ fn recognize_rgba(
             // The 50 ms poll stays: cancellation is observed within one tick.
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
             Ok(None) => {
-                kill_and_cleanup(&mut child, &work);
+                kill_and_cleanup(&child, &work);
                 return Err(OcrError::Timeout);
             }
             Err(error) => {
-                kill_and_cleanup(&mut child, &work);
+                kill_and_cleanup(&child, &work);
                 return Err(OcrError::Failed(format!(
                     "waiting for the OCR engine failed: {error}"
                 )));
@@ -929,12 +1023,58 @@ mod tests {
         );
     }
 
+    /// BUG-093: the live-sidecar liveness answer comes from the child's own
+    /// process handle.
+    ///
+    /// This is the property the old probe lacked: it answered with a
+    /// `tasklist.exe` run bounded by a 5 s deadline, so a loaded machine turned
+    /// a running sidecar into a probe error. The handle query is local and has
+    /// no deadline, and a reaped child is still reported dead.
+    #[test]
+    #[cfg(windows)]
+    fn the_sidecar_liveness_answer_comes_from_its_own_handle() {
+        use std::process::{Command, Stdio};
+        let (program, args) = test_support::stand_in_command();
+        let child = Command::new(program)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn the stand-in sidecar");
+        let child: test_support::SharedChild = Arc::new(std::sync::Mutex::new(child));
+        let _cleanup = test_support::StandInCleanup::new(Arc::clone(&child), None);
+
+        let started = Instant::now();
+        let alive = test_support::child_is_alive(&child).expect("query the running stand-in");
+        assert!(alive, "a running stand-in must be reported alive");
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "the liveness answer took {:?}; it must come from the process handle, not a \
+             process enumeration with a deadline",
+            started.elapsed()
+        );
+
+        {
+            let mut child = child.lock().unwrap_or_else(|error| error.into_inner());
+            child.kill().expect("kill the stand-in");
+            child.wait().expect("reap the stand-in");
+        }
+        assert!(
+            !test_support::child_is_alive(&child).expect("query the reaped stand-in"),
+            "a reaped stand-in must be reported dead"
+        );
+    }
+
     /// A real Windows sidecar is replaced by a stand-in `waitfor.exe` process,
-    /// a single native process that blocks for 30 s. Its PID is reported from
-    /// `Child::id()` at spawn, so the test does not depend on how fast a child
-    /// initializes. Cancellation must kill that child and remove the private
-    /// work directory before the job is dropped, not merely flip the in-memory
-    /// flags.
+    /// a single native process that blocks for 30 s.
+    ///
+    /// The worker reports the exact child it spawned, and the test reads that
+    /// child's liveness from its own handle ([`test_support::child_is_alive`]):
+    /// no process enumeration and no wall-clock deadline, so a loaded machine
+    /// cannot make a live sidecar look dead (BUG-093). Cancellation must still
+    /// kill the child and remove the private work directory before the job is
+    /// dropped, not merely flip the in-memory flags.
     #[test]
     #[cfg(windows)]
     fn cancelling_the_sidecar_kills_the_child_and_removes_the_work_directory() {
@@ -944,43 +1084,38 @@ mod tests {
             .unwrap_or_else(|error| error.into_inner());
         test_support::clear_sidecar();
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let root = std::env::temp_dir().join(format!(
-            "pdfxi-ocr-live-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
+        let unique = NEXT.fetch_add(1, Ordering::Relaxed);
+        let root =
+            std::env::temp_dir().join(format!("pdfxi-ocr-live-{}-{unique}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir(&root).expect("create the live sidecar work directory");
-        let (spawned, pid_rx) = std::sync::mpsc::channel();
-        test_support::set_sidecar(test_support::SidecarSpec {
-            program: "waitfor.exe".to_owned(),
-            args: vec![
-                "/t".to_owned(),
-                "30".to_owned(),
-                "PdfxiOcrSidecar".to_owned(),
-            ],
-            work_dir: Some(root.clone()),
-            spawned: Some(spawned),
-        });
+        let (spec, spawned_rx) = test_support::blocking_sidecar(root.clone());
+        test_support::set_sidecar(spec);
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = Arc::clone(&cancel);
         let handle = thread::spawn(move || recognize_rgba(2, 2, &[255; 16], &worker_cancel));
 
-        let pid = pid_rx
-            .recv_timeout(Duration::from_secs(10))
+        let spawned = spawned_rx
+            .recv_timeout(Duration::from_secs(30))
             .expect("the OCR worker must spawn its sidecar");
+        let _cleanup =
+            test_support::StandInCleanup::new(spawned.child.clone(), Some(spawned.root.clone()));
+        let alive = test_support::child_is_alive(&spawned.child).unwrap_or_else(|error| {
+            panic!("the sidecar {} handle query failed: {error}", spawned.pid)
+        });
         assert!(
-            test_support::process_is_alive(pid),
-            "sidecar {pid} should be running before cancel"
+            alive,
+            "sidecar {} should be running before cancel",
+            spawned.pid
         );
 
         cancel.store(true, Ordering::SeqCst);
         let result = handle.join().expect("the OCR worker did not panic");
         assert_eq!(result, Err(OcrError::Cancelled));
-        assert!(
-            !test_support::process_is_alive(pid),
-            "sidecar {pid} survived cancellation"
-        );
+        let alive = test_support::child_is_alive(&spawned.child).unwrap_or_else(|error| {
+            panic!("the sidecar {} handle query failed: {error}", spawned.pid)
+        });
+        assert!(!alive, "sidecar {} survived cancellation", spawned.pid);
         assert!(
             !root.exists(),
             "the private work directory survived cancellation"
@@ -1083,14 +1218,14 @@ pub(crate) mod test_support {
         pub program: String,
         pub args: Vec<String>,
         pub work_dir: Option<PathBuf>,
-        /// Optional observer that receives the sidecar's PID the instant the
-        /// worker spawns it.
+        /// Optional observer that receives the spawned sidecar's PID and its
+        /// exact process handle.
         ///
-        /// Tests use this instead of making the child write its PID to a file:
-        /// the PID is available from [`std::process::Child::id`] as soon as
-        /// `spawn` returns, so the test never waits for the child's own
-        /// startup (for example a slow PowerShell init under CPU load).
-        pub spawned: Option<std::sync::mpsc::Sender<u32>>,
+        /// Tests answer "is it alive?" from that handle instead of making the
+        /// child write its PID to a file or enumerating processes: the handle
+        /// exists as soon as `spawn` returns, so nothing depends on the child's
+        /// startup or on the machine's load.
+        pub spawned: Option<std::sync::mpsc::Sender<SpawnedSidecar>>,
     }
 
     #[cfg(feature = "pdfium")]
@@ -1102,36 +1237,132 @@ pub(crate) mod test_support {
     #[cfg(all(windows, feature = "pdfium"))]
     pub(crate) static LIVE_SIDECAR_LOCK: Mutex<()> = Mutex::new(());
 
-    /// Whether a Windows process with `pid` is still running.
+    /// The exact sidecar process handle shared with a live-sidecar test.
+    #[cfg(feature = "pdfium")]
+    pub(crate) type SharedChild = std::sync::Arc<std::sync::Mutex<std::process::Child>>;
+
+    /// The sidecar the worker spawned: its PID, its exact process handle and
+    /// the private directory it was given.
     ///
-    /// Used by the live cancellation and window-close tests to check that the
-    /// sidecar child really exited, rather than only that a flag was flipped.
-    /// Uses `tasklist.exe` rather than PowerShell: a native probe has no
-    /// script-startup cost and therefore cannot time out under CPU load.
-    #[cfg(all(windows, feature = "pdfium"))]
-    pub(crate) fn process_is_alive(pid: u32) -> bool {
-        let filter = format!("PID eq {pid}");
-        let Ok(output) = std::process::Command::new("tasklist.exe")
-            .args(["/FI", &filter, "/NH", "/FO", "CSV"])
-            .output()
-        else {
-            return false;
-        };
-        // A live row is `"image","pid",...`; the "no tasks" message is
-        // localized, so only the quoted PID column is matched.
-        String::from_utf8_lossy(&output.stdout).contains(&format!("\"{pid}\""))
+    /// A test answers "is the sidecar alive?" with [`child_is_alive`] on
+    /// `child`: one `WaitForSingleObject(handle, 0)` on the process this job
+    /// started, not an enumeration of every process on the machine.
+    #[cfg(feature = "pdfium")]
+    pub(crate) struct SpawnedSidecar {
+        /// The child's PID, for failure messages.
+        pub pid: u32,
+        /// The same handle the worker kills and reaps.
+        pub child: SharedChild,
+        /// The private work directory the worker must remove.
+        pub root: PathBuf,
     }
 
-    /// Report the sidecar's PID to a test that installed [`SidecarSpec::spawned`].
+    /// A `waitfor.exe` command line with a process- and spawn-unique signal
+    /// name.
+    ///
+    /// `waitfor.exe` signal names are global to the Windows session and accept
+    /// only alphanumerics. A second `waitfor` using a name that is already
+    /// being waited on exits immediately. One generator for every live-sidecar
+    /// test (instead of a counter per module, both starting at 0) keeps two
+    /// tests from ever minting the same name, even when a failed test leaves
+    /// its child behind (BUG-093).
     #[cfg(feature = "pdfium")]
-    pub(super) fn record_spawned(child: &std::process::Child) {
+    pub(crate) fn stand_in_command() -> (String, Vec<String>) {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let unique = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let signal = format!("PdfxiOcrSidecar{}{unique}", std::process::id());
+        (
+            "waitfor.exe".to_owned(),
+            vec!["/t".to_owned(), "30".to_owned(), signal],
+        )
+    }
+
+    /// Install a `waitfor.exe` stand-in sidecar for one OCR job in `root`.
+    ///
+    /// Returns the spec to pass to [`set_sidecar`] and the channel that
+    /// receives the exact child the worker spawns.
+    #[cfg(feature = "pdfium")]
+    pub(crate) fn blocking_sidecar(
+        root: PathBuf,
+    ) -> (SidecarSpec, std::sync::mpsc::Receiver<SpawnedSidecar>) {
+        let (program, args) = stand_in_command();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        (
+            SidecarSpec {
+                program,
+                args,
+                work_dir: Some(root),
+                spawned: Some(sender),
+            },
+            receiver,
+        )
+    }
+
+    /// Whether `child` is still running, read from its own process handle.
+    ///
+    /// `Ok(false)` is a real observation that the process exited. [`Err`] means
+    /// the handle could not be queried; a caller must fail the test with that
+    /// error and never treat it as "dead" (BUG-089). There is no deadline
+    /// involved, so machine load cannot turn a live sidecar into a failure.
+    #[cfg(feature = "pdfium")]
+    pub(crate) fn child_is_alive(child: &SharedChild) -> std::io::Result<bool> {
+        let mut child = child.lock().unwrap_or_else(|error| error.into_inner());
+        match child.try_wait() {
+            Ok(Some(_)) => Ok(false),
+            Ok(None) => Ok(true),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Kills a stand-in sidecar and removes its private directory on drop.
+    ///
+    /// A panicking assertion unwinds through this guard, so a failed run cannot
+    /// leave a `waitfor.exe` process or a work directory behind for the next
+    /// test in the same binary (BUG-093).
+    #[cfg(feature = "pdfium")]
+    pub(crate) struct StandInCleanup {
+        child: SharedChild,
+        root: Option<PathBuf>,
+    }
+
+    #[cfg(feature = "pdfium")]
+    impl StandInCleanup {
+        /// Guard the child and, when given, the directory reported by
+        /// [`SpawnedSidecar`].
+        pub(crate) fn new(child: SharedChild, root: Option<PathBuf>) -> Self {
+            Self { child, root }
+        }
+    }
+
+    #[cfg(feature = "pdfium")]
+    impl Drop for StandInCleanup {
+        fn drop(&mut self) {
+            let mut child = self.child.lock().unwrap_or_else(|error| error.into_inner());
+            let _ = child.kill();
+            let _ = child.wait();
+            drop(child);
+            if let Some(root) = &self.root {
+                let _ = std::fs::remove_dir_all(root);
+            }
+        }
+    }
+
+    /// Report the sidecar to a test that installed [`SidecarSpec::spawned`].
+    #[cfg(feature = "pdfium")]
+    pub(super) fn record_spawned(child: &super::SidecarChild, root: &std::path::Path) {
         let sender = SIDECAR
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .as_ref()
             .and_then(|spec| spec.spawned.clone());
         if let Some(sender) = sender {
-            let _ = sender.send(child.id());
+            let shared = child.shared();
+            let pid = child.lock().id();
+            let _ = sender.send(SpawnedSidecar {
+                pid,
+                child: shared,
+                root: root.to_path_buf(),
+            });
         }
     }
 

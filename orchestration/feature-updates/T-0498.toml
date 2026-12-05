@@ -1,0 +1,50 @@
+# T-0498 - BUG-089: the OCR sidecar liveness probe cannot fail open
+#
+# Test-only bug fix in already-shipped OCR cancellation behaviour. No
+# feature-parity row changes: the shipped controls and their behaviour are
+# unchanged; only the test probe and the stand-in sidecar identity changed.
+
+task = "T-0498"
+lane = "app"
+status = "verified"
+evidence = "docs/evidence/app/T-0498.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/ocr.rs",
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "docs/evidence/app/T-0498.md",
+]
+notes = """
+feature_rows stays empty: this repairs the test probe behind the existing OCR
+cancellation and window-close tests, not user-visible behaviour.
+
+Probe: test_support::process_is_alive now returns std::io::Result<bool> and is
+three-valued. Ok(true)/Ok(false) are returned only after tasklist.exe ran with
+a success status and its CSV process list was parsed. Spawn failure, timeout
+(5 s, bounded by a helper thread), nonzero exit, unparsable output or a
+disconnected probe thread are Err. A localized "no tasks" message or garbage
+can no longer be read as "dead" because tasklist is run unfiltered and a
+successful run always has CSV rows. wait_for_probe retries only Err for up to
+10 s, 100 ms apart; the happy path is one probe with no sleep. wait_until_alive
+is the policy used by the tests. The alive-before assertions panic with the
+probe's own error text when the probe never works; the dead-after assertions
+treat Err as a test failure, so a broken probe cannot make a cancellation test
+pass vacuously.
+
+Second cause found by the stress run: waitfor.exe signal names are global to
+the Windows session, and a second waitfor with a name already being waited on
+exits immediately. All three tests used the hard-coded name PdfxiOcrSidecar, so
+another lane's test process (or a leftover) could kill the stand-in child before
+the alive-before assertion. Both test files now use a process-unique
+alphanumeric name, PdfxiOcrSidecar<pid><counter>; waitfor rejects hyphens.
+
+Red first: with the old fail-open contract the transient-error test failed with
+"a transient probe error must be retried, got: Ok(false)" and the
+persistent-error test panicked with "should be running" instead of the probe
+error. Green afterwards. Stress: 20 runs per affected test with 3 busy-loop
+processes and a process holding the old generic signal name -> 20/20, 20/20,
+20/20. Full app suite in this lane: 1010 passed, 6 ignored; the one remaining
+failure is another lane's active export_card popup test. Skipping that external
+test, the whole package is green (1009 passed, 0 failed). rustfmt on both
+changed files passes; clippy is blocked only by export_card.rs in another lane.
+"""

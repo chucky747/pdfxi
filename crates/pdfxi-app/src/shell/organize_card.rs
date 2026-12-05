@@ -35,7 +35,9 @@ use pdfxi_security::Permission;
 use thiserror::Error;
 
 use crate::TabId;
+use crate::design::{ButtonKind, Palette};
 use crate::ui::PdfxiApp;
+use crate::ui::shell::widgets::shell_button;
 
 /// A minimal, self-written one-page US-Letter PDF used for blank-page insert.
 ///
@@ -236,61 +238,83 @@ impl PdfxiApp {
         let page = self.state.active_tab().map_or(0, |tab| tab.current_page());
         let mut open = true;
         let mut action = None;
+        let palette = Palette::for_mode(self.theme);
+        let area = super::widgets::page_card_area(ctx);
+        let body_height = super::widgets::card_body_height(area, 40.0);
 
         egui::Window::new("Page")
             .open(&mut open)
             .resizable(false)
-            .default_width(220.0)
+            .default_pos(area.min)
+            .default_width(220.0_f32.min(super::widgets::card_window_width(area)))
+            .max_width(super::widgets::card_window_width(area))
+            .max_height(area.height())
+            .constrain_to(area)
             .show(ctx, |ui| {
-                ui.label(format!("Page {} of {}", page + 1, page_count));
-                ui.separator();
-                let enabled = page_count > 0;
-                if ui
-                    .add_enabled(enabled, egui::Button::new("Insert blank page before"))
-                    .on_disabled_hover_text("Open a document with pages")
-                    .clicked()
-                {
-                    action = Some(PageMenuAction::InsertBefore);
-                }
-                if ui
-                    .add_enabled(enabled, egui::Button::new("Insert blank page after"))
-                    .on_disabled_hover_text("Open a document with pages")
-                    .clicked()
-                {
-                    action = Some(PageMenuAction::InsertAfter);
-                }
-                ui.separator();
-                if ui
-                    .add_enabled(enabled, egui::Button::new("Rotate left"))
-                    .on_disabled_hover_text("Open a document with pages")
-                    .clicked()
-                {
-                    action = Some(PageMenuAction::RotateLeft);
-                }
-                if ui
-                    .add_enabled(enabled, egui::Button::new("Rotate right"))
-                    .on_disabled_hover_text("Open a document with pages")
-                    .clicked()
-                {
-                    action = Some(PageMenuAction::RotateRight);
-                }
-                if ui
-                    .add_enabled(enabled, egui::Button::new("Delete page"))
-                    .on_disabled_hover_text("Open a document with pages")
-                    .clicked()
-                {
-                    action = Some(PageMenuAction::Delete);
-                }
-                if ui
-                    .add_enabled(enabled, egui::Button::new("Extract page"))
-                    .on_disabled_hover_text("Open a document with pages")
-                    .clicked()
-                {
-                    action = Some(PageMenuAction::Extract);
-                }
-                if let Some(error) = &self.page_menu.error {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
-                }
+                ui.set_max_width(ui.available_width());
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                egui::ScrollArea::vertical()
+                    .id_salt("page-menu-body")
+                    .max_height(body_height)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.label(format!("Page {} of {}", page + 1, page_count));
+                        ui.separator();
+                        let enabled = page_count > 0;
+                        let (before_label, after_label) = if area.width() < 240.0 {
+                            ("Insert page before", "Insert page after")
+                        } else {
+                            ("Insert blank page before", "Insert blank page after")
+                        };
+                        if ui
+                            .add_enabled(enabled, egui::Button::new(before_label))
+                            .on_disabled_hover_text("Open a document with pages")
+                            .clicked()
+                        {
+                            action = Some(PageMenuAction::InsertBefore);
+                        }
+                        if ui
+                            .add_enabled(enabled, egui::Button::new(after_label))
+                            .on_disabled_hover_text("Open a document with pages")
+                            .clicked()
+                        {
+                            action = Some(PageMenuAction::InsertAfter);
+                        }
+                        ui.separator();
+                        if ui
+                            .add_enabled(enabled, egui::Button::new("Rotate left"))
+                            .on_disabled_hover_text("Open a document with pages")
+                            .clicked()
+                        {
+                            action = Some(PageMenuAction::RotateLeft);
+                        }
+                        if ui
+                            .add_enabled(enabled, egui::Button::new("Rotate right"))
+                            .on_disabled_hover_text("Open a document with pages")
+                            .clicked()
+                        {
+                            action = Some(PageMenuAction::RotateRight);
+                        }
+                        let delete = ui
+                            .add_enabled_ui(enabled, |ui| {
+                                shell_button(ui, palette, "Delete page", ButtonKind::Danger)
+                            })
+                            .inner
+                            .on_disabled_hover_text("Open a document with pages");
+                        if delete.clicked() {
+                            action = Some(PageMenuAction::Delete);
+                        }
+                        if ui
+                            .add_enabled(enabled, egui::Button::new("Extract page"))
+                            .on_disabled_hover_text("Open a document with pages")
+                            .clicked()
+                        {
+                            action = Some(PageMenuAction::Extract);
+                        }
+                        if let Some(error) = &self.page_menu.error {
+                            ui.colored_label(ui.visuals().error_fg_color, error);
+                        }
+                    });
             });
 
         if let Some(action) = action {
@@ -499,6 +523,7 @@ impl PdfxiApp {
         let selection_count = self.organize.selection.len();
         let action_enabled = selection_count > 0;
         let page_count = self.state.active_tab().map_or(0, |tab| tab.page_count());
+        let palette = Palette::for_mode(self.theme);
         // Insert relative to the first selected page, or the active page when
         // the selection is empty.
         let target_page = self
@@ -510,107 +535,152 @@ impl PdfxiApp {
             .or_else(|| self.state.active_tab().map(|tab| tab.current_page()))
             .unwrap_or(0);
 
-        egui::Window::new("Organize Pages")
+        let area = super::widgets::page_card_area(ctx);
+        let body_height = super::widgets::card_body_height(area, 130.0);
+        let narrow = area.width() < 240.0;
+        let window = egui::Window::new(if narrow { "Organize" } else { "Organize Pages" })
+            .id(egui::Id::new("Organize Pages"))
             .open(&mut open)
             .resizable(true)
-            .default_width(360.0)
+            .default_pos(area.min)
+            .default_width(360.0_f32.min(super::widgets::card_window_width(area)))
+            .max_width(super::widgets::card_window_width(area))
+            .max_height(area.height())
+            .constrain_to(area)
             .show(ctx, |ui| {
-                ui.heading("Organize Pages");
-                ui.label(
-                    egui::RichText::new(
-                        "Click a thumbnail to select it. Ctrl-click toggles a page; \
-                         Shift-click selects a range.",
-                    )
-                    .size(10.0)
-                    .weak(),
-                );
-                ui.label(format!(
-                    "{selection_count} of {page_count} page(s) selected"
-                ));
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(action_enabled, egui::Button::new("Rotate left"))
-                        .on_disabled_hover_text("Select at least one page")
-                        .clicked()
-                    {
-                        rotate_left = true;
+                ui.set_max_width(ui.available_width());
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                super::widgets::card_scroll("organize-body", body_height).show(ui, |ui| {
+                    if area.height() >= 300.0 {
+                        ui.heading("Organize Pages");
+                        ui.label(
+                            egui::RichText::new(
+                                "Click a thumbnail to select it. Ctrl-click toggles a page; \
+                             Shift-click selects a range.",
+                            )
+                            .size(10.0)
+                            .weak(),
+                        );
+                    }
+                    ui.label(format!(
+                        "{selection_count} of {page_count} page(s) selected"
+                    ));
+                    ui.separator();
+                    let (before_label, after_label) = if narrow {
+                        ("Insert page before", "Insert page after")
+                    } else {
+                        ("Insert blank page before", "Insert blank page after")
+                    };
+                    let insert_before_button = ui
+                        .add_enabled(!self.is_empty_document(), egui::Button::new(before_label))
+                        .on_disabled_hover_text("Open a document with pages");
+                    if narrow {
+                        super::widgets::accessible_name(
+                            &insert_before_button,
+                            "Insert blank page before",
+                        );
+                    }
+                    if insert_before_button.clicked() {
+                        insert_before = true;
+                    }
+                    let insert_after_button = ui
+                        .add_enabled(!self.is_empty_document(), egui::Button::new(after_label))
+                        .on_disabled_hover_text("Open a document with pages");
+                    if narrow {
+                        super::widgets::accessible_name(
+                            &insert_after_button,
+                            "Insert blank page after",
+                        );
+                    }
+                    if insert_after_button.clicked() {
+                        insert_after = true;
                     }
                     if ui
-                        .add_enabled(action_enabled, egui::Button::new("Rotate right"))
+                        .add_enabled(action_enabled, egui::Button::new("Extract selected"))
                         .on_disabled_hover_text("Select at least one page")
                         .clicked()
                     {
-                        rotate_right = true;
-                    }
-                });
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(action_enabled, egui::Button::new("Delete"))
-                        .on_disabled_hover_text("Select at least one page")
-                        .clicked()
-                    {
-                        delete = true;
+                        extract = true;
                     }
                     if ui
-                        .add_enabled(action_enabled, egui::Button::new("Move up"))
-                        .on_disabled_hover_text("Select at least one page")
+                        .add_enabled(
+                            !self.is_empty_document(),
+                            egui::Button::new("Split each page"),
+                        )
+                        .on_disabled_hover_text("Open a document with pages")
                         .clicked()
                     {
-                        move_up = true;
+                        split = true;
                     }
-                    if ui
-                        .add_enabled(action_enabled, egui::Button::new("Move down"))
-                        .on_disabled_hover_text("Select at least one page")
-                        .clicked()
-                    {
-                        move_down = true;
+                    if let Some(path) = &self.organize.last_output {
+                        ui.label(format!("Last output: {}", path.display()));
+                    }
+                    if let Some(error) = &self.organize.error {
+                        ui.colored_label(ui.visuals().error_fg_color, error);
                     }
                 });
                 ui.separator();
-                if ui
-                    .add_enabled(
-                        !self.is_empty_document(),
-                        egui::Button::new("Insert blank page before"),
-                    )
-                    .on_disabled_hover_text("Open a document with pages")
-                    .clicked()
-                {
-                    insert_before = true;
-                }
-                if ui
-                    .add_enabled(
-                        !self.is_empty_document(),
-                        egui::Button::new("Insert blank page after"),
-                    )
-                    .on_disabled_hover_text("Open a document with pages")
-                    .clicked()
-                {
-                    insert_after = true;
-                }
-                if ui
-                    .add_enabled(action_enabled, egui::Button::new("Extract selected"))
-                    .on_disabled_hover_text("Select at least one page")
-                    .clicked()
-                {
-                    extract = true;
-                }
-                if ui
-                    .add_enabled(
-                        !self.is_empty_document(),
-                        egui::Button::new("Split each page"),
-                    )
-                    .on_disabled_hover_text("Open a document with pages")
-                    .clicked()
-                {
-                    split = true;
-                }
-                if let Some(path) = &self.organize.last_output {
-                    ui.label(format!("Last output: {}", path.display()));
-                }
-                if let Some(error) = &self.organize.error {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
-                }
+                ui.horizontal_wrapped(|ui| {
+                    let delete_page = ui
+                        .add_enabled_ui(action_enabled, |ui| {
+                            shell_button(ui, palette, "Delete", ButtonKind::Danger)
+                        })
+                        .inner
+                        .on_disabled_hover_text("Select at least one page");
+                    if delete_page.clicked() {
+                        delete = true;
+                    }
+                    let (rotate_left_label, rotate_right_label) = if narrow {
+                        ("Left", "Right")
+                    } else {
+                        ("Rotate left", "Rotate right")
+                    };
+                    let (move_up_label, move_down_label) = if narrow {
+                        ("Up", "Down")
+                    } else {
+                        ("Move up", "Move down")
+                    };
+                    let rotate_left_button = ui
+                        .add_enabled(action_enabled, egui::Button::new(rotate_left_label))
+                        .on_disabled_hover_text("Select at least one page");
+                    if narrow {
+                        super::widgets::accessible_name(&rotate_left_button, "Rotate left");
+                    }
+                    if rotate_left_button.clicked() {
+                        rotate_left = true;
+                    }
+                    let rotate_right_button = ui
+                        .add_enabled(action_enabled, egui::Button::new(rotate_right_label))
+                        .on_disabled_hover_text("Select at least one page");
+                    if narrow {
+                        super::widgets::accessible_name(&rotate_right_button, "Rotate right");
+                    }
+                    if rotate_right_button.clicked() {
+                        rotate_right = true;
+                    }
+                    let move_up_button = ui
+                        .add_enabled(action_enabled, egui::Button::new(move_up_label))
+                        .on_disabled_hover_text("Select at least one page");
+                    if narrow {
+                        super::widgets::accessible_name(&move_up_button, "Move up");
+                    }
+                    if move_up_button.clicked() {
+                        move_up = true;
+                    }
+                    let move_down_button = ui
+                        .add_enabled(action_enabled, egui::Button::new(move_down_label))
+                        .on_disabled_hover_text("Select at least one page");
+                    if narrow {
+                        super::widgets::accessible_name(&move_down_button, "Move down");
+                    }
+                    if move_down_button.clicked() {
+                        move_down = true;
+                    }
+                });
             });
+        if narrow && let Some(window) = &window {
+            super::widgets::accessible_window_name(&window.response, "Organize Pages");
+        }
 
         if rotate_left {
             match self.organize_rotate(-1) {
@@ -887,54 +957,73 @@ impl PdfxiApp {
         let mut choose_output = false;
         let mut combine = false;
         let mut remove = None;
-
-        egui::Window::new("Combine Files")
+        let palette = Palette::for_mode(self.theme);
+        let area = super::widgets::page_card_area(ctx);
+        let body_height = super::widgets::card_body_height(area, 130.0);
+        let narrow = area.width() < 240.0;
+        let window = egui::Window::new(if narrow { "Combine" } else { "Combine Files" })
+            .id(egui::Id::new("Combine Files"))
             .open(&mut open)
             .resizable(true)
-            .default_width(420.0)
+            .default_pos(area.min)
+            .default_width(420.0_f32.min(super::widgets::card_window_width(area)))
+            .max_width(super::widgets::card_window_width(area))
+            .max_height(area.height())
+            .constrain_to(area)
             .show(ctx, |ui| {
-                ui.heading("Combine Files");
-                ui.label(
-                    egui::RichText::new("Add two or more PDFs. Pages keep the order shown here.")
+                ui.set_max_width(ui.available_width());
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                super::widgets::card_scroll("combine-body", body_height).show(ui, |ui| {
+                    ui.heading("Combine Files");
+                    ui.label(
+                        egui::RichText::new(
+                            "Add two or more PDFs. Pages keep the order shown here.",
+                        )
                         .size(10.0)
                         .weak(),
-                );
-                if ui.button("Add files").clicked() {
-                    add_files = true;
-                }
-                if self.combine.sources.is_empty() {
-                    ui.label("No PDFs added");
-                }
-                for (index, path) in self.combine.sources.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        ui.label(path.display().to_string());
-                        if ui.button("Remove").clicked() {
-                            remove = Some(index);
-                        }
-                    });
-                }
-                ui.separator();
-                let output = self.combine.output.as_ref().map_or_else(
-                    || "No output chosen".to_owned(),
-                    |path| path.display().to_string(),
-                );
-                ui.label(format!("Output: {output}"));
-                if ui.button("Choose output").clicked() {
-                    choose_output = true;
-                }
-                if let Some(error) = &self.combine.error {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
-                }
+                    );
+                    if shell_button(ui, palette, "Add files", ButtonKind::Normal).clicked() {
+                        add_files = true;
+                    }
+                    if self.combine.sources.is_empty() {
+                        ui.label("No PDFs added");
+                    }
+                    for (index, path) in self.combine.sources.iter().enumerate() {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(path.display().to_string());
+                            if shell_button(ui, palette, "Remove", ButtonKind::Danger).clicked() {
+                                remove = Some(index);
+                            }
+                        });
+                    }
+                    ui.separator();
+                    let output = self.combine.output.as_ref().map_or_else(
+                        || "No output chosen".to_owned(),
+                        |path| path.display().to_string(),
+                    );
+                    ui.label(format!("Output: {output}"));
+                    if shell_button(ui, palette, "Choose output", ButtonKind::Normal).clicked() {
+                        choose_output = true;
+                    }
+                    if let Some(error) = &self.combine.error {
+                        ui.colored_label(ui.visuals().error_fg_color, error);
+                    }
+                });
                 ui.separator();
                 let ready = self.combine.sources.len() >= 2 && self.combine.output.is_some();
-                if ui
-                    .add_enabled(ready, egui::Button::new("Combine"))
-                    .on_disabled_hover_text("Add at least two PDFs and choose an output")
-                    .clicked()
-                {
+                let combine_button = ui
+                    .add_enabled_ui(ready, |ui| {
+                        shell_button(ui, palette, "Combine", ButtonKind::Main)
+                    })
+                    .inner
+                    .on_disabled_hover_text("Add at least two PDFs and choose an output");
+                if combine_button.clicked() {
                     combine = true;
                 }
             });
+        if narrow && let Some(window) = &window {
+            super::widgets::accessible_window_name(&window.response, "Combine Files");
+        }
 
         if add_files {
             self.choose_combine_sources();

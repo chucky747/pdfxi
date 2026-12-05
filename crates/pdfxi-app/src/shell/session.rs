@@ -5,6 +5,7 @@
 //! the session so undo, redo and atomic save are available. This module owns the
 //! pure close-plan decision and the small prompt-state structs the dialogs use.
 
+use std::fmt;
 use std::path::{Path, PathBuf};
 
 use pdfxi_document::{DocumentSession, SessionError};
@@ -13,7 +14,7 @@ use pdfxi_security::Permission;
 
 use crate::canvas::{CanvasRect, rotate_point, unrotate_point};
 use crate::tabs::{display_name_from_path, normalize_path_key};
-use crate::ui::PdfxiApp;
+use crate::ui::{ErrorKind, PdfxiApp};
 use crate::{OpenOutcome, Rotation};
 
 /// Hard upper bound for a document opened by the app.
@@ -64,8 +65,36 @@ pub fn save_conflict_offers_save_as(error: &SessionError) -> bool {
     matches!(error, SessionError::ExternallyModified { .. })
 }
 
+/// A password or pairing secret that must never appear in debug output.
+///
+/// The value is kept intact so it can be handed to the call that consumes it,
+/// but [`fmt::Debug`] always prints `"<redacted>"`. Build one with
+/// [`SecretText::new`] and read it with [`SecretText::expose`] only at the
+/// boundary that needs the secret; never log the result.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SecretText(String);
+
+impl SecretText {
+    /// Wrap a secret value.
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+
+    /// The secret value, for the call that consumes it.
+    #[must_use]
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for SecretText {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("<redacted>")
+    }
+}
+
 /// State for the password modal.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(crate) struct PasswordPrompt {
     /// Document being opened.
     pub(crate) path: PathBuf,
@@ -91,6 +120,20 @@ impl PasswordPrompt {
             reveal: false,
             focus_pending: true,
         }
+    }
+}
+
+impl fmt::Debug for PasswordPrompt {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("PasswordPrompt")
+            .field("path", &self.path)
+            .field("title", &self.title)
+            .field("input", &"<redacted>")
+            .field("error", &self.error)
+            .field("reveal", &self.reveal)
+            .field("focus_pending", &self.focus_pending)
+            .finish()
     }
 }
 
@@ -128,8 +171,7 @@ impl PdfxiApp {
             && metadata.len() > MAX_DOCUMENT_BYTES
         {
             let message = "This PDF is too large (limit 2 GiB).".to_owned();
-            self.open_error_banner = Some(message.clone());
-            self.status = message.clone();
+            self.show_error(ErrorKind::FileTooLarge, &message);
             return OpenOutcome::Failed { message };
         }
         match DocumentSession::open_with_password(path, password) {
@@ -167,7 +209,10 @@ impl PdfxiApp {
                     |name| name.to_string_lossy().into_owned(),
                 );
                 self.notify_real_event("Document opened", &opened_name);
-                self.status = format!("Opened {}", path.display());
+                // A renderer failure above already put a summary in the status
+                // line; a later success line must not overwrite it, and the
+                // success line uses the file name, never the full path.
+                self.set_open_success_status(&opened_name);
                 OpenOutcome::Opened { id }
             }
             Err(SessionError::PasswordRequired) => {
@@ -191,10 +236,30 @@ impl PdfxiApp {
             }
             Err(error) => {
                 let message = error.to_string();
-                self.open_error_banner = Some(message.clone());
-                self.status = message.clone();
+                self.show_error(ErrorKind::OpenFailed, &message);
                 OpenOutcome::Failed { message }
             }
+        }
+    }
+
+    /// Replace the status with the open success line only when no banner is
+    /// visible.
+    ///
+    /// A renderer failure during the same open sets the banner and its summary;
+    /// that summary must stay in the status line. The line uses the file name so
+    /// the status bar never shows a full path.
+    pub(crate) fn set_open_success_status(&mut self, opened_name: &str) {
+        self.set_status_unless_banner(format!("Opened {opened_name}"));
+    }
+
+    /// Set a success line only when no error banner is visible.
+    ///
+    /// Every action that can fail during the same command must use this: a
+    /// renderer or loader failure sets the banner and its summary, and a later
+    /// success line would otherwise replace that summary with misleading text.
+    pub(crate) fn set_status_unless_banner(&mut self, status: String) {
+        if self.open_error_banner.is_none() {
+            self.status = status;
         }
     }
 
@@ -212,7 +277,7 @@ impl PdfxiApp {
     }
 
     /// Submit the currently prompted password.
-    pub(crate) fn submit_password(&mut self, password: String) {
+    pub(crate) fn submit_password(&mut self, password: SecretText) {
         let Some(path) = self
             .password_prompt
             .as_ref()
@@ -220,8 +285,8 @@ impl PdfxiApp {
         else {
             return;
         };
-        if self.open_with_password(&path, &password) {
-            self.status = "Document unlocked".to_owned();
+        if self.open_with_password(&path, password.expose()) {
+            self.set_status_unless_banner("Document unlocked".to_owned());
         }
     }
 
@@ -229,8 +294,7 @@ impl PdfxiApp {
     pub fn cancel_password_prompt(&mut self) {
         if let Some(prompt) = self.password_prompt.take() {
             let message = format!("{}: {}", prompt.title, SessionError::PasswordRequired);
-            self.open_error_banner = Some(message.clone());
-            self.status = message;
+            self.show_error(ErrorKind::PasswordRequired, &message);
         }
     }
 
@@ -357,7 +421,7 @@ impl PdfxiApp {
             .save_file()
             && let Err(error) = self.save_active_as(&path)
         {
-            self.open_error_banner = Some(error.to_string());
+            self.show_error(ErrorKind::SaveFailed, error.to_string());
         }
     }
 
@@ -554,7 +618,7 @@ impl PdfxiApp {
                 Err(SessionError::ExternallyModified { path })
             }
             Err(error) => {
-                self.open_error_banner = Some(error.to_string());
+                self.show_error(ErrorKind::SaveFailed, error.to_string());
                 Err(error)
             }
         }
@@ -855,6 +919,25 @@ mod tests {
         dir
     }
 
+    /// BUG-080: formatting the password modal with `{:?}` must never print the
+    /// password the user typed.
+    #[test]
+    fn password_prompt_debug_redacts_the_typed_password() {
+        const SECRET: &str = "P@ssw0rd-user-4f7c";
+        let mut prompt = PasswordPrompt::new(Path::new("locked.pdf"));
+        prompt.input = SECRET.to_owned();
+        let rendered = format!("{prompt:?}");
+        assert!(
+            !rendered.contains(SECRET),
+            "the Debug output leaked the password: {rendered:?}"
+        );
+        assert!(rendered.contains("<redacted>"));
+        assert!(
+            rendered.contains("locked.pdf"),
+            "non-secret fields stay visible: {rendered:?}"
+        );
+    }
+
     /// A clean tab never prompts; a dirty tab prompts until answered.
     #[test]
     fn close_plans_prompt_only_for_dirty_tabs() {
@@ -971,7 +1054,7 @@ mod tests {
         assert_eq!(app.state().tab_count(), 0);
 
         // Wrong password keeps the modal open with the typed message.
-        app.dispatch(AppCommand::SubmitPassword("not-it".to_owned()), None);
+        app.dispatch(AppCommand::SubmitPassword(SecretText::new("not-it")), None);
         assert!(app.password_prompt_open());
         assert_eq!(
             app.password_prompt_error(),
@@ -980,7 +1063,10 @@ mod tests {
         assert_eq!(app.state().tab_count(), 0);
 
         // The real password opens the decrypted document with visible text.
-        app.dispatch(AppCommand::SubmitPassword("pdfxi-test".to_owned()), None);
+        app.dispatch(
+            AppCommand::SubmitPassword(SecretText::new("pdfxi-test")),
+            None,
+        );
         assert!(!app.password_prompt_open());
         assert_eq!(app.state().tab_count(), 1);
         let text = app
@@ -1010,6 +1096,42 @@ mod tests {
         assert!(!cancelling.password_prompt_open());
         assert_eq!(cancelling.state().tab_count(), 0);
         assert!(cancelling.open_error_banner.is_some());
+    }
+
+    #[test]
+    fn a_render_failure_summary_is_not_overwritten_by_the_open_success_line() {
+        let mut app = crate::ui::PdfxiApp::new();
+        app.show_error(
+            ErrorKind::PdfEngineFailed,
+            "Could not open this PDF: render backend error: failed",
+        );
+        app.set_open_success_status("report.pdf");
+        assert_eq!(
+            app.status(),
+            "PDFXI could not display this document.",
+            "the banner summary stays in the status line"
+        );
+        app.dismiss_open_error();
+        app.set_open_success_status("report.pdf");
+        assert_eq!(app.status(), "Opened report.pdf");
+    }
+
+    #[test]
+    fn a_password_success_line_never_overwrites_a_banner_summary() {
+        let mut app = crate::ui::PdfxiApp::new();
+        app.show_error(
+            ErrorKind::PdfEngineFailed,
+            "Could not open this PDF: render backend error: failed",
+        );
+        app.set_status_unless_banner("Document unlocked".to_owned());
+        assert_eq!(
+            app.status(),
+            "PDFXI could not display this document.",
+            "the banner summary stays in the status line"
+        );
+        app.dismiss_open_error();
+        app.set_status_unless_banner("Document unlocked".to_owned());
+        assert_eq!(app.status(), "Document unlocked");
     }
 
     /// A session edit marks the tab dirty, undo clears the marker, redo

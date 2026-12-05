@@ -1,0 +1,85 @@
+# T-0488 - BUG-078 viewer test scripts stop early when pdfium.dll is absent
+#
+# No docs/features.toml row changes: this is test-infrastructure hardening for
+# scripts that start the viewer. The fragment records the new files, the shared
+# preflight contract, and the verification evidence for the integrator.
+
+task = "T-0488"
+lane = "qa"
+status = "verified"
+evidence = "docs/evidence/qa/T-0488.md"
+docs = [
+    "scripts/pdfium-preflight.ps1",
+    "scripts/ui-smoke.ps1",
+    "scripts/screen-reader-smoke.ps1",
+    "scripts/e2e.ps1",
+    "scripts/installed-0.1.11-check.ps1",
+    "scripts/capture-ui.ps1",
+    "scripts/test-installer.ps1",
+    "scripts/tests/test-pdfium-preflight.ps1",
+    "docs/evidence/qa/T-0488.md",
+]
+notes = '''
+Every script that can start pdfxi-ui.exe for tests now checks PDFium before it
+starts any process or window. scripts/pdfium-preflight.ps1 exports
+Assert-ViewerPdfium -Exe <path> [-PdfiumPath <path>]: the only accepted DLL is
+<exeDir>\pdfium.dll; an explicit path elsewhere is rejected. The failure line
+tells the user to copy the pinned DLL from the cache to <exeDir>\pdfium.dll.
+ui-smoke.ps1, screen-reader-smoke.ps1, e2e.ps1,
+installed-0.1.11-check.ps1, capture-ui.ps1 and test-installer.ps1 all call it
+before NVDA, the run directory, the harness, the fixture hash check, Add-Type
+or the first viewer window. e2e.ps1 -List/-Coverage and
+installed-0.1.11-check.ps1 -FixturesOnly stay viewer-free.
+
+scripts/tests/test-pdfium-preflight.ps1 uses exact-path, non-recursive cleanup.
+It registers the files and directories the cases are expected to create;
+anything unexpected is left in place with a note. Files use
+[IO.File]::Delete, directories deepest-first use one-argument
+[IO.Directory]::Delete (no recursive flag), and junctions are removed as links
+without traversal. ReadOnly is cleared on the recorded exact path. Very deep
+trees or long paths are not supported and fail safe. Crash leftovers stay under
+target\tmp (gitignored) and are harmless.
+
+Clean checkout: a missing target or target\tmp is created with New-Item
+-ItemType Directory (no -Force) after verifying existing paths are real
+directories; reparse points are still refused before any write. Reported
+child-probe paths are validated as full paths under
+target\tmp\pdfium-preflight-cleanup-*, with no .. segment and no reparse point,
+and registered before the parent deletes them; malformed or outside lines are
+rejected without deleting.
+
+The test has 27 checks. A compiled WindowsApplication marker stub writes
+viewer-started.marker if launched; every launcher case polls recursively
+(read-only) for up to 3 s and asserts no marker, proving no launch for the five
+launcher scripts. test-installer's real launch is not executed (needs
+packaging/install); proof is a source scan of every Start-Process/Start-Ui of
+$installedViewer (currently 1) requiring the preceding
+Assert-InstalledViewerPdfium, plus a negative mutation self-test. The cleanup
+probe leaves an unexpected file, a junction target sentinel and the non-empty
+folder intact. A read-only recorded file is cleared and removed. The source
+assertion joins lines and rejects Remove-Item with a recursive switch,
+Get-ChildItem recursive piped to Remove-Item, and any two-argument
+Directory.Delete; three mutation forms are tested.
+
+installed-0.1.11-check.ps1 -FixturesOnly with no -OutDir/-FixtureDir defaults
+both under target\tmp\installed-0.1.11-check-fixtures. The T-0415 log
+accidentally touched in an earlier round was restored and
+git status --short -- docs/evidence/release is empty.
+
+VERIFICATION (CARGO_TARGET_DIR=target/lanes/qa):
+- cargo xtask claim T-0488 --lane qa
+  -> CLAIMED T-0488 for qa: orchestration/claims/T-0488.json
+- RED: old reported-path handling deleted an outside path; old delete without
+  clearing ReadOnly left the file; a recursive-pipe mutation made the source
+  check fail.
+- GREEN: test exits 0, passes=27 -> PDFIUM PREFLIGHT TEST OK: 27 checks;
+  no leftover junction or scratch folder from the final run.
+- installed-0.1.11-check.ps1 -FixturesOnly with default paths -> exit 0, both
+  scratch dirs under target\tmp, git status --short -- docs/evidence/release
+  empty.
+- cargo test -p xtask -> 35 passed; 0 failed. The integrator applied the xtask
+  items 7-8 change; this lane does not edit xtask.
+
+Claim released after the green run. No git add/commit was performed from this
+lane.
+'''

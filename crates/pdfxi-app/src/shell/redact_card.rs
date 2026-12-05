@@ -16,7 +16,9 @@ use pdfxi_security::sanitize_verified::{
     SanitizeCategory, SanitizeRequest, sanitize_document_full,
 };
 
+use crate::design::{ButtonKind, Palette};
 use crate::ui::PdfxiApp;
+use crate::ui::shell::widgets::shell_button_named;
 
 /// State of the Redact and sanitize window.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,12 +102,32 @@ impl PdfxiApp {
         let mut open = true;
         let mut redact = false;
         let mut sanitize = false;
+        let palette = Palette::for_mode(self.theme);
 
-        egui::Window::new("Redact and sanitize")
-            .open(&mut open)
-            .resizable(true)
-            .default_width(400.0)
-            .show(ctx, |ui| {
+        // BUG-071: bound the card to the page and scroll its body.
+        let page = super::widgets::page_card_area(ctx);
+        let narrow = page.width() < 240.0;
+        let window = egui::Window::new(if narrow {
+            "Redact"
+        } else {
+            "Redact and sanitize"
+        })
+        .id(egui::Id::new("Redact and sanitize"))
+        .open(&mut open)
+        .resizable(true)
+        .default_pos(page.min)
+        .default_width(400.0_f32.min(super::widgets::card_window_width(page)))
+        .max_width(super::widgets::card_window_width(page))
+        .max_height(page.height())
+        .constrain_to(page)
+        .show(ctx, |ui| {
+            ui.set_max_width(ui.available_width());
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+            super::widgets::card_scroll(
+                "redact-card-body",
+                super::widgets::card_body_height(page, 130.0),
+            )
+            .show(ui, |ui| {
                 ui.heading("Redact selection");
                 ui.label(
                     egui::RichText::new(
@@ -115,25 +137,68 @@ impl PdfxiApp {
                     .size(10.0)
                     .weak(),
                 );
-                if ui
-                    .add_enabled(has_selection, egui::Button::new("Redact current selection"))
-                    .on_disabled_hover_text("Select text on the page first")
-                    .clicked()
-                {
-                    redact = true;
-                }
                 ui.label("Cleanup");
                 ui.checkbox(&mut self.redact.keep_images, "Keep images");
-                ui.checkbox(
+                let remove_annotations = ui.checkbox(
                     &mut self.redact.remove_annotations,
-                    "Remove intersecting annotations",
+                    if narrow {
+                        "Remove annotations"
+                    } else {
+                        "Remove intersecting annotations"
+                    },
                 );
-                ui.checkbox(&mut self.redact.remove_links, "Remove intersecting links");
-                ui.checkbox(
+                if narrow {
+                    super::widgets::accessible_name_as(
+                        &remove_annotations,
+                        egui::WidgetType::Checkbox,
+                        "Remove intersecting annotations",
+                    );
+                }
+                let remove_links = ui.checkbox(
+                    &mut self.redact.remove_links,
+                    if narrow {
+                        "Remove links"
+                    } else {
+                        "Remove intersecting links"
+                    },
+                );
+                if narrow {
+                    super::widgets::accessible_name_as(
+                        &remove_links,
+                        egui::WidgetType::Checkbox,
+                        "Remove intersecting links",
+                    );
+                }
+                let remove_form_fields = ui.checkbox(
                     &mut self.redact.remove_form_fields,
-                    "Remove intersecting form fields",
+                    if narrow {
+                        "Remove form fields"
+                    } else {
+                        "Remove intersecting form fields"
+                    },
                 );
-                ui.checkbox(&mut self.redact.remove_metadata, "Remove /Info metadata");
+                if narrow {
+                    super::widgets::accessible_name_as(
+                        &remove_form_fields,
+                        egui::WidgetType::Checkbox,
+                        "Remove intersecting form fields",
+                    );
+                }
+                let remove_metadata = ui.checkbox(
+                    &mut self.redact.remove_metadata,
+                    if narrow {
+                        "Remove metadata"
+                    } else {
+                        "Remove /Info metadata"
+                    },
+                );
+                if narrow {
+                    super::widgets::accessible_name_as(
+                        &remove_metadata,
+                        egui::WidgetType::Checkbox,
+                        "Remove /Info metadata",
+                    );
+                }
 
                 ui.separator();
                 ui.heading("Sanitize");
@@ -145,10 +210,6 @@ impl PdfxiApp {
                     .size(10.0)
                     .weak(),
                 );
-                if ui.button("Sanitize and save as...").clicked() {
-                    sanitize = true;
-                }
-
                 if let Some(verified) = &self.redact.verified {
                     ui.label(verified);
                 }
@@ -159,6 +220,49 @@ impl PdfxiApp {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
             });
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                let redact_label = if narrow {
+                    "Redact"
+                } else {
+                    "Redact current selection"
+                };
+                let redact_button = ui
+                    .add_enabled_ui(has_selection, |ui| {
+                        shell_button_named(
+                            ui,
+                            palette,
+                            redact_label,
+                            "Redact current selection",
+                            ButtonKind::Main,
+                        )
+                    })
+                    .inner
+                    .on_disabled_hover_text("Select text on the page first");
+                if redact_button.clicked() {
+                    redact = true;
+                }
+                let sanitize_label = if narrow {
+                    "Sanitize"
+                } else {
+                    "Sanitize and save as..."
+                };
+                if shell_button_named(
+                    ui,
+                    palette,
+                    sanitize_label,
+                    "Sanitize and save as...",
+                    ButtonKind::Normal,
+                )
+                .clicked()
+                {
+                    sanitize = true;
+                }
+            });
+        });
+        if narrow && let Some(window) = &window {
+            super::widgets::accessible_window_name(&window.response, "Redact and sanitize");
+        }
 
         if redact {
             let quads = self.selection_quads();

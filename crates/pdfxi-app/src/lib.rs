@@ -114,6 +114,7 @@
 #![forbid(unsafe_code)]
 
 pub mod a11y;
+pub mod app_log;
 pub mod attachments;
 pub mod bookmarks;
 pub mod canvas;
@@ -155,6 +156,11 @@ pub mod ui;
 pub use a11y::{
     A11yNode, A11yRole, A11yTree, AccessibilityHost, AccessibilitySnapshot, AnnouncementLog,
     FocusAnnouncement, NullAccessibilityHost,
+};
+pub use app_log::{
+    AppLog, AppLogRead, AppLogReader, AppLogRecord, Area, DEFAULT_MAX_BYTES, DEFAULT_READ_LIMIT,
+    FailureEvent, FileName, LOG_FILE_NAME, Level, MAX_MESSAGE_CHARS, MAX_READ_LIMIT,
+    ROTATED_FILE_NAME, ReadOptions, log_panic, sanitize_message,
 };
 pub use attachments::{
     Attachment, AttachmentError, AttachmentInfo, AttachmentModel, AttachmentOpenRequest,

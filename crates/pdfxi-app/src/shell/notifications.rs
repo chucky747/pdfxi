@@ -298,47 +298,64 @@ impl PdfxiApp {
             let _ = store.save();
         }
         let mut open = true;
-        egui::Window::new("Notifications")
+        // BUG-071: bound the window to the page and scroll the list.
+        let page = super::widgets::page_card_area(ctx);
+        let narrow = page.width() < 240.0;
+        let window = egui::Window::new(if narrow { "Alerts" } else { "Notifications" })
+            .id(egui::Id::new("Notifications"))
             .open(&mut open)
             .resizable(true)
-            .default_width(340.0)
+            .default_pos(page.min)
+            .default_width(340.0_f32.min(super::widgets::card_window_width(page)))
+            .max_width(super::widgets::card_window_width(page))
+            .max_height(page.height())
+            .constrain_to(page)
             .show(ctx, |ui| {
-                ui.heading("Notifications");
-                if let Some(error) = &self.notifications.error {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
-                }
-                let rows: Vec<(String, String, String, bool)> = self
-                    .notifications
-                    .store
-                    .as_ref()
-                    .map(|store| {
-                        store
-                            .all()
-                            .iter()
-                            .map(|notification| {
-                                (
-                                    notification.title.clone(),
-                                    notification.detail.clone(),
-                                    notification.time_label(),
-                                    notification.read,
-                                )
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                if rows.is_empty() {
-                    ui.label(EMPTY_MESSAGE);
-                }
-                for (title, detail, time, read) in &rows {
-                    ui.label(egui::RichText::new(title).strong());
-                    ui.label(detail);
-                    ui.label(egui::RichText::new(time).size(10.0).weak());
-                    if !read {
-                        ui.label("unread");
+                ui.set_max_width(ui.available_width());
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                super::widgets::card_scroll(
+                    "notifications-body",
+                    super::widgets::card_body_height(page, 50.0),
+                )
+                .show(ui, |ui| {
+                    ui.heading("Notifications");
+                    if let Some(error) = &self.notifications.error {
+                        ui.colored_label(ui.visuals().error_fg_color, error);
                     }
-                    ui.separator();
-                }
-                ui.horizontal(|ui| {
+                    let rows: Vec<(String, String, String, bool)> = self
+                        .notifications
+                        .store
+                        .as_ref()
+                        .map(|store| {
+                            store
+                                .all()
+                                .iter()
+                                .map(|notification| {
+                                    (
+                                        notification.title.clone(),
+                                        notification.detail.clone(),
+                                        notification.time_label(),
+                                        notification.read,
+                                    )
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    if rows.is_empty() {
+                        ui.label(EMPTY_MESSAGE);
+                    }
+                    for (title, detail, time, read) in &rows {
+                        ui.label(egui::RichText::new(title).strong());
+                        ui.label(detail);
+                        ui.label(egui::RichText::new(time).size(10.0).weak());
+                        if !read {
+                            ui.label("unread");
+                        }
+                        ui.separator();
+                    }
+                });
+                ui.separator();
+                ui.horizontal_wrapped(|ui| {
                     if ui.button("Mark all read").clicked()
                         && let Some(store) = self.notifications.store.as_mut()
                     {
@@ -347,6 +364,9 @@ impl PdfxiApp {
                     }
                 });
             });
+        if narrow && let Some(window) = &window {
+            super::widgets::accessible_window_name(&window.response, "Notifications");
+        }
         if !open {
             self.notifications.open = false;
         }

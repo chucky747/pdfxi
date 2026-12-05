@@ -337,6 +337,10 @@ impl PdfxiApp {
                 }
                 let viewport = CanvasSize::new(ui.available_width(), ui.available_height());
                 let origin = ui.min_rect().left_top();
+                // BUG-071: a question owns the frame. The scrim and the disabled
+                // shell stop pointer widgets, but the canvas reads raw wheel,
+                // drag and press state, so gate every one of them here too.
+                let question_open = self.modal_open().is_some();
                 // egui reports Ctrl+wheel and trackpad pinch as a zoom delta and
                 // keeps them out of the scroll delta. Resolve that delta before
                 // the layout is built so the canvas paints the new scale in the
@@ -350,7 +354,8 @@ impl PdfxiApp {
                             .or_else(|| input.pointer.interact_pos()),
                     )
                 });
-                let zoomed = if (zoom_delta - 1.0).abs() > 0.001
+                let zoomed = if !question_open
+                    && (zoom_delta - 1.0).abs() > 0.001
                     && zoom_pointer.map_or(self.split.is_none(), |pos| ui.max_rect().contains(pos))
                 {
                     // egui smooths the zoom over several frames; keep painting
@@ -390,13 +395,13 @@ impl PdfxiApp {
                     self.state.active_tool(),
                 );
                 let (
-                    scroll_delta,
+                    mut scroll_delta,
                     hover,
-                    pressed,
-                    released,
-                    dragging,
-                    delete_pressed,
-                    double_clicked,
+                    mut pressed,
+                    mut released,
+                    mut dragging,
+                    mut delete_pressed,
+                    mut double_clicked,
                 ) = ui.input(|input| {
                     let pointer = &input.pointer;
                     let pressed = pointer.primary_pressed();
@@ -413,6 +418,14 @@ impl PdfxiApp {
                         pointer.button_double_clicked(egui::PointerButton::Primary),
                     )
                 });
+                if question_open {
+                    scroll_delta = egui::Vec2::ZERO;
+                    pressed = false;
+                    released = false;
+                    dragging = false;
+                    delete_pressed = false;
+                    double_clicked = false;
+                }
 
                 // Scroll, clamped to the laid-out content (never blocks on I/O).
                 let scrolled = canvas_scroll_from_wheel(
@@ -478,7 +491,7 @@ impl PdfxiApp {
                 // on the canvas layer. The gate is built before the frame, so it
                 // covers the pane's full visible area including the paint margin
                 // (T-0454).
-                let pointer_owned = canvas.owns(ui, hover);
+                let pointer_owned = !question_open && canvas.owns(ui, hover);
 
                 // Signature placement: while the Place signature card is armed,
                 // a visible-canvas press places the signature at the pointer and

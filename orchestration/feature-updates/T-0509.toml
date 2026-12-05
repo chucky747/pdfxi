@@ -1,0 +1,119 @@
+# T-0509 - TASK-079c: Diagnose with AI on every error surface
+#
+# A new shell action and a new privacy boundary. It does not change a
+# feature-parity row: the assistant and app-log rows are already described by
+# ADR 0011 and ADR 0017, and the new action is a shell behaviour with its own
+# ADR 0019.
+
+task = "T-0509"
+lane = "app"
+status = "in_progress"
+evidence = "docs/evidence/app/T-0509.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/diagnose.rs",
+    "crates/pdfxi-app/src/shell/keyboard.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/shell/ocr.rs",
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "crates/pdfxi-app/src/shell/error_banner.rs",
+    "crates/pdfxi-app/src/shell/assistant_connect.rs",
+    "crates/pdfxi-app/src/shell/app_log_window.rs",
+    "crates/pdfxi-app/src/shell/mod.rs",
+    "docs/decisions/0019-diagnose-with-ai.md",
+    "docs/book/src/diagnose.md",
+    "docs/book/src/app-log.md",
+    "docs/evidence/app/T-0509.md",
+    "docs/evidence/ui/T-0509/banner-1280x800-light.png",
+    "docs/evidence/ui/T-0509/banner-1280x800-dark.png",
+    "docs/evidence/ui/T-0509/banner-800x600-light.png",
+    "docs/evidence/ui/T-0509/banner-800x600-dark.png",
+    "docs/evidence/ui/T-0509/preview-1280x800-light.png",
+    "docs/evidence/ui/T-0509/preview-1280x800-dark.png",
+    "docs/evidence/ui/T-0509/preview-800x600-light.png",
+    "docs/evidence/ui/T-0509/preview-800x600-dark.png",
+    "docs/evidence/ui/T-0509/offline-1280x800-light.png",
+    "docs/evidence/ui/T-0509/offline-1280x800-dark.png",
+    "docs/evidence/ui/T-0509/offline-800x600-light.png",
+    "docs/evidence/ui/T-0509/offline-800x600-dark.png",
+    "docs/evidence/ui/T-0509/reply-1280x800-light.png",
+    "docs/evidence/ui/T-0509/reply-1280x800-dark.png",
+    "docs/evidence/ui/T-0509/reply-800x600-light.png",
+    "docs/evidence/ui/T-0509/reply-800x600-dark.png",
+]
+notes = """
+feature_rows stays empty: T-0509 adds the owner-requested Diagnose action across
+existing error surfaces, not a new parity row. ADR 0019 records the design.
+
+What the person sees now: the banner first action is Diagnose (AccessKit name
+Diagnose with AI); every App log ERROR row has its own Diagnose action; and an
+unclean previous run shows a crash banner on the next start. The preview shows
+the exact report text. Cancel before Send sends nothing; once sent, Cancel only
+stops waiting and cancels the request. An offline assistant offers Connect and
+Copy and re-checks the connection every frame. The reply is escaped, capped at
+8000 characters and shown as plain text; no action is taken from it.
+
+The report is built only from UserError structured parts (fixed sentence,
+explained codes, allow-listed plain-ASCII names), closed Area/Level values, a
+fixed FailureEvent message, the application version and the OS family. The hard
+cap is 2400 characters and truncates only the details, so the end marker and
+advice footer always survive. The production sender is the stateless
+generate_text route: no session, no client MCP, no document tools.
+
+Crash detection uses a per-pid running marker in the app-log folder (pid,
+session, version, heartbeat, clean flag). The detector has three states: none
+(run the log fallback), clean (consume the marker and skip the fallback), and
+crash (show the banner). Liveness is authoritative: a marker whose pid is alive
+is ignored even when its heartbeat is old; the heartbeat only orders candidates.
+A failed or unusable liveness query is unknown and treated as alive, so a broken
+tool never fabricates a crash. A dead pid with no clean flag is a crash. A clean
+quit synchronously rewrites the marker as clean=true (temp file plus rename,
+remove-and-rename on Windows, in-place last resort; independent of the log
+channel) and leaves it for the next start, whose detector honours it, removes it
+and skips the log fallback. App stopped is still written and flushed on a healthy
+writer; a full/stalled writer only queues it. The clean signal is the last step
+before exit on every path: finish_clean_window_close and Drop run the up-to-2 s
+OCR wait first and mark clean after it, so a crash after the signal is treated
+as a clean quit (the accepted under-report) while a crash before it leaves the
+running marker. During unwinding, Drop still runs the OCR wait but skips the
+clean mark, so a panic leaves the running marker and the next start reports a
+crash. The test-only ocr.rs/edit_tool.rs hooks build and install a blocking OCR
+job for the Drop ordering and panic tests; they change no production behavior.
+If the clean marker cannot be written, the log stop record is the fallback; if
+both are lost, the next start reports a crash, which is the conservative
+remaining outcome, and the exit never blocks. The helper is idempotent per
+(pid, session). Drop, the Windows platform close, finish_clean_window_close and
+the resolved close mark clean; the non-Windows platform close does not, because
+its viewport command can still be cancelled by a dirty-tab prompt. A raw scan of
+app.jsonl and app.1.jsonl for the marker's session finds the last fixed error
+even when the start record is outside the 1000-record reader window.
+
+T-0507 added the four error slots (assistant-pair, signing-identity,
+signing-verification, signing-request). A Failed(NotConnected) preview returns
+to Ready when Connect succeeds. After Send, the Cancel control is announced as
+"Cancel the diagnosis and stop waiting", and the window X signals the worker
+CancelFlag just like Escape and the button.
+
+Tests: 36 diagnose tests, 4 keyboard tests and 1 error-banner test (41 for the
+filter), plus the clean-close, Drop ordering and panic tests, including the real tick
+consuming a clean marker and skipping the log fallback, the marker being written
+only after the OCR wait (close and Drop), a torn clean marker, a failed
+clean-marker write using the stop record, a non-clean dead marker still a crash,
+a stalled-writer clean exit,
+unknown liveness treated as alive, liveness with a 601-second-old heartbeat,
+>1000-record detection, Drop clean exit, idempotent clean marker, double-click
+one-send, cancel-while-sending, NotConnected recovery, connected-preview
+re-evaluation, after-Send Cancel name, reply escaping/cap, wrapper-preserving
+cap, hostile sentinel probes over the real UserError mapping, exact sender
+bytes, offline Connect/Copy, fake-log crash banners, App log row preview and 16
+reviewed pictures. Gates: diagnose filter 41 passed 4x; pdfxi-assistant 57 lib +
+16 service + 3 mcp + doc-test; ui_controls 39; app_log_privacy 5; full suite
+1265 passed, 0 failed, 6 ignored (T-0509's own lib tests contribute 1257; other
+lanes account for the rest); clippy clean for ui and ui,pdfium; cargo fmt --all
+clean. ADR 0019 records the three-state detector, the clean marker, the
+last-step ordering on every close path, the panic guard and the failed-write
+fallback.
+
+The integrator must add `- [Diagnose with AI](diagnose.md)` under Security and
+privacy in docs/book/src/SUMMARY.md. No commit, no mouse.
+"""

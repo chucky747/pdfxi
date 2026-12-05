@@ -32,6 +32,7 @@ use crate::{TabId, Toolset, ViewMode};
 
 use super::capabilities::RailItem;
 use super::comments::MarkupKind;
+use super::session::SecretText;
 
 /// Canvas split selected by the bottom-bar Split picker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,6 +153,10 @@ pub enum AppCommand {
     StartWindowDrag,
     /// Dismiss the open-error banner.
     DismissOpenError,
+    /// Show or hide the sanitized technical details in the error banner.
+    ErrorDetailsToggle,
+    /// Copy the error banner's summary and sanitized details.
+    ErrorCopy,
     /// Forget all recorded open errors.
     ClearOpenErrors,
     /// Select a thumbnail page.
@@ -259,7 +264,7 @@ pub enum AppCommand {
     /// Set the active document's Info title through a session edit.
     SetDocumentTitle(String),
     /// Submit the password currently typed in the password modal.
-    SubmitPassword(String),
+    SubmitPassword(SecretText),
     /// Dismiss the password modal without opening a tab.
     CancelPasswordPrompt,
     /// Answer the unsaved-changes prompt.
@@ -395,6 +400,28 @@ pub enum AppCommand {
     ImportFdfDialog,
     /// Open the native picker and export field values as legacy FDF.
     ExportFdfDialog,
+    /// Open Help > App log.
+    OpenAppLog,
+    /// Close the App log window.
+    CloseAppLog,
+    /// Re-read the app log with the current filter and search.
+    AppLogRefresh,
+    /// Select or deselect one visible app-log row.
+    AppLogSelectRow(usize),
+    /// Copy the selected rows, or every visible row, to the clipboard.
+    AppLogCopy,
+    /// Open the app log folder in the platform file manager.
+    AppLogOpenFolder,
+    /// Ask for confirmation before clearing the app log.
+    AppLogClearRequest,
+    /// Clear the app log files after confirmation.
+    AppLogClearConfirm,
+    /// Dismiss the Clear confirmation without deleting anything.
+    AppLogClearCancel,
+    /// Replace the exact level filter.
+    AppLogSetLevel(Option<crate::app_log::Level>),
+    /// Replace the case-insensitive message search.
+    AppLogSetSearch(SecretText),
 }
 
 impl AppCommand {
@@ -444,6 +471,8 @@ impl AppCommand {
             Self::Caption(_) => "caption",
             Self::StartWindowDrag => "start-window-drag",
             Self::DismissOpenError => "dismiss-open-error",
+            Self::ErrorDetailsToggle => "error-details-toggle",
+            Self::ErrorCopy => "error-copy",
             Self::ClearOpenErrors => "clear-open-errors",
             Self::SelectThumbnailPage(_) => "select-thumbnail-page",
             Self::SetClosePolicy(_) => "set-close-policy",
@@ -530,6 +559,17 @@ impl AppCommand {
             Self::ExportXfdfDialog => "export-xfdf-dialog",
             Self::ImportFdfDialog => "import-fdf-dialog",
             Self::ExportFdfDialog => "export-fdf-dialog",
+            Self::OpenAppLog => "open-app-log",
+            Self::CloseAppLog => "close-app-log",
+            Self::AppLogRefresh => "app-log-refresh",
+            Self::AppLogSelectRow(_) => "app-log-select-row",
+            Self::AppLogCopy => "app-log-copy",
+            Self::AppLogOpenFolder => "app-log-open-folder",
+            Self::AppLogClearRequest => "app-log-clear-request",
+            Self::AppLogClearConfirm => "app-log-clear-confirm",
+            Self::AppLogClearCancel => "app-log-clear-cancel",
+            Self::AppLogSetLevel(_) => "app-log-set-level",
+            Self::AppLogSetSearch(_) => "app-log-set-search",
         }
     }
 }
@@ -542,7 +582,45 @@ impl crate::ui::PdfxiApp {
     /// need a window; clipboard and viewport actions are no-ops without one.
     /// Nothing here performs blocking I/O; the open dialog runs the native
     /// picker between frames, never inside a paint callback.
+    ///
+    /// The wrapper is also the single place the structured app log learns about
+    /// a command result. A failure is a fixed [`FailureEvent`] noted by the
+    /// handler or a fixed event from a banner/card slot; a success is a fixed
+    /// result event. It never writes a status string, a command argument or a
+    /// command debug dump.
     pub fn dispatch(&mut self, command: AppCommand, ctx: Option<&Context>) {
+        let label = command.label();
+        let before = self.status.clone();
+        self.dispatch_command(command, ctx);
+        let logged = self.sync_app_log_errors();
+        if let Some(event) = self.pending_failure.take() {
+            if !logged.contains(&event) {
+                self.record_failure(event);
+            }
+        } else if self.status != before
+            && let Some((message, area)) = Self::result_event(label)
+            && !logged.iter().any(|event| event.area() == area)
+            && !self.has_visible_error(area)
+        {
+            let mut message = message.to_owned();
+            // Open and Save may name the document, but only through the
+            // typed file-name wrapper; the rest of the path is never written.
+            if matches!(
+                label,
+                "open-path" | "open-dropped" | "save" | "save-as" | "overwrite-document"
+            ) && let Some(tab) = self.state.active_tab()
+                && let Some(path) = tab.path()
+                && let Some(name) = crate::app_log::FileName::from_path(path)
+            {
+                message.push_str(": ");
+                message.push_str(name.as_str());
+            }
+            self.log_app(crate::app_log::Level::Info, area, &message);
+        }
+    }
+
+    /// Apply one [`AppCommand`] to application state.
+    fn dispatch_command(&mut self, command: AppCommand, ctx: Option<&Context>) {
         match command {
             AppCommand::OpenDialog => self.open_dialog_open = true,
             AppCommand::OpenPath(path) => {
@@ -656,6 +734,8 @@ impl crate::ui::PdfxiApp {
                 }
             }
             AppCommand::DismissOpenError => self.dismiss_open_error(),
+            AppCommand::ErrorDetailsToggle => self.toggle_error_details(),
+            AppCommand::ErrorCopy => self.copy_error_details(ctx),
             AppCommand::ClearOpenErrors => self.clear_open_errors(),
             AppCommand::SelectThumbnailPage(page) => {
                 if self.organize.open {
@@ -740,11 +820,14 @@ impl crate::ui::PdfxiApp {
                 self.status = format!("Removed {} from recent files", path.display());
             }
             AppCommand::OpenStorageFolder => self.open_storage_folder(),
-            AppCommand::RevealInExplorer(path) => self.reveal_path(&path),
+            AppCommand::RevealInExplorer(path) => {
+                let _ = self.reveal_path(&path);
+            }
             AppCommand::OpenUserGuide => self.open_user_guide(),
             AppCommand::RefreshLibrary => self.refresh_library(),
             AppCommand::Save => {
                 if let Err(error) = self.save_active_document() {
+                    self.note_failure(crate::app_log::FailureEvent::SaveFailed);
                     // Conflict errors already opened the dialog; other errors
                     // already set the banner.
                     if !crate::ui::save_conflict_offers_save_as(&error) {
@@ -755,16 +838,19 @@ impl crate::ui::PdfxiApp {
             AppCommand::SaveAs => self.save_as_dialog(),
             AppCommand::Undo => {
                 if let Err(error) = self.undo_document() {
+                    self.note_failure(crate::app_log::FailureEvent::EditFailed);
                     self.status = error.to_string();
                 }
             }
             AppCommand::Redo => {
                 if let Err(error) = self.redo_document() {
+                    self.note_failure(crate::app_log::FailureEvent::EditFailed);
                     self.status = error.to_string();
                 }
             }
             AppCommand::SetDocumentTitle(title) => {
                 if let Err(error) = self.set_active_document_title(&title) {
+                    self.note_failure(crate::app_log::FailureEvent::EditFailed);
                     self.status = error.to_string();
                 }
             }
@@ -773,6 +859,7 @@ impl crate::ui::PdfxiApp {
             AppCommand::ResolveClose(choice) => self.resolve_close(choice),
             AppCommand::OverwriteDocument => {
                 if let Err(error) = self.save_forced_active() {
+                    self.note_failure(crate::app_log::FailureEvent::SaveFailed);
                     self.status = error.to_string();
                 }
             }
@@ -829,6 +916,20 @@ impl crate::ui::PdfxiApp {
             AppCommand::ExportXfdfDialog => self.export_xfdf_dialog(ctx),
             AppCommand::ImportFdfDialog => self.import_fdf_dialog(ctx),
             AppCommand::ExportFdfDialog => self.export_fdf_dialog(ctx),
+            AppCommand::OpenAppLog => self.open_app_log(),
+            AppCommand::CloseAppLog => self.close_app_log(),
+            AppCommand::AppLogRefresh => {
+                self.refresh_app_log();
+                self.status = format!("App log refreshed ({} line(s))", self.app_log_row_count());
+            }
+            AppCommand::AppLogSelectRow(row) => self.app_log_select_row(row),
+            AppCommand::AppLogCopy => self.app_log_copy(ctx),
+            AppCommand::AppLogOpenFolder => self.app_log_open_folder(ctx),
+            AppCommand::AppLogClearRequest => self.app_log_clear_request(),
+            AppCommand::AppLogClearConfirm => self.app_log_clear_confirm(),
+            AppCommand::AppLogClearCancel => self.app_log_clear_cancel(),
+            AppCommand::AppLogSetLevel(level) => self.app_log_set_level(level),
+            AppCommand::AppLogSetSearch(search) => self.app_log_set_search(search.expose()),
         }
     }
 }

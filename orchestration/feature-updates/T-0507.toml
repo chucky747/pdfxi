@@ -1,0 +1,80 @@
+# T-0507 - BUG-082 open questions own every key; BUG-061 tab-switch behaviour pinned
+#
+# BUG-082 is a keyboard-ownership fix across existing question surfaces.
+# BUG-061 records the existing tab-switch behaviour as ADR 0018. No feature-parity
+# row changes: both are shell behaviour, not matrix surfaces.
+
+task = "T-0507"
+lane = "app"
+status = "in_progress"
+evidence = "docs/evidence/app/T-0507.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/keyboard.rs",
+    "crates/pdfxi-app/src/shell/dialogs.rs",
+    "crates/pdfxi-app/src/shell/print_dialog.rs",
+    "crates/pdfxi-app/src/shell/signing.rs",
+    "crates/pdfxi-app/src/shell/assistant_connect.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "docs/book/src/gui.md",
+    "docs/decisions/0018-tab-switch-closes-cards.md",
+    "docs/evidence/app/T-0507.md",
+]
+notes = """
+BUG-082: `shell/keyboard.rs` (wired from ui.rs with #[path]) is the one source
+of truth. `ModalKind` lists the password prompt, unsaved-changes prompt,
+file-changed dialog, print panel, print progress, App log Clear confirmation,
+the Fill & Sign Confirm flatten step, and the Diagnose with AI preview.
+`modal_open` returns them topmost-first, so the dialog drawn last owns Escape.
+`ModalKind::has_text_field` is true only for the password prompt, print panel,
+App log Clear/search and inline flatten step; those keep Text, Paste, Copy, Cut
+and IME events. Password and print take focus for their own field on open. The
+App log is its own window layer: the focused control belongs to the question
+only when it is inside that window; the window is set as the modal layer, so Tab
+stays inside it. The flatten step intentionally leaves the page form editor
+typable and leaves Tab to the forms panel commit/traversal. Every other question
+takes focus on open, cycles Tab/Shift+Tab through its own controls with wrap,
+lets Space/Enter activate the focused button, and consumes Space, Enter, Tab,
+arrows, Home/End, Page Up/Down, Delete and Backspace only when focus is behind
+it. Text, paste, copy, cut, IME and dropped files never reach a widget behind a
+question. A second close request keeps the prompt already showing and sets
+close_window_after_resolve. Closing the Fill & Sign panel disarms a pending
+flatten confirmation. The Diagnose preview is wired through `ModalKind`, the
+modal_open arm, Escape `cancel()`, and `diagnose_tick` after `handle_keyboard`;
+the old hook in assistant_connect.rs is removed. The clean window close calls
+`mark_clean_exit`, the platform exit goes through `exit_after_clean_marker`, and
+the central error watcher now includes assistant.pair_error and the three typed
+signing errors (identity, verification and request tracker). Tests: 42 keyboard tests,
+including full-frame print range typing/Enter from a focused form editor,
+password typing/paste, App log search typing/paste and Tab confinement, App log
+Clear stripping a focused form editor, typing in a form field while flatten is
+armed, Tab/Space/Enter on unsaved/save-conflict/print-progress buttons, and
+Diagnose preview Escape/Tab/Space/Enter; plus a source scan that fails when a new
+question-shaped field is not named in `modal_open`. The keyboard filter has
+0 ignored; signing has 4 ignored and the full suite 6 ignored (pre-existing or
+other lanes).
+
+BUG-061: ADR 0018 records the owner default "keep closing the boxes" and names
+the deliberate survivors (Find query while open, App log filter/search, Combine
+sources, a loaded signing identity/PFX path, print copies/scale/orientation, and
+the tab-scoped Sign verification result). The Sign card clears its request
+recipient/subject/message and reason/location, and closing it clears the
+container password. It calls String::clear() and leaves the egui text-edit undo
+history; BUG-097 tracks that and the remaining password copies and exit paths.
+Export is the recorded exception: a tools-panel section that stays open. Four
+tests pin the behaviour:
+`switching_tabs_closes_document_cards_and_clears_typed_text`,
+`switching_tabs_clears_sign_request_and_signature_text`,
+`closing_the_sign_card_clears_the_container_password`, and
+`a_document_change_resets_the_other_document_scoped_cards`.
+
+Red first: the new BUG-082 text-bearing and Tab tests failed before their fixes,
+and the three new ui tests failed before the error-slot and clean-exit wiring.
+Green: 42 keyboard tests, 2 print-dialog tests, 33 signing tests (4
+ignored), 1013 ui lib tests (5 ignored), 39 ui_controls, and the full
+default-parallel suite 1244 passed, 0 failed, 6 ignored (reviewer gate). Clippy
+with ui and with ui,pdfium exits 0, and cargo fmt --all --check exits 0. A
+current shared-tree re-run after the T-0509 diagnose tests landed was 1247
+passed, 0 failed, 6 ignored; the reviewer gate was 1244. See the evidence note. Full gates are recorded in
+docs/evidence/app/T-0507.md.
+"""

@@ -1,6 +1,7 @@
 //! Open dialog, dismissible error banner, and open-error window.
 
-use super::widgets::{primary_button, shell_panel_frame, text_box};
+use super::session::SecretText;
+use super::widgets::{primary_button, text_box};
 use crate::design::{Palette, metrics};
 use crate::ui::{AppCommand, CloseChoice, PdfxiApp};
 use pdfxi_document::SessionError;
@@ -39,22 +40,17 @@ impl PdfxiApp {
     }
 
     /// Draw the dismissible open-error banner above the command bar.
-    pub(crate) fn error_banner_ui(&mut self, ctx: &egui::Context, palette: Palette) {
-        let Some(message) = self.open_error_banner.clone() else {
-            return;
-        };
-        egui::TopBottomPanel::top("shell_error")
-            .frame(shell_panel_frame(palette, 14))
-            .show(ctx, |ui| {
-                ui.horizontal_centered(|ui| {
-                    ui.label(egui::RichText::new(message).color(palette.accent));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Dismiss").clicked() {
-                            self.dispatch(AppCommand::DismissOpenError, Some(ui.ctx()));
-                        }
-                    });
-                });
-            });
+    ///
+    /// The banner lives in `error_banner.rs` so the plain sentence, Details and
+    /// Copy share one typed error; this method is kept as the call site the
+    /// shell already uses.
+    pub(crate) fn error_banner_ui(
+        &mut self,
+        ctx: &egui::Context,
+        palette: Palette,
+        question_open: bool,
+    ) {
+        self.user_error_banner_ui(ctx, palette, question_open);
     }
 
     pub(crate) fn open_errors_ui(&mut self, ui: &mut egui::Ui) {
@@ -62,9 +58,6 @@ impl PdfxiApp {
         let messages: Vec<String> = self.open_errors.iter().map(ToString::to_string).collect();
         for message in messages {
             ui.label(message);
-        }
-        if ui.button("Clear").clicked() {
-            self.dispatch(AppCommand::ClearOpenErrors, Some(ui.ctx()));
         }
     }
 
@@ -77,75 +70,104 @@ impl PdfxiApp {
             return;
         };
         let palette = Palette::for_mode(self.theme);
+        let page = super::widgets::page_card_area(ctx);
+        let card_width = PASSWORD_CARD_WIDTH.min(super::widgets::card_window_width(page));
+        let body_height = super::widgets::card_body_height(page, 42.0);
         let mut submit = None;
         // The box gives up the keyboard on Escape, so read the key here.
         let mut cancel = ctx.input(|input| input.key_pressed(egui::Key::Escape));
+        let mut focus_ids: Vec<egui::Id> = Vec::new();
         egui::Window::new("Password required")
             .collapsible(false)
             .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            // BUG-071: the question is above the dimming scrim and centres in
+            // the page, not the whole window.
+            .order(egui::Order::Foreground)
+            .pivot(egui::Align2::CENTER_CENTER)
+            .fixed_pos(super::widgets::page_area(ctx).center())
+            .max_width(super::widgets::card_window_width(page))
+            .max_height(page.height())
+            .constrain_to(page)
             .show(ctx, |ui| {
-                ui.set_width(PASSWORD_CARD_WIDTH);
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(&prompt.title)
-                            .strong()
-                            .color(palette.text),
-                    )
-                    .truncate(),
-                );
-                ui.label("This PDF is locked. Type its password to open it.");
-                ui.add_space(6.0);
-                let name = ui.label("Password");
-                let response = ui
-                    .horizontal(|ui| {
-                        let gap = ui.spacing().item_spacing.x;
-                        let box_width = ui.available_width() - SHOW_BUTTON_WIDTH - gap;
-                        let response = ui
-                            .add_sized(
-                                egui::vec2(box_width, metrics::CONTROL),
-                                text_box(&mut prompt.input).password(!prompt.reveal),
-                            )
-                            .labelled_by(name.id);
-                        let (text, label) = if prompt.reveal {
-                            ("Hide", "Hide password")
+                // BUG-082: confine Tab and the arrows to this question.
+                ctx.memory_mut(|memory| memory.set_modal_layer(ui.layer_id()));
+                ui.set_max_width(ui.available_width());
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                super::widgets::card_scroll("password-body", body_height).show(ui, |ui| {
+                    ui.set_width(card_width.min(ui.available_width()));
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(&prompt.title)
+                                .strong()
+                                .color(palette.text),
+                        )
+                        .truncate(),
+                    );
+                    ui.label("This PDF is locked. Type its password to open it.");
+                    ui.add_space(6.0);
+                    let name = ui.label("Password");
+                    let response = ui
+                        .horizontal(|ui| {
+                            let gap = ui.spacing().item_spacing.x;
+                            let box_width = ui.available_width() - SHOW_BUTTON_WIDTH - gap;
+                            let response = ui
+                                .add_sized(
+                                    egui::vec2(box_width, metrics::CONTROL),
+                                    text_box(&mut prompt.input).password(!prompt.reveal),
+                                )
+                                .labelled_by(name.id);
+                            let (text, label) = if prompt.reveal {
+                                ("Hide", "Hide password")
+                            } else {
+                                ("Show", "Show password")
+                            };
+                            let show = ui.add_sized(
+                                egui::vec2(SHOW_BUTTON_WIDTH, metrics::CONTROL),
+                                egui::Button::new(text),
+                            );
+                            focus_ids.push(show.id);
+                            show.widget_info(|| {
+                                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label)
+                            });
+                            if show.clicked() {
+                                prompt.reveal = !prompt.reveal;
+                            }
+                            // A mouse click must not take Enter away from the box.
+                            if show.clicked_by(egui::PointerButton::Primary) {
+                                prompt.focus_pending = true;
+                            }
+                            response
+                        })
+                        .inner;
+                    // The password box is first in the Tab order, then Show,
+                    // Open and Cancel. Pushing it after the row would put Show
+                    // before the box and make the first Tab skip it.
+                    focus_ids.insert(0, response.id);
+                    if response.lost_focus()
+                        && ui.input(|input| input.key_pressed(egui::Key::Enter))
+                    {
+                        submit = Some(prompt.input.clone());
+                    }
+                    if let Some(error) = &prompt.error {
+                        // The stored error is a log-style sentence; say it plainly.
+                        let shown = if *error == SessionError::WrongPassword.to_string() {
+                            WRONG_PASSWORD_TEXT
                         } else {
-                            ("Show", "Show password")
+                            error.as_str()
                         };
-                        let show = ui.add_sized(
-                            egui::vec2(SHOW_BUTTON_WIDTH, metrics::CONTROL),
-                            egui::Button::new(text),
-                        );
-                        show.widget_info(|| {
-                            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label)
-                        });
-                        if show.clicked() {
-                            prompt.reveal = !prompt.reveal;
-                        }
-                        // A mouse click must not take Enter away from the box.
-                        if show.clicked_by(egui::PointerButton::Primary) {
-                            prompt.focus_pending = true;
-                        }
-                        response
-                    })
-                    .inner;
-                if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
-                    submit = Some(prompt.input.clone());
-                }
-                if let Some(error) = &prompt.error {
-                    // The stored error is a log-style sentence; say it plainly.
-                    let shown = if *error == SessionError::WrongPassword.to_string() {
-                        WRONG_PASSWORD_TEXT
-                    } else {
-                        error.as_str()
-                    };
-                    ui.colored_label(ui.visuals().error_fg_color, shown);
-                }
+                        ui.colored_label(ui.visuals().error_fg_color, shown);
+                    }
+                    // Ask once: asking every frame trapped the Tab key here.
+                    if std::mem::take(&mut prompt.focus_pending) {
+                        response.request_focus();
+                    }
+                });
                 ui.add_space(6.0);
                 let row = egui::vec2(ui.available_width(), metrics::CONTROL);
                 let right = egui::Layout::right_to_left(egui::Align::Center);
                 ui.allocate_ui_with_layout(row, right, |ui| {
                     let open = ui.add(primary_button(palette, "Open"));
+                    focus_ids.push(open.id);
                     // The toolbar and Home also have an "Open".
                     open.widget_info(|| {
                         egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Open document")
@@ -153,15 +175,18 @@ impl PdfxiApp {
                     if open.clicked() {
                         submit = Some(prompt.input.clone());
                     }
-                    if ui.button("Cancel").clicked() {
+                    let cancel_button = ui.button("Cancel");
+                    focus_ids.push(cancel_button.id);
+                    if cancel_button.clicked() {
                         cancel = true;
                     }
                 });
-                // Ask once: asking every frame trapped the Tab key here.
-                if std::mem::take(&mut prompt.focus_pending) {
-                    response.request_focus();
-                }
             });
+        self.register_question_focus_ids(
+            ctx,
+            super::super::keyboard::ModalKind::PasswordPrompt,
+            focus_ids,
+        );
         if submit.is_some() || cancel {
             self.apply_password_dialog(ctx, prompt, submit, cancel);
             return;
@@ -185,7 +210,10 @@ impl PdfxiApp {
     ) {
         self.password_prompt = Some(prompt);
         if let Some(password) = submit {
-            self.dispatch(AppCommand::SubmitPassword(password), Some(ctx));
+            self.dispatch(
+                AppCommand::SubmitPassword(SecretText::new(password)),
+                Some(ctx),
+            );
             return;
         }
         if cancel {
@@ -199,24 +227,53 @@ impl PdfxiApp {
             return;
         };
         let mut choice = None;
+        let mut focus_ids: Vec<egui::Id> = Vec::new();
+        let page = super::widgets::page_card_area(ctx);
         egui::Window::new("Unsaved changes")
             .collapsible(false)
             .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .order(egui::Order::Foreground)
+            .pivot(egui::Align2::CENTER_CENTER)
+            .fixed_pos(super::widgets::page_area(ctx).center())
+            .max_width(super::widgets::card_window_width(page))
+            .max_height(page.height())
+            .constrain_to(page)
             .show(ctx, |ui| {
+                // BUG-082: keep Tab and the arrows inside this question so no
+                // focused widget behind the window can take them.
+                ctx.memory_mut(|memory| memory.set_modal_layer(ui.layer_id()));
+                ui.set_max_width(ui.available_width());
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                 ui.label(format!("\"{}\" has unsaved changes.", pending.title));
-                ui.horizontal(|ui| {
-                    if ui.button("Save").clicked() {
+                ui.horizontal_wrapped(|ui| {
+                    let save = ui.button("Save");
+                    focus_ids.push(save.id);
+                    if self.take_modal_focus_request(
+                        ctx,
+                        super::super::keyboard::ModalKind::UnsavedChanges,
+                    ) {
+                        save.request_focus();
+                    }
+                    if save.clicked() {
                         choice = Some(CloseChoice::Save);
                     }
-                    if ui.button("Discard").clicked() {
+                    let discard = ui.button("Discard");
+                    focus_ids.push(discard.id);
+                    if discard.clicked() {
                         choice = Some(CloseChoice::Discard);
                     }
-                    if ui.button("Cancel").clicked() {
+                    let cancel = ui.button("Cancel");
+                    focus_ids.push(cancel.id);
+                    if cancel.clicked() {
                         choice = Some(CloseChoice::Cancel);
                     }
                 });
             });
+        self.register_question_focus_ids(
+            ctx,
+            super::super::keyboard::ModalKind::UnsavedChanges,
+            focus_ids,
+        );
         if choice.is_none() {
             // Keyboard access to the modal: D discards, S saves and Escape
             // cancels. The buttons remain the primary pointer targets.
@@ -246,27 +303,74 @@ impl PdfxiApp {
             return;
         };
         let mut choice = None;
-        egui::Window::new("File changed on disk")
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .show(ctx, |ui| {
+        let mut focus_ids: Vec<egui::Id> = Vec::new();
+        let page = super::widgets::page_card_area(ctx);
+        let body_height = super::widgets::card_body_height(page, 90.0);
+        let narrow = page.width() < 240.0;
+        let window = egui::Window::new(if narrow {
+            "File changed"
+        } else {
+            "File changed on disk"
+        })
+        .id(egui::Id::new("File changed on disk"))
+        .collapsible(false)
+        .resizable(false)
+        .order(egui::Order::Foreground)
+        .pivot(egui::Align2::CENTER_CENTER)
+        .fixed_pos(super::widgets::page_area(ctx).center())
+        .max_width(super::widgets::card_window_width(page))
+        .max_height(page.height())
+        .constrain_to(page)
+        .show(ctx, |ui| {
+            // BUG-082: keep Tab and the arrows inside this question.
+            ctx.memory_mut(|memory| memory.set_modal_layer(ui.layer_id()));
+            ui.set_max_width(ui.available_width());
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+            super::widgets::card_scroll("save-conflict-body", body_height).show(ui, |ui| {
                 ui.label(format!(
                     "{} changed after it was opened. Saving would overwrite those changes.",
                     conflict.path.display()
                 ));
-                ui.horizontal(|ui| {
-                    if ui.button("Save As...").clicked() {
-                        choice = Some(AppCommand::SaveAs);
-                    }
-                    if ui.button("Overwrite").clicked() {
-                        choice = Some(AppCommand::OverwriteDocument);
-                    }
-                    if ui.button("Cancel").clicked() {
-                        choice = Some(AppCommand::DismissSaveConflict);
-                    }
-                });
             });
+            ui.separator();
+            let narrow = page.width() < 240.0;
+            ui.horizontal_wrapped(|ui| {
+                let save_as = ui.button(if narrow { "Save As" } else { "Save As..." });
+                if narrow {
+                    super::widgets::accessible_name(&save_as, "Save As...");
+                }
+                focus_ids.push(save_as.id);
+                if self
+                    .take_modal_focus_request(ctx, super::super::keyboard::ModalKind::SaveConflict)
+                {
+                    save_as.request_focus();
+                }
+                if save_as.clicked() {
+                    choice = Some(AppCommand::SaveAs);
+                }
+                let overwrite = ui.button(if narrow { "Replace" } else { "Overwrite" });
+                if narrow {
+                    super::widgets::accessible_name(&overwrite, "Overwrite");
+                }
+                focus_ids.push(overwrite.id);
+                if overwrite.clicked() {
+                    choice = Some(AppCommand::OverwriteDocument);
+                }
+                let cancel = ui.button("Cancel");
+                focus_ids.push(cancel.id);
+                if cancel.clicked() {
+                    choice = Some(AppCommand::DismissSaveConflict);
+                }
+            });
+        });
+        if narrow && let Some(window) = &window {
+            super::widgets::accessible_window_name(&window.response, "File changed on disk");
+        }
+        self.register_question_focus_ids(
+            ctx,
+            super::super::keyboard::ModalKind::SaveConflict,
+            focus_ids,
+        );
         match choice {
             Some(command) => self.dispatch(command, Some(ctx)),
             None => self.save_conflict = Some(conflict),
@@ -276,12 +380,28 @@ impl PdfxiApp {
 
 #[cfg(test)]
 mod tests {
-    use super::super::session::PasswordPrompt;
+    use super::super::session::{PasswordPrompt, SecretText};
     use crate::design::{Palette, ThemeMode};
+    use crate::ui::AppCommand;
     use crate::ui::PdfxiApp;
     use egui::accesskit::Role;
     use egui_kittest::Harness;
     use egui_kittest::kittest::{NodeT, Queryable};
+
+    /// BUG-080: a submitted password must not be readable from the command's
+    /// Debug output.
+    #[test]
+    fn submit_password_command_debug_redacts_the_password() {
+        const SECRET: &str = "P@ssw0rd-command-8d2e";
+        let command = AppCommand::SubmitPassword(SecretText::new(SECRET));
+        let rendered = format!("{command:?}");
+        assert!(
+            !rendered.contains(SECRET),
+            "the Debug output leaked the password: {rendered:?}"
+        );
+        assert!(rendered.contains("<redacted>"));
+        assert!(rendered.contains("SubmitPassword"));
+    }
 
     /// The full viewer frame with a password prompt on top.
     fn password_harness() -> Harness<'static, PdfxiApp> {
@@ -333,9 +453,9 @@ mod tests {
         harness.get_by_role_and_label(Role::PasswordInput, "Password");
     }
 
-    /// BUG-065: the box starts with the keyboard but does not keep taking it.
+    /// BUG-082: Tab cycles inside the password question and does not leave it.
     #[test]
-    fn tab_can_leave_the_password_box() {
+    fn tab_cycles_inside_the_password_prompt() {
         let mut harness = password_harness();
         assert!(
             harness
@@ -349,7 +469,7 @@ mod tests {
                 .get_by_label("Show password")
                 .accesskit_node()
                 .is_focused(),
-            "Tab moves on to the next control"
+            "Tab moves on to the next control inside the question"
         );
     }
 

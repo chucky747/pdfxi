@@ -132,6 +132,11 @@ enum Command {
         /// Companion CLI used by saved-file text assertions.
         #[arg(long)]
         cli: Option<PathBuf>,
+        /// PDFium shared library; it must be `pdfium.dll` beside the resolved
+        /// viewer, because a release build loads no other path. Pass it to
+        /// assert the file is there before the run.
+        #[arg(long)]
+        pdfium_path: Option<PathBuf>,
         /// List discovered journeys without launching a viewer.
         #[arg(long)]
         list: bool,
@@ -252,6 +257,7 @@ fn main() -> Result<()> {
             out,
             journey,
             cli,
+            pdfium_path,
             list,
             coverage,
             keep,
@@ -262,6 +268,7 @@ fn main() -> Result<()> {
             out: out.as_deref(),
             journey: journey.as_deref(),
             cli: cli.as_deref(),
+            pdfium_path: pdfium_path.as_deref(),
             list,
             coverage,
             keep,
@@ -1519,10 +1526,94 @@ struct E2eRunOptions<'a> {
     out: Option<&'a Path>,
     journey: Option<&'a str>,
     cli: Option<&'a Path>,
+    pdfium_path: Option<&'a Path>,
     list: bool,
     coverage: bool,
     keep: bool,
     pointer_input: bool,
+}
+
+/// Reject `--pdfium-path` in modes that never launch a viewer, instead of
+/// silently ignoring it.
+fn validate_e2e_pdfium_mode(pdfium_path: Option<&Path>, list: bool, coverage: bool) -> Result<()> {
+    if pdfium_path.is_some() && (list || coverage) {
+        bail!("--pdfium-path needs a viewer run; it is not used with --list or --coverage");
+    }
+    Ok(())
+}
+
+/// Append `-PdfiumPath` for `scripts/e2e.ps1`.
+///
+/// `viewer` is the resolved viewer for this run, whether it came from `--exe` or
+/// the installed-build fallback. Only `<viewerDir>\pdfium.dll` is accepted: a
+/// release viewer loads no other location, so accepting one would pass the
+/// preflight and fail after the window opened.
+fn append_pdfium_args(
+    args: &mut Vec<String>,
+    viewer: &Path,
+    pdfium_path: Option<&Path>,
+) -> Result<()> {
+    let Some(pdfium) = pdfium_path else {
+        return Ok(());
+    };
+    let viewer_dir = viewer
+        .parent()
+        .context("e2e viewer has no parent directory")?;
+    let expected = viewer_dir.join("pdfium.dll");
+    // Compare canonicalized keys so a case or separator difference on Windows
+    // is not mistaken for a different file; report the readable path.
+    let expected_key = viewer_dir
+        .canonicalize()
+        .with_context(|| format!("resolve viewer directory {}", viewer_dir.display()))?
+        .join("pdfium.dll");
+    let path = if pdfium.is_absolute() {
+        pdfium.to_path_buf()
+    } else {
+        root().join(pdfium)
+    };
+    if !path.is_file() {
+        bail!("e2e PDFium library not found: {}", path.display());
+    }
+    let resolved = path
+        .canonicalize()
+        .with_context(|| format!("resolve {}", path.display()))?;
+    if resolved != expected_key {
+        bail!(
+            "e2e --pdfium-path must be pdfium.dll beside the viewer ({}); \
+             release builds load it only from there",
+            expected.display()
+        );
+    }
+    args.push("-PdfiumPath".to_owned());
+    args.push(path.to_string_lossy().into_owned());
+    Ok(())
+}
+
+/// Place the resolved PDFium library beside the CI viewer.
+///
+/// Copies only when the destination is absent. An existing file with different
+/// bytes is never overwritten: the gate names both paths and stops, so a stale
+/// neighbour cannot silently change which library the journeys load. An
+/// identical file is accepted as is.
+fn sync_pdfium_beside_viewer(source: &Path, destination: &Path) -> Result<()> {
+    if destination.is_file() {
+        let same = match (fs::read(source), fs::read(destination)) {
+            (Ok(source_bytes), Ok(destination_bytes)) => source_bytes == destination_bytes,
+            _ => false,
+        };
+        if same {
+            return Ok(());
+        }
+        bail!(
+            "e2e ci viewer has a different pdfium.dll at {} (resolved {}); delete it, \
+             or point PDFIUM_PATH at the copy the gate should use",
+            destination.display(),
+            source.display()
+        );
+    }
+    fs::copy(source, destination)
+        .with_context(|| format!("copy {} to {}", source.display(), destination.display()))?;
+    Ok(())
 }
 
 /// Run scripted human-like journeys through `scripts/e2e.ps1`.
@@ -1533,6 +1624,10 @@ struct E2eRunOptions<'a> {
 /// nor a viewer. A run resolves `--exe` when supplied and only falls back to
 /// the per-user installed build for release runs. Pointer steps are opt-in via
 /// `--pointer-input`; the runner skips those journeys otherwise.
+///
+/// `--pdfium-path` is rejected with `--list` or `--coverage`, and otherwise
+/// must name `pdfium.dll` beside the resolved viewer (from `--exe` or the
+/// installed build).
 fn e2e(options: E2eRunOptions<'_>) -> Result<()> {
     let E2eRunOptions {
         suite,
@@ -1540,11 +1635,13 @@ fn e2e(options: E2eRunOptions<'_>) -> Result<()> {
         out,
         journey,
         cli,
+        pdfium_path,
         list,
         coverage,
         keep,
         pointer_input,
     } = options;
+    validate_e2e_pdfium_mode(pdfium_path, list, coverage)?;
     let mut args: Vec<String> = vec!["-Suite".to_owned(), suite.to_owned()];
     if list {
         args.push("-List".to_owned());
@@ -1583,6 +1680,7 @@ fn e2e(options: E2eRunOptions<'_>) -> Result<()> {
         };
         args.push("-Exe".to_owned());
         args.push(viewer.to_string_lossy().into_owned());
+        append_pdfium_args(&mut args, &viewer, pdfium_path)?;
     }
     if let Some(cli) = cli {
         if !cli.is_file() {
@@ -1601,8 +1699,9 @@ fn e2e(options: E2eRunOptions<'_>) -> Result<()> {
 /// Build a debug viewer and CLI for the local CI e2e gate.
 ///
 /// The gate passes `--exe` explicitly, so it never depends on a prior per-user
-/// install. The built viewer resolves PDFium through `PDFIUM_PATH` (set by
-/// `scripts/env.ps1`) or the installed shared library directory.
+/// install. A developer build does not place `pdfium.dll` beside the viewer, so
+/// the gate resolves the same candidates as `require_pdfium`, puts that copy
+/// beside the debug viewer, and forwards it with `--pdfium-path`.
 fn e2e_ci_step() -> Result<()> {
     run(
         "cargo",
@@ -1618,6 +1717,10 @@ fn e2e_ci_step() -> Result<()> {
     )?;
     run("cargo", &["build", "-p", "pdfxi-cli", "--bin", "pdfxi"])?;
     require_pdfium()?;
+    let pdfium = pdfium_library_candidates()
+        .into_iter()
+        .find(|candidate| candidate.is_file())
+        .context("e2e needs pdfium.dll; run scripts/fetch-pdfium.ps1 or set PDFIUM_PATH")?;
     let target = env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| root().join("target"));
@@ -1634,6 +1737,11 @@ fn e2e_ci_step() -> Result<()> {
     if !cli.is_file() {
         bail!("e2e ci CLI not found: {}", cli.display());
     }
+    let viewer_pdfium = exe
+        .parent()
+        .context("e2e ci viewer has no parent directory")?
+        .join("pdfium.dll");
+    sync_pdfium_beside_viewer(&pdfium, &viewer_pdfium)?;
     let out = root().join("target").join("e2e").join("ci");
     println!("E2E CI viewer={} cli={}", exe.display(), cli.display());
     e2e(E2eRunOptions {
@@ -1641,6 +1749,7 @@ fn e2e_ci_step() -> Result<()> {
         exe: Some(&exe),
         out: Some(&out),
         cli: Some(&cli),
+        pdfium_path: Some(&viewer_pdfium),
         ..E2eRunOptions::default()
     })
 }
@@ -1817,6 +1926,7 @@ mod tests {
                 out,
                 journey,
                 cli,
+                pdfium_path,
                 coverage,
                 keep,
                 pointer_input,
@@ -1828,11 +1938,148 @@ mod tests {
                 assert!(out.is_none());
                 assert!(journey.is_none());
                 assert!(cli.is_none());
+                assert!(pdfium_path.is_none());
                 assert!(!keep);
                 assert!(!pointer_input);
             }
             other => panic!("expected the e2e command, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn e2e_pdfium_path_is_optional_and_forwarded() {
+        let default = Cli::try_parse_from(["xtask", "e2e"]).expect("parse default e2e");
+        match default.command {
+            Command::E2e { pdfium_path, .. } => assert!(pdfium_path.is_none()),
+            other => panic!("expected the e2e command, got {other:?}"),
+        }
+        let explicit = Cli::try_parse_from(["xtask", "e2e", "--pdfium-path", "x.dll"])
+            .expect("parse --pdfium-path");
+        match explicit.command {
+            Command::E2e { pdfium_path, .. } => {
+                assert_eq!(pdfium_path, Some(PathBuf::from("x.dll")));
+            }
+            other => panic!("expected the e2e command, got {other:?}"),
+        }
+    }
+
+    /// One empty temp directory per test, removed first so a crashed earlier run
+    /// cannot leave state behind.
+    fn temp_case(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("pdfxi-xtask-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
+
+    #[test]
+    fn e2e_pdfium_path_is_forwarded_beside_the_viewer() {
+        let dir = temp_case("e2e-forward-beside");
+        let viewer = dir.join("pdfxi-ui.exe");
+        let pdfium = dir.join("pdfium.dll");
+        std::fs::write(&viewer, b"x").expect("write viewer");
+        std::fs::write(&pdfium, b"x").expect("write pdfium");
+        // The argument list built for scripts/e2e.ps1 keeps the viewer pair and
+        // appends the DLL pair in that order.
+        let mut args = vec![
+            "-Suite".to_owned(),
+            "smoke".to_owned(),
+            "-Exe".to_owned(),
+            viewer.to_string_lossy().into_owned(),
+        ];
+        append_pdfium_args(&mut args, &viewer, Some(&pdfium)).expect("forward beside dll");
+        assert_eq!(
+            args,
+            vec![
+                "-Suite".to_owned(),
+                "smoke".to_owned(),
+                "-Exe".to_owned(),
+                viewer.to_string_lossy().into_owned(),
+                "-PdfiumPath".to_owned(),
+                pdfium.to_string_lossy().into_owned()
+            ]
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn e2e_pdfium_path_is_absent_from_the_argument_list_by_default() {
+        let dir = temp_case("e2e-forward-none");
+        let viewer = dir.join("pdfxi-ui.exe");
+        std::fs::write(&viewer, b"x").expect("write viewer");
+        let mut args: Vec<String> = Vec::new();
+        append_pdfium_args(&mut args, &viewer, None).expect("no pdfium path is fine");
+        assert!(args.is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn e2e_pdfium_path_away_from_the_viewer_is_rejected() {
+        let dir = temp_case("e2e-forward-away");
+        let viewer = dir.join("pdfxi-ui.exe");
+        let away = dir.join("cache").join("pdfium.dll");
+        std::fs::create_dir_all(away.parent().expect("cache parent")).expect("create cache");
+        std::fs::write(&viewer, b"x").expect("write viewer");
+        std::fs::write(&away, b"x").expect("write away dll");
+        let error = append_pdfium_args(&mut Vec::new(), &viewer, Some(&away))
+            .expect_err("away dll must fail");
+        assert!(error.to_string().contains("beside the viewer"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn e2e_pdfium_path_is_rejected_with_list_or_coverage() {
+        assert!(validate_e2e_pdfium_mode(Some(Path::new("x.dll")), true, false).is_err());
+        assert!(validate_e2e_pdfium_mode(Some(Path::new("x.dll")), false, true).is_err());
+        assert!(validate_e2e_pdfium_mode(None, true, true).is_ok());
+        assert!(validate_e2e_pdfium_mode(Some(Path::new("x.dll")), false, false).is_ok());
+    }
+
+    #[test]
+    fn ci_pdfium_copy_creates_a_missing_library() {
+        let dir = temp_case("ci-pdfium-create");
+        let source = dir.join("cache").join("pdfium.dll");
+        std::fs::create_dir_all(source.parent().expect("cache parent")).expect("create cache");
+        std::fs::write(&source, b"fresh").expect("write source");
+        let destination = dir.join("pdfium.dll");
+        sync_pdfium_beside_viewer(&source, &destination).expect("copy beside viewer");
+        assert_eq!(std::fs::read(&destination).expect("read copy"), b"fresh");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn ci_pdfium_copy_accepts_an_identical_library() {
+        let dir = temp_case("ci-pdfium-same");
+        let source = dir.join("cache").join("pdfium.dll");
+        std::fs::create_dir_all(source.parent().expect("cache parent")).expect("create cache");
+        std::fs::write(&source, b"same").expect("write source");
+        let destination = dir.join("pdfium.dll");
+        std::fs::write(&destination, b"same").expect("write destination");
+        sync_pdfium_beside_viewer(&source, &destination).expect("identical file is fine");
+        assert_eq!(
+            std::fs::read(&destination).expect("read destination"),
+            b"same"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn ci_pdfium_copy_never_overwrites_a_different_library() {
+        let dir = temp_case("ci-pdfium-differs");
+        let source = dir.join("cache").join("pdfium.dll");
+        std::fs::create_dir_all(source.parent().expect("cache parent")).expect("create cache");
+        std::fs::write(&source, b"fresh").expect("write source");
+        let destination = dir.join("pdfium.dll");
+        std::fs::write(&destination, b"stale").expect("write destination");
+        let error = sync_pdfium_beside_viewer(&source, &destination)
+            .expect_err("a different library must not be replaced");
+        assert!(error.to_string().contains("different pdfium.dll"));
+        assert_eq!(
+            std::fs::read(&destination).expect("read destination"),
+            b"stale",
+            "the existing library must be left untouched"
+        );
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

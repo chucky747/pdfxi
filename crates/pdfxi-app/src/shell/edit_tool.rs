@@ -152,6 +152,11 @@ pub(crate) struct EditToolState {
     ocr_status: Option<String>,
     /// One bounded OCR worker, or `None` when no job is running.
     ocr_job: Option<OcrJob>,
+    /// Whether the last OCR attempt failed.
+    ///
+    /// Typed so the central app log can write `OCR failed` (`Area::Ocr`)
+    /// instead of the generic edit event. A new job clears it.
+    pub(crate) ocr_failed: bool,
 }
 
 impl Default for EditToolState {
@@ -173,6 +178,7 @@ impl Default for EditToolState {
             ocr_panel: false,
             ocr_status: None,
             ocr_job: None,
+            ocr_failed: false,
         }
     }
 }
@@ -189,6 +195,7 @@ impl EditToolState {
         self.selection = None;
         self.drag = None;
         self.error = None;
+        self.ocr_failed = false;
         self.text_editing = false;
         self.edit_text.clear();
         self.edit_text_armed = false;
@@ -957,14 +964,26 @@ impl PdfxiApp {
         let mut ocr_editable = false;
         let mut ocr_cancel = false;
         let busy = self.edit.ocr_job.is_some();
+        let page = super::widgets::page_card_area(ctx);
+        let narrow = page.width() < 240.0;
+        // The five-button row wraps to two rows only on a narrow page. Reserve
+        // the real footer so the wide 800x400 card shows the hint and the
+        // Recognize text button whole.
+        let body_height = super::widgets::card_body_height(page, if narrow { 98.0 } else { 60.0 });
 
         let response = egui::Window::new("Edit PDF")
             .open(&mut open)
             .resizable(true)
-            .default_width(440.0)
-            .default_pos(egui::pos2(24.0, 420.0))
+            .default_width(440.0_f32.min(super::widgets::card_window_width(page)))
+            .max_width(super::widgets::card_window_width(page))
+            .max_height(page.height())
+            .default_pos(page.min)
+            .constrain_to(page)
             .show(ctx, |ui| {
-                ui.label(
+                ui.set_max_width(ui.available_width());
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                super::widgets::card_scroll("edit-pdf-body", body_height).show(ui, |ui| {
+                    ui.label(
                     egui::RichText::new(
                         "Click an object to select it. Double-click text or choose Edit text to \
                          change words. Drag to move, drag a corner to resize, Delete removes it.",
@@ -972,128 +991,156 @@ impl PdfxiApp {
                     .size(10.0)
                     .weak(),
                 );
-                if let Some(selection) = &self.edit.selection {
-                    let width = selection.rect[2] - selection.rect[0];
-                    let height = selection.rect[3] - selection.rect[1];
-                    ui.label(format!(
-                        "{} on page {}: x {:.1}, y {:.1}, {:.1} x {:.1}",
-                        selection.label,
-                        selection.page + 1,
-                        selection.rect[0],
-                        selection.rect[1],
-                        width,
-                        height
-                    ));
-                } else {
-                    ui.label("No object selected");
-                }
-                ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .add_enabled(!busy, egui::Button::new("Recognize text"))
+                            .clicked()
+                        {
+                            toggle_ocr = true;
+                        }
+                    });
+                    if busy {
+                        ui.separator();
+                        ui.horizontal_wrapped(|ui| {
+                            let page = self.edit.ocr_job.as_ref().map_or(1, |job| job.page + 1);
+                            let phase = self
+                                .edit
+                                .ocr_job
+                                .as_ref()
+                                .map_or(OcrPhase::Rendering, OcrJob::phase);
+                            ui.label(format!("OCR page {page}: {}...", phase.label()));
+                            if ui.button("Cancel").clicked() {
+                                ocr_cancel = true;
+                            }
+                        });
+                    }
+                    if self.edit.ocr_panel {
+                        ui.separator();
+                        ui.label(
+                            egui::RichText::new(
+                                "OCR runs the Windows engine on the selected page at 300 DPI. \
+                             Searchable keeps the scan and adds invisible text; editable replaces \
+                             the scan with real text you can change.",
+                            )
+                            .size(10.0)
+                            .weak(),
+                        );
+                        ui.horizontal_wrapped(|ui| {
+                            if ui
+                                .add_enabled(!busy, egui::Button::new("Add searchable text"))
+                                .clicked()
+                            {
+                                ocr_searchable = true;
+                            }
+                            if ui
+                                .add_enabled(!busy, egui::Button::new("Make page editable"))
+                                .clicked()
+                            {
+                                ocr_editable = true;
+                            }
+                        });
+                        if let Some(status) = &self.edit.ocr_status {
+                            ui.label(status);
+                        }
+                    }
+                    // A separator and a gap keep the bottom of the short body a
+                    // section boundary, so the next field is either whole or
+                    // fully below the viewport instead of a half-drawn box.
+                    ui.separator();
+                    ui.add_space(8.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Text");
+                        ui.add(
+                            crate::ui::shell::widgets::text_box(&mut self.edit.draft_text)
+                                .hint_text("Text to place")
+                                .desired_width(220.0),
+                        );
+                    });
+                    if self.edit.placing_text {
+                        ui.label("Click on the page to place the text.");
+                    }
+                    if self.edit.placing_image.is_some() {
+                        ui.label("Click on the page to place the image.");
+                    }
+                    if self.edit.text_editing {
+                        ui.separator();
+                        ui.label("Replace text");
+                        ui.add(
+                            crate::ui::shell::widgets::text_area(&mut self.edit.edit_text)
+                                .desired_rows(3)
+                                .desired_width(f32::INFINITY),
+                        );
+                        if ui.button("Apply text").clicked() {
+                            apply_text = true;
+                        }
+                    }
+                    if let Some(error) = &self.edit.error {
+                        ui.colored_label(ui.visuals().error_fg_color, error);
+                    }
+                    if ui.button("Edit text help").clicked() {
+                        help = true;
+                    }
+                });
+                // The selection status is a control-adjacent row, not scrolling
+                // reference text: pin it above the action row so a short body
+                // cannot cut the line in half.
+                let status = self.edit.selection.as_ref().map_or_else(
+                    || "No object selected".to_owned(),
+                    |selection| {
+                        let width = selection.rect[2] - selection.rect[0];
+                        let height = selection.rect[3] - selection.rect[1];
+                        format!(
+                            "{} on page {}: x {:.1}, y {:.1}, {:.1} x {:.1}",
+                            selection.label,
+                            selection.page + 1,
+                            selection.rect[0],
+                            selection.rect[1],
+                            width,
+                            height
+                        )
+                    },
+                );
+                ui.label(status);
+                ui.separator();
+                ui.horizontal_wrapped(|ui| {
                     if ui.button("Done").clicked() {
                         done = true;
                     }
-                    if ui
-                        .add_enabled(self.edit.selection.is_some(), egui::Button::new("Delete"))
-                        .clicked()
-                    {
+                    let delete_button = ui.add_enabled(
+                        self.edit.selection.is_some(),
+                        egui::Button::new(if narrow { "Del" } else { "Delete" }),
+                    );
+                    if narrow {
+                        super::widgets::accessible_name(&delete_button, "Delete");
+                    }
+                    if delete_button.clicked() {
                         delete = true;
                     }
-                    if ui
-                        .add_enabled(!busy, egui::Button::new("Edit text"))
-                        .clicked()
-                    {
+                    let edit_text_button = ui.add_enabled(
+                        !busy,
+                        egui::Button::new(if narrow { "Edit" } else { "Edit text" }),
+                    );
+                    if narrow {
+                        super::widgets::accessible_name(&edit_text_button, "Edit text");
+                    }
+                    if edit_text_button.clicked() {
                         edit_text = true;
                     }
-                    if ui.button("Add text").clicked() {
+                    let add_text_button = ui.button(if narrow { "Text" } else { "Add text" });
+                    if narrow {
+                        super::widgets::accessible_name(&add_text_button, "Add text");
+                    }
+                    if add_text_button.clicked() {
                         add_text = true;
                     }
-                    if ui.button("Add image").clicked() {
+                    let add_image_button = ui.button(if narrow { "Img" } else { "Add image" });
+                    if narrow {
+                        super::widgets::accessible_name(&add_image_button, "Add image");
+                    }
+                    if add_image_button.clicked() {
                         add_image_file = true;
                     }
                 });
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(!busy, egui::Button::new("Recognize text"))
-                        .clicked()
-                    {
-                        toggle_ocr = true;
-                    }
-                });
-                if busy {
-                    ui.separator();
-                    ui.horizontal(|ui| {
-                        let page = self.edit.ocr_job.as_ref().map_or(1, |job| job.page + 1);
-                        let phase = self
-                            .edit
-                            .ocr_job
-                            .as_ref()
-                            .map_or(OcrPhase::Rendering, OcrJob::phase);
-                        ui.label(format!("OCR page {page}: {}...", phase.label()));
-                        if ui.button("Cancel").clicked() {
-                            ocr_cancel = true;
-                        }
-                    });
-                }
-                if self.edit.ocr_panel {
-                    ui.separator();
-                    ui.label(
-                        egui::RichText::new(
-                            "OCR runs the Windows engine on the selected page at 300 DPI. \
-                             Searchable keeps the scan and adds invisible text; editable replaces \
-                             the scan with real text you can change.",
-                        )
-                        .size(10.0)
-                        .weak(),
-                    );
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add_enabled(!busy, egui::Button::new("Add searchable text"))
-                            .clicked()
-                        {
-                            ocr_searchable = true;
-                        }
-                        if ui
-                            .add_enabled(!busy, egui::Button::new("Make page editable"))
-                            .clicked()
-                        {
-                            ocr_editable = true;
-                        }
-                    });
-                    if let Some(status) = &self.edit.ocr_status {
-                        ui.label(status);
-                    }
-                }
-                ui.horizontal(|ui| {
-                    ui.label("Text");
-                    ui.add(
-                        crate::ui::shell::widgets::text_box(&mut self.edit.draft_text)
-                            .hint_text("Text to place")
-                            .desired_width(220.0),
-                    );
-                });
-                if self.edit.placing_text {
-                    ui.label("Click on the page to place the text.");
-                }
-                if self.edit.placing_image.is_some() {
-                    ui.label("Click on the page to place the image.");
-                }
-                if self.edit.text_editing {
-                    ui.separator();
-                    ui.label("Replace text");
-                    ui.add(
-                        crate::ui::shell::widgets::text_area(&mut self.edit.edit_text)
-                            .desired_rows(3)
-                            .desired_width(f32::INFINITY),
-                    );
-                    if ui.button("Apply text").clicked() {
-                        apply_text = true;
-                    }
-                }
-                if let Some(error) = &self.edit.error {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
-                }
-                if ui.button("Edit text help").clicked() {
-                    help = true;
-                }
             });
         if let Some(response) = response {
             self.edit.window_rect = Some(response.response.rect);
@@ -1195,9 +1242,13 @@ impl PdfxiApp {
             return false;
         }
         let Ok((id, document)) = self.active_edit_target() else {
-            self.edit.error = Some("Open a document to recognize text".to_owned());
+            self.edit.error = None;
+            self.edit.ocr_failed = true;
+            self.edit.ocr_status = Some("Open a document to recognize text".to_owned());
+            self.status = "Open a document to recognize text".to_owned();
             return false;
         };
+        self.edit.ocr_failed = false;
         let identity = self
             .sessions
             .get(&id)
@@ -1275,6 +1326,16 @@ impl PdfxiApp {
     /// residual window cannot wait for it. This is accepted to keep Cancel
     /// non-blocking; cleanup is idempotent and the OS reclaims any survivor
     /// when the process exits.
+    /// Install a test job whose worker ignores cancellation for `hold`.
+    #[cfg(test)]
+    pub(crate) fn install_blocking_ocr_for_test(
+        &mut self,
+        hold: std::time::Duration,
+        started: std::sync::mpsc::Sender<()>,
+    ) {
+        self.edit.ocr_job = Some(super::ocr::blocking_job_for_test(hold, started));
+    }
+
     pub(crate) fn cancel_ocr_and_wait(&mut self, timeout: Duration) -> bool {
         let Some(job) = self.edit.ocr_job.take() else {
             self.edit.ocr_status = Some("No OCR job is running".to_owned());
@@ -1327,6 +1388,8 @@ impl PdfxiApp {
                 }
                 job.set_phase(OcrPhase::Applying);
                 let Ok((id, mut candidate)) = self.active_edit_target() else {
+                    self.edit.error = None;
+                    self.edit.ocr_failed = true;
                     self.edit.ocr_status =
                         Some("OCR failed: the document is not editable".to_owned());
                     self.status = self.edit.ocr_status.clone().unwrap_or_default();
@@ -1340,18 +1403,23 @@ impl PdfxiApp {
                 ) {
                     Ok(words) => words,
                     Err(error) => {
+                        self.edit.error = None;
+                        self.edit.ocr_failed = true;
                         self.edit.ocr_status = Some(format!("OCR failed: {error}"));
                         self.status = self.edit.ocr_status.clone().unwrap_or_default();
                         return;
                     }
                 };
                 if let Err(error) = self.commit_edit(id, candidate) {
+                    self.edit.error = None;
+                    self.edit.ocr_failed = true;
                     self.edit.ocr_status = Some(format!("OCR failed: {error}"));
                     self.status = self.edit.ocr_status.clone().unwrap_or_default();
                     return;
                 }
                 self.edit.selection = None;
                 self.edit.drag = None;
+                self.edit.ocr_failed = false;
                 let message = format!(
                     "{words} words on page {}: {}",
                     job.page + 1,
@@ -1376,12 +1444,16 @@ impl PdfxiApp {
             #[cfg(feature = "pdfium")]
             Ok(Err(OcrError::Timeout)) => {
                 job.cancel();
+                self.edit.error = None;
+                self.edit.ocr_failed = true;
                 self.edit.ocr_status =
                     Some("OCR timed out after 120 seconds; try Recognize text again".to_owned());
                 self.status = self.edit.ocr_status.clone().unwrap_or_default();
             }
             Ok(Err(OcrError::Failed(message))) => {
                 job.cancel();
+                self.edit.error = None;
+                self.edit.ocr_failed = true;
                 self.edit.ocr_status = Some(format!("OCR failed: {message}"));
                 self.status = self.edit.ocr_status.clone().unwrap_or_default();
             }
@@ -1399,6 +1471,8 @@ impl PdfxiApp {
                 // mid-sidecar: stop its render token and wait loop before the
                 // job is dropped, or the PowerShell child can outlive the UI.
                 job.cancel();
+                self.edit.error = None;
+                self.edit.ocr_failed = true;
                 self.edit.ocr_status =
                     Some("OCR failed: the worker stopped unexpectedly".to_owned());
                 self.status = self.edit.ocr_status.clone().unwrap_or_default();
@@ -2380,6 +2454,33 @@ mod tests {
             .clone()
     }
 
+    #[test]
+    fn a_failed_ocr_start_logs_an_ocr_error_not_an_edit_error() {
+        use crate::app_log::{AppLogReader, ReadOptions};
+
+        let dir = std::env::temp_dir().join(format!("pdfxi-ocr-log-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = PdfxiApp::new();
+        app.set_app_log_directory(dir.clone());
+        assert!(!app.start_ocr_job(0, OcrMode::Editable, None, false));
+        app.sync_app_log_errors();
+        app.flush_app_log();
+
+        let read = AppLogReader::new(&dir).read(&ReadOptions::with_limit(100));
+        let count = |area| {
+            read.records
+                .iter()
+                .filter(|record| {
+                    record.level == crate::app_log::Level::Error && record.area == area
+                })
+                .count()
+        };
+        assert_eq!(count(crate::app_log::Area::Ocr), 1, "OCR failed is logged");
+        assert_eq!(count(crate::app_log::Area::Edit), 0, "not Edit failed");
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// BUG-039: an edit selection, a drag and the text drafts name a page and an
     /// object of one document. Opening another file must drop them, and a tab
     /// switch must too.
@@ -3300,30 +3401,6 @@ mod tests {
     /// job behavior so parallel tests cannot leak a completion into each other.
     fn reset_ocr() {
         super::super::ocr::test_support::clear();
-    }
-
-    /// A deterministic stand-in for the Windows OCR sidecar, returning a channel
-    /// that carries its PID.
-    ///
-    /// `waitfor.exe` is a single native process that blocks for 30 s; unlike
-    /// PowerShell it has no script-startup phase. The worker reports the PID
-    /// from `Child::id()` the instant it spawns the child, so the close tests
-    /// never wait for the child to write a file or finish initializing.
-    #[cfg(all(windows, feature = "pdfium"))]
-    fn blocking_sidecar(root: &std::path::Path) -> std::sync::mpsc::Receiver<u32> {
-        use super::super::ocr::test_support as ocr_test;
-        let (spawned, pid_rx) = std::sync::mpsc::channel();
-        ocr_test::set_sidecar(ocr_test::SidecarSpec {
-            program: "waitfor.exe".to_owned(),
-            args: vec![
-                "/t".to_owned(),
-                "30".to_owned(),
-                "PdfxiOcrSidecar".to_owned(),
-            ],
-            work_dir: Some(root.to_path_buf()),
-            spawned: Some(spawned),
-        });
-        pid_rx
     }
 
     /// An image-only page opened in a fresh app with the Edit tool active.
@@ -4423,9 +4500,9 @@ mod tests {
         // flipped. On Windows it is also proved against a controllable
         // stand-in sidecar: the close must kill the child and remove its
         // private work directory before the process would exit, not just flip
-        // a flag. The child is `waitfor.exe` and its PID comes from
-        // `Child::id()` at spawn, so nothing waits on PowerShell startup or on
-        // the child writing a file.
+        // a flag. The worker reports the exact `waitfor.exe` child it spawned
+        // and the test reads that child's liveness from its own handle, so
+        // nothing here waits on child startup or on a process enumeration.
         #[cfg(all(windows, feature = "pdfium"))]
         {
             use super::super::ocr::test_support as ocr_test;
@@ -4442,7 +4519,8 @@ mod tests {
             ));
             let _ = std::fs::remove_dir_all(&root);
             std::fs::create_dir(&root).expect("create the window-close work directory");
-            let pid_rx = blocking_sidecar(&root);
+            let (spec, spawned_rx) = ocr_test::blocking_sidecar(root.clone());
+            ocr_test::set_sidecar(spec);
 
             let mut app = ocr_image_app("window-close-real");
             assert!(app.start_ocr_job(0, OcrMode::Editable, None, true));
@@ -4451,12 +4529,21 @@ mod tests {
                 "start_page_ocr must store the worker handle for the close to wait on"
             );
 
-            let pid = pid_rx
-                .recv_timeout(Duration::from_secs(10))
+            let spawned = spawned_rx
+                .recv_timeout(Duration::from_secs(30))
                 .expect("the OCR worker must spawn its sidecar before the window close");
+            let _cleanup =
+                ocr_test::StandInCleanup::new(spawned.child.clone(), Some(spawned.root.clone()));
+            let alive = ocr_test::child_is_alive(&spawned.child).unwrap_or_else(|error| {
+                panic!(
+                    "the sidecar {} handle query failed before the window close: {error}",
+                    spawned.pid
+                )
+            });
             assert!(
-                ocr_test::process_is_alive(pid),
-                "sidecar {pid} should be running before the window close"
+                alive,
+                "sidecar {} should be running before the window close",
+                spawned.pid
             );
             assert_eq!(
                 app.edit.ocr_job.as_ref().expect("a live job").phase(),
@@ -4472,10 +4559,13 @@ mod tests {
 
             assert!(app.edit.ocr_job.is_none(), "close dropped the job");
             assert!(!app.request_window_close && !app.request_platform_close);
-            assert!(
-                !ocr_test::process_is_alive(pid),
-                "sidecar {pid} survived the window close"
-            );
+            let alive = ocr_test::child_is_alive(&spawned.child).unwrap_or_else(|error| {
+                panic!(
+                    "the sidecar {} handle query failed after the window close: {error}",
+                    spawned.pid
+                )
+            });
+            assert!(!alive, "sidecar {} survived the window close", spawned.pid);
             assert!(
                 !root.exists(),
                 "the private work directory survived the window close"
@@ -4559,7 +4649,8 @@ mod tests {
         // On Windows the same clean branch is proved against a controllable
         // stand-in sidecar: the close must kill the child and remove its
         // private work directory before the process would exit. No
-        // process::exit is called. The PID comes from `Child::id()` at spawn.
+        // process::exit is called. The worker reports the exact child it
+        // spawned and the test reads that child's liveness from its own handle.
         #[cfg(all(windows, feature = "pdfium"))]
         {
             use super::super::ocr::test_support as ocr_test;
@@ -4576,7 +4667,8 @@ mod tests {
             ));
             let _ = std::fs::remove_dir_all(&root);
             std::fs::create_dir(&root).expect("create the clean-close work directory");
-            let pid_rx = blocking_sidecar(&root);
+            let (spec, spawned_rx) = ocr_test::blocking_sidecar(root.clone());
+            ocr_test::set_sidecar(spec);
 
             let mut app = ocr_image_app("clean-os-close-real");
             assert!(app.start_ocr_job(0, OcrMode::Editable, None, true));
@@ -4584,12 +4676,21 @@ mod tests {
                 app.edit.ocr_job.as_ref().expect("a live job").is_live(),
                 "start_page_ocr must store a real worker for the clean close to join"
             );
-            let pid = pid_rx
-                .recv_timeout(Duration::from_secs(10))
+            let spawned = spawned_rx
+                .recv_timeout(Duration::from_secs(30))
                 .expect("the OCR worker must spawn its sidecar before the clean OS close");
+            let _cleanup =
+                ocr_test::StandInCleanup::new(spawned.child.clone(), Some(spawned.root.clone()));
+            let alive = ocr_test::child_is_alive(&spawned.child).unwrap_or_else(|error| {
+                panic!(
+                    "the sidecar {} handle query failed before the clean OS close: {error}",
+                    spawned.pid
+                )
+            });
             assert!(
-                ocr_test::process_is_alive(pid),
-                "sidecar {pid} should be running before the clean OS close"
+                alive,
+                "sidecar {} should be running before the clean OS close",
+                spawned.pid
             );
 
             app.handle_close_request_with(&ctx, true);
@@ -4598,9 +4699,16 @@ mod tests {
                 app.edit.ocr_job.is_none(),
                 "the clean OS close dropped the live job"
             );
+            let alive = ocr_test::child_is_alive(&spawned.child).unwrap_or_else(|error| {
+                panic!(
+                    "the sidecar {} handle query failed after the clean OS close: {error}",
+                    spawned.pid
+                )
+            });
             assert!(
-                !ocr_test::process_is_alive(pid),
-                "sidecar {pid} survived the clean OS close"
+                !alive,
+                "sidecar {} survived the clean OS close",
+                spawned.pid
             );
             assert!(
                 !root.exists(),

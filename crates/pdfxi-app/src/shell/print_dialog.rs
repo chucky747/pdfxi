@@ -14,8 +14,10 @@ use pdfxi_render::Orientation;
 use pdfxi_render::PageScaleMode;
 use pdfxi_security::Permission;
 
+use crate::design::{ButtonKind, Palette};
 use crate::print::{self, PrintModel, PrintPageRange};
-use crate::ui::{AppCommand, PdfxiApp};
+use crate::ui::shell::widgets::shell_button;
+use crate::ui::{AppCommand, ErrorKind, PdfxiApp};
 
 /// One progress or completion message from the print worker.
 enum PrintEvent {
@@ -45,6 +47,8 @@ pub(crate) struct PrintUiState {
     range_text: String,
     job: Option<PrintJob>,
     message: Option<String>,
+    /// Whether `message` is a failure rather than progress or completion.
+    message_is_error: bool,
 }
 
 impl PrintUiState {
@@ -53,15 +57,75 @@ impl PrintUiState {
         self.job.is_some()
     }
 
+    /// Whether the idle pre-print panel is showing (BUG-082).
+    pub(crate) fn panel_open(&self) -> bool {
+        self.panel_open
+    }
+
+    /// Put a running job in place for the modal-key tests (BUG-082).
+    ///
+    /// The worker is never started. The sender is leaked so the channel stays
+    /// connected and `poll_print_job` sees an empty queue instead of a
+    /// disconnect; the helper exists only in test builds.
+    #[cfg(test)]
+    pub(crate) fn pretend_running_for_test(&mut self) {
+        let (sender, receiver) = mpsc::channel();
+        std::mem::forget(sender);
+        self.job = Some(PrintJob {
+            events: receiver,
+            cancel: Arc::new(AtomicBool::new(false)),
+            done: 0,
+            total: 1,
+        });
+        self.panel_open = false;
+    }
+
+    /// The panel's current failure, for the central app-log error watcher.
+    ///
+    /// Progress and completion messages are not errors and return `None`.
+    pub(crate) fn error(&self) -> Option<&str> {
+        if self.message_is_error {
+            self.message.as_deref()
+        } else {
+            None
+        }
+    }
+
+    /// Show a failure in the panel.
+    fn set_error(&mut self, message: String) {
+        self.message = Some(message);
+        self.message_is_error = true;
+    }
+
     /// Open the panel with a fresh message area.
     pub(crate) fn open(&mut self) {
         self.panel_open = true;
         self.message = None;
+        self.message_is_error = false;
     }
 
     /// Hide the panel without starting a job.
     pub(crate) fn close(&mut self) {
         self.panel_open = false;
+    }
+
+    /// Put the page range in the custom field for a keyboard test.
+    #[cfg(all(test, feature = "pdfium"))]
+    pub(crate) fn prepare_custom_range_for_test(&mut self, text: &str) {
+        self.model.range = PrintPageRange::Custom(text.to_owned());
+        self.range_text = text.to_owned();
+    }
+
+    /// Set the copy count for a keyboard test.
+    #[cfg(all(test, feature = "pdfium"))]
+    pub(crate) fn set_copies_for_test(&mut self, copies: u32) {
+        self.model.copies = copies;
+    }
+
+    /// The page-range text for a keyboard test.
+    #[cfg(all(test, feature = "pdfium"))]
+    pub(crate) fn range_text_for_test(&self) -> &str {
+        &self.range_text
     }
 }
 
@@ -93,7 +157,13 @@ impl PdfxiApp {
         }
         if self.print_denied() {
             let message = "This document's permissions do not allow printing.";
-            self.open_error_banner = Some(message.to_owned());
+            self.show_error(ErrorKind::PrintFailed, message);
+            return;
+        }
+        // BUG-100 round 4: re-read the form at guard time so a stale cache
+        // cannot hide a password field; an unreadable form is refused.
+        if let Some(message) = self.raster_password_refusal() {
+            self.print_ui.set_error(message.to_owned());
             self.status = message.to_owned();
             return;
         }
@@ -123,6 +193,7 @@ impl PdfxiApp {
     pub(crate) fn reset_print_panel_for_document_change(&mut self) {
         self.print_ui.panel_open = false;
         self.print_ui.message = None;
+        self.print_ui.message_is_error = false;
         self.print_ui.model.range = PrintPageRange::All;
         self.print_ui.range_text.clear();
     }
@@ -166,11 +237,12 @@ impl PdfxiApp {
                 Ok(message) => {
                     self.status = message.clone();
                     self.print_ui.message = Some(message.clone());
+                    self.print_ui.message_is_error = false;
                     self.notify_real_event("Print finished", &message);
                 }
                 Err(message) => {
                     self.status = message.clone();
-                    self.print_ui.message = Some(message);
+                    self.print_ui.set_error(message);
                 }
             }
         }
@@ -186,28 +258,63 @@ impl PdfxiApp {
         }
         let mut start = false;
         let mut cancel = false;
+        let palette = Palette::for_mode(self.theme);
+        let mut focus_ids: Vec<egui::Id> = Vec::new();
+        let focus_requested =
+            self.take_modal_focus_request(ctx, super::super::keyboard::ModalKind::PrintPanel);
+        let mut focus_done = false;
+        let page = super::widgets::page_card_area(ctx);
+        let body_height = super::widgets::card_body_height(page, 40.0);
         egui::Window::new("Print")
             .collapsible(false)
             .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            // BUG-071: a question paints above the dimming scrim and centres
+            // in the page.
+            .order(egui::Order::Foreground)
+            .pivot(egui::Align2::CENTER_CENTER)
+            .fixed_pos(super::widgets::page_area(ctx).center())
+            .default_width(super::widgets::card_window_width(page))
+            .max_width(super::widgets::card_window_width(page))
+            .max_height(page.height())
+            .constrain_to(page)
             .show(ctx, |ui| {
+                // BUG-082: the panel is a question too. Tab and the arrows stay
+                // inside it, and its own range field takes focus on open.
+                ctx.memory_mut(|memory| memory.set_modal_layer(ui.layer_id()));
+                ui.set_max_width(ui.available_width());
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                super::widgets::card_scroll("print-body", body_height)
+                    .show(ui, |ui| {
                 ui.label("PDFXI then opens the Windows print dialog for printer, paper and final copies.");
                 ui.separator();
-                ui.label("Pages");
+                let pages_label = ui.label("Pages");
                 let mut all = matches!(self.print_ui.model.range, PrintPageRange::All);
                 let mut current = matches!(self.print_ui.model.range, PrintPageRange::Current);
                 let mut pages = matches!(self.print_ui.model.range, PrintPageRange::Custom(_));
-                ui.horizontal(|ui| {
-                    ui.radio_value(&mut all, true, "All");
-                    ui.radio_value(&mut current, true, "Current");
-                    ui.radio_value(&mut pages, true, "Pages");
+                ui.horizontal_wrapped(|ui| {
+                    let all_radio = ui.radio_value(&mut all, true, "All");
+                    focus_ids.push(all_radio.id);
+                    let current_radio = ui.radio_value(&mut current, true, "Current");
+                    focus_ids.push(current_radio.id);
+                    let pages_radio = ui.radio_value(&mut pages, true, "Pages");
+                    focus_ids.push(pages_radio.id);
+                    if focus_requested && !pages && !focus_done {
+                        all_radio.request_focus();
+                        focus_done = true;
+                    }
                 });
                 if pages {
-                    ui.add(
+                    let range = ui.add(
                         crate::ui::shell::widgets::text_box(&mut self.print_ui.range_text)
                             .hint_text("e.g. 1-3,5")
                             .desired_width(160.0),
                     );
+                    let range = range.labelled_by(pages_label.id);
+                    focus_ids.push(range.id);
+                    if focus_requested && !focus_done {
+                        range.request_focus();
+                        focus_done = true;
+                    }
                     self.print_ui.model.range =
                         PrintPageRange::Custom(self.print_ui.range_text.clone());
                 } else if current {
@@ -215,50 +322,67 @@ impl PdfxiApp {
                 } else {
                     self.print_ui.model.range = PrintPageRange::All;
                 }
-                ui.add(
+                let copies = ui.add(
                     egui::DragValue::new(&mut self.print_ui.model.copies)
                         .range(1..=999)
                         .prefix("Copies: "),
                 );
-                ui.horizontal(|ui| {
+                focus_ids.push(copies.id);
+                ui.horizontal_wrapped(|ui| {
                     ui.label("Scale");
-                    ui.radio_value(
+                    let fit = ui.radio_value(
                         &mut self.print_ui.model.scale,
                         PageScaleMode::Fit,
                         "Fit to paper",
                     );
-                    ui.radio_value(
+                    focus_ids.push(fit.id);
+                    let actual = ui.radio_value(
                         &mut self.print_ui.model.scale,
                         PageScaleMode::Actual,
                         "Actual size",
                     );
+                    focus_ids.push(actual.id);
                 });
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label("Orientation");
-                    ui.radio_value(
+                    let portrait = ui.radio_value(
                         &mut self.print_ui.model.orientation,
                         Orientation::Portrait,
                         "Portrait",
                     );
-                    ui.radio_value(
+                    focus_ids.push(portrait.id);
+                    let landscape = ui.radio_value(
                         &mut self.print_ui.model.orientation,
                         Orientation::Landscape,
                         "Landscape",
                     );
+                    focus_ids.push(landscape.id);
                 });
                 if let Some(message) = &self.print_ui.message {
                     ui.colored_label(ui.visuals().error_fg_color, message);
                 }
+                    });
+                // The action row is pinned below the scrolling body, so Print
+                // and Cancel are visible at 800x400 without scrolling.
                 ui.separator();
-                ui.horizontal(|ui| {
-                    if ui.button("Print...").clicked() {
+                ui.horizontal_wrapped(|ui| {
+                    let print = shell_button(ui, palette, "Print...", ButtonKind::Main);
+                    focus_ids.push(print.id);
+                    if print.clicked() {
                         start = true;
                     }
-                    if ui.button("Cancel").clicked() {
+                    let cancel_button = shell_button(ui, palette, "Cancel", ButtonKind::Normal);
+                    focus_ids.push(cancel_button.id);
+                    if cancel_button.clicked() {
                         cancel = true;
                     }
                 });
             });
+        self.register_question_focus_ids(
+            ctx,
+            super::super::keyboard::ModalKind::PrintPanel,
+            focus_ids,
+        );
         if start {
             self.dispatch(AppCommand::ConfirmPrint, Some(ctx));
         }
@@ -275,38 +399,73 @@ impl PdfxiApp {
         let done = job.done;
         let total = job.total.max(1);
         let fraction = done as f32 / total as f32;
+        let mut cancel_id = None;
+        let page = super::widgets::page_card_area(ctx);
         egui::Window::new("Printing")
             .collapsible(false)
             .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .order(egui::Order::Foreground)
+            .pivot(egui::Align2::CENTER_CENTER)
+            .fixed_pos(super::widgets::page_area(ctx).center())
+            .max_width(super::widgets::card_window_width(page))
+            .max_height(page.height())
+            .constrain_to(page)
             .show(ctx, |ui| {
+                // BUG-082: keep Tab and the arrows inside this question so a
+                // focused field behind the window cannot take them.
+                ctx.memory_mut(|memory| memory.set_modal_layer(ui.layer_id()));
+                ui.set_max_width(ui.available_width());
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                 ui.label(format!("Sending page {} of {total}", done + 1));
                 ui.add(egui::ProgressBar::new(fraction).show_percentage());
-                if ui.button("Cancel").clicked() {
+                let palette = Palette::for_mode(self.theme);
+                let cancel = shell_button(ui, palette, "Cancel", ButtonKind::Normal);
+                cancel_id = Some(cancel.id);
+                if self
+                    .take_modal_focus_request(ctx, super::super::keyboard::ModalKind::PrintProgress)
+                {
+                    cancel.request_focus();
+                }
+                if cancel.clicked() {
                     self.dispatch(AppCommand::CancelPrint, Some(ctx));
                 }
             });
+        if let Some(id) = cancel_id {
+            self.register_question_focus_ids(
+                ctx,
+                super::super::keyboard::ModalKind::PrintProgress,
+                [id],
+            );
+        }
     }
 
     /// Build the model, validate it against the document, then start the worker.
     pub(crate) fn start_print_job(&mut self) {
         let Some(id) = self.state.active_tab_id() else {
-            self.print_ui.message = Some("No document is open".to_owned());
+            self.print_ui.set_error("No document is open".to_owned());
             return;
         };
         let page_count = self.state.active_tab().map_or(0, |tab| tab.page_count());
         let current_page = self.state.active_tab().map_or(0, |tab| tab.current_page());
         if page_count == 0 {
-            self.print_ui.message = Some("The document has no pages to print".to_owned());
+            self.print_ui
+                .set_error("The document has no pages to print".to_owned());
+            return;
+        }
+        // BUG-100 round 4: the render path re-reads the form so a stale cache
+        // cannot hide a password field; an unreadable form is refused.
+        if let Some(message) = self.raster_password_refusal() {
+            self.print_ui.set_error(message.to_owned());
             return;
         }
         let context = print::PrintContext::new(page_count, current_page, &[]);
         if let Err(error) = self.print_ui.model.build_plan(&context) {
-            self.print_ui.message = Some(error.to_string());
+            self.print_ui.set_error(error.to_string());
             return;
         }
         let Some(session) = self.sessions.get(&id) else {
-            self.print_ui.message = Some("The document has no open session".to_owned());
+            self.print_ui
+                .set_error("The document has no open session".to_owned());
             return;
         };
         let bytes = session.bytes().to_vec();
@@ -338,7 +497,8 @@ impl PdfxiApp {
                 self.status = "Printing...".to_owned();
             }
             Err(error) => {
-                self.print_ui.message = Some(format!("Could not start the print worker: {error}"));
+                self.print_ui
+                    .set_error(format!("Could not start the print worker: {error}"));
             }
         }
     }
@@ -416,6 +576,9 @@ fn run_print_worker(
 mod tests {
     use super::*;
     use crate::OpenOutcome;
+    use egui::accesskit::Role;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
 
     fn fixture(relative: &str) -> std::path::PathBuf {
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(relative)
@@ -451,5 +614,60 @@ mod tests {
             "the old page range is dropped"
         );
         assert!(app.print_ui.range_text.is_empty());
+    }
+
+    /// BUG-082 review: the print panel has text fields, so its question must
+    /// not strip text, paste or Backspace. The full frame is used; calling
+    /// `print_ui_ui` directly would miss `handle_modal_keys`.
+    #[test]
+    fn print_panel_keeps_its_text_entry_while_it_owns_the_keyboard() {
+        let mut app = PdfxiApp::new();
+        app.print_ui.open();
+        app.print_ui.model.range = PrintPageRange::Custom(String::new());
+        app.print_ui.range_text.clear();
+        app.print_ui.model.copies = 1;
+
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1000.0, 700.0))
+            .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+        harness.run_steps(4);
+
+        let range = harness.get_by_role_and_label(Role::TextInput, "Pages");
+        range.focus();
+        harness.run_steps(2);
+        harness
+            .get_by_role_and_label(Role::TextInput, "Pages")
+            .type_text("1-3");
+        harness.run_steps(2);
+        assert_eq!(harness.state().print_ui.range_text, "1-3");
+
+        harness.event(egui::Event::Paste("5".to_owned()));
+        harness.run_steps(2);
+        assert_eq!(
+            harness.state().print_ui.range_text,
+            "1-35",
+            "Paste must reach the range field"
+        );
+
+        harness.key_press(egui::Key::Backspace);
+        harness.run_steps(2);
+        assert_eq!(
+            harness.state().print_ui.range_text,
+            "1-3",
+            "Backspace must reach the range field"
+        );
+
+        let copies = harness.get_by_role(Role::SpinButton);
+        copies.focus();
+        harness.run_steps(2);
+        harness.key_press(egui::Key::Backspace);
+        harness.run_steps(2);
+        harness.get_by_role(Role::SpinButton).type_text("3");
+        harness.run_steps(2);
+        assert_eq!(
+            harness.state().print_ui.model.copies,
+            3,
+            "the copies value stays editable"
+        );
     }
 }

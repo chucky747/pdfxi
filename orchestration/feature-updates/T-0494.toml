@@ -1,0 +1,65 @@
+# T-0494 - read-only MCP access to the app log (TASK-079b)
+#
+# No docs/features.toml row changes: this adds a local diagnostic server
+# (`pdfxi mcp`) over the existing app log, not a feature-parity row. The
+# fragment records the changed files and the verification evidence for the
+# integrator. feature_rows stays empty on purpose.
+
+task = "T-0494"
+lane = "automation"
+status = "verified"
+evidence = "docs/evidence/automation/T-0494.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-cli/src/mcp.rs",
+    "crates/pdfxi-cli/src/main.rs",
+    "crates/pdfxi-cli/tests/mcp_stdio.rs",
+    "docs/book/src/mcp.md",
+    "docs/evidence/automation/T-0494.md",
+]
+notes = """
+`pdfxi mcp` is a read-only MCP server over stdio, implemented by hand with
+serde_json (no new crate). It supports initialize,
+notifications/initialized, ping, tools/list and tools/call, exits 0 on EOF,
+returns -32700 for malformed JSON, -32601 for an unknown method and -32602 for
+an unknown tool or argument, and never panics.
+
+Exactly four tools: log_recent {limit?}, log_search {query, level?, limit?},
+log_errors {limit?} and app_status {}. limit defaults to 50 and clamps to
+1..=200; query is at most 200 characters; tool text is capped at 64 KiB with
+truncated/truncation_marker; a request line is capped at 1 MiB. No write, clear,
+shell, process or network tool and no path argument: every schema sets
+additionalProperties=false and unknown arguments are refused. The log directory
+is app_log::default_directory(), with PDFXI_LOG_DIR as a documented test/capture
+override (not a tool argument). Log text is returned as quoted JSON data, never
+as instructions.
+
+Verified with 12 real-stdio integration tests that spawn
+CARGO_BIN_EXE_pdfxi (plus 5 module unit tests), and end to end: a real error
+written through the pdfxi_app::app_log writer was read back by log_errors over
+stdio; the JSON is pasted in the evidence. No pdfxi-app file was edited and no
+opencode.json was changed.
+
+The integrator still needs to add the book link in docs/book/src/SUMMARY.md
+(`- [MCP access to the app log](mcp.md)`); that shared file is outside this
+task's owns list.
+"""
+tests = [
+    "mcp::tests::parse_error_uses_null_id_and_keeps_the_loop_alive",
+    "mcp::tests::limits_clamp_both_ends",
+    "mcp::tests::a_query_longer_than_the_bound_is_refused",
+    "mcp::tests::a_notification_has_no_response",
+    "mcp::tests::bounded_text_shrinks_records_and_marks_the_cut",
+    "mcp_stdio::initialize_handshake_and_ping_round_trip",
+    "mcp_stdio::tools_list_is_exactly_four_read_only_tools",
+    "mcp_stdio::log_recent_returns_newest_first_records",
+    "mcp_stdio::log_search_filters_text_and_level",
+    "mcp_stdio::log_errors_returns_only_errors",
+    "mcp_stdio::app_status_reports_version_size_counts_and_last_error_without_a_path",
+    "mcp_stdio::limits_default_to_fifty_and_clamp_to_two_hundred",
+    "mcp_stdio::malformed_json_returns_a_parse_error_and_the_server_keeps_running",
+    "mcp_stdio::unknown_method_and_unknown_tool_are_errors",
+    "mcp_stdio::no_tool_exposes_or_accepts_a_path",
+    "mcp_stdio::an_oversized_result_is_capped_and_marked",
+    "mcp_stdio::eof_makes_the_server_exit_cleanly",
+]

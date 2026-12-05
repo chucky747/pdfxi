@@ -1,0 +1,59 @@
+# T-0495 - BUG-085: the Tools panel's rows and Export card
+#
+# A bug fix on already-shipped controls. No feature-parity row changes.
+
+task = "T-0495"
+lane = "app"
+status = "verified"
+evidence = "docs/evidence/app/T-0495.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/tools_panel.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "docs/evidence/app/T-0495.md",
+    "docs/evidence/ui/T-0495/round3/light-800x600-card-scrolled.png",
+    "docs/evidence/ui/T-0495/round3/dark-800x600-card-scrolled.png",
+    "docs/evidence/ui/T-0495/round3/light-800x400-minimum.png",
+    "docs/evidence/ui/T-0495/round3/dark-800x400-minimum.png",
+    "docs/evidence/ui/T-0495/round3/light-1280x800-card.png",
+    "docs/evidence/ui/T-0495/round3/dark-1280x800-card.png",
+]
+notes = """
+feature_rows stays empty: this is a layout/reachability bug in the existing
+Tools panel, not a new parity row.
+
+Round 3 resolves the second review:
+1. Row focus is one-shot: gained_focus() calls scroll_to_me, so a focused row
+   no longer fights the wheel. A test focuses Document properties, wheels it
+   out of view and runs six idle frames; it failed with has_focus() and passes
+   with gained_focus().
+2+3. The Export card is now drawn inside the rows' ScrollArea as the last
+   content, so rows and card scroll together. EXPORT_CARD_RESERVE is deleted;
+   there is no fixed reservation to clip the card or collapse the rows. The
+   card's controls get the same one-shot reveal as rows when they gain focus,
+   and opening Export scrolls the card's top into view once.
+   Tests cover a realistic worst-case card (JPEG slider, long wrapped IO error,
+   long absolute last-export path) at 800x600, 1280x800 and 800x400, the 800x400
+   no-card minimum of at least three rows, keyboard focus on the card's Export
+   button, and a 1280x1440 fit/no-scrollbar/card-directly-under-rows case.
+   The long unbreakable path token still clips at the panel's right edge, which
+   is Export-card text width (BUG-073, T-0497); export_card.rs was not edited.
+4. The local test-only copy of the shell/shots.rs rasterizer is kept and noted.
+5. The ScrollArea inner_rect comment now says the paint viewport is computed
+   after auto_shrink.
+6. Tests use a pathless tab and no PDFium API; green under --features ui
+   (14 passed) and --features ui,pdfium (10 tools tests). Picture module is
+   cfg(feature = "pdfium").
+7. Evidence and six new pictures at 800x600, 800x400 and 1280x800, both themes.
+
+ui.rs: one line removed at old line 3149, `self.export_card_ui(ui, palette);`
+inside the shell_tools SidePanel. export_card_ui is already pub(crate), no
+signature change.
+
+Gates: cargo test -p pdfxi-app --features ui,pdfium -> 1011 lib passed, 0
+failed, 6 ignored; app_log_privacy 3, mcp_edit_verify 1, ui_controls 38;
+TEST_EXIT=0. ui-only panel+export filter -> 14 passed. cargo clippy
+--all-targets -- -D warnings -> CLIPPY_EXIT=0. rustfmt clean on both files.
+
+Claim released. No commit.
+"""

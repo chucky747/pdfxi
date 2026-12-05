@@ -188,121 +188,121 @@ impl PdfxiApp {
                 if let Some(error) = &self.bookmarks.error {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
-                egui::ScrollArea::vertical()
-                    .id_salt("pages_bookmarks_body")
-                    .max_height(220.0)
-                    .show(ui, |ui| {
-                        let count = rows.len();
-                        let count_label = if count == 1 {
-                            "1 bookmark".to_owned()
-                        } else {
-                            format!("{count} bookmarks")
-                        };
-                        ui.label(egui::RichText::new(count_label).color(palette.text_muted));
-                        ui.add_space(4.0);
-                        ui.horizontal_wrapped(|ui| {
-                            // Narrow panel: less padding keeps the pairs
-                            // "Rename, Delete" and "Move up, Move down" on one
-                            // row each, so nothing is cut off below.
-                            ui.spacing_mut().button_padding.x = 7.0;
-                            ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                            if ui
-                                .add_enabled(writable, egui::Button::new("Add bookmark"))
-                                .on_hover_text("Add a bookmark at the current page")
-                                .clicked()
-                            {
-                                add = true;
-                            }
-                            if ui
-                                .add_enabled(
-                                    writable && selected.is_some(),
-                                    egui::Button::new("Rename"),
-                                )
-                                .clicked()
-                            {
-                                begin_rename = true;
-                            }
-                            if ui
-                                .add_enabled(
-                                    writable && selected.is_some(),
-                                    egui::Button::new("Delete"),
-                                )
-                                .clicked()
-                            {
-                                delete = true;
-                            }
-                            let can_move_up =
-                                writable && selected_row.as_ref().is_some_and(|row| row.index > 0);
-                            if ui
-                                .add_enabled(can_move_up, egui::Button::new("Move up"))
-                                .clicked()
-                            {
-                                move_up = true;
-                            }
-                            let can_move_down = writable
-                                && selected_row
-                                    .as_ref()
-                                    .is_some_and(|row| row.index + 1 < row.siblings);
-                            if ui
-                                .add_enabled(can_move_down, egui::Button::new("Move down"))
-                                .clicked()
-                            {
-                                move_down = true;
-                            }
-                        });
-                        ui.add_space(4.0);
-
-                        if self.bookmarks.renaming.is_some() {
-                            ui.horizontal(|ui| {
-                                let response = ui.add(
-                                    crate::ui::shell::widgets::text_box(
-                                        &mut self.bookmarks.draft_title,
-                                    )
-                                    .desired_width(180.0),
-                                );
-                                if ui.button("Save").clicked()
-                                    || (response.lost_focus()
-                                        && ui.input(|input| input.key_pressed(egui::Key::Enter)))
-                                {
-                                    commit_rename = true;
-                                }
-                                if ui.button("Cancel").clicked() {
-                                    self.bookmarks.renaming = None;
-                                }
-                            });
+                // The dock that owns this section is already a scroll area; a
+                // second, nested scroll area swallowed the wheel and left the
+                // last controls ("Move up"/"Move down") unreachable in a short
+                // panel (BUG-091). One scrollbar now reaches every control.
+                ui.scope(|ui| {
+                    let count = rows.len();
+                    let count_label = if count == 1 {
+                        "1 bookmark".to_owned()
+                    } else {
+                        format!("{count} bookmarks")
+                    };
+                    ui.label(egui::RichText::new(count_label).color(palette.text_muted));
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        // Narrow panel: less padding keeps the pairs
+                        // "Rename, Delete" and "Move up, Move down" on one
+                        // row each, so nothing is cut off below.
+                        ui.spacing_mut().button_padding.x = 7.0;
+                        ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                        let add_button = ui
+                            .add_enabled(writable, egui::Button::new("Add bookmark"))
+                            .on_hover_text("Add a bookmark at the current page");
+                        reveal_on_focus(&add_button);
+                        if add_button.clicked() {
+                            add = true;
                         }
-
-                        for row in &rows {
-                            let is_selected = selected.as_deref() == Some(row.path.as_slice());
-                            let indent = row.depth as f32 * 12.0;
-                            ui.horizontal(|ui| {
-                                ui.add_space(indent);
-                                if let Some(page) = row.page {
-                                    let response = ui
-                                        .selectable_label(is_selected, row.title.clone())
-                                        .on_hover_text(format!("Page {}", page + 1));
-                                    if response.clicked() {
-                                        navigate = Some((page, row.path.clone()));
-                                    }
-                                } else {
-                                    let reason = row
-                                        .reason
-                                        .clone()
-                                        .unwrap_or_else(|| "no destination".to_owned());
-                                    let response = ui
-                                        .selectable_label(
-                                            is_selected,
-                                            egui::RichText::new(row.title.clone()).weak(),
-                                        )
-                                        .on_hover_text(reason);
-                                    if response.clicked() {
-                                        // Select only: a destination-less item cannot navigate.
-                                        self.select_bookmark(row.path.clone());
-                                    }
-                                }
-                            });
+                        let rename_button = ui.add_enabled(
+                            writable && selected.is_some(),
+                            egui::Button::new("Rename"),
+                        );
+                        reveal_on_focus(&rename_button);
+                        if rename_button.clicked() {
+                            begin_rename = true;
+                        }
+                        let delete_button = ui.add_enabled(
+                            writable && selected.is_some(),
+                            egui::Button::new("Delete"),
+                        );
+                        reveal_on_focus(&delete_button);
+                        if delete_button.clicked() {
+                            delete = true;
+                        }
+                        let can_move_up =
+                            writable && selected_row.as_ref().is_some_and(|row| row.index > 0);
+                        let up_button = ui.add_enabled(can_move_up, egui::Button::new("Move up"));
+                        reveal_on_focus(&up_button);
+                        if up_button.clicked() {
+                            move_up = true;
+                        }
+                        let can_move_down = writable
+                            && selected_row
+                                .as_ref()
+                                .is_some_and(|row| row.index + 1 < row.siblings);
+                        let down_button =
+                            ui.add_enabled(can_move_down, egui::Button::new("Move down"));
+                        reveal_on_focus(&down_button);
+                        if down_button.clicked() {
+                            move_down = true;
                         }
                     });
+                    ui.add_space(4.0);
+
+                    if self.bookmarks.renaming.is_some() {
+                        ui.horizontal(|ui| {
+                            let response = ui.add(
+                                crate::ui::shell::widgets::text_box(
+                                    &mut self.bookmarks.draft_title,
+                                )
+                                .desired_width(180.0),
+                            );
+                            if ui.button("Save").clicked()
+                                || (response.lost_focus()
+                                    && ui.input(|input| input.key_pressed(egui::Key::Enter)))
+                            {
+                                commit_rename = true;
+                            }
+                            if ui.button("Cancel").clicked() {
+                                self.bookmarks.renaming = None;
+                            }
+                        });
+                    }
+
+                    for row in &rows {
+                        let is_selected = selected.as_deref() == Some(row.path.as_slice());
+                        let indent = row.depth as f32 * 12.0;
+                        ui.horizontal(|ui| {
+                            ui.add_space(indent);
+                            if let Some(page) = row.page {
+                                let response = ui
+                                    .selectable_label(is_selected, row.title.clone())
+                                    .on_hover_text(format!("Page {}", page + 1));
+                                reveal_on_focus(&response);
+                                if response.clicked() {
+                                    navigate = Some((page, row.path.clone()));
+                                }
+                            } else {
+                                let reason = row
+                                    .reason
+                                    .clone()
+                                    .unwrap_or_else(|| "no destination".to_owned());
+                                let response = ui
+                                    .selectable_label(
+                                        is_selected,
+                                        egui::RichText::new(row.title.clone()).weak(),
+                                    )
+                                    .on_hover_text(reason);
+                                reveal_on_focus(&response);
+                                if response.clicked() {
+                                    // Select only: a destination-less item cannot navigate.
+                                    self.select_bookmark(row.path.clone());
+                                }
+                            }
+                        });
+                    }
+                });
             });
 
         if let Some((page, path)) = navigate {
@@ -387,26 +387,58 @@ impl PdfxiApp {
             return;
         }
         let mut open = true;
-        egui::Window::new("Document properties")
-            .open(&mut open)
-            .resizable(true)
-            .default_width(380.0)
-            .show(ctx, |ui| {
-                let Some(view) = &self.properties_state.view else {
-                    ui.label("Open a document to see its properties");
-                    return;
-                };
-                egui::Grid::new("document_properties_grid")
-                    .num_columns(2)
-                    .spacing([14.0, 4.0])
-                    .show(ui, |ui| {
-                        for (label, value) in &view.rows {
-                            ui.label(egui::RichText::new(*label).strong());
-                            ui.label(value);
-                            ui.end_row();
-                        }
-                    });
+        // BUG-071: bound the window to the page and let the grid scroll.
+        let page = super::widgets::page_card_area(ctx);
+        let narrow = page.width() < 240.0;
+        let window = egui::Window::new(if narrow {
+            "Properties"
+        } else {
+            "Document properties"
+        })
+        .id(egui::Id::new("Document properties"))
+        .open(&mut open)
+        .resizable(true)
+        .default_pos(page.min)
+        .default_width(380.0_f32.min(super::widgets::card_window_width(page)))
+        .max_width(super::widgets::card_window_width(page))
+        .max_height(page.height())
+        .constrain_to(page)
+        .show(ctx, |ui| {
+            ui.set_max_width(ui.available_width());
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+            let Some(view) = &self.properties_state.view else {
+                ui.label("Open a document to see its properties");
+                return;
+            };
+            super::widgets::card_scroll(
+                "document-properties-body",
+                super::widgets::card_body_height(page, 40.0),
+            )
+            .show(ui, |ui| {
+                if page.width() < 280.0 {
+                    // A two-column grid keeps its widest value on one
+                    // line; stack the pair on a narrow page instead.
+                    for (label, value) in &view.rows {
+                        ui.label(egui::RichText::new(*label).strong());
+                        ui.add(egui::Label::new(value.as_str()).wrap());
+                    }
+                } else {
+                    egui::Grid::new("document_properties_grid")
+                        .num_columns(2)
+                        .spacing([14.0, 4.0])
+                        .show(ui, |ui| {
+                            for (label, value) in &view.rows {
+                                ui.label(egui::RichText::new(*label).strong());
+                                ui.label(value);
+                                ui.end_row();
+                            }
+                        });
+                }
             });
+        });
+        if narrow && let Some(window) = &window {
+            super::widgets::accessible_window_name(&window.response, "Document properties");
+        }
         if !open {
             self.close_document_properties();
         }
@@ -582,6 +614,18 @@ impl PdfxiApp {
             }
             Err(error) => Err(error.to_string()),
         }
+    }
+}
+
+/// Scroll a bookmark control into view once, when it gains keyboard focus.
+///
+/// Keying on `gained_focus` rather than `has_focus` matters: a per-frame
+/// `has_focus` reveal fights the wheel, so a user who scrolls a focused row
+/// away immediately gets dragged back to it. The reveal runs on the frame the
+/// focus arrives and never again.
+fn reveal_on_focus(response: &egui::Response) {
+    if response.gained_focus() {
+        response.scroll_to_me(Some(egui::Align::Center));
     }
 }
 

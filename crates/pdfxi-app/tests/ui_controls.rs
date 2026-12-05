@@ -32,7 +32,9 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use pdfxi_app::app_log::Level;
 use pdfxi_app::find::FindOptions;
+use pdfxi_app::ui::SecretText;
 use pdfxi_app::ui::{AppCommand, CaptionAction, PdfxiApp, RailItem, UiClosePolicy};
 use pdfxi_app::{OpenError, TabId, ThemePreference, Toolset, ViewMode, WindowControlStyle};
 
@@ -122,6 +124,7 @@ struct Snapshot {
     theme: ThemePreference,
     window_controls: WindowControlStyle,
     banner: Option<String>,
+    banner_details: bool,
     errors: usize,
     close_policy: UiClosePolicy,
     selection: String,
@@ -152,6 +155,13 @@ struct Snapshot {
     forms_editable: bool,
     /// Full-screen presentation mode is active.
     presentation: bool,
+    /// App log window visibility and its filter state.
+    app_log_open: bool,
+    app_log_rows: usize,
+    app_log_selected: usize,
+    app_log_clear_pending: bool,
+    app_log_search: String,
+    app_log_level: Option<Level>,
 }
 
 fn snapshot(app: &PdfxiApp) -> Snapshot {
@@ -178,6 +188,7 @@ fn snapshot(app: &PdfxiApp) -> Snapshot {
         theme: app.theme_preference(),
         window_controls: app.window_controls(),
         banner: app.open_error_banner().map(str::to_owned),
+        banner_details: app.error_banner_details_open(),
         errors: app.open_errors().len(),
         close_policy: app.close_policy(),
         selection: app.selected_text(),
@@ -220,6 +231,12 @@ fn snapshot(app: &PdfxiApp) -> Snapshot {
         form_draft: app.form_draft().map(str::to_owned),
         forms_editable: app.forms_editable(),
         presentation: app.is_presenting(),
+        app_log_open: app.app_log_open(),
+        app_log_rows: app.app_log_row_count(),
+        app_log_selected: app.app_log_selected_count(),
+        app_log_clear_pending: app.app_log_clear_pending(),
+        app_log_search: app.app_log_search().to_owned(),
+        app_log_level: app.app_log_level(),
     }
 }
 
@@ -326,6 +343,8 @@ fn all_commands() -> Vec<(&'static str, AppCommand)> {
         ("Caption", AppCommand::Caption(CaptionAction::Close)),
         ("StartWindowDrag", AppCommand::StartWindowDrag),
         ("DismissOpenError", AppCommand::DismissOpenError),
+        ("ErrorDetailsToggle", AppCommand::ErrorDetailsToggle),
+        ("ErrorCopy", AppCommand::ErrorCopy),
         ("ClearOpenErrors", AppCommand::ClearOpenErrors),
         ("SelectThumbnailPage", AppCommand::SelectThumbnailPage(1)),
         (
@@ -479,6 +498,24 @@ fn all_commands() -> Vec<(&'static str, AppCommand)> {
         ("ExportXfdfDialog", AppCommand::ExportXfdfDialog),
         ("ImportFdfDialog", AppCommand::ImportFdfDialog),
         ("ExportFdfDialog", AppCommand::ExportFdfDialog),
+        // T-0491 Help > App log.
+        ("OpenAppLog", AppCommand::OpenAppLog),
+        ("CloseAppLog", AppCommand::CloseAppLog),
+        ("AppLogRefresh", AppCommand::AppLogRefresh),
+        ("AppLogSelectRow", AppCommand::AppLogSelectRow(0)),
+        ("AppLogCopy", AppCommand::AppLogCopy),
+        ("AppLogOpenFolder", AppCommand::AppLogOpenFolder),
+        ("AppLogClearRequest", AppCommand::AppLogClearRequest),
+        ("AppLogClearConfirm", AppCommand::AppLogClearConfirm),
+        ("AppLogClearCancel", AppCommand::AppLogClearCancel),
+        (
+            "AppLogSetLevel",
+            AppCommand::AppLogSetLevel(Some(Level::Error)),
+        ),
+        (
+            "AppLogSetSearch",
+            AppCommand::AppLogSetSearch(SecretText::new("open")),
+        ),
     ]
 }
 
@@ -520,6 +557,8 @@ const PROVEN_LABELS: &[&str] = &[
     "caption",
     "start-window-drag",
     "dismiss-open-error",
+    "error-details-toggle",
+    "error-copy",
     "clear-open-errors",
     "select-thumbnail-page",
     "set-close-policy",
@@ -582,6 +621,17 @@ const PROVEN_LABELS: &[&str] = &[
     "export-xfdf-dialog",
     "import-fdf-dialog",
     "export-fdf-dialog",
+    "open-app-log",
+    "close-app-log",
+    "app-log-refresh",
+    "app-log-select-row",
+    "app-log-copy",
+    "app-log-open-folder",
+    "app-log-clear-request",
+    "app-log-clear-confirm",
+    "app-log-clear-cancel",
+    "app-log-set-level",
+    "app-log-set-search",
 ];
 
 /// Enum variants that exist but are deliberately not covered by this harness
@@ -755,6 +805,8 @@ fn command_labels_are_stable_unique_and_non_empty() {
         ("caption", "caption"),
         ("start-window-drag", "start-window-drag"),
         ("dismiss-open-error", "dismiss-open-error"),
+        ("error-details-toggle", "error-details-toggle"),
+        ("error-copy", "error-copy"),
         ("clear-open-errors", "clear-open-errors"),
         ("select-thumbnail-page", "select-thumbnail-page"),
         ("set-close-policy", "set-close-policy"),
@@ -817,6 +869,17 @@ fn command_labels_are_stable_unique_and_non_empty() {
         ("export-xfdf-dialog", "export-xfdf-dialog"),
         ("import-fdf-dialog", "import-fdf-dialog"),
         ("export-fdf-dialog", "export-fdf-dialog"),
+        ("open-app-log", "open-app-log"),
+        ("close-app-log", "close-app-log"),
+        ("app-log-refresh", "app-log-refresh"),
+        ("app-log-select-row", "app-log-select-row"),
+        ("app-log-copy", "app-log-copy"),
+        ("app-log-open-folder", "app-log-open-folder"),
+        ("app-log-clear-request", "app-log-clear-request"),
+        ("app-log-clear-confirm", "app-log-clear-confirm"),
+        ("app-log-clear-cancel", "app-log-clear-cancel"),
+        ("app-log-set-level", "app-log-set-level"),
+        ("app-log-set-search", "app-log-set-search"),
     ];
 
     let commands = all_commands();
@@ -935,11 +998,12 @@ fn source_variants(source: &str) -> Vec<String> {
     let mut variants = Vec::new();
     let mut in_enum = false;
     let mut depth = 0i32;
-    for line in source.lines() {
+    let deltas = brace_deltas(source);
+    for (index, line) in source.lines().enumerate() {
         if !in_enum {
             if line.trim_end() == "pub enum AppCommand {" {
                 in_enum = true;
-                depth = brace_delta(line);
+                depth = deltas.get(index).copied().unwrap_or_default();
             }
             continue;
         }
@@ -948,7 +1012,7 @@ fn source_variants(source: &str) -> Vec<String> {
         {
             variants.push(name);
         }
-        depth += brace_delta(line);
+        depth += deltas.get(index).copied().unwrap_or_default();
         if depth <= 0 {
             break;
         }
@@ -1898,6 +1962,19 @@ fn dispatched_shell_and_settings_commands_act() {
     // The open-error banner and the typed error list are separate surfaces.
     assert!(!app.open_path_text(""));
     assert!(app.open_error_banner().is_some());
+    assert_dispatch_acts(
+        "error-details-toggle",
+        &mut app,
+        AppCommand::ErrorDetailsToggle,
+    );
+    assert!(app.error_banner_details_open());
+    assert_eq!(
+        app.error_banner_details(),
+        Some("Open: document could not be opened"),
+        "the details are the structured technical line, not the summary"
+    );
+    assert_dispatch_acts("error-copy", &mut app, AppCommand::ErrorCopy);
+    assert_eq!(app.status(), "Copied error details");
     assert_dispatch_acts("dismiss-open-error", &mut app, AppCommand::DismissOpenError);
     assert!(app.open_error_banner().is_none());
 
@@ -1905,6 +1982,26 @@ fn dispatched_shell_and_settings_commands_act() {
     assert_eq!(app.open_errors().len(), 1);
     assert_dispatch_acts("clear-open-errors", &mut app, AppCommand::ClearOpenErrors);
     assert!(app.open_errors().is_empty());
+}
+
+#[test]
+fn a_full_path_typed_into_open_never_reaches_the_banner_or_its_details() {
+    let mut app = PdfxiApp::new();
+    let raw = "C:\\Users\\sentinel-user\\Documents\\SENTINEL-secret.txt";
+    assert!(!app.open_path_text(raw), "a .txt path is not opened");
+    let summary = app.open_error_banner().expect("the banner explains it");
+    assert_eq!(summary, "That file is not a PDF document.");
+    assert!(!summary.contains("C:\\"));
+    assert!(!summary.contains("sentinel-user"));
+    assert!(!summary.contains("SENTINEL-secret"));
+    let details = app.error_banner_details().expect("details are kept");
+    assert!(
+        details.contains("SENTINEL-secret.txt"),
+        "only the file name survives: {details}"
+    );
+    assert!(!details.contains("C:\\"));
+    assert!(!details.contains("sentinel-user"));
+    assert!(!details.contains("Documents"));
 }
 
 #[test]
@@ -1931,6 +2028,88 @@ fn dispatched_capability_commands_report_unavailable() {
     ] {
         assert_dispatch_acts(command.label(), &mut app, command);
     }
+}
+
+#[test]
+fn dispatched_app_log_commands_act() {
+    let dir = std::env::temp_dir().join(format!("pdfxi-t0491-app-log-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut app = with_three_page_document();
+    app.set_app_log_directory(dir.clone());
+    app.flush_app_log();
+
+    assert_dispatch_acts("open-app-log", &mut app, AppCommand::OpenAppLog);
+    assert!(app.app_log_open(), "OpenAppLog shows the window");
+    assert!(
+        app.app_log_row_count() >= 1,
+        "the start record is already visible"
+    );
+
+    assert_dispatch_acts(
+        "app-log-select-row",
+        &mut app,
+        AppCommand::AppLogSelectRow(0),
+    );
+    assert_eq!(app.app_log_selected_count(), 1);
+
+    assert_dispatch_acts("app-log-copy", &mut app, AppCommand::AppLogCopy);
+    assert!(
+        app.status().starts_with("Copied"),
+        "status: {}",
+        app.status()
+    );
+
+    assert_dispatch_acts(
+        "app-log-set-level",
+        &mut app,
+        AppCommand::AppLogSetLevel(Some(Level::Info)),
+    );
+    assert_eq!(app.app_log_level(), Some(Level::Info));
+
+    assert_dispatch_acts(
+        "app-log-set-search",
+        &mut app,
+        AppCommand::AppLogSetSearch(SecretText::new("App")),
+    );
+    assert_eq!(app.app_log_search(), "App");
+    assert!(app.app_log_row_count() >= 1);
+
+    assert_dispatch_acts("app-log-refresh", &mut app, AppCommand::AppLogRefresh);
+    assert!(app.status().starts_with("App log refreshed"));
+
+    assert_dispatch_acts(
+        "app-log-clear-request",
+        &mut app,
+        AppCommand::AppLogClearRequest,
+    );
+    assert!(app.app_log_clear_pending(), "Clear asks first");
+    assert_dispatch_acts(
+        "app-log-clear-cancel",
+        &mut app,
+        AppCommand::AppLogClearCancel,
+    );
+    assert!(!app.app_log_clear_pending());
+    app.dispatch(AppCommand::AppLogClearRequest, None);
+    assert_dispatch_acts(
+        "app-log-clear-confirm",
+        &mut app,
+        AppCommand::AppLogClearConfirm,
+    );
+    assert_eq!(app.app_log_row_count(), 0, "the files are gone");
+
+    assert_dispatch_acts(
+        "app-log-open-folder",
+        &mut app,
+        AppCommand::AppLogOpenFolder,
+    );
+    assert_eq!(app.status(), "Opened the app log folder");
+
+    assert_dispatch_acts("close-app-log", &mut app, AppCommand::CloseAppLog);
+    assert!(!app.app_log_open(), "CloseAppLog hides the window");
+
+    app.flush_app_log();
+    drop(app);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -2172,6 +2351,8 @@ const CONTROL_PATTERNS: &[&str] = &[
     "selectable_value(",
     ".checkbox(",
     "add(Button",
+    "shell_button(",
+    "primary_button(",
     "shell_tool_button(",
     "shell_icon_button(",
     "title_icon_button(",
@@ -2273,6 +2454,18 @@ const FUNCTION_ALLOWLIST: &[(&str, &str)] = &[
         "Edit PDF window: Done closes the tool, Delete calls delete_selection, Edit text calls arm_text_edit, Add text arms placement, Add image opens the rfd picker and arms load_image_file, Apply text calls apply_edit_text, the OCR buttons start one bounded job and Cancel dispatches CancelOcr; the EditDocument/CancelOcr command proofs and the edit_tool unit tests cover activation, automatic OCR, progress, cancel, hit-testing, move, resize, delete, reflow replacement and add image without a window",
     ),
     (
+        "shell_button",
+        "control factory: returns egui::Response; the caller dispatches the action",
+    ),
+    (
+        "shell_button_named",
+        "control factory: wraps shell_button to add the full AccessKit name for a short painted label; returns egui::Response and the caller dispatches the action",
+    ),
+    (
+        "primary_button",
+        "control factory: returns egui::Button; the caller adds it and dispatches the action",
+    ),
+    (
         "shell_icon_button",
         "control factory: returns egui::Response; the caller dispatches the action",
     ),
@@ -2320,51 +2513,314 @@ fn is_fn_start(line: &str) -> bool {
     prefixes.iter().any(|prefix| trimmed.starts_with(prefix))
 }
 
-/// Net `{` minus `}` on one line, ignoring string literals and line comments.
+/// Lexing state for [`brace_deltas`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LexState {
+    Code,
+    LineComment,
+    BlockComment(usize),
+    String { escaped: bool },
+    RawString(usize),
+}
+
+/// Per-line net `{` minus `}` in code, ignoring literals and comments.
 ///
-/// Deliberately does not understand raw strings, char literals, or block
-/// comments: they do not occur in the scanned shell sources today, and a
-/// mis-count degrades to a missed function boundary (a false negative), never
-/// to a false alarm about live code.
-fn brace_delta(line: &str) -> i32 {
-    if line.trim_start().starts_with("//") {
-        return 0;
+/// A stateful tokenizer is required rather than a per-line count: Rust raw
+/// strings and block comments can span lines, and a brace inside one must not
+/// move a function or module boundary. Ordinary strings, byte strings, char
+/// literals (`'{'` must not count) and lifetimes are handled too.
+fn brace_deltas(source: &str) -> Vec<i32> {
+    if source.is_empty() {
+        return Vec::new();
     }
-    let bytes = line.as_bytes();
-    let mut delta = 0i32;
+    let bytes = source.as_bytes();
+    let mut deltas = vec![0i32];
+    let mut state = LexState::Code;
     let mut index = 0usize;
-    let mut in_string = false;
-    let mut escaped = false;
     while index < bytes.len() {
         let byte = bytes[index];
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == b'"' {
-                in_string = false;
+        if byte == b'\n' {
+            if state == LexState::LineComment {
+                state = LexState::Code;
+            }
+            if index + 1 < bytes.len() {
+                deltas.push(0);
             }
             index += 1;
             continue;
         }
-        if byte == b'/' && bytes.get(index + 1) == Some(&b'/') {
-            break;
+        match state {
+            LexState::Code => {
+                if byte == b'/' && bytes.get(index + 1) == Some(&b'/') {
+                    state = LexState::LineComment;
+                    index += 2;
+                } else if byte == b'/' && bytes.get(index + 1) == Some(&b'*') {
+                    state = LexState::BlockComment(1);
+                    index += 2;
+                } else if byte == b'"' {
+                    state = LexState::String { escaped: false };
+                    index += 1;
+                } else if byte == b'\'' {
+                    if let Some(end) = char_literal_end(source, index) {
+                        index = end;
+                    } else {
+                        index += 1;
+                    }
+                } else if byte == b'b' && bytes.get(index + 1) == Some(&b'\'') {
+                    if let Some(end) = char_literal_end(source, index + 1) {
+                        index = end;
+                    } else {
+                        index += 1;
+                    }
+                } else if byte == b'b' && bytes.get(index + 1) == Some(&b'"') {
+                    state = LexState::String { escaped: false };
+                    index += 2;
+                } else if let Some((content, hashes)) = raw_string_start(bytes, index) {
+                    state = LexState::RawString(hashes);
+                    index = content;
+                } else if byte == b'{' {
+                    if let Some(delta) = deltas.last_mut() {
+                        *delta += 1;
+                    }
+                    index += 1;
+                } else if byte == b'}' {
+                    if let Some(delta) = deltas.last_mut() {
+                        *delta -= 1;
+                    }
+                    index += 1;
+                } else {
+                    index += 1;
+                }
+            }
+            LexState::LineComment => index += 1,
+            LexState::BlockComment(depth) => {
+                if byte == b'/' && bytes.get(index + 1) == Some(&b'*') {
+                    state = LexState::BlockComment(depth + 1);
+                    index += 2;
+                } else if byte == b'*' && bytes.get(index + 1) == Some(&b'/') {
+                    state = if depth == 1 {
+                        LexState::Code
+                    } else {
+                        LexState::BlockComment(depth - 1)
+                    };
+                    index += 2;
+                } else {
+                    index += 1;
+                }
+            }
+            LexState::String { escaped } => {
+                if escaped {
+                    state = LexState::String { escaped: false };
+                } else if byte == b'\\' {
+                    state = LexState::String { escaped: true };
+                } else if byte == b'"' {
+                    state = LexState::Code;
+                }
+                index += 1;
+            }
+            LexState::RawString(hashes) => {
+                if byte == b'"' && closes_raw_string(bytes, index + 1, hashes) {
+                    state = LexState::Code;
+                    index += 1 + hashes;
+                } else {
+                    index += 1;
+                }
+            }
         }
-        if byte == b'"' {
-            in_string = true;
-        } else if byte == b'{' {
-            delta += 1;
-        } else if byte == b'}' {
-            delta -= 1;
+    }
+    deltas
+}
+
+/// Content offset and hash count when a raw string starts at `start`.
+fn raw_string_start(bytes: &[u8], start: usize) -> Option<(usize, usize)> {
+    let mut index = start;
+    if bytes.get(index) == Some(&b'b') {
+        index += 1;
+    }
+    if bytes.get(index) != Some(&b'r') {
+        return None;
+    }
+    index += 1;
+    let mut hashes = 0usize;
+    while bytes.get(index) == Some(&b'#') {
+        hashes += 1;
+        index += 1;
+    }
+    if bytes.get(index) == Some(&b'"') {
+        Some((index + 1, hashes))
+    } else {
+        None
+    }
+}
+
+/// Whether the bytes after a quote close a raw string with `hashes` hashes.
+fn closes_raw_string(bytes: &[u8], index: usize, hashes: usize) -> bool {
+    (0..hashes).all(|offset| bytes.get(index + offset) == Some(&b'#'))
+}
+
+/// End offset of a char literal starting at `start`, or `None` for a lifetime.
+fn char_literal_end(source: &str, start: usize) -> Option<usize> {
+    let bytes = source.as_bytes();
+    if bytes.get(start) != Some(&b'\'') {
+        return None;
+    }
+    let mut index = start + 1;
+    match *bytes.get(index)? {
+        b'\\' => {
+            index += 1;
+            match *bytes.get(index)? {
+                b'x' => {
+                    index += 1;
+                    if !bytes.get(index)?.is_ascii_hexdigit()
+                        || !bytes.get(index + 1)?.is_ascii_hexdigit()
+                    {
+                        return None;
+                    }
+                    index += 2;
+                }
+                b'u' => {
+                    index += 1;
+                    if bytes.get(index) != Some(&b'{') {
+                        return None;
+                    }
+                    index += 1;
+                    while *bytes.get(index)? != b'}' {
+                        if !bytes[index].is_ascii_hexdigit() && bytes[index] != b'_' {
+                            return None;
+                        }
+                        index += 1;
+                    }
+                    index += 1;
+                }
+                b'\'' | b'"' | b'\\' | b'n' | b'r' | b't' | b'0' => index += 1,
+                _ => return None,
+            }
+        }
+        b'\'' | b'\n' | b'\r' => return None,
+        _ => {
+            let character = source[index..].chars().next()?;
+            index += character.len_utf8();
+        }
+    }
+    if bytes.get(index) == Some(&b'\'') {
+        Some(index + 1)
+    } else {
+        None
+    }
+}
+
+/// Whether a line's attribute is exactly `#[cfg(test)]` or
+/// `#[cfg(all(test, ...))]`.
+///
+/// `any(...)`, `not(...)`, and feature names that merely contain "test" are not
+/// test-only modules: they can ship, so their controls must still be scanned.
+fn is_test_cfg(line: &str) -> bool {
+    let trimmed = line.trim();
+    let Some(inner) = trimmed
+        .strip_prefix("#[cfg(")
+        .and_then(|rest| rest.strip_suffix(")]"))
+    else {
+        return false;
+    };
+    let predicate = inner.trim();
+    if predicate == "test" {
+        return true;
+    }
+    let Some(arguments) = predicate
+        .strip_prefix("all(")
+        .and_then(|rest| rest.strip_suffix(')'))
+    else {
+        return false;
+    };
+    split_top_level(arguments)
+        .first()
+        .is_some_and(|first| first.trim() == "test")
+}
+
+/// Split a cfg argument list on top-level commas, respecting nesting and
+/// string literals.
+fn split_top_level(input: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0i32;
+    let mut in_string = false;
+    let mut start = 0usize;
+    for (index, character) in input.char_indices() {
+        match character {
+            '"' => in_string = !in_string,
+            '(' | '[' | '{' if !in_string => depth += 1,
+            ')' | ']' | '}' if !in_string => depth -= 1,
+            ',' if !in_string && depth == 0 => {
+                parts.push(&input[start..index]);
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&input[start..]);
+    parts
+}
+
+/// Line ranges covered by a `#[cfg(test)]` or `#[cfg(all(test, ...))]` module.
+///
+/// Widget rendering helpers draw buttons into an offscreen frame to inspect
+/// pixels or keyboard focus; they are test-only and never reach the shipped UI,
+/// so they legitimately discard the response. Skipping these modules keeps the
+/// gate focused on controls a user can click without weakening the production
+/// scan: the synthetic negative tests above prove a dead control still fails.
+/// Modules behind `any(...)`, `not(...)`, or a feature name containing "test"
+/// can ship, so they are not skipped.
+fn test_module_ranges(source: &str) -> Vec<(usize, usize)> {
+    let lines: Vec<&str> = source.lines().collect();
+    let deltas = brace_deltas(source);
+    let mut ranges = Vec::new();
+    let mut index = 0usize;
+    let mut pending = false;
+    while index < lines.len() {
+        let trimmed = lines[index].trim_start();
+        if is_test_cfg(trimmed) {
+            pending = true;
+            index += 1;
+            continue;
+        }
+        if pending {
+            if trimmed.is_empty()
+                || trimmed.starts_with("#[")
+                || trimmed.starts_with("///")
+                || trimmed.starts_with("//!")
+            {
+                index += 1;
+                continue;
+            }
+            let opens_module = (trimmed.starts_with("mod ")
+                || trimmed.starts_with("pub mod ")
+                || trimmed.starts_with("pub(crate) mod "))
+                && trimmed.contains('{');
+            if opens_module {
+                let start = index;
+                let mut depth = 0i32;
+                let mut cursor = index;
+                while cursor < lines.len() {
+                    depth += deltas.get(cursor).copied().unwrap_or_default();
+                    if depth <= 0 {
+                        break;
+                    }
+                    cursor += 1;
+                }
+                ranges.push((start, cursor));
+                index = cursor + 1;
+                pending = false;
+                continue;
+            }
+            pending = false;
         }
         index += 1;
     }
-    delta
+    ranges
 }
 
 fn functions(source: &str) -> Vec<Function> {
     let lines: Vec<&str> = source.lines().collect();
+    let deltas = brace_deltas(source);
     let mut found = Vec::new();
     let mut index = 0usize;
     while index < lines.len() {
@@ -2382,8 +2838,8 @@ fn functions(source: &str) -> Vec<Function> {
             if cursor > start && !started && is_fn_start(lines[cursor]) {
                 break;
             }
-            depth += brace_delta(lines[cursor]);
-            if lines[cursor].contains('{') {
+            depth += deltas.get(cursor).copied().unwrap_or_default();
+            if depth > 0 {
                 started = true;
             }
             end = cursor;
@@ -2408,8 +2864,15 @@ fn line_is_allowed(line: &str) -> bool {
 /// enclosing function.
 fn scan_source(source: &str, file: &str) -> Vec<Finding> {
     let lines: Vec<&str> = source.lines().collect();
+    let test_modules = test_module_ranges(source);
     let mut findings = Vec::new();
     for function in functions(source) {
+        if test_modules
+            .iter()
+            .any(|(start, end)| function.start >= *start && function.start <= *end)
+        {
+            continue;
+        }
         let body = lines[function.start..=function.end].join("\n");
         if body.contains("dispatch(") || body.contains("AppCommand") {
             continue;
@@ -2493,11 +2956,59 @@ impl X {
 }
 
 #[test]
+fn scanner_flags_a_dead_shell_button() {
+    let snippet = "\
+impl X {
+    fn dead(&mut self, ui: &mut egui::Ui, palette: Palette) {
+        if shell_button(ui, palette, \"Do nothing\", ButtonKind::Normal).clicked() {
+            // no dispatch
+        }
+    }
+}
+";
+    let findings = scan_source(snippet, "dead.rs");
+    assert_eq!(findings.len(), 1, "findings: {findings:?}");
+    assert_eq!(findings[0].kind, "shell_button(");
+    assert_eq!(findings[0].line, 3);
+}
+
+#[test]
+fn scanner_flags_a_dead_primary_button() {
+    let snippet = "\
+impl X {
+    fn dead(&mut self, ui: &mut egui::Ui, palette: Palette) {
+        if ui.add(primary_button(palette, \"Open\")).clicked() {
+            // no dispatch
+        }
+    }
+}
+";
+    let findings = scan_source(snippet, "dead.rs");
+    assert_eq!(findings.len(), 1, "findings: {findings:?}");
+    assert_eq!(findings[0].kind, "primary_button(");
+    assert_eq!(findings[0].line, 3);
+}
+
+#[test]
 fn scanner_accepts_a_dispatched_button() {
     let snippet = "\
 impl X {
     fn live(&mut self, ui: &mut egui::Ui) {
         if ui.button(\"Zoom\").clicked() {
+            self.dispatch(AppCommand::ZoomIn, Some(ui.ctx()));
+        }
+    }
+}
+";
+    assert!(scan_source(snippet, "live.rs").is_empty());
+}
+
+#[test]
+fn scanner_accepts_a_dispatched_shell_button() {
+    let snippet = "\
+impl X {
+    fn live(&mut self, ui: &mut egui::Ui, palette: Palette) {
+        if shell_button(ui, palette, \"Zoom\", ButtonKind::Normal).clicked() {
             self.dispatch(AppCommand::ZoomIn, Some(ui.ctx()));
         }
     }
@@ -2531,6 +3042,92 @@ impl X {
 }
 ";
     assert!(scan_source(snippet, "tab.rs").is_empty());
+}
+
+#[test]
+fn scanner_skips_only_cfg_test_and_all_test_modules() {
+    for attribute in ["#[cfg(test)]", "#[cfg(all(test, feature = \"ui\"))]"] {
+        let snippet = format!(
+            "{attribute}\nmod tests {{\n    fn picture(ui: &mut egui::Ui, palette: Palette) {{\n        let _ = shell_button(ui, palette, \"Save\", ButtonKind::Main);\n    }}\n}}\n"
+        );
+        let findings = scan_source(&snippet, "picture.rs");
+        assert!(
+            findings.is_empty(),
+            "{attribute} is test-only and must be skipped: {findings:?}"
+        );
+    }
+}
+
+#[test]
+fn scanner_scans_modules_behind_other_cfg_predicates() {
+    for attribute in [
+        "#[cfg(feature = \"test-support\")]",
+        "#[cfg(any(test, feature = \"demo\"))]",
+        "#[cfg(not(any(test, feature = \"demo\")))]",
+    ] {
+        let snippet = format!(
+            "{attribute}\nmod shipped {{\n    fn dead(ui: &mut egui::Ui, palette: Palette) {{\n        let _ = shell_button(ui, palette, \"Dead\", ButtonKind::Normal);\n    }}\n}}\n"
+        );
+        let findings = scan_source(&snippet, "shipped.rs");
+        assert_eq!(findings.len(), 1, "{attribute}: {findings:?}");
+        assert_eq!(findings[0].kind, "shell_button(", "{attribute}");
+        assert_eq!(findings[0].line, 4, "{attribute}");
+    }
+}
+
+#[test]
+fn scanner_reports_dead_controls_after_a_cfg_test_module() {
+    let modules = [
+        (
+            "plain module",
+            "#[cfg(test)]\nmod tests {\n    fn picture() {}\n}\n",
+            7,
+        ),
+        (
+            "module with a raw-string brace",
+            "#[cfg(test)]\nmod tests {\n    fn picture() {\n        let json = r#\"{\"#;\n    }\n}\n",
+            9,
+        ),
+    ];
+    for (label, module, expected_line) in modules {
+        let snippet = format!(
+            "{module}\nfn dead(ui: &mut egui::Ui, palette: Palette) {{\n    let _ = shell_button(ui, palette, \"Dead\", ButtonKind::Normal);\n}}\n"
+        );
+        let findings = scan_source(&snippet, "after.rs");
+        assert_eq!(findings.len(), 1, "{label}: {findings:?}");
+        assert_eq!(findings[0].kind, "shell_button(", "{label}");
+        assert_eq!(
+            findings[0].line, expected_line,
+            "{label}: the production function after the module must still be scanned"
+        );
+    }
+}
+
+/// The real OCR module is the case that exposed the naive brace counter: it
+/// contains a multi-line `r#"{"#` at line 967.
+#[test]
+fn real_ocr_test_module_range_covers_the_whole_module() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/shell/ocr.rs");
+    let source = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
+    let lines: Vec<&str> = source.lines().collect();
+    let ranges = test_module_ranges(&source);
+    let (start, end) = ranges
+        .iter()
+        .copied()
+        .find(|(start, _)| lines[*start].trim() == "mod tests {")
+        .unwrap_or_else(|| panic!("no `mod tests` range in {}: {ranges:?}", path.display()));
+    assert_eq!(start, 926, "mod tests starts on line 927");
+    assert_eq!(end, 1192, "mod tests ends on line 1193");
+    assert_eq!(lines[end].trim(), "}", "range must end at the module brace");
+    assert!(
+        lines[start..=end].iter().any(|line| line.contains("r#\"{")),
+        "range must include the raw string brace at line 967"
+    );
+    assert!(
+        end > 980,
+        "the old naive counter stopped before line 981: {end}"
+    );
 }
 
 /// Every `.rs` file under `src/shell` plus `src/ui.rs`.

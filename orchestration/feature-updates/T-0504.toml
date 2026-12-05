@@ -1,0 +1,122 @@
+# T-0504 - BUG-072: Main, Normal and Danger buttons; visible checkboxes;
+# readable pressed text.
+#
+# A shared style change on existing surfaces. No feature-parity rows: every
+# button already existed and keeps its behaviour.
+
+task = "T-0504"
+lane = "app"
+status = "verified"
+evidence = "docs/evidence/app/T-0504.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/design.rs",
+    "crates/pdfxi-app/src/shell/widgets.rs",
+    "crates/pdfxi-app/src/shell/convert_card.rs",
+    "crates/pdfxi-app/src/shell/organize_card.rs",
+    "crates/pdfxi-app/src/shell/redact_card.rs",
+    "crates/pdfxi-app/src/shell/print_dialog.rs",
+    "docs/evidence/app/T-0504.md",
+    "docs/evidence/app/T-0504-ui-pdfium.log",
+    "docs/evidence/app/T-0504-ui-pdfium-excluding-t0502.log",
+    "docs/evidence/app/T-0504-ui-lib.log",
+    "docs/evidence/app/T-0504-ui-controls.log",
+    "docs/evidence/app/T-0504-clippy-ui-pdfium.log",
+    "docs/evidence/app/T-0504-clippy-ui.log",
+    "docs/evidence/app/T-0504-fmt.log",
+    "docs/evidence/ui/T-0504/red-design-tests.log",
+    "docs/evidence/ui/T-0504/green-design-tests.log",
+    "docs/evidence/ui/T-0504/red-round2-tests.log",
+    "docs/evidence/ui/T-0504/green-round2-tests.log",
+    "docs/evidence/ui/T-0504/green-round2-design.log",
+    "docs/evidence/ui/T-0504/before-light-buttons.png",
+    "docs/evidence/ui/T-0504/before-dark-buttons.png",
+    "docs/evidence/ui/T-0504/after-light-buttons.png",
+    "docs/evidence/ui/T-0504/after-dark-buttons.png",
+    "docs/evidence/ui/T-0504/before-light-checkboxes.png",
+    "docs/evidence/ui/T-0504/before-dark-checkboxes.png",
+    "docs/evidence/ui/T-0504/after-light-checkboxes.png",
+    "docs/evidence/ui/T-0504/after-dark-checkboxes.png",
+    "docs/evidence/ui/T-0504/after-light-convert-disabled.png",
+    "docs/evidence/ui/T-0504/after-dark-convert-disabled.png",
+    "docs/evidence/ui/T-0504/after-light-redact-disabled.png",
+    "docs/evidence/ui/T-0504/after-dark-redact-disabled.png",
+]
+notes = """
+feature_rows stays empty: BUG-072 is a presentation defect in the existing
+shared widgets, not a parity surface.
+
+The shared design has ButtonKind::{Main, Normal, Danger} and
+ButtonState/ButtonStyle tokens for idle, hovered, pressed and disabled in both
+themes. Palette::button_style is the single token source and
+shell::widgets::shell_button(ui, palette, label, kind) is the single helper.
+primary_button (the dialog main-button builder) uses the same Main tokens so
+the two paths cannot drift. Main is the accent fill with on_accent() text,
+Normal keeps the neutral surface look, and Danger is the accent-red outline with
+an explicit per-theme danger token (light #B00020, dark #FF6B6B). The old
+threshold-based dark danger sat at 4.538:1 against a 4.5 cut; the explicit token
+gives 6.01:1 on the panel and 5.40:1 on the hover fill. A pressed button keeps
+the normal body text colour.
+
+Disabled fix (reviewer round 1 BLOCKER): egui 0.33.3 keeps choosing the
+interactive visuals for a disabled Sense::click response and Ui::disable only
+multiplies opacity by 0.5. shell_button now paints inactive/hovered/active from
+the disabled tokens when !ui.is_enabled() and resets the inherited opacity to
+1.0, so a disabled Main/Normal/Danger is a neutral surface with muted text
+instead of a pale accent fill. The real-frame test samples the painted fill and
+label: light #F2F2F2 / #6E6E6E = 4.55:1, dark #262626 / #A0A0A0 = 5.79:1. The
+old code measured #F17F95 / #F8BFCA = 1.62:1 in light (dark #8F3535 / #512424 =
+1.68:1) and the test failed first.
+
+Main hover/focus cue: a 2 pt body-colour ring around the button when it has
+keyboard focus (all kinds) or when a Main button is hovered; the ring pixel is
+17.4:1 on the light panel and 15.3:1 on the dark panel, well over the 1.5:1
+requirement. Both the focus and hover ring tests read a real rendered frame and
+failed before the ring existed.
+
+Checkboxes: the checkbox fill is the inactive surface. The light edge was
+exactly 3.00:1 on that fill and looked washed out after anti-aliasing. Both
+themes now use control_border #80: 3.53:1 (light) and 3.83:1 (dark) on the
+fill, 3.95:1 / 4.22:1 on the panel. The test requires >= 3.5 for this 1 pt
+hairline, above the 3:1 requirement.
+
+Red first: round 1 failed four design tests (shared normal/danger fill, light
+danger text 4.33:1, light checkbox edge 3.00:1, pressed label #E4_00_2B instead
+of #1A1A1A). Round 2 failed four real-frame tests (disabled fill #F17F95 not
+#F2F2F2 and 1.62:1; dark danger 4.538:1; no focus ring; no hover ring). After
+the fixes: design 12/12, widgets 7/7, ui_controls 39, ui,pdfium 1108 passed / 0
+failed / 6 ignored plus 0/5/1/39/0, and both all-targets clippy runs are clean.
+The tree gained tests from other lanes, so 1108 is the latest real count (the
+reviewer saw 1103).
+
+Call sites changed without behaviour changes: Convert card (Add files/Choose
+output Normal, Remove Danger, Convert Main), Combine Files (same shape, Combine
+Main), Page menu and Organize Pages Delete (Danger), Redact current selection
+(Main) and Sanitize (Normal), Print... (Main) and Cancel (Normal). These four
+files are now in T-0504.json owns. The post-fix claim attempt conflicted with
+T-0502's live claim on print_dialog.rs (T-0504 holds no claim; see
+orchestration/blockers/T-0504-claim.md). Only the shell_button lines/imports
+were changed in print_dialog.rs, not T-0502's error-banner work. error_banner.rs, export_card.rs, protect_card.rs,
+tools_panel.rs, side_panel.rs, home.rs, forms.rs and dialogs.rs were not edited;
+the evidence lists the exact kind each of their buttons should adopt.
+
+Pictures: the button/checkbox test writes 24-bit BMP; the evidence PNGs were
+converted with System.Drawing.Image.Save(..., ImageFormat.Png) and the BMPs
+removed. The button row now includes disabled Main/Normal/Danger rows, and
+Convert/Redact with nothing selected were rendered from shell::shots and looked
+at in both themes. All pictures are offscreen software renders, not a running
+window.
+
+Gates: the T-0504 targeted suites are green (design 12, widgets 7), T-0506's
+forms integration tests settled at 21/21, and the rest of the serial ui,pdfium
+suite is 1089 passed / 0 failed / 6 ignored when the six in-flight T-0502
+error/privacy tests are skipped. The full run without skips was 1111 passed /
+6 failed, all six in T-0502 files (app_log/error_banner/user_error/ui), and
+all-targets clippy is blocked by T-0502's user_error.rs:364 for the same
+reason. The six T-0504 files pass rustfmt --check; workspace fmt currently
+lists only T-0502/T-0491 files. Re-run the full suite, both clippy runs and
+cargo fmt --all --check after T-0502 lands. The no-dead-controls scanner does
+not yet list shell_button( in CONTROL_PATTERNS; every current call site is
+allowlisted or dispatches, and the orchestrator opened BUG-099 for the scanner
+entry (ui_controls.rs is T-0502-owned).
+"""

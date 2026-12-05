@@ -1,0 +1,103 @@
+# T-0502 - BUG-077: the error banner says one plain sentence with Details and Copy
+#
+# A presentation and privacy fix on an existing surface. No feature-parity rows.
+
+task = "T-0502"
+lane = "app"
+status = "in_progress"
+evidence = "docs/evidence/app/T-0502.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/app_log.rs",
+    "crates/pdfxi-app/src/shell/user_error.rs",
+    "crates/pdfxi-app/src/shell/error_banner.rs",
+    "crates/pdfxi-app/src/shell/mod.rs",
+    "crates/pdfxi-app/src/shell/dialogs.rs",
+    "crates/pdfxi-app/src/shell/session.rs",
+    "crates/pdfxi-app/src/shell/commands.rs",
+    "crates/pdfxi-app/src/shell/print_dialog.rs",
+    "crates/pdfxi-app/src/shell/shots.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/tests/ui_controls.rs",
+    "docs/decisions/0017-app-log.md",
+    "docs/book/src/app-log.md",
+    "docs/evidence/app/T-0502.md",
+    "docs/evidence/ui/T-0502/before-error-banner-1280x800-light.png",
+    "docs/evidence/ui/T-0502/before-error-banner-1280x800-dark.png",
+    "docs/evidence/ui/T-0502/before-error-banner-800x600-light.png",
+    "docs/evidence/ui/T-0502/before-error-banner-800x600-dark.png",
+    "docs/evidence/ui/T-0502/after-error-banner-1280x800-light.png",
+    "docs/evidence/ui/T-0502/after-error-banner-1280x800-dark.png",
+    "docs/evidence/ui/T-0502/after-error-banner-800x600-light.png",
+    "docs/evidence/ui/T-0502/after-error-banner-800x600-dark.png",
+    "docs/evidence/ui/T-0502/after-error-banner-details-1280x800-light.png",
+    "docs/evidence/ui/T-0502/after-error-banner-details-1280x800-dark.png",
+    "docs/evidence/ui/T-0502/after-error-banner-details-800x600-light.png",
+    "docs/evidence/ui/T-0502/after-error-banner-details-800x600-dark.png",
+]
+notes = """
+feature_rows stays empty: BUG-077 is a wording/privacy defect in the existing
+error banner, not a parity surface.
+
+What the person sees now: one plain sentence, then Details, Copy and Dismiss.
+The missing-PDFium case says "PDFXI cannot show PDF pages because its PDF
+display file (pdfium.dll) is missing. Reinstall PDFXI or copy the file next to
+the program." Details is no longer sanitized free text: it is built only from
+the fixed technical line for the kind, codes with fixed explanations, and
+allow-listed file names. Copy puts the app version, area, kind, summary and
+those structured details on the clipboard. No control is dead: all three are
+AppCommands with dispatch proofs.
+
+Privacy design (round 4): the raw error is truncated to 4096 bytes before any
+scan and every scan is linear. A URL is dropped whole. File names are taken from
+path tokens by a linear tokenizer, keeping only a final component with a 1-5
+character ASCII alphanumeric extension and at most 128 characters. Only plain
+printable-ASCII names (0x20-0x7E) are ever shown; any non-ASCII character
+(accent, Arabic, Greek, tag char, soft hyphen, format control, private use,
+unassigned) drops the whole name. Decoded %20/%28 and other separator shapes
+drop it too. Details and Copy also run app_log::escape_controls per line. ASCII
+names matching the current account by lowercase contains or broad Latin ASCII
+skeleton are dropped; one-character names are not matched and common words
+over-drop. Residual: al1ce, reversed names, initials and 8.3 aliases can survive,
+and a surviving ASCII name may itself contain a secret/account number. Generic
+`code N` now needs a word boundary and a non-word delimiter, and (os error N)
+needs 1-5 exact digits followed by ')'.
+
+Red first (round 4): disabling the ASCII allow-list, decoded-shape check, code
+boundary and Focused guard made the Arabic/Greek/invisible-name, percent-shape,
+code and ui status tests fail with the pasted values. After restoring:
+user_error 19/19, error_banner 14/14, app_log 36/36, session 12/12,
+app_log_privacy 5/5, ui_controls 39/39.
+
+T-0503 slot: the FIRST position of the left-to-right action row, before
+Details, so the new button is first in tab order. The row width comes from
+BANNER_ACTION_COUNT and shrinks a fourth action to fit a 400-point window at
+2.0 scale. At that width the visible label must be shortened to "Diagnose"
+(full "Diagnose with AI" can be the AccessKit name); a rendered four-action test
+proves the visible text and every rect fit. It reads
+PdfxiApp::error_banner_error() for the typed kind/area/summary/details.
+
+Claim and wiring: round 4 claimed before the orchestrator moved ui.rs,
+print_dialog.rs, commands.rs and ui_controls.rs to T-0507. The claim/task owns
+now contain only error_banner.rs, user_error.rs, app_log.rs, session.rs, mod.rs,
+shots.rs, docs and evidence. The one-line Focused fix and its test in ui.rs were
+made before that scope change; no further ui.rs edit was made. Round 4 edits
+only the files the claim now lists.
+
+Gates (round 4): full default-parallel ui,pdfium suite 1164 passed / 0 failed /
+6 ignored; app_log_privacy 5; mcp_edit_verify 1; ui_controls 39; filtered ui 80,
+filtered ui,pdfium 87. Clippy `--features ui` exits 0; `--features ui,pdfium` is
+blocked by other lanes' dead-code warnings (empty_state/forms/home), and with
+`-A dead_code` the crate is clean with no warning at this task's files. Our Rust
+files pass rustfmt; `cargo fmt --all --check` is blocked only by T-0505's
+empty_state.rs. No commit, no mouse.
+
+Pictures: 12 regenerated files at 1280x800 and 800x600, both themes, 150%
+software rasterizer. Before uses a real path with `John Smith`, `Program Files`
+and a UNC `My Docs`; after (collapsed and Details open) shows the plain sentence,
+the right-aligned Details/Copy/Dismiss order, and the structured lines
+`PDF engine: library not found`, three explained codes, and
+`Files: pdfium.dll, a.dll`. No user name, folder or URL. All were looked at. The
+rasterizer writes BMP; the PNGs are converted with Windows System.Drawing
+(documented in the test).
+"""

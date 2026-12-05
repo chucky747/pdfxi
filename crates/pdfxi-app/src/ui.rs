@@ -62,9 +62,10 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::OpenError;
+use crate::app_log::{AppLog, Area, FailureEvent, Level};
 use crate::design::{self, Palette, ThemeMode, TitlePalette, metrics};
 use crate::presentation::{
     AdvanceState, FitMode, PresentationCommand, PresentationKey, PresentationModel,
@@ -72,6 +73,16 @@ use crate::presentation::{
 };
 use crate::settings::{self, LaunchOptions, LaunchPanel, ThemePreference, WindowControlStyle};
 use egui::Key;
+
+/// Most identical fixed failures written to the app log in one minute.
+///
+/// A slot that toggles between frames, or a retry loop, must not rotate the log
+/// file by itself. After the limit one fixed "repeated" warning is written and
+/// the rest are suppressed until the window passes.
+pub(crate) const MAX_IDENTICAL_FAILURES_PER_MINUTE: usize = 5;
+
+/// Length of the identical-failure rate-limit window.
+const FAILURE_RATE_WINDOW: Duration = Duration::from_secs(60);
 
 #[cfg(feature = "pdfium")]
 use crate::OwnedSpan;
@@ -96,6 +107,11 @@ use pdfxi_text::TextExtractor;
 #[path = "shell/mod.rs"]
 mod shell;
 
+// BUG-082: the one list of open questions and their key owner. Declared here so
+// `ui.rs` can call it without shell/mod.rs (shared by other lanes) changing.
+#[path = "shell/keyboard.rs"]
+mod keyboard;
+
 #[path = "library.rs"]
 pub mod library;
 
@@ -104,7 +120,10 @@ pub use shell::commands::{AppCommand, SplitChoice};
 pub use shell::comments::AnnotationEntry;
 pub use shell::help::HelpTopic;
 use shell::preferences::{self as shell_preferences, ShellPreferences};
-pub use shell::session::{CloseChoice, ClosePlan, plan_close, save_conflict_offers_save_as};
+pub use shell::session::{
+    CloseChoice, ClosePlan, SecretText, plan_close, save_conflict_offers_save_as,
+};
+pub use shell::user_error::{ErrorKind, UserError};
 use shell::widgets::shell_panel_frame;
 pub use shell::widgets::{
     CAPTION_BUTTON_WIDTH, CaptionAction, CaptionSide, caption_command, caption_layout,
@@ -658,7 +677,7 @@ pub struct PdfxiApp {
     /// Whether the in-app "Open PDF" path dialog is visible.
     open_dialog_open: bool,
     /// Dismissible banner for the most recent open failure.
-    open_error_banner: Option<String>,
+    open_error_banner: Option<shell::error_banner::ErrorBannerState>,
     /// Real page sizes in points, indexed by page of the active document.
     page_sizes: Vec<PageSize>,
     /// Real selectable text for each page extracted so far.
@@ -689,6 +708,17 @@ pub struct PdfxiApp {
     assistant: shell::assistant_connect::AssistantConnection,
     /// Per-document assistant conversation and its worker-thread turn.
     assistant_chat: shell::assistant_chat::AssistantChat,
+    /// Mirror of the Diagnose temp-data state, so `modal_open` can see an open
+    /// preview without reading egui temporary data.
+    diagnose: shell::diagnose::DiagnoseUiState,
+    /// The question that owned the previous frame.
+    ///
+    /// A transition into a question closes every egui popup or menu that was
+    /// open over the shell, so a foreground menu cannot sit above the scrim
+    /// and run an action behind the question (BUG-071 round 6). The comparison
+    /// is against this field rather than `is_some()` so a popup the question
+    /// itself opens stays open across frames.
+    previous_modal: Option<keyboard::ModalKind>,
     /// A launch/deep-link question to ask once an explicit connect succeeds.
     ///
     /// `None` for every normal run: opening the panel never sets it.
@@ -723,6 +753,20 @@ pub struct PdfxiApp {
     help_topic: Option<shell::help::HelpTopic>,
     /// Set when the help window must scroll to [`Self::help_topic`] once.
     help_scroll_pending: bool,
+    /// Structured app log writer. Disabled until the shipped window starts it.
+    app_log: AppLog,
+    /// Whether a start record was written, so `Drop` writes a matching stop.
+    app_log_started: bool,
+    /// The fixed event last logged for each visible error surface.
+    app_log_errors: BTreeMap<&'static str, FailureEvent>,
+    /// Identical failure events seen in the current rate-limit window.
+    ///
+    /// The value is `(window start, events logged, suppression reported)`.
+    failure_budget: BTreeMap<FailureEvent, (Instant, usize, bool)>,
+    /// A fixed failure reported by a command handler for the next dispatch.
+    pending_failure: Option<FailureEvent>,
+    /// App log window state.
+    app_log_ui: shell::app_log_window::AppLogUiState,
     /// Editable display name in the identity popover.
     identity_name: String,
     /// Whether the identity popover is open.
@@ -856,11 +900,9 @@ impl PdfxiApp {
     pub fn new() -> Self {
         let defaults = Self::default();
         let identity_name = defaults.settings.display_name.clone();
-        let mut app = Self {
-            page_box: "1".to_owned(),
-            identity_name,
-            ..defaults
-        };
+        let mut app = defaults;
+        app.page_box = "1".to_owned();
+        app.identity_name = identity_name;
         // Headless tests must never write the user's real notification file.
         app.notifications.path = Some(Self::default_test_notifications_path());
         app
@@ -877,7 +919,304 @@ impl PdfxiApp {
         // The shipped shell uses the per-user notification file, not the
         // isolated path that Self::new installs for headless tests.
         app.notifications.path = None;
+        // The shipped shell also writes the structured app log, and pairs the
+        // start record with a stop record in Drop.
+        app.app_log = AppLog::platform();
+        app.app_log_started = true;
+        app.log_app(Level::Info, Area::App, "App started");
         app
+    }
+
+    /// Point the structured app log at `directory` and record a start event.
+    ///
+    /// Tests and offscreen captures use this to keep the user's real log
+    /// untouched. The shipped window uses the platform directory through
+    /// [`Self::new_for_window`].
+    pub fn set_app_log_directory(&mut self, directory: impl Into<PathBuf>) {
+        self.app_log = AppLog::with_directory(directory);
+        self.app_log_started = true;
+        self.app_log_errors.clear();
+        self.failure_budget.clear();
+        self.pending_failure = None;
+        self.app_log_ui = Default::default();
+        self.log_app(Level::Info, Area::App, "App started");
+    }
+
+    /// Wait until every app log record written so far is on disk.
+    pub fn flush_app_log(&self) {
+        self.app_log.flush();
+    }
+
+    /// Install a specific app log writer for a test.
+    #[cfg(test)]
+    pub(crate) fn set_app_log_for_test(&mut self, log: AppLog) {
+        self.app_log = log;
+        self.app_log_started = true;
+    }
+
+    /// Directory that holds `app.jsonl` and its rotated file.
+    #[must_use]
+    pub fn app_log_directory(&self) -> PathBuf {
+        self.app_log.directory().to_path_buf()
+    }
+
+    /// Write one structured record. Callers use a fixed event text, never a
+    /// command debug dump or a user value.
+    pub(crate) fn log_app(&self, level: Level, area: Area, message: &str) {
+        self.app_log.log(level, area, message);
+    }
+
+    /// Every visible error, as a fixed event and whether it is present.
+    ///
+    /// The watcher never reads the message text of a status, banner or card.
+    /// A slot contributes only its presence and one [`FailureEvent`], so a
+    /// field name, bookmark title, document title, comment or form value can
+    /// never reach the file through an error.
+    fn error_slots(&self) -> Vec<(&'static str, FailureEvent, bool)> {
+        let banner_event = self
+            .open_error_banner
+            .as_ref()
+            .and_then(shell::error_banner::ErrorBannerState::error)
+            .map_or(FailureEvent::OpenFailed, |error| {
+                error.kind().failure_event()
+            });
+        vec![
+            (
+                "open-banner",
+                banner_event,
+                self.open_error_banner.is_some(),
+            ),
+            (
+                "password",
+                FailureEvent::OpenFailed,
+                self.password_prompt
+                    .as_ref()
+                    .is_some_and(|prompt| prompt.error.is_some()),
+            ),
+            (
+                "save-conflict",
+                FailureEvent::SaveFailed,
+                self.save_conflict.is_some(),
+            ),
+            (
+                "comments",
+                FailureEvent::CommentActionFailed,
+                self.comments.error.is_some(),
+            ),
+            (
+                "forms-error",
+                FailureEvent::FormActionFailed,
+                self.forms.error.is_some(),
+            ),
+            (
+                "convert",
+                FailureEvent::ConvertFailed,
+                self.convert.error.is_some(),
+            ),
+            (
+                "export",
+                FailureEvent::ExportFailed,
+                self.export_ui.error.is_some(),
+            ),
+            (
+                "organize",
+                FailureEvent::OrganizeFailed,
+                self.organize.error.is_some(),
+            ),
+            (
+                "combine",
+                FailureEvent::OrganizeFailed,
+                self.combine.error.is_some(),
+            ),
+            (
+                "page-menu",
+                FailureEvent::OrganizeFailed,
+                self.page_menu.error.is_some(),
+            ),
+            (
+                "protect",
+                FailureEvent::ProtectFailed,
+                self.protect.error.is_some(),
+            ),
+            (
+                "redact",
+                FailureEvent::RedactFailed,
+                self.redact.error.is_some(),
+            ),
+            (
+                "signing",
+                FailureEvent::SignFailed,
+                self.signing.error.is_some(),
+            ),
+            (
+                "signing-identity",
+                FailureEvent::SignFailed,
+                self.signing.identity_error.is_some(),
+            ),
+            (
+                "signing-verification",
+                FailureEvent::SignFailed,
+                self.signing.verification_error.is_some(),
+            ),
+            (
+                "signing-request",
+                FailureEvent::SignFailed,
+                self.signing.tracker_error.is_some(),
+            ),
+            (
+                "signature-place",
+                FailureEvent::SignFailed,
+                self.signature_place.error.is_some(),
+            ),
+            (
+                "properties",
+                FailureEvent::LibraryFailed,
+                self.bookmarks.error.is_some(),
+            ),
+            (
+                "notifications",
+                FailureEvent::AppFailed,
+                self.notifications.error.is_some(),
+            ),
+            (
+                "edit",
+                if self.edit.ocr_failed {
+                    FailureEvent::OcrFailed
+                } else {
+                    FailureEvent::EditFailed
+                },
+                self.edit.ocr_failed || self.edit.error.is_some(),
+            ),
+            (
+                "print",
+                FailureEvent::PrintFailed,
+                self.print_ui.error().is_some(),
+            ),
+            (
+                "assistant",
+                FailureEvent::AssistantFailed,
+                self.assistant_chat.error().is_some(),
+            ),
+            (
+                "assistant-pair",
+                FailureEvent::AssistantFailed,
+                self.assistant.pair_error().is_some(),
+            ),
+        ]
+    }
+
+    /// Note a failure that has no typed card slot of its own.
+    ///
+    /// Command handlers call this on their failure branch; [`Self::dispatch`]
+    /// records the fixed event after the command, so a status string is never
+    /// written. The event is consumed by the next dispatch or frame.
+    pub(crate) fn note_failure(&mut self, event: FailureEvent) {
+        self.pending_failure = Some(event);
+    }
+
+    /// Write one fixed failure, applying the identical-event rate limit.
+    ///
+    /// The first [`MAX_IDENTICAL_FAILURES_PER_MINUTE`] copies in a window are
+    /// written as errors. One further fixed warning says repeats were
+    /// suppressed, and later copies stay out of the file until the window
+    /// passes. A toggling slot therefore cannot rotate the log on its own.
+    pub(crate) fn record_failure(&mut self, event: FailureEvent) {
+        let now = Instant::now();
+        let mut write = None;
+        let budget = self.failure_budget.entry(event).or_insert((now, 0, false));
+        if now.duration_since(budget.0) >= FAILURE_RATE_WINDOW {
+            *budget = (now, 0, false);
+        }
+        if budget.1 < MAX_IDENTICAL_FAILURES_PER_MINUTE {
+            budget.1 += 1;
+            write = Some(Level::Error);
+        } else if !budget.2 {
+            budget.2 = true;
+            write = Some(Level::Warn);
+        }
+        match write {
+            Some(Level::Error) => self.log_app(Level::Error, event.area(), event.message()),
+            Some(_) => self.log_app(
+                Level::Warn,
+                event.area(),
+                "Repeated failures suppressed for this minute",
+            ),
+            None => {}
+        }
+    }
+
+    /// Log every visible error whose typed identity changed.
+    ///
+    /// A slot is keyed by its surface, and the fixed event is the identity: a
+    /// slot that changes event (for example edit to OCR) is logged again while
+    /// it stays visible. Returns the fixed events logged this call, so a
+    /// command's success result is not also written when its card error was
+    /// just logged. Never reads a status, banner or card string.
+    pub(crate) fn sync_app_log_errors(&mut self) -> Vec<FailureEvent> {
+        let mut logged = Vec::new();
+        let mut current = BTreeMap::new();
+        for (slot, event, present) in self.error_slots() {
+            if present {
+                if self.app_log_errors.get(slot).copied() != Some(event) {
+                    self.record_failure(event);
+                    logged.push(event);
+                }
+                current.insert(slot, event);
+            }
+        }
+        self.app_log_errors = current;
+        logged
+    }
+
+    /// Whether an error is currently visible in `area`.
+    ///
+    /// Used by the dispatcher to suppress a success event when the command
+    /// filled a banner or card error instead.
+    pub(crate) fn has_visible_error(&self, area: Area) -> bool {
+        self.error_slots()
+            .into_iter()
+            .any(|(_, event, present)| present && event.area() == area)
+    }
+
+    /// Fixed result text for the commands whose outcome the log records.
+    ///
+    /// The text never contains a command argument, a query, a comment, a form
+    /// value, a password or a path.
+    pub(crate) fn result_event(label: &str) -> Option<(&'static str, Area)> {
+        let event = match label {
+            "open-path" | "open-dropped" => ("Open finished", Area::Open),
+            "save" | "save-as" | "overwrite-document" => ("Save finished", Area::Save),
+            "export" | "export-xfdf-dialog" | "export-fdf-dialog" => {
+                ("Export finished", Area::Export)
+            }
+            "print" | "confirm-print" | "cancel-print" => ("Print job updated", Area::Print),
+            "sign" | "place-signature" | "request-signature" => {
+                ("Signature action finished", Area::Sign)
+            }
+            "edit-document" => ("Edit tool toggled", Area::Edit),
+            "cancel-ocr" => ("OCR cancelled", Area::Ocr),
+            "add-note" | "update-annotation" | "reply-to-annotation" | "delete-annotation" => {
+                ("Comment action finished", Area::Comments)
+            }
+            "set-form-text"
+            | "toggle-form-checkbox"
+            | "set-form-choice"
+            | "set-form-radio"
+            | "reset-form-fields"
+            | "flatten-form" => ("Form action finished", Area::Forms),
+            "find-next" | "find-previous" => ("Search updated", Area::Search),
+            "assistant-ask" | "assistant-summarize" | "assistant-key-insights" => {
+                ("Assistant request started", Area::Assistant)
+            }
+            "convert-to-pdf" => ("Convert action finished", Area::Convert),
+            "organize" | "combine-files" | "add-page" | "page-menu" => {
+                ("Organize action finished", Area::Organize)
+            }
+            "protect" => ("Protect action finished", Area::Protect),
+            "redact" => ("Redact action finished", Area::Redact),
+            _ => return None,
+        };
+        Some(event)
     }
 
     /// Load the per-user settings file, when the platform exposes one.
@@ -1273,9 +1612,30 @@ impl PdfxiApp {
     /// no job exists. There is one residual window: `AppCommand::CancelOcr` or a
     /// tab close already took and dropped the job, so its worker needs up to one
     /// 50 ms sidecar tick to die and cannot be joined by a close in that tiny
-    /// interval. The Cancel button deliberately stays non-blocking.
+    /// interval. The Cancel button deliberately stays non-blocking. The clean
+    /// marker is written only after that wait, as the last step before exit, so
+    /// a crash after it is treated as a clean quit.
     pub(crate) fn finish_clean_window_close(&mut self) {
-        let _joined = self.cancel_ocr_and_wait(Duration::from_secs(2));
+        // The up-to-2 s OCR wait runs first. The clean marker is the last step
+        // before eframe exits: a crash after it is treated as a clean quit, and
+        // if both the marker and the `App stopped` record are lost the next
+        // start reports a crash.
+        self.finish_clean_window_close_after(|app| {
+            let _joined = app.cancel_ocr_and_wait(Duration::from_secs(2));
+        });
+    }
+
+    /// Run the close cleanup, then write the clean signal.
+    fn finish_clean_window_close_after(&mut self, cleanup: impl FnOnce(&mut Self)) {
+        self.finish_clean_window_close_if(cleanup, true);
+    }
+
+    /// Run the close cleanup, then write the clean signal only if `clean`.
+    fn finish_clean_window_close_if(&mut self, cleanup: impl FnOnce(&mut Self), clean: bool) {
+        cleanup(self);
+        if clean {
+            self.mark_clean_exit();
+        }
     }
 
     /// Open the unsaved-changes prompt for the first dirty tab.
@@ -1283,6 +1643,13 @@ impl PdfxiApp {
     /// Returns `false` when every tab is clean, which lets the caller finish
     /// the close without a prompt.
     pub(crate) fn begin_window_close_prompt(&mut self) -> bool {
+        // BUG-082: a second close request (Alt+F4 again, the window menu) must
+        // not replace the question already on screen. Keep that prompt and
+        // close the window after it is resolved.
+        if self.pending_close.is_some() {
+            self.close_window_after_resolve = true;
+            return true;
+        }
         let Some(id) = self.dirty_tab_ids().first().copied() else {
             return false;
         };
@@ -1440,13 +1807,14 @@ impl PdfxiApp {
                 self.refresh_renderer_for_active_tab();
                 let title = self.state.tab_title(id).unwrap_or_default();
                 self.library.record_open(path, &title, 0);
-                self.status = format!("Opened {}", path.display());
+                let name = crate::tabs::display_name_from_path(path);
+                self.set_open_success_status(&name);
             }
             OpenOutcome::Focused { id } => {
                 self.on_active_tab_changed();
                 let title = self.state.tab_title(id).unwrap_or_default();
                 self.library.record_open(path, &title, 0);
-                self.status = format!("Focused existing tab {id}");
+                self.set_status_unless_banner(format!("Focused existing tab {id}"));
             }
             OpenOutcome::PasswordRequired { .. } | OpenOutcome::Failed { .. } => {}
         }
@@ -1462,20 +1830,29 @@ impl PdfxiApp {
     pub fn open_path_text(&mut self, raw: &str) -> bool {
         let trimmed = raw.trim().trim_matches('"');
         if trimmed.is_empty() {
-            self.open_error_banner = Some("Choose a PDF file to open.".to_owned());
+            self.show_error(ErrorKind::OpenFailed, "Choose a PDF file to open.");
             return false;
         }
         if trimmed.chars().any(char::is_control) {
-            self.open_error_banner = Some("That path contains invalid characters.".to_owned());
+            self.show_error(
+                ErrorKind::OpenFailed,
+                "That path contains invalid characters.",
+            );
             return false;
         }
         let path = Path::new(trimmed);
         if !Self::is_pdf_path(path) {
-            self.open_error_banner = Some(format!("{} is not a PDF file.", path.display()));
+            self.show_error(
+                ErrorKind::OpenFailed,
+                format!("{} is not a PDF file.", path.display()),
+            );
             return false;
         }
         if !path.is_file() {
-            self.open_error_banner = Some(format!("{} could not be found.", path.display()));
+            self.show_error(
+                ErrorKind::OpenFailed,
+                format!("{} could not be found.", path.display()),
+            );
             return false;
         }
         self.open_document(path);
@@ -1529,6 +1906,7 @@ impl PdfxiApp {
             self.status = format!("Opened {opened} dropped file(s)");
         } else if pdfs == 0 && !paths.is_empty() {
             self.status = "Dropped files are not PDFs".to_owned();
+            self.note_failure(FailureEvent::OpenFailed);
         }
         opened
     }
@@ -1780,10 +2158,10 @@ impl PdfxiApp {
                             .page_sizes
                             .push(PageSize::new(size.width_pt, size.height_pt)),
                         Err(error) => {
-                            self.open_error_banner = Some(format!(
-                                "Could not read the size of page {}: {error}",
-                                page + 1
-                            ));
+                            self.show_error(
+                                ErrorKind::PdfEngineFailed,
+                                format!("Could not read the size of page {}: {error}", page + 1),
+                            );
                             break;
                         }
                     }
@@ -1815,9 +2193,10 @@ impl PdfxiApp {
             Err(error) => {
                 // Passwords are resolved by `DocumentSession` before these
                 // bytes reach PDFium, so any failure here is a backend error.
-                let message = format!("Could not open this PDF: {error}");
-                self.open_error_banner = Some(message.clone());
-                self.status = message;
+                self.show_error(
+                    ErrorKind::PdfEngineFailed,
+                    format!("Could not open this PDF: {error}"),
+                );
             }
         }
     }
@@ -2020,6 +2399,11 @@ impl PdfxiApp {
 
     /// Move to the next match and request a scroll on the next canvas frame.
     pub fn find_next(&mut self) {
+        if self.state.active_tab().is_none() {
+            self.status = "Open a document to search".to_owned();
+            self.note_failure(crate::app_log::FailureEvent::SearchFailed);
+            return;
+        }
         self.find.next_match();
         self.pending_scroll = true;
         self.status = self.find.match_summary();
@@ -2027,6 +2411,11 @@ impl PdfxiApp {
 
     /// Move to the previous match and request a scroll on the next canvas frame.
     pub fn find_previous(&mut self) {
+        if self.state.active_tab().is_none() {
+            self.status = "Open a document to search".to_owned();
+            self.note_failure(crate::app_log::FailureEvent::SearchFailed);
+            return;
+        }
         self.find.previous_match();
         self.pending_scroll = true;
         self.status = self.find.match_summary();
@@ -2140,6 +2529,11 @@ impl PdfxiApp {
 
     /// Apply keyboard shortcuts for the main find, copy, and view commands.
     fn handle_keyboard(&mut self, ctx: &egui::Context) {
+        // BUG-082: while a question is open it owns every key first. Its own
+        // Escape/Enter run here; no shortcut below may act on the document.
+        if self.handle_modal_keys(ctx) {
+            return;
+        }
         // Plain letter keys select a canvas tool, but only when no text field
         // or dialog has keyboard focus.
         let text_focus = ctx.wants_keyboard_input();
@@ -2162,6 +2556,7 @@ impl PdfxiApp {
             print,
             assistant_panel,
             help,
+            app_log,
         ) = ctx.input(|input| {
             let ctrl = input.modifiers.ctrl;
             let shift = input.modifiers.shift;
@@ -2224,6 +2619,7 @@ impl PdfxiApp {
                 ctrl && input.key_pressed(Key::P),
                 ctrl && shift && input.key_pressed(Key::A),
                 !ctrl && !shift && input.key_pressed(Key::F1),
+                ctrl && shift && input.key_pressed(Key::L),
             )
         });
 
@@ -2265,6 +2661,9 @@ impl PdfxiApp {
         if help {
             self.dispatch(AppCommand::OpenHelp, Some(ctx));
         }
+        if app_log {
+            self.dispatch(AppCommand::OpenAppLog, Some(ctx));
+        }
         if let Some(command) = view_command {
             let command = match command {
                 ViewCommand::RotateClockwise => AppCommand::RotateClockwise,
@@ -2290,6 +2689,17 @@ impl PdfxiApp {
         if copy {
             self.dispatch(AppCommand::CopySelection, Some(ctx));
         }
+        // BUG-083: record Escape ownership before CloseFind/AssistantStop change
+        // the state below, so the Protect card drawn later in this frame cannot
+        // also act on the same press. The unsaved-changes prompt is drawn after
+        // the card, and the password prompt is handled below.
+        self.protect.note_escape_claimed(
+            escape
+                && (self.find_open
+                    || self.assistant_chat.is_thinking()
+                    || self.password_prompt_open()
+                    || self.pending_close.is_some()),
+        );
         // Escape in the password prompt only cancels the prompt (BUG-065).
         if escape && !self.password_prompt_open() {
             if self.assistant_chat.is_thinking() {
@@ -2297,6 +2707,14 @@ impl PdfxiApp {
             } else {
                 let command = if self.find_open {
                     AppCommand::CloseFind
+                } else if !text_focus
+                    && self.open_error_banner.is_some()
+                    && !self.protect.open
+                    && self.pending_close.is_none()
+                {
+                    // The banner is the closest surface only when no dialog,
+                    // prompt, Find, assistant turn or Protect card owns Escape.
+                    AppCommand::DismissOpenError
                 } else {
                     AppCommand::ClearSelection
                 };
@@ -2329,14 +2747,20 @@ fn copy_requested(events: &[egui::Event], ctrl_c: bool, text_focus: bool) -> boo
 /// explicitly discarded, so terminating the process is the same observable
 /// result as a platform close; `WindowEvent::CloseRequested` still takes the
 /// normal prompt path. Non-Windows keeps the viewport command as a fallback.
-fn request_platform_close(ctx: &egui::Context, _frame: &eframe::Frame) {
+fn request_platform_close(app: &PdfxiApp, ctx: &egui::Context, _frame: &eframe::Frame) {
     #[cfg(windows)]
     {
         let _ = ctx;
-        std::process::exit(0);
+        shell::diagnose::exit_after_clean_marker(app, || std::process::exit(0));
     }
     #[cfg(not(windows))]
-    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    {
+        // Do not mark clean here. eframe turns this command into a close
+        // request that a dirty-tab prompt can cancel; the accepted close calls
+        // `finish_clean_window_close`, and `Drop` covers the rest.
+        let _ = app;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
 }
 
 impl PdfxiApp {
@@ -2354,7 +2778,9 @@ impl PdfxiApp {
     /// The message shown in the dismissible open-error banner, if any.
     #[must_use]
     pub fn open_error_banner(&self) -> Option<&str> {
-        self.open_error_banner.as_deref()
+        self.open_error_banner
+            .as_ref()
+            .and_then(shell::error_banner::ErrorBannerState::summary)
     }
 
     /// Recent document-open failures, with typed errors and paths.
@@ -2625,10 +3051,24 @@ impl PdfxiApp {
     }
 }
 
+impl Drop for PdfxiApp {
+    fn drop(&mut self) {
+        // During unwinding the process is not exiting cleanly: still stop and
+        // join the OCR worker, but leave the running marker so the next start
+        // reports the panic as a crash.
+        self.finish_clean_window_close_if(
+            |app| {
+                let _joined = app.cancel_ocr_and_wait(Duration::from_secs(2));
+            },
+            !std::thread::panicking(),
+        );
+    }
+}
+
 impl eframe::App for PdfxiApp {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         if self.resolve_window_close() {
-            request_platform_close(ctx, frame);
+            request_platform_close(self, ctx, frame);
         }
         self.handle_close_request(ctx);
         if self.presentation {
@@ -2649,13 +3089,18 @@ impl PdfxiApp {
     /// Show an open error for an offscreen review picture.
     #[cfg(test)]
     pub(crate) fn show_open_error(&mut self, message: &str) {
-        self.open_error_banner = Some(message.to_owned());
+        self.show_error(ErrorKind::OpenFailed, message);
     }
 
     /// Draw one complete frame of the viewer: the shell and every open card.
     pub(crate) fn frame_ui(&mut self, ctx: &egui::Context) {
+        self.sync_diagnose_from_temp(ctx);
         self.window_resize_handles(ctx);
         self.handle_keyboard(ctx);
+        // T-0509 wiring: the preview is one per-frame question. Flush an Escape
+        // handled by `handle_modal_keys`; the window is drawn after `shell_ui`
+        // so its page-relative bounds are known (BUG-071).
+        self.sync_diagnose_to_temp(ctx);
         self.pump_text_extraction();
         self.poll_assistant_connection(ctx);
         self.poll_assistant_chat(ctx);
@@ -2668,39 +3113,105 @@ impl PdfxiApp {
                 .filter_map(|file| file.path.clone())
                 .collect()
         });
-        if !dropped.is_empty() {
+        if !dropped.is_empty() && self.modal_open().is_none() {
+            // BUG-082: a drop must not open a file behind an open question.
             self.dispatch(AppCommand::OpenDropped(dropped), Some(ctx));
         }
         self.open_dialog_ui(ctx);
         self.shell_ui(ctx);
-        self.print_ui_ui(ctx);
-        self.note_draft_ui(ctx);
-        self.forms_panel_ui(ctx);
-        self.signing_dialog_ui(ctx);
-        self.place_signature_dialog_ui(ctx);
-        self.document_properties_ui(ctx);
-        self.notifications_ui(ctx);
-        self.convert_card_ui(ctx);
-        self.organize_card_ui(ctx);
-        self.page_menu_ui(ctx);
-        self.combine_card_ui(ctx);
-        self.protect_card_ui(ctx);
-        self.redact_card_ui(ctx);
-        self.edit_tool_ui(ctx);
-        self.password_dialog_ui(ctx);
-        self.close_prompt_ui(ctx);
-        self.save_conflict_ui(ctx);
-        self.identity_window_ui(ctx);
-        self.help_window_ui(ctx);
-        if !self.open_errors.is_empty() {
-            let mut open = true;
-            egui::Window::new("Open errors")
-                .open(&mut open)
-                .show(ctx, |ui| self.open_errors_ui(ui));
-            if !open {
-                self.clear_open_errors();
+        // BUG-071: draw the preview after the panels, so `page_area` is the
+        // central rect rather than the whole window.
+        self.sync_diagnose_from_temp(ctx);
+        let question = self.modal_open();
+        if question.is_none() || question == Some(keyboard::ModalKind::DiagnosePreview) {
+            self.diagnose_tick(ctx);
+        }
+        // Pull the post-draw state back: a cancel handled by the preview (or
+        // its window X) must be visible to `modal_open` and the next frame.
+        self.sync_diagnose_from_temp(ctx);
+        self.sync_diagnose_to_temp(ctx);
+        if question.is_none()
+            || matches!(
+                question,
+                Some(keyboard::ModalKind::PrintPanel | keyboard::ModalKind::PrintProgress)
+            )
+        {
+            self.print_ui_ui(ctx);
+        }
+        // BUG-071: a question owns the frame. Any other floating card is not
+        // drawn, so it cannot be seen or reached through AccessKit until the
+        // question is answered; its state is kept for the next frame.
+        if question.is_none() {
+            self.note_draft_ui(ctx);
+            self.signing_dialog_ui(ctx);
+            self.place_signature_dialog_ui(ctx);
+            self.document_properties_ui(ctx);
+            self.notifications_ui(ctx);
+            self.convert_card_ui(ctx);
+            self.organize_card_ui(ctx);
+            self.page_menu_ui(ctx);
+            self.combine_card_ui(ctx);
+            self.protect_card_ui(ctx);
+            self.redact_card_ui(ctx);
+            self.edit_tool_ui(ctx);
+            self.identity_window_ui(ctx);
+            self.help_window_ui(ctx);
+            if !self.open_errors.is_empty() {
+                let mut open = true;
+                let page = shell::widgets::page_card_area(ctx);
+                let narrow = page.width() < 240.0;
+                let window = egui::Window::new(if narrow { "Errors" } else { "Open errors" })
+                    .id(egui::Id::new("Open errors"))
+                    .open(&mut open)
+                    .default_pos(page.min)
+                    .max_width(page.width())
+                    .max_height(page.height())
+                    .constrain_to(page)
+                    .show(ctx, |ui| {
+                        ui.set_max_width(ui.available_width());
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                        shell::widgets::card_scroll(
+                            "open-errors-body",
+                            shell::widgets::card_body_height(page, 50.0),
+                        )
+                        .show(ui, |ui| self.open_errors_ui(ui));
+                        ui.separator();
+                        if ui.button("Clear").clicked() {
+                            self.dispatch(AppCommand::ClearOpenErrors, Some(ui.ctx()));
+                        }
+                    });
+                if narrow && let Some(window) = &window {
+                    shell::widgets::accessible_window_name(&window.response, "Open errors");
+                }
+                if !open {
+                    self.clear_open_errors();
+                }
             }
         }
+        if question.is_none() || question == Some(keyboard::ModalKind::FlattenConfirm) {
+            self.forms_panel_ui(ctx);
+        }
+        if question.is_none() || question == Some(keyboard::ModalKind::PasswordPrompt) {
+            self.password_dialog_ui(ctx);
+        }
+        if question.is_none() || question == Some(keyboard::ModalKind::UnsavedChanges) {
+            self.close_prompt_ui(ctx);
+        }
+        if question.is_none() || question == Some(keyboard::ModalKind::SaveConflict) {
+            self.save_conflict_ui(ctx);
+        }
+        if question.is_none() || question == Some(keyboard::ModalKind::AppLogClear) {
+            self.app_log_window_ui(ctx);
+        }
+        // BUG-071: dim everything behind the open question and eat pointer
+        // input there. This is drawn last in the Middle order, so it sits above
+        // every normal card and below the Foreground question windows.
+        if self.modal_open().is_some() {
+            shell::widgets::question_scrim(ctx, matches!(self.theme, ThemeMode::Dark));
+        }
+        // One central error watcher: a background job that filled a card
+        // message between frames is logged here even though no command ran.
+        self.sync_app_log_errors();
     }
 }
 
@@ -2823,26 +3334,51 @@ impl PdfxiApp {
         }
         let palette = Palette::for_mode(self.theme);
         let title_palette = TitlePalette::for_mode(self.theme);
+        // BUG-071: every shell surface below the question is disabled, so a
+        // screen reader cannot invoke a rail row or toolbar button that the
+        // scrim already hides from the pointer.
+        let modal = self.modal_open();
+        if modal != self.previous_modal {
+            // A new question owns the frame. A title-bar or bottom-bar menu is
+            // an `Order::Foreground` popup above the Middle scrim, so close
+            // every open shell popup when the question arrives. Only a modal
+            // change closes them: a popup the question itself opens is drawn
+            // after this point and survives while the same question is open.
+            if modal.is_some() {
+                egui::Popup::close_all(ctx);
+            }
+            self.previous_modal = modal;
+        }
+        let question_open = modal.is_some();
 
         egui::TopBottomPanel::top("shell_title")
             .exact_height(metrics::TITLE_BAR)
             // No side padding: the Windows caption buttons must reach the
             // window edge. The title bar applies its own insets.
             .frame(egui::Frame::new().fill(title_palette.background))
-            .show(ctx, |ui| self.title_bar_ui(ui, title_palette));
+            .show(ctx, |ui| {
+                shell::widgets::block_behind_question(ui, question_open);
+                self.title_bar_ui(ui, title_palette);
+            });
 
-        self.error_banner_ui(ctx, palette);
+        self.error_banner_ui(ctx, palette, question_open);
 
         egui::TopBottomPanel::top("shell_command")
             .exact_height(metrics::TOOL_BAR)
             .frame(shell_panel_frame(palette, 14))
-            .show(ctx, |ui| self.document_bar_ui(ui, palette));
+            .show(ctx, |ui| {
+                shell::widgets::block_behind_question(ui, question_open);
+                self.document_bar_ui(ui, palette);
+            });
 
         if self.find_open {
             egui::TopBottomPanel::top("shell_find")
                 .exact_height(metrics::FIND_BAR)
                 .frame(shell_panel_frame(palette, 14))
-                .show(ctx, |ui| self.find_ui(ui));
+                .show(ctx, |ui| {
+                    shell::widgets::block_behind_question(ui, question_open);
+                    self.find_ui(ui);
+                });
         }
 
         egui::SidePanel::left("shell_rail")
@@ -2858,22 +3394,34 @@ impl PdfxiApp {
                         bottom: 8,
                     }),
             )
-            .show(ctx, |ui| self.rail_ui(ui, palette));
+            .show(ctx, |ui| {
+                shell::widgets::block_behind_question(ui, question_open);
+                self.rail_ui(ui, palette);
+            });
 
-        egui::SidePanel::left("shell_pages")
-            .exact_width(self.panel_width())
-            .resizable(false)
-            .frame(
-                egui::Frame::new()
-                    .fill(palette.panel)
-                    .inner_margin(egui::Margin {
-                        left: 14,
-                        right: 12,
-                        top: 12,
-                        bottom: 10,
-                    }),
-            )
-            .show(ctx, |ui| self.side_panel_ui(ui, palette));
+        // BUG-075: on Home the side panel held only a heading and a recent
+        // count, which duplicated the central Recent list and left an empty
+        // column. Hide it so the Home content uses the full width; every other
+        // rail entry keeps its panel and storage meter.
+        if self.active_rail != RailItem::Home {
+            egui::SidePanel::left("shell_pages")
+                .exact_width(self.panel_width())
+                .resizable(false)
+                .frame(
+                    egui::Frame::new()
+                        .fill(palette.panel)
+                        .inner_margin(egui::Margin {
+                            left: 14,
+                            right: 12,
+                            top: 12,
+                            bottom: 10,
+                        }),
+                )
+                .show(ctx, |ui| {
+                    shell::widgets::block_behind_question(ui, question_open);
+                    self.side_panel_ui(ui, palette);
+                });
+        }
 
         if self.tools_open {
             egui::SidePanel::right("shell_tools")
@@ -2890,8 +3438,8 @@ impl PdfxiApp {
                         }),
                 )
                 .show(ctx, |ui| {
+                    shell::widgets::block_behind_question(ui, question_open);
                     self.tools_panel_ui(ui, palette);
-                    self.export_card_ui(ui, palette);
                 });
         }
 
@@ -2902,19 +3450,34 @@ impl PdfxiApp {
             egui::TopBottomPanel::bottom("shell_status")
                 .exact_height(metrics::STATUS_LINE)
                 .frame(shell_panel_frame(palette, 12))
-                .show(ctx, |ui| self.status_line_ui(ui, palette));
+                .show(ctx, |ui| {
+                    shell::widgets::block_behind_question(ui, question_open);
+                    self.status_line_ui(ui, palette);
+                });
         }
 
         if self.state.active_tab().is_some() {
             egui::TopBottomPanel::bottom("shell_bottom")
                 .exact_height(metrics::STATUS_BAR)
                 .frame(shell_panel_frame(palette, 12))
-                .show(ctx, |ui| self.bottom_bar_ui(ui, palette));
+                .show(ctx, |ui| {
+                    shell::widgets::block_behind_question(ui, question_open);
+                    self.bottom_bar_ui(ui, palette);
+                });
         }
 
+        // BUG-082: the armed flatten step is inline and deliberately keeps the
+        // page form editor typable, so the canvas stays enabled for text while
+        // the flatten confirmation is open. Pointer presses are gated in
+        // `document_view::canvas_ui`, and every other question disables it.
+        let flatten_question =
+            matches!(self.modal_open(), Some(keyboard::ModalKind::FlattenConfirm));
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(palette.canvas))
-            .show(ctx, |ui| self.canvas_ui(ui));
+            .show(ctx, |ui| {
+                shell::widgets::block_behind_question(ui, question_open && !flatten_question);
+                self.canvas_ui(ui);
+            });
     }
 
     fn step_page(&mut self, delta: isize) {
@@ -3024,12 +3587,12 @@ impl PdfxiApp {
     /// Open the library folder in the platform file manager.
     fn open_storage_folder(&mut self) {
         if let Some(root) = self.settings.library_root_or_default() {
-            self.open_with_system(&root);
+            let _ = self.open_with_system(&root);
         }
     }
 
-    /// Reveal a path in the platform file manager.
-    fn reveal_path(&mut self, path: &Path) {
+    /// Reveal a path in the platform file manager; reports the real outcome.
+    fn reveal_path(&mut self, path: &Path) -> bool {
         let target = if path.is_dir() {
             path.to_path_buf()
         } else {
@@ -3037,19 +3600,25 @@ impl PdfxiApp {
                 .map(Path::to_path_buf)
                 .unwrap_or_else(|| path.to_path_buf())
         };
-        self.open_with_system(&target);
+        self.open_with_system(&target)
     }
 
     /// Open the bundled, rendered user guide in the default browser.
     fn open_user_guide(&mut self) {
         match bundled_user_guide() {
-            Some(guide) => self.open_with_system(&guide),
+            Some(guide) => {
+                let _ = self.open_with_system(&guide);
+            }
             None => self.status = "The user guide is not installed with this build".to_owned(),
         }
     }
 
     /// Spawn the platform opener (Explorer, Finder, `xdg-open`) for `path`.
-    fn open_with_system(&mut self, path: &Path) {
+    ///
+    /// Returns whether the process started; a failure is reported in the
+    /// status line. Callers that need to report their own outcome use the
+    /// returned value instead of overwriting a failure with a success message.
+    fn open_with_system(&mut self, path: &Path) -> bool {
         #[cfg(windows)]
         let command = "explorer";
         #[cfg(target_os = "macos")]
@@ -3057,9 +3626,10 @@ impl PdfxiApp {
         #[cfg(all(not(windows), not(target_os = "macos")))]
         let command = "xdg-open";
         match std::process::Command::new(command).arg(path).spawn() {
-            Ok(_) => {}
+            Ok(_) => true,
             Err(error) => {
                 self.status = format!("Could not open {}: {error}", path.display());
+                false
             }
         }
     }
@@ -3117,6 +3687,45 @@ mod tests {
         assert_eq!(app.state().tab_count(), 0);
         assert!(app.state().active_tab().is_none());
         assert!(app.selected_text().is_empty());
+    }
+
+    #[test]
+    fn opening_a_non_file_shows_only_the_file_name_and_keeps_a_banner_summary() {
+        let mut app = PdfxiApp::new();
+        app.open_document(Path::new("C:\\Users\\John Smith\\My Docs\\a.pdf"));
+        let status = app.status();
+        for forbidden in ["C:\\", "John Smith", "My Docs"] {
+            assert!(
+                !status.contains(forbidden),
+                "{forbidden:?} leaked into the status line: {status}"
+            );
+        }
+
+        let mut failed = PdfxiApp::new();
+        failed.show_error(
+            ErrorKind::PdfEngineFailed,
+            "Could not open this PDF: render backend error: failed",
+        );
+        failed.open_document(Path::new("C:\\Users\\John Smith\\My Docs\\b.pdf"));
+        assert_eq!(
+            failed.status(),
+            "PDFXI could not display this document.",
+            "the banner summary stays in the status line"
+        );
+
+        let mut focused = PdfxiApp::new();
+        let path = Path::new("C:\\Users\\John Smith\\My Docs\\c.pdf");
+        focused.open_document(path);
+        focused.show_error(
+            ErrorKind::PdfEngineFailed,
+            "Could not open this PDF: render backend error: failed",
+        );
+        focused.open_document(path);
+        assert_eq!(
+            focused.status(),
+            "PDFXI could not display this document.",
+            "the Focused branch must not overwrite the banner summary"
+        );
     }
 
     #[test]
@@ -3937,5 +4546,156 @@ mod tests {
         );
         assert!(canvas_pad_x(&fitting, wide) > 0.0);
         assert_eq!(canvas_pad_x(&filling, narrow), 0.0);
+    }
+
+    #[test]
+    fn central_error_slots_include_pair_and_signing_typed_errors() {
+        let mut app = PdfxiApp::new();
+        app.assistant.set_pair_inputs(String::new(), String::new());
+        app.assistant.begin_explicit();
+        app.signing.identity_error = Some("choose a container".to_owned());
+        app.signing.verification_error = Some("verification failed".to_owned());
+        app.signing.tracker_error = Some("mail client failed".to_owned());
+
+        let slots = app.error_slots();
+        for (name, event) in [
+            ("assistant-pair", FailureEvent::AssistantFailed),
+            ("signing-identity", FailureEvent::SignFailed),
+            ("signing-verification", FailureEvent::SignFailed),
+            ("signing-request", FailureEvent::SignFailed),
+        ] {
+            assert!(
+                slots.iter().any(|(slot, slot_event, present)| *slot == name
+                    && *slot_event == event
+                    && *present),
+                "missing error slot {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_central_watcher_logs_a_pair_error_once() {
+        let dir =
+            std::env::temp_dir().join(format!("pdfxi-t0507-error-slots-{}", std::process::id()));
+        let mut app = PdfxiApp::new();
+        app.set_app_log_directory(dir.clone());
+        app.assistant.set_pair_inputs(String::new(), String::new());
+        app.assistant.begin_explicit();
+        assert!(
+            app.sync_app_log_errors()
+                .contains(&FailureEvent::AssistantFailed),
+            "the pair error is logged by the central watcher"
+        );
+        assert!(
+            app.sync_app_log_errors().is_empty(),
+            "a visible slot is not logged twice"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_clean_window_close_records_a_stop_before_exit() {
+        let dir =
+            std::env::temp_dir().join(format!("pdfxi-t0507-clean-close-{}", std::process::id()));
+        let mut app = PdfxiApp::new();
+        app.set_app_log_directory(dir.clone());
+        app.finish_clean_window_close();
+        app.flush_app_log();
+        let text = std::fs::read_to_string(dir.join(crate::app_log::LOG_FILE_NAME))
+            .expect("the app log is written");
+        assert!(
+            text.lines()
+                .any(|line| line.contains("\"message\":\"App stopped\"")),
+            "the clean close writes App stopped before the process exits"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn drop_waits_for_ocr_before_writing_the_clean_marker() {
+        let dir = std::env::temp_dir().join(format!(
+            "pdfxi-t0509-drop-order-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = PdfxiApp::new();
+        app.set_app_log_directory(dir.clone());
+        let pid = std::process::id();
+        let marker = dir.join(format!("diagnose-running-{pid}.json"));
+
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        app.install_blocking_ocr_for_test(Duration::from_millis(400), started_tx);
+
+        let monitor_marker = marker.clone();
+        let monitor = std::thread::spawn(move || {
+            started_rx
+                .recv()
+                .expect("the OCR worker observed cancellation");
+            std::fs::read_to_string(&monitor_marker)
+                .map(|text| text.contains("clean=true"))
+                .unwrap_or(false)
+        });
+
+        drop(app);
+        let during_cleanup = monitor.join().expect("join the marker monitor");
+        assert!(
+            !during_cleanup,
+            "Drop must not write the clean marker before the OCR wait completes"
+        );
+        let text = std::fs::read_to_string(&marker).expect("the clean marker after Drop");
+        assert!(text.contains("clean=true"), "the marker is cleanly stopped");
+        assert!(text.contains("session="), "the marker is complete");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_clean_os_close_writes_the_marker_only_after_the_ocr_wait() {
+        let dir = std::env::temp_dir().join(format!(
+            "pdfxi-t0509-close-order-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = PdfxiApp::new();
+        app.set_app_log_directory(dir.clone());
+        let pid = std::process::id();
+        let marker = dir.join(format!("diagnose-running-{pid}.json"));
+
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (checked_tx, checked_rx) = std::sync::mpsc::channel();
+        let monitor_marker = marker.clone();
+        let monitor = std::thread::spawn(move || {
+            entered_rx.recv().expect("the cleanup stage was entered");
+            let during_cleanup = std::fs::read_to_string(&monitor_marker)
+                .map(|text| text.contains("clean=true"))
+                .unwrap_or(false);
+            checked_tx.send(during_cleanup).expect("report the check");
+        });
+
+        app.finish_clean_window_close_after(|app| {
+            // This is the up-to-2 s OCR wait. The monitor checks the marker
+            // while this stage is still running.
+            let _ = app.cancel_ocr_and_wait(Duration::from_secs(2));
+            entered_tx.send(()).expect("signal the cleanup stage");
+            let during_cleanup = checked_rx.recv().expect("wait for the check");
+            assert!(
+                !during_cleanup,
+                "the clean marker must not exist before cleanup completes"
+            );
+        });
+        monitor.join().expect("join the marker monitor");
+
+        let text = std::fs::read_to_string(&marker).expect("the clean marker after cleanup");
+        assert!(text.contains("clean=true"), "the marker is cleanly stopped");
+        assert!(text.contains("session="), "the marker is complete");
+        app.flush_app_log();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

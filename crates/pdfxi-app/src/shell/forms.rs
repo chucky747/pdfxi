@@ -21,8 +21,10 @@ use pdfxi_forms::{
 use pdfxi_security::Permission;
 
 use crate::canvas::{CanvasLayout, CanvasRect};
-use crate::design::Palette;
+use crate::design::{ButtonKind, Palette};
 use crate::ui::{AppCommand, Capability, PdfxiApp};
+
+use super::widgets::shell_button;
 
 /// Shell state for the Fill & Sign tool.
 #[derive(Default)]
@@ -35,8 +37,10 @@ pub(crate) struct FormsUiState {
     pub(crate) tab: Option<crate::TabId>,
     /// Whether the Fill & Sign panel window is open.
     pub(crate) panel_open: bool,
-    /// Blocking read error or a notice about unexecuted XFA/JavaScript.
-    pub(crate) banner: Option<String>,
+    /// Blocking read error. This is a real failure, never a notice.
+    pub(crate) error: Option<String>,
+    /// Notice about unexecuted XFA/JavaScript. This is not an error.
+    pub(crate) notice: Option<String>,
     /// Short actionable hint shown in the panel.
     pub(crate) hint: Option<String>,
     /// Fully qualified name of the field that owns the draft.
@@ -57,6 +61,41 @@ pub(crate) struct FormsUiState {
     pub(crate) io_status: Option<String>,
     /// Whether the second click of the two-step Flatten confirmation is armed.
     pub(crate) flatten_confirm: bool,
+    /// Id of the text editor drawn this frame, so its undo history can be cleared.
+    editor_id: Option<egui::Id>,
+    /// Editor whose undo history is cleared on the next frame with a Context.
+    pending_undo_clear: Option<egui::Id>,
+}
+
+/// A `Debug` marker that never prints a typed draft or choice text.
+#[derive(Clone, Copy)]
+struct Redacted;
+
+impl std::fmt::Debug for Redacted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("[redacted]")
+    }
+}
+
+impl std::fmt::Debug for FormsUiState {
+    /// BUG-100: the state holds a typed draft (and the cached model holds the
+    /// stored value), so a derived `Debug` would print the password. The manual
+    /// form prints a field count, the field name and a redacting marker instead.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FormsUiState")
+            .field(
+                "model_fields",
+                &self.model.as_ref().map_or(0, |model| model.len()),
+            )
+            .field("panel_open", &self.panel_open)
+            .field("active", &self.active)
+            .field("draft", &Redacted)
+            .field("focus_index", &self.focus_index)
+            .field("choice_popup", &self.choice_popup)
+            .field("choice_text", &Redacted)
+            .field("flatten_report", &self.flatten_report)
+            .finish()
+    }
 }
 
 impl FormsUiState {
@@ -65,8 +104,10 @@ impl FormsUiState {
         self.model = None;
         self.revision = None;
         self.tab = None;
+        self.error = None;
+        self.notice = None;
         self.active = None;
-        self.draft.clear();
+        self.scrub_draft();
         self.focus_index = 0;
         self.choice_popup = None;
         self.choice_popup_anchor = None;
@@ -74,16 +115,62 @@ impl FormsUiState {
         self.flatten_report = None;
         self.io_status = None;
         self.flatten_confirm = false;
+        self.clear_editor_history(None);
     }
 
     /// Cancel the current field focus and any popup.
     fn clear_focus(&mut self) {
         self.active = None;
-        self.draft.clear();
+        self.scrub_draft();
         self.focus_index = 0;
         self.choice_popup = None;
         self.choice_popup_anchor = None;
         self.choice_text.clear();
+        self.clear_editor_history(None);
+    }
+
+    /// Overwrite the draft buffer in place, then clear it (BUG-100).
+    fn scrub_draft(&mut self) {
+        scrub_secret(&mut self.draft);
+    }
+
+    /// Clear egui's own undo history for the form editor that is leaving.
+    ///
+    /// egui keeps a `TextEditState` undo history fed the raw text every frame;
+    /// without this, Ctrl+Z after commit/cancel could restore the value
+    /// (the BUG-083 trap, applied to password form fields by BUG-100).
+    fn clear_editor_history(&mut self, ctx: Option<&egui::Context>) {
+        if let Some(id) = self.editor_id.take() {
+            match ctx {
+                Some(ctx) => clear_text_edit_undo_history(ctx, id),
+                None => self.pending_undo_clear = Some(id),
+            }
+        }
+        if let Some(id) = self.pending_undo_clear.take() {
+            match ctx {
+                Some(ctx) => clear_text_edit_undo_history(ctx, id),
+                None => self.pending_undo_clear = Some(id),
+            }
+        }
+    }
+
+    /// Clear an editor's undo history once it is no longer focused.
+    fn flush_finished_editor_history(&mut self, ctx: &egui::Context) {
+        if self.active.is_none()
+            && let Some(id) = self.editor_id.take()
+        {
+            clear_text_edit_undo_history(ctx, id);
+        }
+        if let Some(id) = self.pending_undo_clear.take() {
+            clear_text_edit_undo_history(ctx, id);
+        }
+    }
+}
+
+impl Drop for FormsUiState {
+    /// Scrub a draft left in memory when the app or the state is dropped.
+    fn drop(&mut self) {
+        scrub_secret(&mut self.draft);
     }
 }
 
@@ -120,6 +207,12 @@ struct WidgetView<'a> {
     widget: Option<&'a pdfxi_forms::FormWidget>,
     widget_index: usize,
     focused: bool,
+    /// Point-to-canvas scale of the layout that produced `rect`.
+    ///
+    /// Font sizes must use this scale, never `rect.height() / widget_rect`,
+    /// because [`CanvasLayout::page_rect_to_canvas`] swaps width and height on
+    /// effective `/Rotate` 90 and 270 pages (BUG-070 review round 3).
+    scale: f32,
 }
 
 /// Deterministic focus order of every interactive widget of a form.
@@ -140,6 +233,12 @@ pub(crate) fn widget_order(model: &AcroFormModel) -> Vec<WidgetRef> {
                 | FormFieldKind::Choice
                 | FormFieldKind::Radio
         ) {
+            continue;
+        }
+        // BUG-101: a read-only field carries no editable draft, so it must not
+        // take part in traversal. Including it used to open an editor whose
+        // commit was always refused, which trapped Tab on that field forever.
+        if field.read_only {
             continue;
         }
         for (index, widget) in field.widgets.iter().enumerate() {
@@ -287,6 +386,162 @@ pub(crate) fn display_value(value: &FieldValue) -> String {
     }
 }
 
+/// Fixed mask shown instead of a non-empty password value.
+///
+/// The length is fixed so the panel cannot reveal how long the password is.
+const PASSWORD_MASK: &str = "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}";
+
+/// Whether a text field carries the PDF password flag (`/Ff` bit 14).
+#[must_use]
+pub(crate) fn field_is_password(field: &FormField) -> bool {
+    field.kind == FormFieldKind::Text && field.flags.contains(FieldFlags::PASSWORD)
+}
+
+/// Mask one non-empty password value.
+fn masked_password(value: &str) -> String {
+    if value.is_empty() {
+        String::new()
+    } else {
+        PASSWORD_MASK.to_owned()
+    }
+}
+
+/// A field value as a person sees it; password text is masked.
+fn field_display_value(field: &FormField) -> String {
+    let value = display_value(&field.value);
+    if field_is_password(field) {
+        masked_password(&value)
+    } else {
+        value
+    }
+}
+
+/// Mask `value` when it belongs to a password field.
+fn masked_field_value(field: &FormField, value: &str) -> String {
+    if field_is_password(field) {
+        masked_password(value)
+    } else {
+        value.to_owned()
+    }
+}
+
+/// The result line for a form-data export, naming any skipped password fields.
+fn exported_message(format: &str, skipped: usize) -> String {
+    if skipped == 0 {
+        format!("Exported form data as {format}.")
+    } else {
+        format!("Exported form data as {format}; {skipped} password field(s) were left out.")
+    }
+}
+
+/// The plain sentence shown when flattening would bake a password into the page.
+const PASSWORD_FLATTEN_REFUSAL: &str = "This form has a password field: flattening would write the password into the page. Clear it first.";
+
+/// The flatten refusal when the password field cannot be changed in this session.
+///
+/// A read-only field must not be told to clear itself (BUG-100 round 4).
+const PASSWORD_FLATTEN_REFUSAL_READ_ONLY: &str = "This form has a password field that cannot be changed here. Flattening would write the password into the page.";
+
+/// The flatten refusal when the document's `/AcroForm` cannot be read.
+const PASSWORD_FLATTEN_UNREADABLE_REFUSAL: &str = "This document has a form that could not be read. Flattening is refused so that a password field is not written into the page. Open the form in Fill & Sign to see the error.";
+
+/// The plain sentence shown when a render surface cannot mask a password.
+///
+/// A print or page-image render rasterises the document bytes, including any
+/// stored clear appearance, and offers no app-side mask, so both surfaces are
+/// refused with this one sentence (BUG-100 round 3).
+const PASSWORD_RENDER_REFUSAL: &str = "This form has a password field. Printing or exporting a page image would show the password, so clear it first.";
+
+/// The render refusal when the document cannot be changed in this session.
+///
+/// A read-only tab or a permissions mask that denies form filling cannot clear
+/// the value, so telling the person to clear it first would be false. The
+/// sentence names the read-only state instead (BUG-100 round 3 review).
+const PASSWORD_RENDER_REFUSAL_READ_ONLY: &str = "This form has a password field that cannot be changed here. Printing or exporting a page image would show the password.";
+
+/// The refusal when the document carries an `/AcroForm` that cannot be read.
+///
+/// The guard re-reads the form at render time. If it cannot, it cannot prove
+/// that no password field is present, so a raster print or image export is
+/// refused rather than risking a clear value (BUG-100 round 4).
+const PASSWORD_RENDER_UNREADABLE_REFUSAL: &str = "This document has a form that could not be read. Printing or exporting a page image is refused so that a password field is not shown. Open the form in Fill & Sign to see the error.";
+
+/// Whether any password field leaves a clear value a render surface could show.
+///
+/// This is the one shared predicate behind the flatten, print and image-export
+/// refusals: true when a password field holds a non-empty value **or** any of its
+/// widgets carries a stored `/AP`, which may hold an earlier clear value. Those
+/// surfaces cannot drift apart (BUG-100 round 3).
+#[must_use]
+pub(crate) fn model_has_password_render_risk(model: Option<&AcroFormModel>) -> bool {
+    model.is_some_and(|model| {
+        model.fields().iter().any(|field| {
+            field_is_password(field)
+                && (!display_value(&field.value).is_empty()
+                    || field.widgets.iter().any(|widget| widget.has_appearance))
+        })
+    })
+}
+
+/// Whether the password field that triggers a refusal cannot be cleared here.
+///
+/// A read-only tab, a permissions mask that denies filling, or the field's own
+/// read-only flag all mean the person cannot clear the value, so the refusal must
+/// not tell them to.
+#[must_use]
+fn password_render_is_read_only(model: Option<&AcroFormModel>, session_read_only: bool) -> bool {
+    if session_read_only {
+        return true;
+    }
+    model.is_some_and(|model| {
+        model.fields().iter().any(|field| {
+            field_is_password(field)
+                && field.read_only
+                && (!display_value(&field.value).is_empty()
+                    || field.widgets.iter().any(|widget| widget.has_appearance))
+        })
+    })
+}
+
+/// Why a live password guard refuses a render surface.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PasswordRefusal {
+    /// A password field holds a value or stored appearance and can be cleared.
+    Clearable,
+    /// A password field holds a value or stored appearance that cannot be cleared.
+    ReadOnly,
+    /// The catalog declares an `/AcroForm` the guard could not read.
+    Unreadable,
+}
+
+/// Classify a cached/inspected model: `None` when there is no password risk.
+fn password_refusal(
+    model: Option<&AcroFormModel>,
+    session_read_only: bool,
+) -> Option<PasswordRefusal> {
+    if !model_has_password_render_risk(model) {
+        return None;
+    }
+    Some(if password_render_is_read_only(model, session_read_only) {
+        PasswordRefusal::ReadOnly
+    } else {
+        PasswordRefusal::Clearable
+    })
+}
+
+/// Whether the catalog declares an `/AcroForm`, even if reading it failed.
+fn document_has_acroform(document: &pdfxi_core::Document) -> bool {
+    let Ok(root) = document.root() else {
+        return false;
+    };
+    let Ok(object) = document.object(root) else {
+        return false;
+    };
+    object
+        .as_dictionary()
+        .is_some_and(|dictionary| dictionary.contains_key("AcroForm"))
+}
+
 /// Map a page-space widget rectangle (PDF bottom-left origin) into the
 /// top-left, y-down page frame the canvas overlays use.
 #[must_use]
@@ -304,6 +559,54 @@ impl PdfxiApp {
     #[must_use]
     pub fn forms_model(&self) -> Option<&AcroFormModel> {
         self.forms.model.as_ref()
+    }
+
+    /// Classify the live password risk for the active tab.
+    ///
+    /// The cache is used only when it belongs to the active tab at the current
+    /// session revision; otherwise the AcroForm is re-read from the live
+    /// document. A declared `/AcroForm` that cannot be read is unreadable, never
+    /// clear (BUG-100 round 4, BUG-109).
+    fn live_password_refusal(&self) -> Option<PasswordRefusal> {
+        let id = self.state.active_tab_id()?;
+        let session = self.sessions.get(&id)?;
+        let read_only = self.form_edit_blocker().is_some();
+        let fresh =
+            self.forms.tab == Some(id) && self.forms.revision == Some(session.revision_count());
+        if fresh && let Some(model) = self.forms.model.as_ref() {
+            return password_refusal(Some(model), read_only);
+        }
+        let document = session.document();
+        match read_acroform(document) {
+            Ok(model) => password_refusal(Some(&model), read_only),
+            Err(_) if document_has_acroform(document) => Some(PasswordRefusal::Unreadable),
+            Err(_) => None,
+        }
+    }
+
+    /// The password refusal for a raster print or image export.
+    ///
+    /// This re-reads the AcroForm from the active session's document at guard
+    /// time instead of trusting the Fill & Sign cache, which can be absent or
+    /// stale. If the document declares an `/AcroForm` that cannot be read, the
+    /// guard cannot prove no password field is present, so it refuses with
+    /// [`PASSWORD_RENDER_UNREADABLE_REFUSAL`].
+    #[must_use]
+    pub(crate) fn raster_password_refusal(&self) -> Option<&'static str> {
+        Some(match self.live_password_refusal()? {
+            PasswordRefusal::Clearable => PASSWORD_RENDER_REFUSAL,
+            PasswordRefusal::ReadOnly => PASSWORD_RENDER_REFUSAL_READ_ONLY,
+            PasswordRefusal::Unreadable => PASSWORD_RENDER_UNREADABLE_REFUSAL,
+        })
+    }
+
+    /// The password refusal for flatten, from the same live read as print.
+    fn flatten_password_refusal(&self) -> Option<&'static str> {
+        Some(match self.live_password_refusal()? {
+            PasswordRefusal::Clearable => PASSWORD_FLATTEN_REFUSAL,
+            PasswordRefusal::ReadOnly => PASSWORD_FLATTEN_REFUSAL_READ_ONLY,
+            PasswordRefusal::Unreadable => PASSWORD_FLATTEN_UNREADABLE_REFUSAL,
+        })
     }
 
     /// Whether the document has at least one terminal AcroForm field.
@@ -341,7 +644,7 @@ impl PdfxiApp {
             model
                 .fields()
                 .iter()
-                .map(|field| (field.name.clone(), display_value(&field.value)))
+                .map(|field| (field.name.clone(), field_display_value(field)))
                 .collect()
         })
     }
@@ -360,10 +663,19 @@ impl PdfxiApp {
         self.forms.panel_open
     }
 
-    /// The panel banner: a read error, or the XFA/JavaScript notice.
+    /// The panel banner: a read error first, then the XFA/JavaScript notice.
+    ///
+    /// Callers that need to tell them apart use the typed state inside the
+    /// shell; the central app log reads only [`Self::forms_error`].
     #[must_use]
     pub fn forms_banner(&self) -> Option<&str> {
-        self.forms.banner.as_deref()
+        self.forms.error.as_deref().or(self.forms.notice.as_deref())
+    }
+
+    /// The blocking read error, when the form could not be read.
+    #[must_use]
+    pub fn forms_error(&self) -> Option<&str> {
+        self.forms.error.as_deref()
     }
 
     /// The last actionable hint from a Fill & Sign action.
@@ -379,12 +691,26 @@ impl PdfxiApp {
     }
 
     /// The uncommitted draft text of the focused field.
+    ///
+    /// A password draft is returned masked: this public read surface must not
+    /// hand the typed value to a caller, a test snapshot or a log line.
     #[must_use]
     pub fn form_draft(&self) -> Option<&str> {
+        let name = self.forms.active.as_deref()?;
+        if self.form_field_is_password(name) {
+            Some(PASSWORD_MASK)
+        } else {
+            Some(self.forms.draft.as_str())
+        }
+    }
+
+    /// Whether the named field is a text field with the PDF password flag.
+    fn form_field_is_password(&self, name: &str) -> bool {
         self.forms
-            .active
+            .model
             .as_ref()
-            .map(|_| self.forms.draft.as_str())
+            .and_then(|model| model.field(name))
+            .is_some_and(field_is_password)
     }
 
     /// The focused widget as `(field name, widget index)`.
@@ -490,11 +816,13 @@ impl PdfxiApp {
         self.forms.revision = Some(revision);
         match read {
             Ok(model) => {
-                self.forms.banner = form_notice(&model);
+                self.forms.notice = form_notice(&model);
+                self.forms.error = None;
                 self.forms.model = Some(model);
             }
             Err(error) => {
-                self.forms.banner = Some(error.to_string());
+                self.forms.error = Some(error.to_string());
+                self.forms.notice = None;
                 self.forms.model = None;
             }
         }
@@ -509,11 +837,13 @@ impl PdfxiApp {
         if self.state.active_tab().is_none() {
             self.forms.hint = Some("Open a document with a form first.".to_owned());
             self.status = "Open a document before filling a form".to_owned();
+            self.note_form_failure();
             return;
         }
         if !self.capabilities.contains(Capability::Forms) {
             self.forms.hint = Some("Form filling is not enabled in this build.".to_owned());
             self.status = "Form filling is not enabled".to_owned();
+            self.note_form_failure();
             return;
         }
         self.forms.panel_open = true;
@@ -521,6 +851,7 @@ impl PdfxiApp {
             Some(blocker) => {
                 self.forms.hint = Some(blocker.to_owned());
                 self.status = blocker.to_owned();
+                self.note_form_failure();
                 return;
             }
             None => self.forms.hint = None,
@@ -528,11 +859,12 @@ impl PdfxiApp {
         if !self.has_acroform() {
             self.forms.hint = Some("This document has no form fields to fill.".to_owned());
             self.status = "This document has no form fields".to_owned();
+            self.note_form_failure();
             return;
         }
         self.forms.hint = Some(
-            "Click a field, then Tab / Shift+Tab to move; Enter or Space activates; Escape leaves. \
-             Enter commits text."
+            "Click a field; Tab / Shift+Tab commits the draft and moves; Enter commits; \
+             Escape cancels. Space activates a checkbox or radio."
                 .to_owned(),
         );
         self.status = "Fill & Sign: click a field on the page".to_owned();
@@ -550,7 +882,24 @@ impl PdfxiApp {
             return;
         }
         if !self.form_field_is_mutable(name, FormFieldKind::Text) {
-            self.discard_form_draft();
+            // BUG-101: a refused commit must keep the typed value so the user
+            // can correct it instead of losing it.
+            return;
+        }
+        // BUG-101: committing the stored value again is not an edit. Without
+        // this, Tab / Enter / click-away appended one revision (and one undo
+        // step, one dirty marker) for every field a user merely passed through.
+        let unchanged = self
+            .forms
+            .model
+            .as_ref()
+            .and_then(|model| model.field(name))
+            .is_some_and(|field| display_value(&field.value) == value);
+        if unchanged {
+            self.forms.active = None;
+            self.forms.scrub_draft();
+            self.forms.focus_index = 0;
+            self.forms.hint = None;
             return;
         }
         let Some(id) = self.state.active_tab_id() else {
@@ -579,7 +928,8 @@ impl PdfxiApp {
                 self.after_session_edit(id);
                 self.apply_cached_text(name, value);
                 self.forms.active = None;
-                self.forms.draft.clear();
+                self.forms.scrub_draft();
+                self.forms.focus_index = 0;
                 self.forms.hint = None;
                 self.status = format!("Filled {name}");
             }
@@ -589,21 +939,19 @@ impl PdfxiApp {
         }
     }
 
-    /// Report a refused edit and drop the draft.
+    /// Report a refused edit and keep the focused draft.
     ///
-    /// The canvas then paints the committed field value again; a rejected
-    /// value is never left on screen as if it had been applied.
+    /// BUG-101: a rejected Tab/Enter/click-away commit must not lose the typed
+    /// value; the user can correct it and try again.
     fn reject_form_draft(&mut self, message: String) {
         self.forms.hint = Some(message.clone());
         self.status = message;
-        self.discard_form_draft();
+        self.note_form_failure();
     }
 
-    /// Leave the focused field and forget its uncommitted draft.
-    fn discard_form_draft(&mut self) {
-        self.forms.active = None;
-        self.forms.draft.clear();
-        self.forms.focus_index = 0;
+    /// Mark a form action as failed for the central app log.
+    fn note_form_failure(&mut self) {
+        self.note_failure(crate::app_log::FailureEvent::FormActionFailed);
     }
 
     /// Toggle one checkbox through a single undoable session edit.
@@ -611,6 +959,7 @@ impl PdfxiApp {
         if let Some(blocker) = self.form_edit_blocker() {
             self.forms.hint = Some(blocker.to_owned());
             self.status = blocker.to_owned();
+            self.note_form_failure();
             return;
         }
         if !self.form_field_is_mutable(name, FormFieldKind::Checkbox) {
@@ -632,6 +981,7 @@ impl PdfxiApp {
         if let Err(error) = set_checkbox(&mut candidate, name, next) {
             self.forms.hint = Some(error.to_string());
             self.status = error.to_string();
+            self.note_form_failure();
             return;
         }
         let result = self
@@ -654,6 +1004,7 @@ impl PdfxiApp {
             Err(error) => {
                 self.forms.hint = Some(error.to_string());
                 self.status = error.to_string();
+                self.note_form_failure();
             }
         }
     }
@@ -672,6 +1023,7 @@ impl PdfxiApp {
         else {
             self.forms.hint = Some(format!("{name} is not a field of this document."));
             self.status = format!("{name} is not a field of this document");
+            self.note_form_failure();
             return false;
         };
         if field.kind != kind {
@@ -680,11 +1032,13 @@ impl PdfxiApp {
                 field.kind.as_str(),
                 kind.as_str()
             ));
+            self.note_form_failure();
             return false;
         }
         if field.read_only {
             self.forms.hint = Some(format!("{name} is read-only."));
             self.status = format!("{name} is read-only");
+            self.note_form_failure();
             return false;
         }
         true
@@ -702,8 +1056,22 @@ impl PdfxiApp {
             && let Some(field) = model.fields.iter_mut().find(|field| field.name == name)
         {
             field.value = FieldValue::Text(value.to_owned());
+            // `set_text` regenerates or removes an appearance only for
+            // addressable widgets with a non-empty rectangle. A direct widget
+            // (`object` None) or an empty-rect widget is left alone, so keep the
+            // value the live read reported rather than inventing a risk
+            // (BUG-100 round 4, BUG-109).
+            let cleared_password = field_is_password(field) && value.is_empty();
             for widget in &mut field.widgets {
-                widget.has_appearance = true;
+                let regenerated = widget.object.is_some() && !widget.rect.is_empty();
+                if regenerated {
+                    // `set_text` writes an appearance for a normal text edit and
+                    // removes it for a password cleared to empty (BUG-109).
+                    widget.has_appearance = !cleared_password;
+                }
+                // A direct (`object` None) or empty-rect widget is not touched
+                // by `set_text`: keep the value the live read reported. A widget
+                // that never had an `/AP` must not become a false risk.
             }
         }
     }
@@ -756,6 +1124,7 @@ impl PdfxiApp {
             Err(error) => {
                 self.forms.hint = Some(error.to_string());
                 self.status = error.to_string();
+                self.note_form_failure();
                 false
             }
         }
@@ -766,6 +1135,7 @@ impl PdfxiApp {
         if let Some(blocker) = self.form_edit_blocker() {
             self.forms.hint = Some(blocker.to_owned());
             self.status = blocker.to_owned();
+            self.note_form_failure();
             return;
         }
         if !self.form_field_is_mutable(name, FormFieldKind::Choice) {
@@ -791,6 +1161,27 @@ impl PdfxiApp {
             let message = format!("{name} only accepts its listed options.");
             self.forms.hint = Some(message.clone());
             self.status = message;
+            self.note_form_failure();
+            return;
+        }
+        // BUG-101 round 3: compare the whole display value, not just the first
+        // selected option. A multi-select field seeds `choice_text` with the
+        // joined display value ("alpha, beta"); comparing `first_choice` rejected
+        // that text and trapped Tab on the field.
+        let unchanged = self
+            .forms
+            .model
+            .as_ref()
+            .and_then(|model| model.field(name))
+            .is_some_and(|field| display_value(&field.value) == value.unwrap_or(""));
+        if unchanged {
+            self.forms.active = None;
+            self.forms.scrub_draft();
+            self.forms.focus_index = 0;
+            self.forms.hint = None;
+            self.forms.choice_text.clear();
+            self.forms.choice_popup = None;
+            self.forms.choice_popup_anchor = None;
             return;
         }
         let Some(id) = self.state.active_tab_id() else {
@@ -803,6 +1194,7 @@ impl PdfxiApp {
         if let Err(error) = set_choice(&mut candidate, name, value) {
             self.forms.hint = Some(error.to_string());
             self.status = error.to_string();
+            self.note_form_failure();
             return;
         }
         if self.commit_form_candidate(id, candidate) {
@@ -824,6 +1216,7 @@ impl PdfxiApp {
         if let Some(blocker) = self.form_edit_blocker() {
             self.forms.hint = Some(blocker.to_owned());
             self.status = blocker.to_owned();
+            self.note_form_failure();
             return;
         }
         if !self.form_field_is_mutable(name, FormFieldKind::Radio) {
@@ -844,6 +1237,7 @@ impl PdfxiApp {
             let message = format!("{on_state} is not an on-state of {name}.");
             self.forms.hint = Some(message.clone());
             self.status = message;
+            self.note_form_failure();
             return;
         }
         let Some(id) = self.state.active_tab_id() else {
@@ -856,6 +1250,7 @@ impl PdfxiApp {
         if let Err(error) = set_radio(&mut candidate, name, on_state) {
             self.forms.hint = Some(error.to_string());
             self.status = error.to_string();
+            self.note_form_failure();
             return;
         }
         if self.commit_form_candidate(id, candidate) {
@@ -869,6 +1264,7 @@ impl PdfxiApp {
     pub(crate) fn apply_form_edit(&mut self) {
         let Some(name) = self.forms.active.clone() else {
             self.forms.hint = Some("No field is being edited.".to_owned());
+            self.note_form_failure();
             return;
         };
         let kind = self
@@ -883,6 +1279,14 @@ impl PdfxiApp {
                 self.set_form_text(&name, &value);
             }
             Some(FormFieldKind::Choice) => {
+                // BUG-101 round 3: a choice draft that still equals the displayed
+                // value is not an edit. A multi-select field seeds its draft with
+                // the joined display value ("alpha, beta"), which the single
+                // option check would otherwise reject and trap Tab.
+                if !self.form_edit_pending() {
+                    self.forms.clear_focus();
+                    return;
+                }
                 let typed = self.forms.choice_text.clone();
                 let value = if typed.is_empty() { None } else { Some(typed) };
                 self.set_form_choice(&name, value.as_deref());
@@ -901,17 +1305,21 @@ impl PdfxiApp {
         if let Some(blocker) = self.form_edit_blocker() {
             self.forms.hint = Some(blocker.to_owned());
             self.status = blocker.to_owned();
+            self.note_form_failure();
             return;
         }
         let Some(id) = self.state.active_tab_id() else {
             self.forms.hint = Some("Open a document with a form first.".to_owned());
+            self.note_form_failure();
             return;
         };
         let Some(session) = self.sessions.get(&id) else {
+            self.note_form_failure();
             return;
         };
         let Some(model) = self.forms.model.clone() else {
             self.forms.hint = Some("Open a document with a form first.".to_owned());
+            self.note_form_failure();
             return;
         };
         let mut candidate = session.document().clone();
@@ -965,6 +1373,7 @@ impl PdfxiApp {
             let message = "No field could be reset; see the panel for details.".to_owned();
             self.forms.io_status = Some(message.clone());
             self.status = message;
+            self.note_form_failure();
             return;
         }
         if self.commit_form_candidate(id, candidate) {
@@ -1006,11 +1415,22 @@ impl PdfxiApp {
         if let Some(blocker) = self.form_edit_blocker() {
             self.forms.hint = Some(blocker.to_owned());
             self.status = blocker.to_owned();
+            self.note_form_failure();
             return;
         }
         if let Some(blocker) = flatten_blocker(false, self.has_acroform()) {
             self.forms.hint = Some(blocker.to_owned());
             self.status = blocker.to_owned();
+            self.note_form_failure();
+            return;
+        }
+        // BUG-100: a generated appearance writes the clear `/V`, and flatten
+        // copies it into page content. Refuse while a password field holds a
+        // value; the panel sentence tells the user how to proceed.
+        if let Some(message) = self.flatten_password_refusal() {
+            self.forms.hint = Some(message.to_owned());
+            self.status = message.to_owned();
+            self.note_form_failure();
             return;
         }
         let Some(id) = self.state.active_tab_id() else {
@@ -1025,6 +1445,7 @@ impl PdfxiApp {
             Err(error) => {
                 self.forms.hint = Some(error.to_string());
                 self.status = error.to_string();
+                self.note_form_failure();
                 return;
             }
         };
@@ -1047,18 +1468,28 @@ impl PdfxiApp {
     /// directly, so the no-dead-controls gate sees a real action and focus
     /// changes are available to command-driven tests without OS input.
     pub(crate) fn focus_form_widget(&mut self, name: &str, widget: usize, anchor: [f32; 2]) {
+        let Some(field) = self
+            .forms
+            .model
+            .as_ref()
+            .and_then(|model| model.field(name))
+            .cloned()
+        else {
+            return;
+        };
+        // BUG-101: a read-only field never opens an editor or a choice popup.
+        if field.read_only {
+            self.forms.hint = Some(format!("{name} is read-only."));
+            self.status = format!("{name} is read-only");
+            self.note_form_failure();
+            return;
+        }
         self.forms.active = Some(name.to_owned());
         self.forms.focus_index = widget;
         self.forms.choice_popup = None;
         self.forms.choice_popup_anchor = None;
         self.forms.choice_text.clear();
-        if let Some(field) = self
-            .forms
-            .model
-            .as_ref()
-            .and_then(|model| model.field(name))
-            && field.kind == FormFieldKind::Choice
-        {
+        if field.kind == FormFieldKind::Choice {
             self.forms.choice_popup = Some(name.to_owned());
             self.forms.choice_popup_anchor = Some(egui::pos2(anchor[0], anchor[1]));
             self.forms.choice_text = display_value(&field.value);
@@ -1129,20 +1560,35 @@ impl PdfxiApp {
         let result = self.export_xfdf_at(picked.as_deref());
         self.report_io(
             "Export XFDF",
-            result.map(|_| "Exported form data as XFDF.".to_owned()),
+            result.map(|skipped| exported_message("XFDF", skipped)),
         );
     }
 
     /// Export the cached model as XFDF at an explicit path.
-    pub(crate) fn export_xfdf_at(&mut self, path: Option<&Path>) -> Result<(), FormsIoError> {
+    ///
+    /// BUG-100: password fields are never written to a user-chosen file. The
+    /// library only skips `NO_EXPORT`, and `PASSWORD` does not imply it, so the
+    /// model is copied without password fields before export. Returns how many
+    /// password fields were left out.
+    pub(crate) fn export_xfdf_at(&mut self, path: Option<&Path>) -> Result<usize, FormsIoError> {
         let path = path.ok_or(FormsIoError::NoPath)?;
         if path.is_dir() {
             return Err(FormsIoError::IsDirectory(path.display().to_string()));
         }
         let model = self.forms.model.as_ref().ok_or(FormsIoError::NoForm)?;
-        let text = pdfxi_forms::document_form::export_xfdf(model);
+        let skipped = model
+            .fields()
+            .iter()
+            .filter(|field| field_is_password(field))
+            .count();
+        let mut sanitized = model.clone();
+        sanitized.fields.retain(|field| !field_is_password(field));
+        let text = pdfxi_forms::document_form::export_xfdf(&sanitized);
         std::fs::write(path, text)?;
-        Ok(())
+        let message = exported_message("XFDF", skipped);
+        self.forms.io_status = Some(message);
+        self.forms.hint = None;
+        Ok(skipped)
     }
 
     /// Begin a legacy FDF import from a native picker.
@@ -1245,7 +1691,7 @@ impl PdfxiApp {
         let result = self.export_fdf_at(picked.as_deref());
         self.report_io(
             "Export FDF",
-            result.map(|_| "Exported form data as FDF.".to_owned()),
+            result.map(|skipped| exported_message("FDF", skipped)),
         );
     }
 
@@ -1255,14 +1701,22 @@ impl PdfxiApp {
     /// model is converted field by field. Each `FormFieldKind` maps to its
     /// `FieldType`, the raw `/Ff` flags are carried over (so `NO_EXPORT`
     /// fields are skipped) and the current value is written verbatim.
-    pub(crate) fn export_fdf_at(&mut self, path: Option<&Path>) -> Result<(), FormsIoError> {
+    ///
+    /// BUG-100: password fields are never written, because `PASSWORD` does not
+    /// imply `NO_EXPORT`. Returns how many password fields were left out.
+    pub(crate) fn export_fdf_at(&mut self, path: Option<&Path>) -> Result<usize, FormsIoError> {
         let path = path.ok_or(FormsIoError::NoPath)?;
         if path.is_dir() {
             return Err(FormsIoError::IsDirectory(path.display().to_string()));
         }
         let model = self.forms.model.clone().ok_or(FormsIoError::NoForm)?;
         let mut fields = Vec::new();
+        let mut skipped = 0usize;
         for field in model.fields() {
+            if field_is_password(field) {
+                skipped += 1;
+                continue;
+            }
             let field_type = match field.kind {
                 FormFieldKind::Text => FieldType::Text,
                 FormFieldKind::Checkbox => FieldType::CheckBox,
@@ -1283,14 +1737,22 @@ impl PdfxiApp {
         })?;
         let text = export_legacy_fdf(&form)?;
         std::fs::write(path, text)?;
-        Ok(())
+        let message = exported_message("FDF", skipped);
+        self.forms.io_status = Some(message);
+        self.forms.hint = None;
+        Ok(skipped)
     }
 
     /// The Fill & Sign panel: field list, values and the edit state.
     pub(crate) fn forms_panel_ui(&mut self, ctx: &egui::Context) {
         if !self.forms.panel_open {
+            // BUG-082 review: a closed panel cannot keep the flatten
+            // confirmation armed; otherwise reopening it would flatten the form
+            // on the first click.
+            self.forms.flatten_confirm = false;
             return;
         }
+        self.forms.flush_finished_editor_history(ctx);
         // The choice popup is anchored to its on-page widget, so it is drawn
         // as its own small window rather than inside the panel window.
         self.choice_popup_ui(ctx);
@@ -1299,20 +1761,34 @@ impl PdfxiApp {
         // Default to the lower-left of the workspace: the first fields of a
         // page are usually near its top-left corner, so the panel must not sit
         // on top of the widgets it describes. The window stays movable.
-        let screen = ctx.content_rect();
-        // Default to the far left of the workspace, below the navigation rail.
-        // The widgets of a page start well to the right of this column, so the
-        // panel never sits on top of the choice/radio values it describes.
-        let default_pos = egui::pos2(screen.left() + 40.0, screen.bottom() - 396.0);
+        // BUG-071: open inside the page, not over the rail. The widgets of a
+        // page start inside this column, so the panel never sits on the
+        // choice/radio values it describes.
+        let page = super::widgets::page_card_area(ctx);
+        let default_pos = egui::pos2(page.left(), (page.bottom() - 396.0).max(page.top()));
         egui::Window::new("Fill & Sign")
             .open(&mut open)
             .resizable(true)
+            // BUG-071: the armed flatten confirmation is a question, so the
+            // panel must paint above the dimming scrim while it is open.
+            .order(if self.forms.flatten_confirm {
+                egui::Order::Foreground
+            } else {
+                egui::Order::Middle
+            })
             .default_pos(default_pos)
-            .default_width(268.0)
+            .default_width(268.0_f32.min(super::widgets::card_window_width(page)))
+            .max_width(super::widgets::card_window_width(page))
+            .max_height(page.height())
+            .constrain_to(page)
             .show(ctx, |ui| {
-                ui.set_max_width(320.0);
-                if let Some(banner) = self.forms.banner.clone() {
-                    ui.colored_label(ui.visuals().warn_fg_color, banner);
+                ui.set_max_width(ui.available_width());
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                if let Some(error) = self.forms.error.clone() {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
+                }
+                if let Some(notice) = self.forms.notice.clone() {
+                    ui.colored_label(ui.visuals().warn_fg_color, notice);
                 }
                 if let Some(hint) = self.forms.hint.clone() {
                     ui.label(
@@ -1394,10 +1870,12 @@ impl PdfxiApp {
                 ui.horizontal_wrapped(|ui| {
                     // Apply exists only while there is a draft to flush; a
                     // permanently visible no-op button would be a dead control.
-                    if self.form_edit_pending() && ui.button("Apply").clicked() {
+                    if self.form_edit_pending()
+                        && shell_button(ui, palette, "Apply", ButtonKind::Main).clicked()
+                    {
                         self.dispatch(AppCommand::ApplyFormEdit, Some(ui.ctx()));
                     }
-                    if ui.button("Reset").clicked() {
+                    if shell_button(ui, palette, "Reset", ButtonKind::Normal).clicked() {
                         self.dispatch(AppCommand::ResetFormFields, Some(ui.ctx()));
                     }
                     let flatten_label = if self.forms_flatten_confirm() {
@@ -1422,26 +1900,34 @@ impl PdfxiApp {
                         .color(palette.text),
                 );
                 let editable = self.forms_editable();
-                ui.horizontal_wrapped(|ui| {
-                    if ui
-                        .add_enabled(editable, egui::Button::new("Import XFDF"))
-                        .clicked()
-                    {
-                        self.dispatch(AppCommand::ImportXfdfDialog, Some(ui.ctx()));
-                    }
-                    if ui.button("Export XFDF").clicked() {
-                        self.dispatch(AppCommand::ExportXfdfDialog, Some(ui.ctx()));
-                    }
-                    if ui
-                        .add_enabled(editable, egui::Button::new("Import FDF"))
-                        .clicked()
-                    {
-                        self.dispatch(AppCommand::ImportFdfDialog, Some(ui.ctx()));
-                    }
-                    if ui.button("Export FDF").clicked() {
-                        self.dispatch(AppCommand::ExportFdfDialog, Some(ui.ctx()));
-                    }
-                });
+                // A two-column grid keeps the four exchange buttons readable in
+                // the narrow panel; wrapping `shell_button` in a horizontal row
+                // squeezed the last button into a vertical sliver.
+                egui::Grid::new("form-data-exchange")
+                    .num_columns(2)
+                    .spacing([6.0, 6.0])
+                    .show(ui, |ui| {
+                        if ui
+                            .add_enabled(editable, egui::Button::new("Import XFDF"))
+                            .clicked()
+                        {
+                            self.dispatch(AppCommand::ImportXfdfDialog, Some(ui.ctx()));
+                        }
+                        if shell_button(ui, palette, "Export XFDF", ButtonKind::Normal).clicked() {
+                            self.dispatch(AppCommand::ExportXfdfDialog, Some(ui.ctx()));
+                        }
+                        ui.end_row();
+                        if ui
+                            .add_enabled(editable, egui::Button::new("Import FDF"))
+                            .clicked()
+                        {
+                            self.dispatch(AppCommand::ImportFdfDialog, Some(ui.ctx()));
+                        }
+                        if shell_button(ui, palette, "Export FDF", ButtonKind::Normal).clicked() {
+                            self.dispatch(AppCommand::ExportFdfDialog, Some(ui.ctx()));
+                        }
+                        ui.end_row();
+                    });
                 if !editable {
                     ui.label(
                         egui::RichText::new(
@@ -1452,6 +1938,11 @@ impl PdfxiApp {
                     );
                 }
                 ui.label(
+                    egui::RichText::new("Password fields are never exported.")
+                        .size(10.0)
+                        .color(palette.text_muted),
+                );
+                ui.label(
                     egui::RichText::new(
                         "Values are written with appearances and saved with the document.",
                     )
@@ -1461,6 +1952,8 @@ impl PdfxiApp {
             });
         if !open {
             self.forms.panel_open = false;
+            // BUG-082 review: closing the panel must disarm a pending flatten.
+            self.forms.flatten_confirm = false;
         }
     }
 
@@ -1488,15 +1981,18 @@ impl PdfxiApp {
             self.forms.choice_popup = None;
             return;
         };
+        let palette = Palette::for_mode(self.theme);
         let mut open = true;
         let anchor = self
             .forms
             .choice_popup_anchor
             .unwrap_or_else(|| egui::pos2(ctx.content_rect().center().x, ctx.content_rect().top()));
+        let page = super::widgets::page_card_area(ctx);
         egui::Window::new("Choose an option")
             .open(&mut open)
             .resizable(false)
             .fixed_pos(anchor)
+            .constrain_to(page)
             .show(ctx, |ui| {
                 ui.set_min_width(140.0);
                 for option in &options {
@@ -1531,7 +2027,7 @@ impl PdfxiApp {
                         );
                     }
                 }
-                if ui.button("Clear").clicked() {
+                if shell_button(ui, palette, "Clear", ButtonKind::Danger).clicked() {
                     self.dispatch(
                         AppCommand::SetFormChoice {
                             name: name.clone(),
@@ -1561,6 +2057,7 @@ impl PdfxiApp {
         origin: egui::Pos2,
         pad_x: f32,
     ) {
+        self.forms.flush_finished_editor_history(ui.ctx());
         let Some(model) = self.forms.model.clone() else {
             return;
         };
@@ -1581,21 +2078,73 @@ impl PdfxiApp {
             let backward =
                 ui.input_mut(|input| input.consume_key(egui::Modifiers::SHIFT, egui::Key::Tab));
             if forward || backward {
-                let current = self
-                    .forms
-                    .active
-                    .as_deref()
-                    .map(|name| (name, self.forms.focus_index));
-                if let Some((name, index)) = focus_transition(&order, current, forward) {
-                    self.forms.active = Some(name.clone());
-                    self.forms.focus_index = index;
-                    self.forms.draft.clear();
-                    self.forms.choice_text.clear();
-                    self.forms.choice_popup = None;
-                    self.forms.choice_popup_anchor = None;
-                    let id =
-                        ui.make_persistent_id(("pdfxi-form-widget", name.as_str(), index as i32));
-                    ui.ctx().memory_mut(|memory| memory.request_focus(id));
+                // The custom traversal below is authoritative. egui also turns
+                // Tab into its own focus move; clear that direction so it does
+                // not schedule a focus loss on the widget we are about to focus.
+                ui.ctx()
+                    .memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+                if !editable {
+                    // A read-only tab has no editor and no focusable widget
+                    // node, so Tab releases the field instead of asking egui to
+                    // focus an id that was never created.
+                    self.forms.clear_focus();
+                } else {
+                    let current = self
+                        .forms
+                        .active
+                        .clone()
+                        .map(|name| (name, self.forms.focus_index));
+                    let transition = current
+                        .as_ref()
+                        .map(|(name, index)| (name.as_str(), *index));
+                    if let Some((name, index)) = focus_transition(&order, transition, forward) {
+                        // BUG-101: Tab and Shift+Tab take the same commit path
+                        // as Enter and click-away. A refused commit keeps focus
+                        // and the typed value; only a committed field may lose
+                        // focus.
+                        if self.forms.active.is_some() {
+                            self.apply_form_edit();
+                        }
+                        if self.forms.active.is_some() {
+                            if let Some((name, index)) = current.as_ref() {
+                                let id = ui.make_persistent_id((
+                                    "pdfxi-form-widget",
+                                    name.as_str(),
+                                    *index as i32,
+                                ));
+                                ui.ctx().memory_mut(|memory| memory.request_focus(id));
+                            }
+                        } else {
+                            self.forms.flush_finished_editor_history(ui.ctx());
+                            if let Some(field) = model.field(&name) {
+                                match field.kind {
+                                    FormFieldKind::Text => {
+                                        self.forms.draft = display_value(&field.value);
+                                    }
+                                    FormFieldKind::Choice => {
+                                        self.forms.choice_text = display_value(&field.value);
+                                    }
+                                    _ => {
+                                        self.forms.scrub_draft();
+                                        self.forms.choice_text.clear();
+                                    }
+                                }
+                            } else {
+                                self.forms.scrub_draft();
+                                self.forms.choice_text.clear();
+                            }
+                            self.forms.active = Some(name.clone());
+                            self.forms.focus_index = index;
+                            self.forms.choice_popup = None;
+                            self.forms.choice_popup_anchor = None;
+                            let id = ui.make_persistent_id((
+                                "pdfxi-form-widget",
+                                name.as_str(),
+                                index as i32,
+                            ));
+                            ui.ctx().memory_mut(|memory| memory.request_focus(id));
+                        }
+                    }
                 }
             }
             // Escape is handled by each focused widget: the text field uses it
@@ -1639,6 +2188,7 @@ impl PdfxiApp {
                     widget: Some(widget),
                     widget_index,
                     focused,
+                    scale: layout.scale(),
                 };
                 match field.kind {
                     FormFieldKind::Text => self.form_text_widget_ui(ui, &view, editable),
@@ -1646,11 +2196,18 @@ impl PdfxiApp {
                     FormFieldKind::Choice => self.form_choice_widget_ui(ui, &view, editable),
                     FormFieldKind::Radio => self.form_radio_widget_ui(ui, &view, editable),
                     FormFieldKind::Button | FormFieldKind::Signature => {
-                        draw_field_box(&palette, ui, rect, focused);
+                        // A pushbutton caption and a signed appearance live in
+                        // the raster; keep their backing translucent so the
+                        // page artwork is not painted out from under them.
+                        draw_field_box_translucent(&palette, ui, rect, focused);
                         let label = display_value(&field.value);
                         if !label.is_empty() {
-                            let font = egui::FontId::proportional(field_font_size(rect));
-                            ui.painter().text(
+                            let font = egui::FontId::proportional(field_font_size(
+                                view.scale,
+                                rect.height(),
+                                field,
+                            ));
+                            ui.painter().with_clip_rect(rect).text(
                                 rect.left_center() + egui::vec2(4.0, 0.0),
                                 egui::Align2::LEFT_CENTER,
                                 label,
@@ -1692,29 +2249,74 @@ impl PdfxiApp {
             rect,
             id,
             field,
+            widget: _,
             widget_index,
             focused,
-            ..
+            scale,
         } = *view;
-        if focused && editable {
-            let font = egui::FontId::proportional(field_font_size(rect));
-            let response = ui.put(
-                rect,
-                egui::TextEdit::singleline(&mut self.forms.draft)
-                    // Bind the editor to the widget id so the click that opened
-                    // it also gives it keyboard focus; without this the first
-                    // click only painted the editor and typing was swallowed.
-                    .id(id)
-                    .font(font)
-                    .text_color(FIELD_INK)
-                    .margin(egui::Margin::symmetric(2, 1)),
-            );
+        let password = field_is_password(field);
+        let raw_value = display_value(&field.value);
+        if focused && editable && !field.read_only {
+            self.forms.editor_id = Some(id);
+            let font = egui::FontId::proportional(field_font_size(scale, rect.height(), field));
+            // BUG-070: the page raster already carries the field's old
+            // appearance. The editor is the shared BUG-064 box, but it is kept
+            // exactly on the widget rectangle and the font follows the zoom so
+            // a small field never grows into its neighbours and a large field
+            // draws at the same scale as the raster. The child UI clips the
+            // editor to the widget, so even a hostile `/DA` cannot paint a huge
+            // galley outside the field.
+            let mut placed: Option<egui::Response> = None;
+            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                ui.set_clip_rect(rect);
+                placed = Some(
+                    ui.put(
+                        rect,
+                        super::widgets::text_box(&mut self.forms.draft)
+                            // Bind the editor to the widget id so the click that
+                            // opened it also gives it keyboard focus; without this
+                            // the first click only painted the editor and typing
+                            // was swallowed.
+                            .id(id)
+                            // BUG-100: egui's password mode paints bullets, uses
+                            // the PasswordInput AccessKit role and refuses to copy
+                            // or cut the raw text.
+                            .password(password)
+                            .font(font)
+                            .text_color(palette.text)
+                            .background_color(palette.field)
+                            .min_size(rect.size())
+                            .margin(egui::Margin::symmetric(1, 0))
+                            .desired_width(rect.width()),
+                    ),
+                );
+            });
+            let Some(response) = placed else {
+                // `ui.put` always returns a response inside the scope; if a
+                // future backend ever skips it, leave the field unedited rather
+                // than panic in the viewer.
+                return;
+            };
+            // BUG-101: Escape cancels the draft through a real key event even
+            // when the backend does not surrender the text-edit focus first.
+            if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+                self.forms.clear_focus();
+                self.forms.flush_finished_editor_history(ui.ctx());
+                return;
+            }
             if response.lost_focus() {
+                self.forms.editor_id = Some(id);
                 if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
-                    self.forms.active = None;
-                    self.forms.draft.clear();
+                    self.forms.clear_focus();
+                    self.forms.flush_finished_editor_history(ui.ctx());
+                    return;
+                }
+                let old = raw_value;
+                let value = self.forms.draft.clone();
+                if password {
+                    // Keep a raw password out of `AppCommand`'s derived Debug.
+                    self.set_form_text(&field.name, &value);
                 } else {
-                    let value = self.forms.draft.clone();
                     self.dispatch(
                         AppCommand::SetFormText {
                             name: field.name.clone(),
@@ -1723,23 +2325,90 @@ impl PdfxiApp {
                         Some(ui.ctx()),
                     );
                 }
+                if self.forms.active.is_some() {
+                    // BUG-101: a refused commit keeps focus and the draft.
+                    ui.ctx().memory_mut(|memory| memory.request_focus(id));
+                    return;
+                }
+                self.forms.flush_finished_editor_history(ui.ctx());
+                // A successful commit clears the focus but the page raster
+                // still holds the old appearance for the rest of this frame.
+                // Paint the committed value over an opaque cover; the next frame
+                // redraws the raster from the new bytes.
+                let new = self
+                    .forms
+                    .model
+                    .as_ref()
+                    .and_then(|model| model.field(&field.name))
+                    .map(|field| display_value(&field.value))
+                    .unwrap_or_default();
+                if password {
+                    // Mask even when the value was cleared: the old clear text
+                    // may still be in this frame's raster.
+                    draw_field_cover(palette, ui, rect);
+                    let masked = masked_field_value(field, &new);
+                    paint_field_value(
+                        ui,
+                        rect,
+                        &masked,
+                        FIELD_INK,
+                        field_font_size(scale, rect.height(), field),
+                    );
+                } else if new != old {
+                    draw_field_cover(palette, ui, rect);
+                    paint_field_value(
+                        ui,
+                        rect,
+                        &new,
+                        FIELD_INK,
+                        field_font_size(scale, rect.height(), field),
+                    );
+                }
             }
             return;
         }
-        draw_field_box(palette, ui, rect, focused);
-        let value = display_value(&field.value);
-        ui.painter().text(
-            rect.left_center() + egui::vec2(4.0, 0.0),
-            egui::Align2::LEFT_CENTER,
-            if value.is_empty() {
-                " "
-            } else {
-                value.as_str()
-            },
-            egui::FontId::proportional(field_font_size(rect)),
-            if editable { FIELD_INK } else { FIELD_INK_MUTED },
-        );
+        let value = if password {
+            masked_field_value(field, &raw_value)
+        } else {
+            raw_value.clone()
+        };
+        if password {
+            // BUG-100: the page raster may carry the clear value (the library's
+            // appearance generator does not mask), so a password field must be
+            // covered at rest instead of left to the raster. Cover it even when
+            // `/V` is empty: a stale clear `/AP` must not show through.
+            draw_field_mask(palette, ui, rect);
+            // The face is `palette.field` in both themes, so the bullet colour
+            // must be the theme text token. `FIELD_INK` is tuned for paper and
+            // was nearly invisible on the dark input face (review finding 3).
+            paint_field_value(
+                ui,
+                rect,
+                &value,
+                palette.text,
+                field_font_size(scale, rect.height(), field),
+            );
+        } else {
+            draw_field_edge(palette, ui, rect, focused);
+        }
         if !editable {
+            return;
+        }
+        if field.read_only {
+            // BUG-101: expose the value to accessibility, but never a clickable
+            // editor. A read-only field is skipped by `widget_order` too.
+            let response = ui.interact(rect, id, egui::Sense::hover());
+            response.widget_info(|| {
+                let mut info =
+                    egui::WidgetInfo::text_edit(false, value.clone(), value.clone(), String::new());
+                info.label = Some(format!("Form field {}", field.name));
+                info
+            });
+            ui.ctx().accesskit_node_builder(id, |builder| {
+                if password {
+                    builder.set_role(egui::accesskit::Role::PasswordInput);
+                }
+            });
             return;
         }
         let response = ui.interact(rect, id, egui::Sense::click());
@@ -1750,22 +2419,29 @@ impl PdfxiApp {
             info
         });
         ui.ctx().accesskit_node_builder(id, |builder| {
+            if password {
+                builder.set_role(egui::accesskit::Role::PasswordInput);
+            }
             builder.add_action(egui::accesskit::Action::SetValue);
         });
         if let Some(requested) = Self::accesskit_set_value(ui, id) {
-            self.dispatch(
-                AppCommand::SetFormText {
-                    name: field.name.clone(),
-                    value: requested,
-                },
-                Some(ui.ctx()),
-            );
+            if password {
+                self.set_form_text(&field.name, &requested);
+            } else {
+                self.dispatch(
+                    AppCommand::SetFormText {
+                        name: field.name.clone(),
+                        value: requested,
+                    },
+                    Some(ui.ctx()),
+                );
+            }
             return;
         }
         if response.clicked() {
             self.forms.active = Some(field.name.clone());
             self.forms.focus_index = widget_index;
-            self.forms.draft = value;
+            self.forms.draft = raw_value;
             ui.ctx().memory_mut(|memory| memory.request_focus(id));
         }
     }
@@ -1803,14 +2479,15 @@ impl PdfxiApp {
                 format!("Form field {}", field.name),
             )
         });
+        // At rest the checked state and any /MK background come from the page
+        // raster; the overlay draws only the shared edge (BUG-070 review).
         let painter = ui.painter();
-        painter.rect_filled(rect, 1.0, palette.paper);
         let stroke = if focused || (response.hovered() && editable) {
             egui::Stroke::new(2.0_f32, palette.accent)
         } else {
-            egui::Stroke::new(1.0_f32, palette.border)
+            egui::Stroke::new(1.0_f32, palette.control_border)
         };
-        painter.rect_stroke(rect, 1.0, stroke, egui::StrokeKind::Inside);
+        painter.rect_stroke(rect, field_radius(rect), stroke, egui::StrokeKind::Inside);
         if focused {
             // A second, wider ring makes keyboard focus visible on the page
             // without relying on the thin widget border.
@@ -1821,21 +2498,7 @@ impl PdfxiApp {
                 egui::StrokeKind::Outside,
             );
         }
-        if checked {
-            // A vector check mark, not a filled block: it reads as checked in
-            // both themes and does not look like a debug overlay.
-            let inset = (rect.width().min(rect.height()) * 0.2).max(2.0);
-            let left = rect.min + egui::vec2(inset, inset * 1.6);
-            let corner = egui::pos2(
-                rect.left() + rect.width() * 0.42,
-                rect.bottom() - inset * 1.3,
-            );
-            let right = egui::pos2(rect.right() - inset * 0.8, rect.top() + inset * 1.1);
-            let tick = egui::Stroke::new((rect.height() * 0.1).clamp(1.5, 3.0), FIELD_INK);
-            painter.line_segment([left, corner], tick);
-            painter.line_segment([corner, right], tick);
-        }
-        if response.clicked() && editable {
+        if response.clicked() && editable && !field.read_only {
             self.forms.active = Some(field.name.clone());
             self.forms.focus_index = widget_index;
             self.dispatch(
@@ -1846,7 +2509,7 @@ impl PdfxiApp {
             );
             return;
         }
-        if focused && editable {
+        if focused && editable && !field.read_only {
             let activate = ui.input_mut(|input| {
                 input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
                     || input.consume_key(egui::Modifiers::NONE, egui::Key::Space)
@@ -1880,19 +2543,8 @@ impl PdfxiApp {
             focused,
             ..
         } = *view;
-        draw_field_box(palette, ui, rect, focused);
+        draw_field_edge(palette, ui, rect, focused);
         let value = display_value(&field.value);
-        ui.painter().text(
-            rect.left_center() + egui::vec2(4.0, 0.0),
-            egui::Align2::LEFT_CENTER,
-            if value.is_empty() {
-                " "
-            } else {
-                value.as_str()
-            },
-            egui::FontId::proportional(field_font_size(rect)),
-            if editable { FIELD_INK } else { FIELD_INK_MUTED },
-        );
         if focused {
             ui.painter().rect_stroke(
                 rect.expand(2.0),
@@ -1904,13 +2556,6 @@ impl PdfxiApp {
         if !editable {
             return;
         }
-        // A short dropdown caret hints that this widget has options.
-        let caret = rect.right_center() - egui::vec2(7.0, 0.0);
-        let caret_stroke = egui::Stroke::new(1.2_f32, FIELD_INK_MUTED);
-        ui.painter()
-            .line_segment([caret + egui::vec2(-3.0, -1.5), caret], caret_stroke);
-        ui.painter()
-            .line_segment([caret, caret + egui::vec2(3.0, -1.5)], caret_stroke);
         let response = ui.interact(rect, id, egui::Sense::click());
         response.widget_info(|| {
             let mut info = egui::WidgetInfo::labeled(
@@ -1934,7 +2579,7 @@ impl PdfxiApp {
             );
             return;
         }
-        if response.clicked() {
+        if response.clicked() && !field.read_only {
             let anchor = rect.right_top();
             self.dispatch(
                 AppCommand::FocusFormWidget {
@@ -1966,6 +2611,7 @@ impl PdfxiApp {
             widget,
             widget_index,
             focused,
+            scale: _,
         } = *view;
         let Some(widget) = widget else {
             return;
@@ -1990,19 +2636,17 @@ impl PdfxiApp {
                 format!("Form field {}", field.name),
             )
         });
+        // At rest the selected dot comes from the page raster; the overlay
+        // draws only the shared circle edge (BUG-070 review).
         let painter = ui.painter();
         let center = rect.center();
         let radius = rect.width().min(rect.height()) * 0.4;
-        painter.circle_filled(center, radius + 1.0, palette.paper);
         let stroke = if focused || (response.hovered() && editable) {
             egui::Stroke::new(2.0_f32, palette.accent)
         } else {
-            egui::Stroke::new(1.0_f32, palette.border)
+            egui::Stroke::new(1.0_f32, palette.control_border)
         };
         painter.circle_stroke(center, radius, stroke);
-        if selected {
-            painter.circle_filled(center, radius * 0.45, FIELD_INK);
-        }
         if focused {
             painter.circle_stroke(
                 center,
@@ -2010,7 +2654,7 @@ impl PdfxiApp {
                 egui::Stroke::new(1.0_f32, palette.accent),
             );
         }
-        if response.clicked() && editable {
+        if response.clicked() && editable && !field.read_only {
             self.forms.active = Some(field.name.clone());
             self.forms.focus_index = widget_index;
             if let Some(on_state) = on_state {
@@ -2025,7 +2669,7 @@ impl PdfxiApp {
             }
             return;
         }
-        if focused && editable {
+        if focused && editable && !field.read_only {
             let activate = ui.input_mut(|input| {
                 input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
                     || input.consume_key(egui::Modifiers::NONE, egui::Key::Space)
@@ -2054,7 +2698,6 @@ impl PdfxiApp {
 const FIELD_INK: egui::Color32 = egui::Color32::from_rgb(0x1f, 0x22, 0x26);
 /// Ink used for a widget value the user cannot change.
 const FIELD_INK_MUTED: egui::Color32 = egui::Color32::from_rgb(0x6a, 0x6f, 0x76);
-
 /// Banner text for a form that needs a caveat rather than an error.
 fn form_notice(model: &AcroFormModel) -> Option<String> {
     if model.contains_xfa {
@@ -2074,25 +2717,232 @@ fn form_notice(model: &AcroFormModel) -> Option<String> {
     None
 }
 
-/// Font size for a widget's value text, derived from its height.
-fn field_font_size(rect: egui::Rect) -> f32 {
-    (rect.height() * 0.62).clamp(8.0, 18.0)
+/// The largest on-screen font size a page field value may use, in points.
+const FIELD_FONT_MAX_PT: f32 = 200.0;
+/// The smallest on-screen font size drawn for a page field value, in points.
+const FIELD_FONT_MIN_PT: f32 = 1.0;
+/// How much of an untrusted `/DA` string is inspected for a font size.
+const FIELD_DA_SCAN_LIMIT: usize = 1024;
+
+/// Font size for a widget's value text, following the page zoom.
+///
+/// The effective `/DA` size is scaled by the layout's point-to-canvas scale, so
+/// a 10 pt `/DA` is 80 pt at 800% on every page rotation. Using the layout
+/// scale rather than `rect.height() / widget.rect.height()` matters because
+/// [`CanvasLayout::page_rect_to_canvas`] swaps width and height on current
+/// `/Rotate` 90 and 270 pages (BUG-070 review round 3).
+///
+/// Both the `/DA` size and the derived on-screen size are untrusted input. The
+/// final value is always finite and bounded to at most 0.9x the on-screen field
+/// height and 200 pt, with a 1 pt floor where the field is large enough to hold
+/// it. There is no legible minimum for the in-place editor: it must never grow
+/// into a neighbour; a popup would own any minimum.
+fn field_font_size(scale: f32, on_screen_height: f32, field: &FormField) -> f32 {
+    let height = if on_screen_height.is_finite() && on_screen_height > 0.0 {
+        on_screen_height
+    } else {
+        FIELD_FONT_MAX_PT
+    };
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    let fallback = height * 0.62;
+    let size = field
+        .default_appearance
+        .as_deref()
+        .and_then(da_font_size)
+        .map_or(fallback, |points| points * scale);
+    bound_field_font(size, height)
 }
 
-/// Paint the paper box behind a widget rectangle.
-fn draw_field_box(palette: &Palette, ui: &egui::Ui, rect: egui::Rect, focused: bool) {
+/// Clamp a requested on-screen font size to what the field can safely show.
+///
+/// The cap is relative to the field height so a huge `/DA` or a tiny widget
+/// cannot create a giant galley, and it is also capped at
+/// [`FIELD_FONT_MAX_PT`] for absurd zoom/page combinations. A non-finite,
+/// zero or negative request falls back to the floor.
+fn bound_field_font(size: f32, on_screen_height: f32) -> f32 {
+    let cap = if on_screen_height.is_finite() && on_screen_height > 0.0 {
+        (on_screen_height * 0.9).min(FIELD_FONT_MAX_PT)
+    } else {
+        FIELD_FONT_MAX_PT
+    };
+    // A sub-1 pt field cannot satisfy both bounds; keeping the cap wins so the
+    // text never leaves the widget, and the value stays finite and non-zero.
+    let floor = FIELD_FONT_MIN_PT.min(cap);
+    if !size.is_finite() || size <= 0.0 {
+        floor
+    } else {
+        size.clamp(floor, cap)
+    }
+}
+
+/// The font size in an effective `/DA` string such as `/Helv 10 Tf 0 g`.
+///
+/// At most [`FIELD_DA_SCAN_LIMIT`] bytes are inspected, using an iterator and
+/// no `Vec`, so a hostile multi-megabyte `/DA` costs a constant amount of work.
+/// Non-finite, zero and negative sizes are rejected; the caller then falls back
+/// to a bounded estimate.
+fn da_font_size(appearance: &str) -> Option<f32> {
+    let mut end = appearance.len().min(FIELD_DA_SCAN_LIMIT);
+    while end > 0 && !appearance.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut previous: Option<&str> = None;
+    for token in appearance[..end].split_whitespace() {
+        if token == "Tf"
+            && let Some(size) = previous.and_then(|value| value.parse::<f32>().ok())
+            && size.is_finite()
+            && size > 0.0
+        {
+            return Some(size);
+        }
+        previous = Some(token);
+    }
+    None
+}
+
+/// Corner rounding of a page field box, shared with the BUG-064 text box edge.
+const FIELD_BOX_RADIUS: f32 = 6.0;
+
+/// Shared edge rounding, scaled down with very small on-screen fields.
+fn field_radius(rect: egui::Rect) -> f32 {
+    (rect.height() * 0.3).clamp(1.0, FIELD_BOX_RADIUS)
+}
+
+/// Shared edge stroke for a page field.
+fn field_stroke(palette: &Palette, focused: bool) -> egui::Stroke {
+    if focused {
+        egui::Stroke::new(1.5_f32, palette.accent)
+    } else {
+        egui::Stroke::new(1.0_f32, palette.control_border)
+    }
+}
+
+/// Draw only the shared edge.
+///
+/// At rest the page raster is the source of the value, its /MK background and
+/// its /DA font, so the overlay must not cover any of it (BUG-070 review).
+fn draw_field_edge(palette: &Palette, ui: &egui::Ui, rect: egui::Rect, focused: bool) {
+    ui.painter().rect_stroke(
+        rect,
+        field_radius(rect),
+        field_stroke(palette, focused),
+        egui::StrokeKind::Inside,
+    );
+}
+
+/// Overwrite a typed value in place, then release its storage.
+///
+/// This mirrors the BUG-083 helper in `protect_card.rs`, which is private to
+/// that module. The same best-effort caveats apply: safe Rust has no volatile
+/// store, and blocks freed by an earlier reallocation are not reachable here.
+fn overwrite_secret(secret: &mut String) -> usize {
+    let capacity = secret.capacity();
+    if capacity == 0 {
+        return 0;
+    }
+    secret.replace_range(.., &"\0".repeat(capacity));
+    std::hint::black_box(secret.as_bytes());
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+    capacity
+}
+
+/// Overwrite a typed password in place, then clear the string.
+fn scrub_secret(secret: &mut String) {
+    if overwrite_secret(secret) == 0 {
+        return;
+    }
+    std::hint::black_box(secret.as_ptr());
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+    secret.clear();
+}
+
+/// Clear egui's own undo history for one form text editor.
+fn clear_text_edit_undo_history(ctx: &egui::Context, id: egui::Id) {
+    if let Some(mut state) = egui::widgets::text_edit::TextEditState::load(ctx, id) {
+        state.clear_undoer();
+        state.store(ctx, id);
+    }
+}
+
+/// Opaque input face for a resting password field.
+///
+/// Unlike the other resting fields, a password field cannot leave its page
+/// raster visible: the appearance generator does not mask `/V`, so PDFium may
+/// paint the clear value. The overlay covers it and paints bullets (BUG-100).
+fn draw_field_mask(palette: &Palette, ui: &egui::Ui, rect: egui::Rect) {
+    let radius = field_radius(rect);
+    let painter = ui.painter().with_clip_rect(rect);
+    painter.rect_filled(rect, radius, palette.field);
+    painter.rect_stroke(
+        rect,
+        radius,
+        field_stroke(palette, false),
+        egui::StrokeKind::Inside,
+    );
+}
+
+/// Opaque cover for the editing and just-committed frames.
+///
+/// Those frames still paint the previous page raster underneath; the cover
+/// hides its old value until the renderer reloads from the new bytes.
+fn draw_field_cover(palette: &Palette, ui: &egui::Ui, rect: egui::Rect) {
+    let radius = field_radius(rect);
+    // Clip even the cover: a hostile `/Rect` or scale must never paint outside
+    // the widget (BUG-070 review round 3).
+    let painter = ui.painter().with_clip_rect(rect);
+    painter.rect_filled(rect, radius, palette.paper);
+    painter.rect_stroke(
+        rect,
+        radius,
+        field_stroke(palette, true),
+        egui::StrokeKind::Inside,
+    );
+}
+
+/// Paint a committed field value at the field's scaled font size.
+fn paint_field_value(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    value: &str,
+    color: egui::Color32,
+    font_size: f32,
+) {
+    if value.is_empty() {
+        return;
+    }
+    let inset = (rect.height() * 0.2).clamp(1.0, 8.0);
+    let painter = ui.painter().with_clip_rect(rect);
+    painter.text(
+        rect.left_center() + egui::vec2(inset, 0.0),
+        egui::Align2::LEFT_CENTER,
+        value,
+        egui::FontId::proportional(font_size),
+        color,
+    );
+}
+
+/// Paint the translucent box behind a pushbutton or signature widget.
+///
+/// Their caption or signed appearance is page artwork, not a value the shell
+/// owns, so their backing stays translucent; only the shared edge changes.
+fn draw_field_box_translucent(palette: &Palette, ui: &egui::Ui, rect: egui::Rect, focused: bool) {
+    let radius = field_radius(rect);
     let painter = ui.painter();
     painter.rect_filled(
         rect,
-        1.5,
+        radius,
         egui::Color32::from_rgba_unmultiplied(255, 255, 255, 220),
     );
-    let stroke = if focused {
-        egui::Stroke::new(1.5_f32, palette.accent)
-    } else {
-        egui::Stroke::new(1.0_f32, palette.border)
-    };
-    painter.rect_stroke(rect, 1.5, stroke, egui::StrokeKind::Inside);
+    painter.rect_stroke(
+        rect,
+        radius,
+        field_stroke(palette, focused),
+        egui::StrokeKind::Inside,
+    );
 }
 
 #[cfg(test)]
@@ -2209,7 +3059,7 @@ mod tests {
         let mut harness = Harness::builder()
             .with_size(egui::vec2(800.0, 600.0))
             .build_state(
-                |ctx, app| {
+                move |ctx, app| {
                     egui::CentralPanel::default().show(ctx, |ui| {
                         let palette = Palette::for_mode(app.theme);
                         let view = WidgetView {
@@ -2223,6 +3073,7 @@ mod tests {
                             widget: field.widgets.first(),
                             widget_index: 0,
                             focused: false,
+                            scale: 1.5,
                         };
                         app.form_text_widget_ui(ui, &view, true);
                     });
@@ -2303,6 +3154,7 @@ mod tests {
                             widget: field.widgets.first(),
                             widget_index: 0,
                             focused: false,
+                            scale: 1.5,
                         };
                         app.form_choice_widget_ui(ui, &view, true);
                     });
@@ -2377,6 +3229,23 @@ mod tests {
         );
         assert_eq!(order[1].on_state.as_deref(), Some("A"));
         assert_eq!(order[2].on_state.as_deref(), Some("B"));
+    }
+
+    #[test]
+    fn widget_order_skips_read_only_fields() {
+        // BUG-101: a read-only field has no editable draft, so it must not be a
+        // tab stop; including it trapped Tab on a commit that can never succeed.
+        let mut model = AcroFormModel {
+            present: true,
+            ..AcroFormModel::default()
+        };
+        let mut locked = widget("locked", None);
+        locked.read_only = true;
+        locked.flags = FieldFlags::READ_ONLY;
+        model.fields = vec![widget("first", None), locked, widget("last", None)];
+        let order = widget_order(&model);
+        let names: Vec<&str> = order.iter().map(|item| item.name.as_str()).collect();
+        assert_eq!(names, vec!["first", "last"]);
     }
 
     #[test]
@@ -2648,18 +3517,22 @@ mod integration_tests {
         );
         assert_eq!(value(&app, "checkbox-field"), "On");
 
-        let dir = output_dir();
-        std::fs::create_dir_all(&dir).expect("create the output directory");
-        let target = dir.join("filled.pdf");
-        app.save_active_as(&target).expect("save the filled form");
+        let target = TempPath::new("filled", "pdf");
+        app.save_active_as(target.path())
+            .expect("save the filled form");
         assert!(!app.state().active_tab().is_some_and(|tab| tab.is_dirty()));
-        // The capture script opens this name; it is the same saved bytes.
-        std::fs::copy(&target, dir.join("filled-form.pdf")).expect("copy the capture artifact");
+        // The capture script opens this name; it is the same saved bytes. A
+        // parallel run writes it best-effort, so a sharing race cannot fail the
+        // test (the assertions use the private copy above).
+        let capture_dir = output_dir();
+        if std::fs::create_dir_all(&capture_dir).is_ok() {
+            let _ = std::fs::copy(target.path(), capture_dir.join("filled-form.pdf"));
+        }
 
         // A fresh app and a fresh session read the values back from the file.
         let mut viewer = PdfxiApp::new();
         assert!(matches!(
-            viewer.open_document(&target),
+            viewer.open_document(target.path()),
             crate::OpenOutcome::Opened { .. }
         ));
         assert_eq!(viewer.form_field_count(), 3);
@@ -2668,7 +3541,7 @@ mod integration_tests {
 
         // Independent proof: PDFium renders the page and the widget rectangle
         // carries ink for the appearance text, which a `/V`-only write cannot do.
-        let bytes = std::fs::read(&target).expect("read the saved file");
+        let bytes = std::fs::read(target.path()).expect("read the saved file");
         let renderer = PdfiumRenderer::from_bytes(bytes).expect("open the saved file in PDFium");
         let token = CancellationToken::new();
         let scale = 2.0_f32;
@@ -2687,14 +3560,11 @@ mod integration_tests {
     /// `pdfxi_core` objects, plus `/DV` defaults on every field. This is not a
     /// fake overlay: the generated bytes are parsed by `read_acroform` and
     /// rendered by PDFium. The artifact is also used for the four captures.
-    fn radio_fixture() -> PathBuf {
+    fn radio_fixture() -> TempPath {
         use pdfxi_core::{Dictionary, Document, Object, ObjectId};
-        let dir = output_dir();
-        std::fs::create_dir_all(&dir).expect("create the output directory");
-        let target = dir.join("forms-with-radio.pdf");
-        if target.exists() {
-            return target;
-        }
+        // A per-call private file: the old shared `forms-with-radio.pdf` was
+        // built concurrently by every parallel test process (BUG-102 family).
+        let target = TempPath::new("forms-with-radio", "pdf");
         let bytes = std::fs::read(fixture()).expect("read the base fixture");
         let mut doc = Document::from_bytes(bytes).expect("parse the base fixture");
         let base = doc.trailer_size().expect("trailer size").unwrap_or(10) + 100;
@@ -2837,7 +3707,7 @@ mod integration_tests {
         }
 
         let saved = doc.save_incremental().expect("save the derived fixture");
-        std::fs::write(&target, saved).expect("write the derived fixture");
+        std::fs::write(target.path(), saved).expect("write the derived fixture");
         target
     }
 
@@ -2845,7 +3715,10 @@ mod integration_tests {
         let path = radio_fixture();
         let mut app = PdfxiApp::new();
         assert!(
-            matches!(app.open_document(&path), crate::OpenOutcome::Opened { .. }),
+            matches!(
+                app.open_document(path.path()),
+                crate::OpenOutcome::Opened { .. }
+            ),
             "the radio fixture must open"
         );
         app.dispatch(AppCommand::FillAndSign, None);
@@ -2895,17 +3768,17 @@ mod integration_tests {
             None,
         );
 
-        let dir = output_dir();
-        let target = dir.join("choice.pdf");
-        app.save_active_as(&target).expect("save the choice form");
+        let target = TempPath::new("choice", "pdf");
+        app.save_active_as(target.path())
+            .expect("save the choice form");
         let mut viewer = PdfxiApp::new();
         assert!(matches!(
-            viewer.open_document(&target),
+            viewer.open_document(target.path()),
             crate::OpenOutcome::Opened { .. }
         ));
         assert_eq!(value(&viewer, "choice-field"), "three");
 
-        let bytes = std::fs::read(&target).expect("read the choice file");
+        let bytes = std::fs::read(target.path()).expect("read the choice file");
         let renderer = PdfiumRenderer::from_bytes(bytes).expect("open the choice file in PDFium");
         let raster = renderer
             .render_page(
@@ -2967,10 +3840,10 @@ mod integration_tests {
                 .is_some_and(|hint| hint.contains("not an on-state"))
         );
 
-        let dir = output_dir();
         // The capture artifact shows all four interactive kinds at once: a
         // filled text field, a checked box, a selected choice and a selected
-        // radio. It is saved from the same real session the assertions used.
+        // radio. The assertions use a private copy; the capture writes are
+        // best-effort so four parallel processes cannot race the test.
         app.dispatch(
             AppCommand::SetFormText {
                 name: "text-field".to_owned(),
@@ -2985,13 +3858,16 @@ mod integration_tests {
             },
             None,
         );
-        let capture = dir.join("capture-form.pdf");
-        app.save_active_as(&capture).expect("save the capture form");
-        let target = dir.join("radio.pdf");
-        app.save_active_as(&target).expect("save the radio form");
+        let target = TempPath::new("radio", "pdf");
+        app.save_active_as(target.path())
+            .expect("save the radio form");
+        let capture_dir = output_dir();
+        if std::fs::create_dir_all(&capture_dir).is_ok() {
+            let _ = std::fs::copy(target.path(), capture_dir.join("capture-form.pdf"));
+        }
         let mut viewer = PdfxiApp::new();
         assert!(matches!(
-            viewer.open_document(&target),
+            viewer.open_document(target.path()),
             crate::OpenOutcome::Opened { .. }
         ));
         assert_eq!(value(&viewer, "radio-field"), "B");
@@ -3092,13 +3968,12 @@ mod integration_tests {
         app.dispatch(AppCommand::Redo, None);
         assert!(!app.has_acroform());
 
-        let dir = output_dir();
-        let target = dir.join("flattened.pdf");
-        app.save_active_as(&target)
+        let target = TempPath::new("flattened", "pdf");
+        app.save_active_as(target.path())
             .expect("save the flattened document");
         let mut viewer = PdfxiApp::new();
         assert!(matches!(
-            viewer.open_document(&target),
+            viewer.open_document(target.path()),
             crate::OpenOutcome::Opened { .. }
         ));
         assert_eq!(viewer.form_field_count(), 0);
@@ -3106,7 +3981,7 @@ mod integration_tests {
         // The active catalog must not reference an AcroForm. An incremental save
         // can still leave old, now-unreachable objects in the byte stream; that
         // is a storage detail, not an active form.
-        let reopened_bytes = std::fs::read(&target).expect("read the flattened file");
+        let reopened_bytes = std::fs::read(target.path()).expect("read the flattened file");
         let parsed =
             pdfxi_core::Document::from_bytes(reopened_bytes).expect("parse flattened bytes");
         let root = parsed
@@ -3118,7 +3993,7 @@ mod integration_tests {
             "the flattened catalog must not reference an /AcroForm"
         );
 
-        let bytes = std::fs::read(&target).expect("read the flattened file");
+        let bytes = std::fs::read(target.path()).expect("read the flattened file");
         let renderer =
             PdfiumRenderer::from_bytes(bytes).expect("open the flattened file in PDFium");
         let raster = renderer
@@ -3167,10 +4042,9 @@ mod integration_tests {
             },
             None,
         );
-        let dir = output_dir();
-        let xfdf = dir.join("export.xfdf");
-        app.export_xfdf_at(Some(&xfdf)).expect("export XFDF");
-        let text = std::fs::read_to_string(&xfdf).expect("read the XFDF");
+        let xfdf = TempPath::new("export", "xfdf");
+        app.export_xfdf_at(Some(xfdf.path())).expect("export XFDF");
+        let text = std::fs::read_to_string(xfdf.path()).expect("read the XFDF");
         assert!(text.contains("XFDF value"), "{text}");
         assert!(text.contains("<value>three</value>"), "{text}");
         assert!(text.contains("<value>B</value>"), "{text}");
@@ -3183,21 +4057,21 @@ mod integration_tests {
             None,
         );
         assert_eq!(value(&app, "text-field"), "overwritten");
-        let applied = app.import_xfdf_at(Some(&xfdf)).expect("import XFDF");
+        let applied = app.import_xfdf_at(Some(xfdf.path())).expect("import XFDF");
         assert!(applied >= 3, "applied {applied}");
         assert_eq!(value(&app, "text-field"), "XFDF value");
         assert_eq!(value(&app, "choice-field"), "three");
         assert_eq!(value(&app, "radio-field"), "B");
 
-        let bad = dir.join("unknown.xfdf");
+        let bad = TempPath::new("unknown", "xfdf");
         std::fs::write(
-            &bad,
+            bad.path(),
             "<?xml version=\"1.0\"?><xfdf xmlns=\"http://ns.adobe.com/xfdf/\"><fields>\
              <field name=\"ghost\"><value>x</value></field></fields></xfdf>",
         )
         .expect("write a bad XFDF");
         assert!(matches!(
-            app.import_xfdf_at(Some(&bad)),
+            app.import_xfdf_at(Some(bad.path())),
             Err(FormsIoError::Form(AcroFormError::UnknownField(_)))
         ));
         assert_eq!(value(&app, "text-field"), "XFDF value");
@@ -3231,10 +4105,9 @@ mod integration_tests {
             },
             None,
         );
-        let dir = output_dir();
-        let fdf = dir.join("export.fdf");
-        app.export_fdf_at(Some(&fdf)).expect("export FDF");
-        let text = std::fs::read_to_string(&fdf).expect("read the FDF");
+        let fdf = TempPath::new("export", "fdf");
+        app.export_fdf_at(Some(fdf.path())).expect("export FDF");
+        let text = std::fs::read_to_string(fdf.path()).expect("read the FDF");
         assert!(text.starts_with("%FDF-1.7"), "{text}");
         assert!(text.contains("(FDF value)"), "{text}");
         assert!(text.contains("[(B)]"), "{text}");
@@ -3246,20 +4119,20 @@ mod integration_tests {
             },
             None,
         );
-        let applied = app.import_fdf_at(Some(&fdf)).expect("import FDF");
+        let applied = app.import_fdf_at(Some(fdf.path())).expect("import FDF");
         assert!(applied >= 3, "applied {applied}");
         assert_eq!(value(&app, "text-field"), "FDF value");
         assert_eq!(value(&app, "choice-field"), "two");
         assert_eq!(value(&app, "radio-field"), "B");
 
-        let bad = dir.join("unknown.fdf");
+        let bad = TempPath::new("unknown", "fdf");
         std::fs::write(
-            &bad,
+            bad.path(),
             "%FDF-1.7\n1 0 obj\n<< /FDF << /Fields [<< /T (ghost) /V (x) >>] >> >>\nendobj\n%%EOF\n",
         )
         .expect("write a bad FDF");
         assert!(matches!(
-            app.import_fdf_at(Some(&bad)),
+            app.import_fdf_at(Some(bad.path())),
             Err(FormsIoError::Field { .. })
         ));
     }
@@ -3295,5 +4168,3314 @@ mod integration_tests {
                 .is_some_and(|hint| hint.contains("read-only"))
         );
         assert_eq!(app.forms_flatten_report(), None);
+    }
+
+    // -----------------------------------------------------------------------
+    // BUG-070: one clean value on the page without growing into neighbours,
+    // while the resting overlay leaves the PDF's own appearance visible.
+    // -----------------------------------------------------------------------
+
+    /// A unique path for one test call, so tests in one process may run in
+    /// parallel without writing the same file.
+    fn unique_temp(name: &str, extension: &str) -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let root = std::env::temp_dir().join("pdfxi-t0506");
+        // One private directory per call, so a Drop guard can remove its own
+        // directory without racing another test's write in a shared folder.
+        let dir = root.join(format!("{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create the T-0506 temp directory");
+        dir.join(format!("{name}.{extension}"))
+    }
+
+    /// A temporary file that is deleted when it goes out of scope.
+    ///
+    /// Only this call's file and private directory are touched, so parallel
+    /// tests cannot delete each other's fixtures.
+    struct TempPath {
+        path: PathBuf,
+    }
+
+    impl TempPath {
+        fn new(name: &str, extension: &str) -> Self {
+            Self {
+                path: unique_temp(name, extension),
+            }
+        }
+
+        fn path(&self) -> &std::path::Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempPath {
+        fn drop(&mut self) {
+            // Delete only this call's file and its private directory. The
+            // shared `pdfxi-t0506` root is never removed: parallel tests use it
+            // concurrently, so removing it when it briefly looks empty would
+            // race a `write_pdf`/`write_bmp` that is about to create its own
+            // child directory.
+            let _ = std::fs::remove_file(&self.path);
+            if let Some(dir) = self.path.parent() {
+                let _ = std::fs::remove_dir(dir);
+            }
+        }
+    }
+
+    /// A unique directory with a Drop guard, so a parallel run never shares or
+    /// leaves a log directory behind (BUG-102 family).
+    struct TempDir {
+        path: PathBuf,
+    }
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let path = unique_temp(name, "dir");
+            std::fs::create_dir_all(&path).expect("create the per-test directory");
+            Self { path }
+        }
+
+        fn path(&self) -> &std::path::Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn write_pdf(path: &std::path::Path, objects: &[String]) {
+        let mut pdf = String::from("%PDF-1.7\n");
+        let mut offsets = Vec::new();
+        for (index, body) in objects.iter().enumerate() {
+            offsets.push(pdf.len());
+            pdf.push_str(&format!("{} 0 obj\n{body}\nendobj\n", index + 1));
+        }
+        let xref = pdf.len();
+        pdf.push_str(&format!(
+            "xref\n0 {}\n0000000000 65535 f \n",
+            objects.len() + 1
+        ));
+        for offset in &offsets {
+            pdf.push_str(&format!("{offset:010} 00000 n \n"));
+        }
+        pdf.push_str(&format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        ));
+        std::fs::write(path, pdf).expect("write the test PDF");
+    }
+
+    /// A small page with a text field and a checkbox just below it.
+    ///
+    /// The 160x120 pt page keeps the 800% raster under the 2048 px texture
+    /// limit, and the 10 pt gap between the two widgets reproduces the old
+    /// editor growing into the neighbour at 25%.
+    fn zoom_fixture() -> TempPath {
+        let path = TempPath::new("zoom", "pdf");
+        write_pdf(
+            path.path(),
+            &[
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>".to_owned(),
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] \
+                 /Resources << >> /Contents 4 0 R /Annots [6 0 R 7 0 R] >>"
+                    .to_owned(),
+                "<< /Length 0 >>\nstream\n\nendstream".to_owned(),
+                "<< /Fields [6 0 R 7 0 R] /DA (/Helv 10 Tf 0 g) \
+                 /NeedAppearances true >>"
+                    .to_owned(),
+                "<< /Type /Annot /Subtype /Widget /FT /Tx /T (text-field) \
+                 /V (typed value) /Rect [20 70 120 90] /F 4 /P 3 0 R \
+                 /DA (/Helv 10 Tf 0 g) >>"
+                    .to_owned(),
+                "<< /Type /Annot /Subtype /Widget /FT /Btn /T (checkbox-field) \
+                 /V /Yes /AS /Yes /Rect [20 50 30 60] /F 4 /P 3 0 R >>"
+                    .to_owned(),
+            ],
+        );
+        path
+    }
+
+    fn open_zoom_forms() -> PdfxiApp {
+        let path = zoom_fixture();
+        let mut app = PdfxiApp::new();
+        assert!(
+            matches!(
+                app.open_document(path.path()),
+                crate::OpenOutcome::Opened { .. }
+            ),
+            "the zoom fixture must open"
+        );
+        app
+    }
+
+    /// A text field whose page appearance paints a light blue background.
+    fn tinted_fixture() -> TempPath {
+        let path = TempPath::new("tinted", "pdf");
+        let paint = "0.6 0.8 1 rg 0 0 100 20 re f\n";
+        write_pdf(
+            path.path(),
+            &[
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>".to_owned(),
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] \
+                 /Resources << >> /Contents 4 0 R /Annots [6 0 R] >>"
+                    .to_owned(),
+                "<< /Length 0 >>\nstream\n\nendstream".to_owned(),
+                "<< /Fields [6 0 R] /DA (/Helv 0 Tf 0 g) /NeedAppearances false >>".to_owned(),
+                "<< /Type /Annot /Subtype /Widget /FT /Tx /T (tint-field) \
+                 /V (old value) /Rect [20 70 120 90] /F 4 /P 3 0 R \
+                 /MK << /BG [0.6 0.8 1] >> /AP << /N 7 0 R >> >>"
+                    .to_owned(),
+                format!(
+                    "<< /Type /XObject /Subtype /Form /FormType 1 \
+                     /BBox [0 0 100 20] /Resources << >> /Length {} >>\n\
+                     stream\n{paint}endstream",
+                    paint.len()
+                ),
+            ],
+        );
+        path
+    }
+
+    fn open_tinted_forms() -> PdfxiApp {
+        let path = tinted_fixture();
+        let mut app = PdfxiApp::new();
+        assert!(
+            matches!(
+                app.open_document(path.path()),
+                crate::OpenOutcome::Opened { .. }
+            ),
+            "the tinted fixture must open"
+        );
+        app
+    }
+
+    /// A pushbutton and a signature field with no user value.
+    fn button_signature_fixture() -> TempPath {
+        let path = TempPath::new("buttons", "pdf");
+        write_pdf(
+            path.path(),
+            &[
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>".to_owned(),
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] \
+                 /Resources << >> /Contents 4 0 R /Annots [6 0 R 7 0 R] >>"
+                    .to_owned(),
+                "<< /Length 0 >>\nstream\n\nendstream".to_owned(),
+                "<< /Fields [6 0 R 7 0 R] /DA (/Helv 0 Tf 0 g) >>".to_owned(),
+                "<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 \
+                 /T (submit) /Rect [20 90 120 110] /F 4 /P 3 0 R >>"
+                    .to_owned(),
+                "<< /Type /Annot /Subtype /Widget /FT /Sig /T (signature) \
+                 /Rect [20 60 120 80] /F 4 /P 3 0 R >>"
+                    .to_owned(),
+            ],
+        );
+        path
+    }
+
+    fn open_button_signature_forms() -> PdfxiApp {
+        let path = button_signature_fixture();
+        let mut app = PdfxiApp::new();
+        assert!(
+            matches!(
+                app.open_document(path.path()),
+                crate::OpenOutcome::Opened { .. }
+            ),
+            "the button/signature fixture must open"
+        );
+        app
+    }
+
+    /// A text field with a stored value but no `/AP` appearance, with
+    /// `NeedAppearances false`: the worst case for an edge-only rest overlay.
+    fn no_appearance_fixture() -> TempPath {
+        let path = TempPath::new("no-appearance", "pdf");
+        write_pdf(
+            path.path(),
+            &[
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>".to_owned(),
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] \
+                 /Resources << >> /Contents 4 0 R /Annots [6 0 R] >>"
+                    .to_owned(),
+                "<< /Length 0 >>\nstream\n\nendstream".to_owned(),
+                "<< /Fields [6 0 R] /DA (/Helv 10 Tf 0 g) /NeedAppearances false >>".to_owned(),
+                "<< /Type /Annot /Subtype /Widget /FT /Tx /T (no-ap-field) \
+                 /V (visible stored value) /Rect [20 70 120 90] /F 4 /P 3 0 R >>"
+                    .to_owned(),
+            ],
+        );
+        path
+    }
+
+    fn open_no_appearance_forms() -> PdfxiApp {
+        let path = no_appearance_fixture();
+        let mut app = PdfxiApp::new();
+        assert!(
+            matches!(
+                app.open_document(path.path()),
+                crate::OpenOutcome::Opened { .. }
+            ),
+            "the no-appearance fixture must open"
+        );
+        app
+    }
+
+    /// The typed fake password used by the BUG-100 tests. It is long enough
+    /// that a clear-text leak is obvious in a painted shape, an AccessKit node
+    /// value, a log line or a `Debug` string.
+    const PASSWORD_VALUE: &str = "S3NT1NEL-PW-4a5b";
+
+    /// The fixed mask the panel and resting overlay show for a password field.
+    const MASKED_VALUE: &str = "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}";
+
+    /// The bullet egui paints in password mode (`U+2022`).
+    const PASSWORD_BULLET: char = '\u{2022}';
+
+    /// A page with a password text field (`/Ff` bit 14) above a plain text
+    /// field. Both have stored values, so the raster and the overlay both have
+    /// something to leak if the shell forgets the flag.
+    fn password_fixture() -> TempPath {
+        let path = TempPath::new("password", "pdf");
+        write_pdf(
+            path.path(),
+            &[
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>".to_owned(),
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] \
+                 /Resources << >> /Contents 4 0 R /Annots [6 0 R 7 0 R] >>"
+                    .to_owned(),
+                "<< /Length 0 >>\nstream\n\nendstream".to_owned(),
+                "<< /Fields [6 0 R 7 0 R] /DA (/Helv 10 Tf 0 g) \
+                 /NeedAppearances true >>"
+                    .to_owned(),
+                format!(
+                    "<< /Type /Annot /Subtype /Widget /FT /Tx /T (secret-field) \
+                     /Ff 8192 /V ({PASSWORD_VALUE}) /Rect [20 80 140 100] /F 4 /P 3 0 R >>"
+                ),
+                "<< /Type /Annot /Subtype /Widget /FT /Tx /T (plain-field) \
+                 /V (plain value) /Rect [20 50 140 70] /F 4 /P 3 0 R >>"
+                    .to_owned(),
+            ],
+        );
+        path
+    }
+
+    fn open_password_forms() -> PdfxiApp {
+        let path = password_fixture();
+        let mut app = PdfxiApp::new();
+        assert!(
+            matches!(
+                app.open_document(path.path()),
+                crate::OpenOutcome::Opened { .. }
+            ),
+            "the password fixture must open"
+        );
+        app
+    }
+
+    /// A password field with both the read-only and password flags (`/Ff` bits
+    /// 1 and 14) and a stored value, so it cannot be cleared in this session.
+    fn read_only_password_fixture() -> TempPath {
+        let path = TempPath::new("read-only-password", "pdf");
+        write_pdf(
+            path.path(),
+            &[
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>".to_owned(),
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] \
+                 /Resources << >> /Contents 4 0 R /Annots [6 0 R] >>"
+                    .to_owned(),
+                "<< /Length 0 >>\nstream\n\nendstream".to_owned(),
+                "<< /Fields [6 0 R] /DA (/Helv 10 Tf 0 g) /NeedAppearances true >>".to_owned(),
+                format!(
+                    "<< /Type /Annot /Subtype /Widget /FT /Tx /T (locked-secret) \
+                     /Ff 8193 /V ({PASSWORD_VALUE}) /Rect [20 80 140 100] /F 4 /P 3 0 R >>"
+                ),
+            ],
+        );
+        path
+    }
+
+    fn open_read_only_password_forms() -> PdfxiApp {
+        let path = read_only_password_fixture();
+        let mut app = PdfxiApp::new();
+        assert!(
+            matches!(
+                app.open_document(path.path()),
+                crate::OpenOutcome::Opened { .. }
+            ),
+            "the read-only password fixture must open"
+        );
+        app
+    }
+
+    /// A password field with an empty `/Rect` and a stored clear `/AP`.
+    ///
+    /// `set_text` regenerates appearances only for addressable widgets with a
+    /// non-empty rectangle, so clearing this field leaves the old `/AP` (and the
+    /// clear value) in place. The guard must keep refusing (BUG-100 round 4).
+    fn empty_rect_stale_password_fixture() -> TempPath {
+        let path = TempPath::new("empty-rect-password", "pdf");
+        let paint = format!("BT /F1 10 Tf 2 6 Td ({PASSWORD_VALUE}) Tj ET\n");
+        write_pdf(
+            path.path(),
+            &[
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>".to_owned(),
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] \
+                 /Resources << >> /Contents 4 0 R /Annots [6 0 R] >>"
+                    .to_owned(),
+                "<< /Length 0 >>\nstream\n\nendstream".to_owned(),
+                "<< /Fields [6 0 R] /DA (/Helv 10 Tf 0 g) /NeedAppearances false >>".to_owned(),
+                format!(
+                    "<< /Type /Annot /Subtype /Widget /FT /Tx /T (rect-secret) \
+                     /Ff 8192 /V ({PASSWORD_VALUE}) /Rect [20 80 20 80] /F 4 /P 3 0 R \
+                     /AP << /N 7 0 R >> >>"
+                ),
+                format!(
+                    "<< /Type /XObject /Subtype /Form /FormType 1 \
+                     /BBox [0 0 120 20] /Resources << >> /Length {} >>\n\
+                     stream\n{paint}endstream",
+                    paint.len()
+                ),
+            ],
+        );
+        path
+    }
+
+    fn open_empty_rect_stale_password_forms() -> PdfxiApp {
+        let path = empty_rect_stale_password_fixture();
+        let mut app = PdfxiApp::new();
+        assert!(
+            matches!(
+                app.open_document(path.path()),
+                crate::OpenOutcome::Opened { .. }
+            ),
+            "the empty-rect password fixture must open"
+        );
+        app
+    }
+
+    /// A password field whose widget is an inline `/Kids` dictionary.
+    ///
+    /// The widget has a non-empty rectangle but `object` is `None`, so `set_text`
+    /// cannot regenerate or remove its appearance. It never carried an `/AP`, so
+    /// clearing it must not invent a stored-appearance risk (BUG-109).
+    fn direct_widget_password_fixture() -> TempPath {
+        let path = TempPath::new("direct-password", "pdf");
+        write_pdf(
+            path.path(),
+            &[
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>".to_owned(),
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] \
+                 /Resources << >> /Contents 4 0 R >>"
+                    .to_owned(),
+                "<< /Length 0 >>\nstream\n\nendstream".to_owned(),
+                "<< /Fields [6 0 R] /DA (/Helv 10 Tf 0 g) /NeedAppearances false >>".to_owned(),
+                format!(
+                    "<< /FT /Tx /T (direct-secret) /Ff 8192 /V ({PASSWORD_VALUE}) \
+                     /Kids [<< /Type /Annot /Subtype /Widget /Rect [20 80 140 100] \
+                     /F 4 /P 3 0 R >>] >>"
+                ),
+            ],
+        );
+        path
+    }
+
+    fn open_direct_widget_password_forms() -> PdfxiApp {
+        let path = direct_widget_password_fixture();
+        let mut app = PdfxiApp::new();
+        assert!(
+            matches!(
+                app.open_document(path.path()),
+                crate::OpenOutcome::Opened { .. }
+            ),
+            "the direct-widget password fixture must open"
+        );
+        app
+    }
+
+    /// A catalog that declares an `/AcroForm` whose dictionary is not a
+    /// dictionary, so `read_acroform` fails while the catalog still says a form
+    /// exists.
+    fn unreadable_acroform_fixture() -> TempPath {
+        let path = TempPath::new("unreadable-acroform", "pdf");
+        write_pdf(
+            path.path(),
+            &[
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>".to_owned(),
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] \
+                 /Resources << >> /Contents 4 0 R >>"
+                    .to_owned(),
+                "<< /Length 0 >>\nstream\n\nendstream".to_owned(),
+                "42".to_owned(),
+            ],
+        );
+        path
+    }
+
+    fn open_unreadable_acroform() -> PdfxiApp {
+        let path = unreadable_acroform_fixture();
+        let mut app = PdfxiApp::new();
+        assert!(
+            matches!(
+                app.open_document(path.path()),
+                crate::OpenOutcome::Opened { .. }
+            ),
+            "the unreadable-form fixture must open"
+        );
+        app
+    }
+
+    /// A read-only text field (`/Ff` bit 1) between two editable fields, so a
+    /// test can prove that Tab passes over the read-only field instead of
+    /// trapping on it.
+    fn locked_fixture() -> TempPath {
+        let path = TempPath::new("locked", "pdf");
+        write_pdf(
+            path.path(),
+            &[
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>".to_owned(),
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] \
+                 /Resources << >> /Contents 4 0 R /Annots [6 0 R 7 0 R 8 0 R] >>"
+                    .to_owned(),
+                "<< /Length 0 >>\nstream\n\nendstream".to_owned(),
+                "<< /Fields [6 0 R 7 0 R 8 0 R] /DA (/Helv 10 Tf 0 g) \
+                 /NeedAppearances true >>"
+                    .to_owned(),
+                "<< /Type /Annot /Subtype /Widget /FT /Tx /T (locked-field) \
+                 /Ff 1 /V (locked value) /Rect [20 80 140 100] /F 4 /P 3 0 R >>"
+                    .to_owned(),
+                "<< /Type /Annot /Subtype /Widget /FT /Tx /T (plain-field) \
+                 /V (plain value) /Rect [20 50 140 70] /F 4 /P 3 0 R >>"
+                    .to_owned(),
+                "<< /Type /Annot /Subtype /Widget /FT /Tx /T (tail-field) \
+                 /V (tail value) /Rect [20 20 140 40] /F 4 /P 3 0 R >>"
+                    .to_owned(),
+            ],
+        );
+        path
+    }
+
+    fn open_locked_forms() -> PdfxiApp {
+        let path = locked_fixture();
+        let mut app = PdfxiApp::new();
+        assert!(
+            matches!(
+                app.open_document(path.path()),
+                crate::OpenOutcome::Opened { .. }
+            ),
+            "the read-only fixture must open"
+        );
+        app
+    }
+
+    /// A password field with an empty `/V`, so the resting cover is exercised
+    /// when there is no value to mask (BUG-100 review finding 7).
+    fn empty_password_fixture() -> TempPath {
+        let path = TempPath::new("empty-password", "pdf");
+        write_pdf(
+            path.path(),
+            &[
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>".to_owned(),
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] \
+                 /Resources << >> /Contents 4 0 R /Annots [6 0 R] >>"
+                    .to_owned(),
+                "<< /Length 0 >>\nstream\n\nendstream".to_owned(),
+                "<< /Fields [6 0 R] /DA (/Helv 10 Tf 0 g) /NeedAppearances true >>".to_owned(),
+                "<< /Type /Annot /Subtype /Widget /FT /Tx /T (empty-secret) \
+                 /Ff 8192 /Rect [20 80 140 100] /F 4 /P 3 0 R >>"
+                    .to_owned(),
+            ],
+        );
+        path
+    }
+
+    fn open_empty_password_forms() -> PdfxiApp {
+        let path = empty_password_fixture();
+        let mut app = PdfxiApp::new();
+        assert!(
+            matches!(
+                app.open_document(path.path()),
+                crate::OpenOutcome::Opened { .. }
+            ),
+            "the empty-password fixture must open"
+        );
+        app
+    }
+
+    /// A password field with an empty `/V` but a stored `/AP` appearance.
+    ///
+    /// The stored appearance can hold an earlier clear value, so flatten must
+    /// refuse it even though `/V` is empty (BUG-100 round 3).
+    fn stale_appearance_password_fixture() -> TempPath {
+        let path = TempPath::new("stale-password", "pdf");
+        let paint = "BT /F1 10 Tf 2 6 Td (STALE-PW-0f3a) Tj ET\n";
+        write_pdf(
+            path.path(),
+            &[
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>".to_owned(),
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] \
+                 /Resources << >> /Contents 4 0 R /Annots [6 0 R] >>"
+                    .to_owned(),
+                "<< /Length 0 >>\nstream\n\nendstream".to_owned(),
+                "<< /Fields [6 0 R] /DA (/Helv 10 Tf 0 g) /NeedAppearances false >>".to_owned(),
+                "<< /Type /Annot /Subtype /Widget /FT /Tx /T (stale-secret) \
+                 /Ff 8192 /Rect [20 80 140 100] /F 4 /P 3 0 R \
+                 /AP << /N 7 0 R >> >>"
+                    .to_owned(),
+                format!(
+                    "<< /Type /XObject /Subtype /Form /FormType 1 \
+                     /BBox [0 0 120 20] /Resources << >> /Length {} >>\n\
+                     stream\n{paint}endstream",
+                    paint.len()
+                ),
+            ],
+        );
+        path
+    }
+
+    fn open_stale_password_forms() -> PdfxiApp {
+        let path = stale_appearance_password_fixture();
+        let mut app = PdfxiApp::new();
+        assert!(
+            matches!(
+                app.open_document(path.path()),
+                crate::OpenOutcome::Opened { .. }
+            ),
+            "the stale-appearance password fixture must open"
+        );
+        app
+    }
+
+    /// A multi-select choice field (`/Ff` bit 22) above a text field.
+    ///
+    /// The choice `/V` is an array, so the app seeds `choice_text` with the
+    /// joined display value ("alpha, beta"). Comparing only the first selected
+    /// option rejected that text and trapped Tab (BUG-101 round 3).
+    fn multi_select_fixture() -> TempPath {
+        let path = TempPath::new("multi-select", "pdf");
+        write_pdf(
+            path.path(),
+            &[
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>".to_owned(),
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] \
+                 /Resources << >> /Contents 4 0 R /Annots [6 0 R 7 0 R] >>"
+                    .to_owned(),
+                "<< /Length 0 >>\nstream\n\nendstream".to_owned(),
+                "<< /Fields [6 0 R 7 0 R] /DA (/Helv 10 Tf 0 g) \
+                 /NeedAppearances true >>"
+                    .to_owned(),
+                "<< /Type /Annot /Subtype /Widget /FT /Ch /T (multi-field) \
+                 /Ff 2097152 /V [(alpha) (beta)] \
+                 /Opt [(alpha) (alpha) (beta) (beta)] \
+                 /Rect [20 80 140 100] /F 4 /P 3 0 R >>"
+                    .to_owned(),
+                "<< /Type /Annot /Subtype /Widget /FT /Tx /T (after-field) \
+                 /V (after value) /Rect [20 50 140 70] /F 4 /P 3 0 R >>"
+                    .to_owned(),
+            ],
+        );
+        path
+    }
+
+    fn open_multi_select_forms() -> PdfxiApp {
+        let path = multi_select_fixture();
+        let mut app = PdfxiApp::new();
+        assert!(
+            matches!(
+                app.open_document(path.path()),
+                crate::OpenOutcome::Opened { .. }
+            ),
+            "the multi-select fixture must open"
+        );
+        app
+    }
+
+    /// Three editable text fields with stored values, for the Tab undo count.
+    fn three_text_fixture() -> TempPath {
+        let path = TempPath::new("three-text", "pdf");
+        write_pdf(
+            path.path(),
+            &[
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>".to_owned(),
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] \
+                 /Resources << >> /Contents 4 0 R /Annots [6 0 R 7 0 R 8 0 R] >>"
+                    .to_owned(),
+                "<< /Length 0 >>\nstream\n\nendstream".to_owned(),
+                "<< /Fields [6 0 R 7 0 R 8 0 R] /DA (/Helv 10 Tf 0 g) \
+                 /NeedAppearances true >>"
+                    .to_owned(),
+                "<< /Type /Annot /Subtype /Widget /FT /Tx /T (one-field) \
+                 /V (one) /Rect [20 80 140 100] /F 4 /P 3 0 R >>"
+                    .to_owned(),
+                "<< /Type /Annot /Subtype /Widget /FT /Tx /T (two-field) \
+                 /V (two) /Rect [20 50 140 70] /F 4 /P 3 0 R >>"
+                    .to_owned(),
+                "<< /Type /Annot /Subtype /Widget /FT /Tx /T (three-field) \
+                 /V (three) /Rect [20 20 140 40] /F 4 /P 3 0 R >>"
+                    .to_owned(),
+            ],
+        );
+        path
+    }
+
+    fn open_three_text_forms() -> PdfxiApp {
+        let path = three_text_fixture();
+        let mut app = PdfxiApp::new();
+        assert!(
+            matches!(
+                app.open_document(path.path()),
+                crate::OpenOutcome::Opened { .. }
+            ),
+            "the three-text fixture must open"
+        );
+        app
+    }
+
+    /// The stored value of a field, without the display masking.
+    fn raw_value(app: &PdfxiApp, name: &str) -> String {
+        app.forms
+            .model
+            .as_ref()
+            .and_then(|model| model.field(name))
+            .map(|field| display_value(&field.value))
+            .unwrap_or_default()
+    }
+
+    /// Every text run the harness painted.
+    fn painted_texts(harness: &egui_kittest::Harness<'_, PdfxiApp>) -> Vec<String> {
+        harness
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => Some(text.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Every label, value, description and debug rendering in the AccessKit
+    /// tree, so a leak in any of them fails the same assertion.
+    fn accesskit_texts(harness: &egui_kittest::Harness<'_, PdfxiApp>) -> Vec<String> {
+        use egui_kittest::kittest::NodeT;
+        let root = harness.root();
+        let mut out = Vec::new();
+        for node in std::iter::once(root).chain(root.children_recursive()) {
+            let accesskit = node.accesskit_node();
+            if let Some(label) = accesskit.label() {
+                out.push(label);
+            }
+            if let Some(value) = accesskit.value() {
+                out.push(value);
+            }
+            if let Some(description) = accesskit.description() {
+                out.push(description);
+            }
+            out.push(format!("{node:?}"));
+        }
+        out
+    }
+
+    /// Draw only the page form overlay into a software-rasterized frame, so a
+    /// test can sample real painted pixels (theme contrast, BUG-100).
+    fn overlay_frame(app: &mut PdfxiApp) -> crate::ui::shell::shots::Frame {
+        let size = egui::vec2(800.0, 900.0);
+        crate::ui::shell::shots::draw_with(app, size, None, &mut |app, ctx| {
+            crate::design::apply(ctx, app.theme);
+            let layout = overlay_layout(1.5, ZOOM_PAGE);
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ctx, |ui| {
+                    app.form_widgets_ui(ui, &layout, egui::Pos2::ZERO, 0.0);
+                });
+        })
+    }
+
+    /// Highest contrast between a text pixel inside `rect` and `face`.
+    ///
+    /// The software frame is drawn at 150% (the review's desktop scale), so a
+    /// UI-point rectangle is multiplied by 1.5. Pixels are inset past the
+    /// widget border, leaving the face and the painted glyphs.
+    fn mask_text_contrast(
+        frame: &crate::ui::shell::shots::Frame,
+        rect: egui::Rect,
+        face: egui::Color32,
+    ) -> f64 {
+        const SCALE: f32 = 1.5;
+        let inner = rect.shrink(3.0);
+        let left = (inner.left() * SCALE).ceil().max(0.0) as usize;
+        let right = (inner.right() * SCALE).floor().max(0.0) as usize;
+        let top = (inner.top() * SCALE).ceil().max(0.0) as usize;
+        let bottom = (inner.bottom() * SCALE).floor().max(0.0) as usize;
+        let mut best = 0.0_f64;
+        for y in top..bottom {
+            for x in left..right {
+                let pixel = crate::ui::shell::shots::pixel(frame, x, y);
+                best = best.max(crate::design::contrast_ratio(pixel, face));
+            }
+        }
+        best
+    }
+
+    /// Every text run PDFium extracts from one page of the current document.
+    ///
+    /// This is the Find / copy-all surface, and unlike `Document::page_text` it
+    /// follows page XObjects, so a flattened appearance is visible here.
+    fn pdfium_page_text(app: &PdfxiApp, page: usize) -> String {
+        use pdfxi_text::TextExtractor;
+        let id = app.state().active_tab_id().expect("the fixture has a tab");
+        let bytes = app
+            .sessions
+            .get(&id)
+            .expect("the fixture session exists")
+            .document()
+            .save()
+            .expect("save the current document bytes");
+        let renderer = PdfiumRenderer::from_bytes(bytes).expect("open the saved bytes in PDFium");
+        let cancellation = pdfxi_text::CancellationToken::new();
+        let text = renderer
+            .extract_page(page, &cancellation, &mut |_| {})
+            .expect("extract the page text");
+        text.spans().iter().map(|span| span.text.as_str()).collect()
+    }
+
+    /// Render the saved active page through the same PDFium renderer the image
+    /// export uses, so a test can prove the appearance is clean.
+    fn render_saved_page(app: &PdfxiApp, scale: f32) -> pdfxi_render::RenderedPage {
+        let id = app.state().active_tab_id().expect("the fixture has a tab");
+        let bytes = app
+            .sessions
+            .get(&id)
+            .expect("the fixture session exists")
+            .document()
+            .save()
+            .expect("save the current document bytes");
+        let renderer = PdfiumRenderer::from_bytes(bytes).expect("open the saved bytes in PDFium");
+        renderer
+            .render_page(
+                PageIndex::new(0),
+                scale,
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+            .expect("render the saved page")
+    }
+
+    fn overlay_layout(zoom: f32, page: crate::PageSize) -> CanvasLayout {
+        CanvasLayout::standard(
+            crate::ViewMode::SinglePage,
+            crate::Zoom::custom(zoom),
+            crate::CanvasSize::new(800.0, 900.0),
+            &[page],
+        )
+    }
+
+    /// Screen rectangle of a PDF widget rectangle at the overlay origin.
+    fn overlay_widget_rect(layout: &CanvasLayout, page_height: f32, rect: FormRect) -> egui::Rect {
+        let local = widget_page_rect(rect, page_height);
+        let mapped = layout
+            .page_rect_to_canvas(0, local)
+            .expect("page 0 is laid out");
+        egui::Rect::from_min_size(
+            egui::pos2(mapped.x, mapped.y),
+            egui::vec2(mapped.width.max(2.0), mapped.height.max(2.0)),
+        )
+    }
+
+    /// Draw only the page form overlay, with the shared design style applied.
+    fn overlay_harness(
+        app: PdfxiApp,
+        zoom: f32,
+        page: crate::PageSize,
+    ) -> egui_kittest::Harness<'static, PdfxiApp> {
+        egui_kittest::Harness::builder()
+            .with_theme(egui::Theme::Light)
+            .with_size(egui::vec2(800.0, 900.0))
+            .build_state(
+                move |ctx, app| {
+                    crate::design::apply(ctx, app.theme);
+                    let layout = overlay_layout(zoom, page);
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(ctx, |ui| {
+                            app.form_widgets_ui(ui, &layout, egui::Pos2::ZERO, 0.0);
+                        });
+                },
+                app,
+            )
+    }
+
+    /// Click the primary button at `pos`, with press and release in separate
+    /// frames exactly like a user.
+    fn click_at(harness: &mut egui_kittest::Harness<'_, PdfxiApp>, pos: egui::Pos2) {
+        harness.event(egui::Event::PointerMoved(pos));
+        harness.step();
+        harness.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+        harness.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+    }
+
+    /// Rectangles the overlay paints that fully cover `field`.
+    fn rects_covering<'a>(
+        harness: &'a egui_kittest::Harness<'_, PdfxiApp>,
+        field: egui::Rect,
+    ) -> Vec<&'a egui::epaint::RectShape> {
+        harness
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Rect(shape) if shape.rect.contains_rect(field) => Some(shape),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Every text run painted inside `field`, in paint order.
+    fn texts_inside(
+        harness: &egui_kittest::Harness<'_, PdfxiApp>,
+        field: egui::Rect,
+    ) -> Vec<String> {
+        harness
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text)
+                    if field
+                        .intersects(egui::Rect::from_min_size(text.pos, text.galley.size())) =>
+                {
+                    Some(text.galley.job.text.clone())
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The tinted pixel inside a field, as RGB, from a software-rendered frame.
+    fn bmp_pixel(path: &std::path::Path, x: usize, y: usize) -> [u8; 3] {
+        let bytes = std::fs::read(path).expect("read the frame BMP");
+        assert!(bytes.len() >= 54, "a BMP header is 54 bytes");
+        let width = u32::from_le_bytes(bytes[18..22].try_into().expect("width")) as usize;
+        let height = u32::from_le_bytes(bytes[22..26].try_into().expect("height")) as usize;
+        assert!(
+            x < width && y < height,
+            "BMP pixel ({x}, {y}) is outside {width}x{height}"
+        );
+        let row = (width * 3).next_multiple_of(4);
+        let start = 54 + (height - 1 - y) * row + x * 3;
+        let pixel = bytes
+            .get(start..start + 3)
+            .expect("BMP pixel data is inside the file");
+        [pixel[2], pixel[1], pixel[0]]
+    }
+
+    /// Count non-paper pixels inside `rect` (screen points) in a rendered frame.
+    ///
+    /// Reads the BMP once and skips `inset` points at every edge so the overlay
+    /// stroke is not counted as page ink.
+    fn bmp_ink_inside(path: &std::path::Path, rect: egui::Rect, inset: f32) -> usize {
+        const SCALE: f32 = 1.5;
+        let bytes = std::fs::read(path).expect("read the frame BMP");
+        assert!(bytes.len() >= 54, "a BMP header is 54 bytes");
+        let width = u32::from_le_bytes(bytes[18..22].try_into().expect("width")) as usize;
+        let height = u32::from_le_bytes(bytes[22..26].try_into().expect("height")) as usize;
+        let row = (width * 3).next_multiple_of(4);
+        let left = (((rect.left() + inset) * SCALE).ceil().max(0.0) as usize).min(width);
+        let right = (((rect.right() - inset) * SCALE).floor().max(0.0) as usize).min(width);
+        let top = (((rect.top() + inset) * SCALE).ceil().max(0.0) as usize).min(height);
+        let bottom = (((rect.bottom() - inset) * SCALE).floor().max(0.0) as usize).min(height);
+        let mut ink = 0usize;
+        for y in top..bottom {
+            for x in left..right {
+                let start = 54 + (height - 1 - y) * row + x * 3;
+                if let Some(pixel) = bytes.get(start..start + 3)
+                    && (pixel[0] < 200 || pixel[1] < 200 || pixel[2] < 200)
+                {
+                    ink += 1;
+                }
+            }
+        }
+        ink
+    }
+
+    /// Draw the real canvas (page raster plus overlay) and return the BMP path.
+    ///
+    /// The path is unique per call and is removed when the returned guard drops,
+    /// so a parallel or repeated test never overwrites or leaks a frame.
+    fn draw_canvas_frame(app: &mut PdfxiApp, name: &str) -> TempPath {
+        let path = TempPath::new(name, "bmp");
+        let size = egui::vec2(800.0, 900.0);
+        let frame = crate::ui::shell::shots::draw_with(app, size, None, &mut |app, ctx| {
+            crate::design::apply(ctx, app.theme);
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ctx, |ui| app.canvas_content_ui(ui));
+        });
+        crate::ui::shell::shots::write_bmp(path.path(), &frame);
+        path
+    }
+
+    /// Screen rectangle of a widget in the real canvas at `size`.
+    fn canvas_widget_rect(
+        app: &PdfxiApp,
+        size: egui::Vec2,
+        page_height: f32,
+        rect: FormRect,
+    ) -> egui::Rect {
+        let viewport = crate::CanvasSize::new(size.x - 36.0, size.y - 36.0);
+        let layout = crate::ui::layout_for_state(&app.state, viewport, &app.page_sizes)
+            .expect("the canvas lays the page out");
+        let pad_x = crate::ui::canvas_pad_x(&layout, viewport);
+        let local = widget_page_rect(rect, page_height);
+        let mapped = layout
+            .page_rect_to_canvas(0, local)
+            .expect("page 0 is laid out");
+        egui::Rect::from_min_size(
+            egui::pos2(
+                18.0 + mapped.x - app.scroll_x + pad_x,
+                18.0 + mapped.y - app.scroll_y,
+            ),
+            egui::vec2(mapped.width.max(2.0), mapped.height.max(2.0)),
+        )
+    }
+
+    /// Draw only the page form overlay with an explicit layout (rotation).
+    fn overlay_harness_for_layout(
+        app: PdfxiApp,
+        layout: CanvasLayout,
+    ) -> egui_kittest::Harness<'static, PdfxiApp> {
+        egui_kittest::Harness::builder()
+            .with_theme(egui::Theme::Light)
+            .with_size(egui::vec2(800.0, 900.0))
+            .build_state(
+                move |ctx, app| {
+                    crate::design::apply(ctx, app.theme);
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(ctx, |ui| {
+                            app.form_widgets_ui(ui, &layout, egui::Pos2::ZERO, 0.0);
+                        });
+                },
+                app,
+            )
+    }
+
+    fn rotated_layout(zoom: f32, rotation: crate::Rotation) -> CanvasLayout {
+        CanvasLayout::standard_rotated(
+            crate::ViewMode::SinglePage,
+            crate::Zoom::custom(zoom),
+            crate::CanvasSize::new(800.0, 900.0),
+            &[ZOOM_PAGE],
+            rotation,
+        )
+    }
+
+    /// The rendered font size of one painted text run.
+    fn painted_font_size(harness: &egui_kittest::Harness<'_, PdfxiApp>, text: &str) -> f32 {
+        harness
+            .output()
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text_shape) if text_shape.galley.job.text == text => text_shape
+                    .galley
+                    .job
+                    .sections
+                    .first()
+                    .map(|section| section.format.font_id.size),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no painted text {text:?}"))
+    }
+
+    /// A text/signature fixture whose field /DA is supplied by the test.
+    fn hostile_fixture(da: &str) -> TempPath {
+        let path = TempPath::new("hostile", "pdf");
+        write_pdf(
+            path.path(),
+            &[
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>".to_owned(),
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] \
+                 /Resources << >> /Contents 4 0 R /Annots [6 0 R 7 0 R] >>"
+                    .to_owned(),
+                "<< /Length 0 >>\nstream\n\nendstream".to_owned(),
+                format!("<< /Fields [6 0 R 7 0 R] /DA ({da}) /NeedAppearances false >>"),
+                format!(
+                    "<< /Type /Annot /Subtype /Widget /FT /Tx /T (text-field) \
+                     /V (typed value) /Rect [20 70 120 90] /F 4 /P 3 0 R \
+                     /DA ({da}) >>"
+                ),
+                "<< /Type /Annot /Subtype /Widget /FT /Sig /T (signature-field) \
+                 /V (Signed by test) /Rect [20 40 120 60] /F 4 /P 3 0 R >>"
+                    .to_owned(),
+            ],
+        );
+        path
+    }
+
+    fn open_hostile_forms(da: &str) -> PdfxiApp {
+        let path = hostile_fixture(da);
+        let mut app = PdfxiApp::new();
+        assert!(
+            matches!(
+                app.open_document(path.path()),
+                crate::OpenOutcome::Opened { .. }
+            ),
+            "the hostile /DA fixture must open"
+        );
+        app
+    }
+
+    /// A text field whose /Rect is only 0.5 pt high.
+    fn tiny_fixture() -> TempPath {
+        let path = TempPath::new("tiny", "pdf");
+        write_pdf(
+            path.path(),
+            &[
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>".to_owned(),
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] \
+                 /Resources << >> /Contents 4 0 R /Annots [6 0 R] >>"
+                    .to_owned(),
+                "<< /Length 0 >>\nstream\n\nendstream".to_owned(),
+                "<< /Fields [6 0 R] /DA (/Helv 10 Tf 0 g) /NeedAppearances false >>".to_owned(),
+                "<< /Type /Annot /Subtype /Widget /FT /Tx /T (tiny-field) \
+                 /V (tiny value) /Rect [20 70 120 70.5] /F 4 /P 3 0 R >>"
+                    .to_owned(),
+            ],
+        );
+        path
+    }
+
+    fn open_tiny_forms() -> PdfxiApp {
+        let path = tiny_fixture();
+        let mut app = PdfxiApp::new();
+        assert!(
+            matches!(
+                app.open_document(path.path()),
+                crate::OpenOutcome::Opened { .. }
+            ),
+            "the tiny /Rect fixture must open"
+        );
+        app
+    }
+
+    fn synthetic_field(kind: FormFieldKind, da: Option<&str>) -> FormField {
+        FormField {
+            name: "synthetic".to_owned(),
+            kind,
+            value: FieldValue::Text("value".to_owned()),
+            default_value: FieldValue::Empty,
+            options: Vec::new(),
+            flags: FieldFlags::default(),
+            read_only: false,
+            required: false,
+            alignment: 0,
+            default_appearance: da.map(str::to_owned),
+            widgets: Vec::new(),
+            field_object: None,
+        }
+    }
+
+    fn panel_harness(app: PdfxiApp) -> egui_kittest::Harness<'static, PdfxiApp> {
+        egui_kittest::Harness::builder()
+            .with_theme(egui::Theme::Light)
+            .with_size(egui::vec2(1000.0, 800.0))
+            .build_state(
+                move |ctx, app| {
+                    crate::design::apply(ctx, app.theme);
+                    app.forms_panel_ui(ctx);
+                },
+                app,
+            )
+    }
+
+    fn choice_popup_harness(app: PdfxiApp) -> egui_kittest::Harness<'static, PdfxiApp> {
+        egui_kittest::Harness::builder()
+            .with_theme(egui::Theme::Light)
+            .with_size(egui::vec2(800.0, 600.0))
+            .build_state(
+                move |ctx, app| {
+                    crate::design::apply(ctx, app.theme);
+                    app.choice_popup_ui(ctx);
+                },
+                app,
+            )
+    }
+
+    /// The background fill and border painted behind one button label.
+    fn button_visual_for_label(
+        harness: &egui_kittest::Harness<'_, PdfxiApp>,
+        label: &str,
+    ) -> (egui::Color32, egui::Color32) {
+        let shapes = &harness.output().shapes;
+        let index = shapes
+            .iter()
+            .position(|clipped| {
+                matches!(&clipped.shape, egui::Shape::Text(text) if text.galley.job.text == label)
+            })
+            .unwrap_or_else(|| panic!("no button label {label:?}"));
+        let text = match &shapes[index].shape {
+            egui::Shape::Text(text) => text,
+            _ => unreachable!("the index points at a text shape"),
+        };
+        let bounds = egui::Rect::from_min_size(text.pos, text.galley.size());
+        for clipped in shapes[..index].iter().rev() {
+            if let egui::Shape::Rect(rect) = &clipped.shape
+                && rect.rect.contains_rect(bounds)
+                && rect.fill.a() > 0
+            {
+                return (rect.fill, rect.stroke.color);
+            }
+        }
+        panic!("no button background behind {label:?}")
+    }
+
+    const ZOOM_PAGE: crate::PageSize = crate::PageSize::new(160.0, 120.0);
+
+    #[test]
+    fn the_editor_stays_on_the_widget_and_scales_at_every_zoom() {
+        let mut heights = Vec::new();
+        for zoom in [0.25_f32, 1.0, 1.5, 4.0, 8.0] {
+            let mut app = open_zoom_forms();
+            app.theme = crate::design::ThemeMode::Light;
+            app.forms.active = Some("text-field".to_owned());
+            app.forms.focus_index = 0;
+            app.forms.draft = "typed".to_owned();
+            let palette = Palette::for_mode(app.theme);
+            let layout = overlay_layout(zoom, ZOOM_PAGE);
+            let mut harness = overlay_harness(app, zoom, ZOOM_PAGE);
+            harness.run_steps(2);
+            let field = overlay_widget_rect(&layout, 120.0, FormRect::new(20.0, 70.0, 120.0, 90.0));
+            let neighbour =
+                overlay_widget_rect(&layout, 120.0, FormRect::new(20.0, 50.0, 30.0, 60.0));
+            let editor = rects_covering(&harness, field)
+                .into_iter()
+                .find(|shape| shape.fill == palette.field && shape.fill.a() == 255)
+                .unwrap_or_else(|| panic!("no opaque editor at zoom {zoom}: field {field:?}"));
+            assert!(
+                editor.rect.min.x >= field.min.x - 2.0
+                    && editor.rect.max.x <= field.max.x + 2.0
+                    && editor.rect.min.y >= field.min.y - 2.0
+                    && editor.rect.max.y <= field.max.y + 2.0,
+                "zoom {zoom}: editor {:?} must stay on field {field:?}",
+                editor.rect
+            );
+            assert!(
+                !editor.rect.expand(1.0).intersects(neighbour),
+                "zoom {zoom}: editor {:?} must not reach the checkbox {neighbour:?}",
+                editor.rect
+            );
+            let height = harness
+                .output()
+                .shapes
+                .iter()
+                .find_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text) if text.galley.job.text == "typed" => {
+                        Some(text.galley.size().y)
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("no typed text at zoom {zoom}"));
+            heights.push(height);
+        }
+        for pair in heights.windows(2) {
+            assert!(
+                pair[1] > pair[0],
+                "editor text height must grow with zoom: {heights:?}"
+            );
+        }
+        assert!(
+            heights[4] > heights[1] * 6.0,
+            "800% text must be near 8x the 100% text: {heights:?}"
+        );
+    }
+
+    #[test]
+    fn a_click_on_a_neighbour_at_25_percent_hits_the_neighbour() {
+        let mut app = open_zoom_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        let layout = overlay_layout(0.25, ZOOM_PAGE);
+        let text = overlay_widget_rect(&layout, 120.0, FormRect::new(20.0, 70.0, 120.0, 90.0));
+        let checkbox = overlay_widget_rect(&layout, 120.0, FormRect::new(20.0, 50.0, 30.0, 60.0));
+        assert_eq!(value(&app, "checkbox-field"), "On");
+        let mut harness = overlay_harness(app, 0.25, ZOOM_PAGE);
+        harness.run_steps(1);
+        click_at(&mut harness, text.center());
+        harness.state_mut().forms.draft = "typed".to_owned();
+        harness.run_steps(1);
+        click_at(&mut harness, checkbox.center());
+        harness.run_steps(1);
+        assert_eq!(
+            value(harness.state(), "text-field"),
+            "typed",
+            "clicking the neighbour must also commit the text draft"
+        );
+        assert_eq!(
+            value(harness.state(), "checkbox-field"),
+            "Off",
+            "a click on the checkbox must toggle it, not land in the text editor"
+        );
+        assert_eq!(
+            harness.state().forms.active.as_deref(),
+            Some("checkbox-field")
+        );
+    }
+
+    #[test]
+    fn the_resting_field_draws_only_the_shared_edge() {
+        let mut app = open_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        let palette = Palette::for_mode(app.theme);
+        let layout = overlay_layout(1.5, crate::PageSize::new(612.0, 792.0));
+        let mut harness = overlay_harness(app, 1.5, crate::PageSize::new(612.0, 792.0));
+        harness.run_steps(2);
+        for (name, rect) in [
+            ("text-field", FormRect::new(72.0, 700.0, 272.0, 720.0)),
+            ("checkbox-field", FormRect::new(72.0, 650.0, 92.0, 670.0)),
+            ("choice-field", FormRect::new(72.0, 600.0, 272.0, 620.0)),
+        ] {
+            let field = overlay_widget_rect(&layout, 792.0, rect);
+            let edge = rects_covering(&harness, field)
+                .into_iter()
+                .find(|shape| shape.stroke.width > 0.0)
+                .unwrap_or_else(|| panic!("{name} must paint its shared edge at {field:?}"));
+            assert_eq!(
+                edge.stroke.color, palette.control_border,
+                "{name} must use the shared control edge: {:?}",
+                edge.stroke
+            );
+            assert_eq!(
+                edge.fill.a(),
+                0,
+                "{name} must leave the page raster's background visible"
+            );
+            assert!(
+                texts_inside(&harness, field).is_empty(),
+                "{name} must not paint a second value over the raster"
+            );
+        }
+    }
+
+    #[test]
+    fn the_editing_field_covers_the_old_value_with_the_shared_box() {
+        let mut app = open_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        app.forms.active = Some("text-field".to_owned());
+        app.forms.focus_index = 0;
+        app.forms.draft = "typed over the old value".to_owned();
+        let palette = Palette::for_mode(app.theme);
+        let layout = overlay_layout(1.5, crate::PageSize::new(612.0, 792.0));
+        let mut harness = overlay_harness(app, 1.5, crate::PageSize::new(612.0, 792.0));
+        harness.run_steps(3);
+        let field = overlay_widget_rect(&layout, 792.0, FormRect::new(72.0, 700.0, 272.0, 720.0));
+        let editor = rects_covering(&harness, field)
+            .into_iter()
+            .find(|shape| shape.fill == palette.field && shape.fill.a() == 255)
+            .unwrap_or_else(|| panic!("the editor must cover the field {field:?}"));
+        assert!(
+            editor.stroke.color == palette.accent || editor.stroke.color == palette.control_border,
+            "the editor must use the shared text-box edge: {:?}",
+            editor.stroke
+        );
+        let painted = texts_inside(&harness, field);
+        assert!(
+            painted
+                .iter()
+                .any(|text| text == "typed over the old value"),
+            "the editor must paint the typed value; painted {painted:?}"
+        );
+        let typed = harness
+            .output()
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.job.text == "typed over the old value" => {
+                    Some(text)
+                }
+                _ => None,
+            })
+            .expect("the typed value is painted");
+        let ink = typed
+            .galley
+            .job
+            .sections
+            .first()
+            .map(|section| section.format.color)
+            .unwrap_or_default();
+        assert_eq!(
+            ink, palette.text,
+            "the typed value must use the text-box ink, not the page ink"
+        );
+    }
+
+    #[test]
+    fn a_committed_field_rests_on_the_raster_and_the_raster_has_the_new_value() {
+        let mut app = open_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        app.dispatch(
+            AppCommand::SetFormText {
+                name: "text-field".to_owned(),
+                value: "reviewed value".to_owned(),
+            },
+            None,
+        );
+        assert_eq!(value(&app, "text-field"), "reviewed value");
+        let layout = overlay_layout(1.5, crate::PageSize::new(612.0, 792.0));
+        let mut harness = overlay_harness(app, 1.5, crate::PageSize::new(612.0, 792.0));
+        harness.run_steps(2);
+        let field = overlay_widget_rect(&layout, 792.0, FormRect::new(72.0, 700.0, 272.0, 720.0));
+        assert!(
+            rects_covering(&harness, field)
+                .iter()
+                .all(|shape| shape.fill.a() == 0),
+            "the committed field must leave the refreshed raster visible"
+        );
+        assert!(
+            texts_inside(&harness, field).is_empty(),
+            "the resting overlay must not paint a second value"
+        );
+
+        // The value must be in the page appearance, not only in the overlay.
+        let target = TempPath::new("committed", "pdf");
+        harness
+            .state_mut()
+            .save_active_as(target.path())
+            .expect("save the committed form");
+        let bytes = std::fs::read(target.path()).expect("read the committed file");
+        let renderer = PdfiumRenderer::from_bytes(bytes).expect("open the committed file");
+        let raster = renderer
+            .render_page(
+                PageIndex::new(0),
+                2.0,
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+            .expect("render the committed page");
+        let ink = ink_in_pdf_rect(
+            &raster,
+            FormRect::new(72.0, 700.0, 272.0, 720.0),
+            2.0,
+            792.0,
+        );
+        assert!(
+            ink > 40,
+            "the committed value must be painted by PDFium; found {ink} ink pixels"
+        );
+    }
+
+    #[test]
+    fn cancelling_the_editor_returns_to_the_resting_edge() {
+        let mut app = open_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        app.forms.active = Some("text-field".to_owned());
+        app.forms.focus_index = 0;
+        app.forms.draft = "discarded draft".to_owned();
+        let layout = overlay_layout(1.5, crate::PageSize::new(612.0, 792.0));
+        let mut harness = overlay_harness(app, 1.5, crate::PageSize::new(612.0, 792.0));
+        harness.run_steps(2);
+        harness.state_mut().forms.clear_focus();
+        harness.run_steps(2);
+        let field = overlay_widget_rect(&layout, 792.0, FormRect::new(72.0, 700.0, 272.0, 720.0));
+        assert!(
+            rects_covering(&harness, field)
+                .iter()
+                .all(|shape| shape.fill.a() == 0),
+            "a cancelled edit must restore the edge-only resting field"
+        );
+        let painted = texts_inside(&harness, field);
+        assert!(
+            !painted.iter().any(|text| text == "discarded draft"),
+            "cancel must drop the draft; painted {painted:?}"
+        );
+    }
+
+    #[test]
+    fn the_just_committed_frame_covers_the_old_raster_until_the_next_frame() {
+        let mut app = open_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        let layout = overlay_layout(1.5, crate::PageSize::new(612.0, 792.0));
+        let mut harness = overlay_harness(app, 1.5, crate::PageSize::new(612.0, 792.0));
+        harness.run_steps(1);
+        let field = overlay_widget_rect(&layout, 792.0, FormRect::new(72.0, 700.0, 272.0, 720.0));
+        click_at(&mut harness, field.center());
+        harness.state_mut().forms.draft = "newly committed".to_owned();
+        harness.run_steps(1);
+
+        // Clicking another widget commits on release; the page raster still
+        // holds the old appearance for that frame, so the overlay must cover it.
+        let checkbox = overlay_widget_rect(&layout, 792.0, FormRect::new(72.0, 650.0, 92.0, 670.0));
+        harness.event(egui::Event::PointerMoved(checkbox.center()));
+        harness.step();
+        harness.event(egui::Event::PointerButton {
+            pos: checkbox.center(),
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+        harness.event(egui::Event::PointerButton {
+            pos: checkbox.center(),
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+        assert!(
+            harness.state().forms.active.as_deref() == Some("checkbox-field"),
+            "the clicked checkbox takes focus after the text commit"
+        );
+        assert_eq!(value(harness.state(), "text-field"), "newly committed");
+        let palette = Palette::for_mode(crate::design::ThemeMode::Light);
+        assert!(
+            rects_covering(&harness, field)
+                .iter()
+                .any(|shape| shape.fill == palette.paper && shape.fill.a() == 255),
+            "the commit frame must cover the stale raster"
+        );
+        assert!(
+            texts_inside(&harness, field)
+                .iter()
+                .any(|text| text == "newly committed"),
+            "the commit frame must paint the new value"
+        );
+
+        harness.step();
+        assert!(
+            rects_covering(&harness, field)
+                .iter()
+                .all(|shape| shape.fill.a() == 0),
+            "the next frame must return to the edge-only rest"
+        );
+        assert!(
+            texts_inside(&harness, field).is_empty(),
+            "the next frame must leave the value to the refreshed raster"
+        );
+    }
+
+    #[test]
+    fn the_resting_radio_draws_only_the_shared_edge() {
+        let mut app = open_radio_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        let palette = Palette::for_mode(app.theme);
+        let layout = overlay_layout(1.5, crate::PageSize::new(612.0, 792.0));
+        let mut harness = overlay_harness(app, 1.5, crate::PageSize::new(612.0, 792.0));
+        harness.run_steps(2);
+        for rect in [
+            FormRect::new(300.0, 660.0, 320.0, 680.0),
+            FormRect::new(330.0, 660.0, 350.0, 680.0),
+        ] {
+            let field = overlay_widget_rect(&layout, 792.0, rect);
+            let circles: Vec<&egui::epaint::CircleShape> = harness
+                .output()
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Circle(circle)
+                        if circle.center.distance(field.center()) <= 2.0 =>
+                    {
+                        Some(circle)
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert!(
+                circles.iter().all(|circle| circle.fill.a() == 0),
+                "the radio must not cover the raster's dot: {circles:?}"
+            );
+            let edge = circles
+                .iter()
+                .find(|circle| circle.stroke.width > 0.0)
+                .unwrap_or_else(|| panic!("no radio edge at {field:?}"));
+            assert_eq!(edge.stroke.color, palette.control_border);
+        }
+    }
+
+    #[test]
+    fn pushbutton_and_signature_keep_a_translucent_backing() {
+        let mut app = open_button_signature_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        let palette = Palette::for_mode(app.theme);
+        let layout = overlay_layout(1.5, ZOOM_PAGE);
+        let mut harness = overlay_harness(app, 1.5, ZOOM_PAGE);
+        harness.run_steps(2);
+        for (name, rect) in [
+            ("submit", FormRect::new(20.0, 90.0, 120.0, 110.0)),
+            ("signature", FormRect::new(20.0, 60.0, 120.0, 80.0)),
+        ] {
+            let field = overlay_widget_rect(&layout, 120.0, rect);
+            let shapes = rects_covering(&harness, field);
+            assert!(
+                shapes.iter().any(|shape| shape.fill.a() == 220),
+                "{name} must keep a translucent backing at {field:?}: {shapes:?}"
+            );
+            let edge = shapes
+                .iter()
+                .find(|shape| shape.stroke.width > 0.0)
+                .unwrap_or_else(|| panic!("{name} must paint a shared edge at {field:?}"));
+            assert_eq!(
+                edge.stroke.color, palette.control_border,
+                "{name} must use the shared edge"
+            );
+        }
+    }
+
+    #[test]
+    fn a_tinted_field_background_stays_visible_at_rest_and_is_covered_while_editing() {
+        let mut app = open_tinted_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        let size = egui::vec2(800.0, 900.0);
+        let field = canvas_widget_rect(&app, size, 120.0, FormRect::new(20.0, 70.0, 120.0, 90.0));
+        let sample = egui::pos2(
+            field.left() + field.width() * 0.55,
+            field.top() + field.height() * 0.25,
+        );
+        let pixel = [(sample.x * 1.5) as usize, (sample.y * 1.5) as usize];
+        let rest = draw_canvas_frame(&mut app, "tinted-rest");
+        let [r, g, b] = bmp_pixel(rest.path(), pixel[0], pixel[1]);
+        assert!(
+            b > 200 && g > 150 && r < 210,
+            "the /MK/AP blue background must show at rest, got {:?}",
+            [r, g, b]
+        );
+
+        app.forms.active = Some("tint-field".to_owned());
+        app.forms.focus_index = 0;
+        app.forms.draft = "new".to_owned();
+        let editing = draw_canvas_frame(&mut app, "tinted-editing");
+        let [r, g, b] = bmp_pixel(editing.path(), pixel[0], pixel[1]);
+        assert!(
+            r > 240 && g > 240 && b > 240,
+            "the opaque editor must cover the page background, got {:?}",
+            [r, g, b]
+        );
+    }
+
+    /// Draw the form field editor in both themes at 25%, 150% and 800%.
+    ///
+    /// Nothing here runs unless `PDFXI_FORMS_SHOTS` names a folder.
+    #[test]
+    fn review_pictures() {
+        let Some(dir) = std::env::var_os("PDFXI_FORMS_SHOTS")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+        else {
+            return;
+        };
+        std::fs::create_dir_all(&dir).expect("picture folder");
+        for (theme, theme_name) in [
+            (crate::settings::ThemePreference::Dark, "dark"),
+            (crate::settings::ThemePreference::Light, "light"),
+        ] {
+            for zoom in [0.25_f32, 1.5, 8.0] {
+                let zoom_name = format!("{}", (zoom * 100.0) as u32);
+                for (state, editing) in [("editing", true), ("committed", false)] {
+                    let mut app = open_zoom_forms();
+                    app.set_theme_for_picture(theme);
+                    if editing {
+                        app.forms.active = Some("text-field".to_owned());
+                        app.forms.focus_index = 0;
+                        app.forms.draft = "A freshly typed value".to_owned();
+                    } else {
+                        app.dispatch(
+                            AppCommand::SetFormText {
+                                name: "text-field".to_owned(),
+                                value: "A freshly typed value".to_owned(),
+                            },
+                            None,
+                        );
+                    }
+                    if let Some(tab) = app.state.active_tab_mut() {
+                        tab.set_page_count(1);
+                    }
+                    app.state
+                        .set_zoom(crate::Zoom::custom(zoom))
+                        .expect("the form fixture has a tab");
+                    app.scroll_x = 0.0;
+                    app.scroll_y = 0.0;
+                    let frame = crate::ui::shell::shots::draw_with(
+                        &mut app,
+                        egui::vec2(1280.0, 800.0),
+                        None,
+                        &mut |app, ctx| app.frame_ui(ctx),
+                    );
+                    crate::ui::shell::shots::write_bmp(
+                        &dir.join(format!("{theme_name}-{state}-{zoom_name}.bmp")),
+                        &frame,
+                    );
+                }
+            }
+        }
+
+        // The forms panel with every button visible, in both themes.
+        for (theme, theme_name) in [
+            (crate::settings::ThemePreference::Dark, "dark"),
+            (crate::settings::ThemePreference::Light, "light"),
+        ] {
+            let mut app = open_forms();
+            app.set_theme_for_picture(theme);
+            app.theme = if matches!(theme, crate::settings::ThemePreference::Dark) {
+                crate::design::ThemeMode::Dark
+            } else {
+                crate::design::ThemeMode::Light
+            };
+            app.forms.panel_open = true;
+            app.forms.active = Some("text-field".to_owned());
+            app.forms.focus_index = 0;
+            app.forms.draft = "A freshly typed value".to_owned();
+            let frame = crate::ui::shell::shots::draw_with(
+                &mut app,
+                egui::vec2(900.0, 700.0),
+                None,
+                &mut |app, ctx| {
+                    crate::design::apply(ctx, app.theme);
+                    app.forms_panel_ui(ctx);
+                },
+            );
+            crate::ui::shell::shots::write_bmp(
+                &dir.join(format!("panel-{theme_name}.bmp")),
+                &frame,
+            );
+        }
+    }
+    #[test]
+    fn a_field_without_an_appearance_still_shows_its_value_at_rest() {
+        let mut app = open_no_appearance_forms();
+        let widget = app
+            .forms
+            .model
+            .as_ref()
+            .and_then(|model| model.field("no-ap-field"))
+            .and_then(|field| field.widgets.first())
+            .expect("the no-appearance field is present");
+        assert!(
+            !widget.has_appearance,
+            "the fixture must not carry an /AP appearance"
+        );
+
+        // The app-level frame is what the user sees. PDFium synthesizes the
+        // stored /V even without /AP and with NeedAppearances false, so the
+        // edge-only rest is not an empty box.
+        let size = egui::vec2(800.0, 900.0);
+        let field = canvas_widget_rect(&app, size, 120.0, FormRect::new(20.0, 70.0, 120.0, 90.0));
+        let frame = draw_canvas_frame(&mut app, "no-appearance");
+        let ink = bmp_ink_inside(frame.path(), field, 4.0);
+        assert!(
+            ink > 50,
+            "PDFium must synthesize the stored value at rest; found {ink} ink pixels"
+        );
+
+        // The overlay must still leave that raster value alone: only the edge.
+        let layout = overlay_layout(1.5, ZOOM_PAGE);
+        let mut harness = overlay_harness(app, 1.5, ZOOM_PAGE);
+        harness.run_steps(2);
+        let overlay_field =
+            overlay_widget_rect(&layout, 120.0, FormRect::new(20.0, 70.0, 120.0, 90.0));
+        assert!(
+            texts_inside(&harness, overlay_field).is_empty(),
+            "the edge-only overlay must not paint a second value over the synthesized one"
+        );
+        assert!(
+            rects_covering(&harness, overlay_field)
+                .iter()
+                .all(|shape| shape.fill.a() == 0),
+            "the resting overlay must not cover the synthesized value"
+        );
+    }
+
+    #[test]
+    fn da_font_size_rejects_invalid_sizes_and_scans_a_bounded_prefix() {
+        assert_eq!(da_font_size(""), None);
+        assert_eq!(da_font_size("/Helv 10 Tf 0 g"), Some(10.0));
+        for bad in ["0", "-1", "-0", "NaN", "inf", "-inf", "1e400", "-1e400"] {
+            let da = format!("/Helv {bad} Tf 0 g");
+            assert_eq!(da_font_size(&da), None, "{bad} must be rejected: {da}");
+        }
+        // 10 MB of tokens: only the first KiB may be inspected, so the call
+        // must not allocate one slice per token or scan the whole string.
+        let huge = "1 ".repeat(5 * 1024 * 1024);
+        let start = std::time::Instant::now();
+        assert_eq!(da_font_size(&huge), None);
+        assert!(
+            start.elapsed() < std::time::Duration::from_millis(100),
+            "a 10 MB /DA took {:?}; the scan must be bounded",
+            start.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_hostile_default_appearance_is_bounded_for_the_editor_and_the_caption() {
+        let mut app = open_hostile_forms("/Helv 500 Tf 0 g");
+        app.theme = crate::design::ThemeMode::Light;
+        app.forms.active = Some("text-field".to_owned());
+        app.forms.focus_index = 0;
+        app.forms.draft = "bounded draft".to_owned();
+        let layout = overlay_layout(1.5, ZOOM_PAGE);
+        let mut harness = overlay_harness(app, 1.5, ZOOM_PAGE);
+        harness.run_steps(2);
+        let text_field =
+            overlay_widget_rect(&layout, 120.0, FormRect::new(20.0, 70.0, 120.0, 90.0));
+        let editor = painted_font_size(&harness, "bounded draft");
+        assert!(
+            editor.is_finite() && editor > 0.0 && editor <= text_field.height() * 0.9 + 0.1,
+            "the editor font {editor} must be bounded by the field height {}",
+            text_field.height()
+        );
+        let signature = overlay_widget_rect(&layout, 120.0, FormRect::new(20.0, 40.0, 120.0, 60.0));
+        let caption = painted_font_size(&harness, "Signed by test");
+        assert!(
+            caption.is_finite() && caption > 0.0 && caption <= signature.height() * 0.9 + 0.1,
+            "the signature caption font {caption} must be bounded by the field height {}",
+            signature.height()
+        );
+    }
+
+    #[test]
+    fn a_72_point_da_at_800_percent_is_capped_to_the_field() {
+        let mut app = open_hostile_forms("/Helv 72 Tf 0 g");
+        app.theme = crate::design::ThemeMode::Light;
+        app.forms.active = Some("text-field".to_owned());
+        app.forms.focus_index = 0;
+        app.forms.draft = "bounded draft".to_owned();
+        let layout = overlay_layout(8.0, ZOOM_PAGE);
+        let mut harness = overlay_harness(app, 8.0, ZOOM_PAGE);
+        harness.run_steps(2);
+        let field = overlay_widget_rect(&layout, 120.0, FormRect::new(20.0, 70.0, 120.0, 90.0));
+        let editor = painted_font_size(&harness, "bounded draft");
+        assert!(
+            editor.is_finite() && editor <= field.height() * 0.9 + 0.2,
+            "800% must cap the 72 pt /DA to the {} pt field, got {editor}",
+            field.height()
+        );
+        assert!(
+            editor <= 200.0 + 0.2,
+            "no field text may exceed 200 pt: {editor}"
+        );
+    }
+
+    #[test]
+    fn a_tiny_widget_rect_cannot_produce_a_huge_font() {
+        let mut app = open_tiny_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        app.forms.active = Some("tiny-field".to_owned());
+        app.forms.focus_index = 0;
+        app.forms.draft = "tiny draft".to_owned();
+        let layout = overlay_layout(1.5, ZOOM_PAGE);
+        let mut harness = overlay_harness(app, 1.5, ZOOM_PAGE);
+        harness.run_steps(2);
+        let field = overlay_widget_rect(&layout, 120.0, FormRect::new(20.0, 70.0, 120.0, 70.5));
+        let editor = painted_font_size(&harness, "tiny draft");
+        assert!(
+            editor.is_finite() && editor <= field.height() * 0.9 + 0.1,
+            "a 0.5 pt widget must cap the font to {} pt, got {editor}",
+            field.height() * 0.9
+        );
+    }
+
+    #[test]
+    fn the_field_font_size_is_the_same_at_every_page_rotation() {
+        let mut sizes = Vec::new();
+        for rotation in [
+            crate::Rotation::Deg0,
+            crate::Rotation::Deg90,
+            crate::Rotation::Deg180,
+            crate::Rotation::Deg270,
+        ] {
+            let mut app = open_zoom_forms();
+            app.theme = crate::design::ThemeMode::Light;
+            app.forms.active = Some("text-field".to_owned());
+            app.forms.focus_index = 0;
+            app.forms.draft = "rotated value".to_owned();
+            let layout = rotated_layout(1.5, rotation);
+            let mut harness = overlay_harness_for_layout(app, layout);
+            harness.run_steps(2);
+            sizes.push((rotation, painted_font_size(&harness, "rotated value")));
+        }
+        assert!(
+            sizes
+                .iter()
+                .all(|(_, size)| size.is_finite() && *size > 0.0),
+            "every rotation must paint a finite font: {sizes:?}"
+        );
+        let (_, first) = sizes[0];
+        for (rotation, size) in &sizes {
+            assert!(
+                (size - first).abs() < 0.01,
+                "{rotation:?} uses {size} pt while 0 degrees uses {first} pt"
+            );
+        }
+        assert!(
+            (first - 15.0).abs() < 0.6,
+            "a 10 pt /DA at 150% should paint near 15 pt, got {first}"
+        );
+    }
+
+    #[test]
+    fn the_forms_panel_buttons_use_the_shared_button_kinds() {
+        let mut app = open_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        app.forms.panel_open = true;
+        app.forms.active = Some("text-field".to_owned());
+        app.forms.focus_index = 0;
+        app.forms.draft = "pending value".to_owned();
+        let mut harness = panel_harness(app);
+        harness.run_steps(2);
+        let palette = Palette::for_mode(crate::design::ThemeMode::Light);
+        for (label, kind) in [
+            ("Apply", crate::design::ButtonKind::Main),
+            ("Reset", crate::design::ButtonKind::Normal),
+            ("Export XFDF", crate::design::ButtonKind::Normal),
+            ("Export FDF", crate::design::ButtonKind::Normal),
+        ] {
+            let (fill, border) = button_visual_for_label(&harness, label);
+            let expected = palette.button_style(kind).idle;
+            assert_eq!(fill, expected.fill, "{label} must use the {kind:?} fill");
+            assert_eq!(
+                border, expected.border,
+                "{label} must use the {kind:?} border"
+            );
+        }
+
+        let mut app = open_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        app.forms.choice_popup = Some("choice-field".to_owned());
+        app.forms.choice_text = "two".to_owned();
+        app.forms.choice_popup_anchor = Some(egui::pos2(40.0, 40.0));
+        let mut harness = choice_popup_harness(app);
+        harness.run_steps(2);
+        let (fill, border) = button_visual_for_label(&harness, "Clear");
+        let expected = palette.button_style(crate::design::ButtonKind::Danger).idle;
+        assert_eq!(fill, expected.fill, "Clear must use the Danger fill");
+        assert_eq!(border, expected.border, "Clear must use the Danger border");
+    }
+
+    #[test]
+    fn a_painted_field_value_is_clipped_to_its_widget() {
+        let rect = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), egui::vec2(120.0, 20.0));
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(400.0, 200.0))
+            .build_state(
+                move |ctx, _app: &mut PdfxiApp| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        paint_field_value(
+                            ui,
+                            rect,
+                            "a value that is far too wide",
+                            FIELD_INK,
+                            60.0,
+                        );
+                    });
+                },
+                PdfxiApp::new(),
+            );
+        harness.run_steps(1);
+        let clipped = harness
+            .output()
+            .shapes
+            .iter()
+            .find(|clipped| {
+                matches!(&clipped.shape, egui::Shape::Text(text)
+                    if text.galley.job.text == "a value that is far too wide")
+            })
+            .expect("the long value is painted");
+        assert!(
+            clipped.clip_rect.width() <= rect.width() + 0.01
+                && clipped.clip_rect.height() <= rect.height() + 0.01,
+            "the value clip {:?} must stay inside the field {rect:?}",
+            clipped.clip_rect
+        );
+    }
+
+    #[test]
+    fn rendered_frames_use_unique_paths_and_are_removed() {
+        let mut app = open_tinted_forms();
+        let first = draw_canvas_frame(&mut app, "unique-frame");
+        let second = draw_canvas_frame(&mut app, "unique-frame");
+        assert_ne!(first.path(), second.path(), "frames must not share a path");
+        assert!(first.path().exists());
+        let first_path = first.path().to_path_buf();
+        drop(first);
+        assert!(
+            !first_path.exists(),
+            "the frame guard must remove its own file"
+        );
+        assert!(second.path().exists(), "the other frame is still alive");
+    }
+
+    #[test]
+    fn temp_path_guard_removes_only_its_own_file() {
+        let first = TempPath::new("guard", "tmp");
+        let second = TempPath::new("guard", "tmp");
+        std::fs::write(first.path(), b"first").expect("write the first temp file");
+        std::fs::write(second.path(), b"second").expect("write the second temp file");
+        let first_path = first.path().to_path_buf();
+        drop(first);
+        assert!(!first_path.exists(), "the guard must delete its file");
+        assert!(
+            second.path().exists(),
+            "the guard must not delete another test's file"
+        );
+    }
+
+    #[test]
+    fn field_font_size_is_finite_and_bounded_for_every_input() {
+        let appearances = [
+            None,
+            Some(""),
+            Some("/Helv 0 Tf 0 g"),
+            Some("/Helv -1 Tf 0 g"),
+            Some("/Helv NaN Tf 0 g"),
+            Some("/Helv inf Tf 0 g"),
+            Some("/Helv 1e400 Tf 0 g"),
+            Some("/Helv 999999 Tf 0 g"),
+            Some("/Helv 72 Tf 0 g"),
+            Some("/Helv 10 Tf 0 g"),
+        ];
+        for kind in [FormFieldKind::Text, FormFieldKind::Button] {
+            for da in appearances {
+                let field = synthetic_field(kind, da);
+                for (scale, height) in [
+                    (1.0_f32, 20.0_f32),
+                    (8.0, 160.0),
+                    (1.5, 0.5),
+                    (f32::NAN, 20.0),
+                    (1.0, f32::INFINITY),
+                    (0.0, 20.0),
+                ] {
+                    let size = field_font_size(scale, height, &field);
+                    let effective_height = if height.is_finite() && height > 0.0 {
+                        height
+                    } else {
+                        FIELD_FONT_MAX_PT
+                    };
+                    let cap = (effective_height * 0.9).min(FIELD_FONT_MAX_PT);
+                    assert!(
+                        size.is_finite(),
+                        "{kind:?} {da:?} scale {scale} height {height}: {size}"
+                    );
+                    assert!(size >= 0.0, "{kind:?} {da:?}: {size}");
+                    assert!(
+                        size <= cap + 1e-3,
+                        "{kind:?} {da:?} scale {scale} height {height}: {size} > {cap}"
+                    );
+                    assert!(size <= FIELD_FONT_MAX_PT);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn password_fields_are_masked_at_rest_in_the_panel_and_in_accesskit() {
+        let app = open_password_forms();
+        assert_eq!(value(&app, "plain-field"), "plain value");
+        assert_eq!(
+            value(&app, "secret-field"),
+            MASKED_VALUE,
+            "form_field_values must mask a password field"
+        );
+        assert!(!value(&app, "secret-field").contains(PASSWORD_VALUE));
+
+        let mut app = open_password_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        let layout = overlay_layout(1.5, ZOOM_PAGE);
+        let mut harness = overlay_harness(app, 1.5, ZOOM_PAGE);
+        harness.run_steps(2);
+        let field = overlay_widget_rect(&layout, 120.0, FormRect::new(20.0, 80.0, 140.0, 100.0));
+        let painted = texts_inside(&harness, field);
+        assert!(
+            painted.iter().any(|text| text == MASKED_VALUE),
+            "the resting overlay must paint the password mask; painted {painted:?}"
+        );
+        assert!(
+            !painted.join("\n").contains(PASSWORD_VALUE),
+            "the resting overlay painted the clear password: {painted:?}"
+        );
+        let accesskit = accesskit_texts(&harness).join("\n");
+        assert!(
+            !accesskit.contains(PASSWORD_VALUE),
+            "the AccessKit tree leaked the password"
+        );
+        // The resting widget must be a PasswordInput node, not a text input.
+        use egui_kittest::kittest::Queryable;
+        harness.get_by_role_and_label(
+            egui::accesskit::Role::PasswordInput,
+            "Form field secret-field",
+        );
+
+        let mut app = open_password_forms();
+        app.forms.panel_open = true;
+        let mut harness = panel_harness(app);
+        harness.run_steps(2);
+        let painted = painted_texts(&harness);
+        assert!(
+            painted.iter().any(|text| text == MASKED_VALUE),
+            "the panel must show the password mask; painted {painted:?}"
+        );
+        assert!(
+            !painted.join("\n").contains(PASSWORD_VALUE),
+            "the panel painted the clear password: {painted:?}"
+        );
+        let accesskit = accesskit_texts(&harness).join("\n");
+        assert!(
+            !accesskit.contains(PASSWORD_VALUE),
+            "the panel AccessKit tree leaked the password"
+        );
+    }
+
+    #[test]
+    fn a_password_editor_paints_bullets_and_disables_copy() {
+        let mut app = open_password_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        let layout = overlay_layout(1.5, ZOOM_PAGE);
+        let field = overlay_widget_rect(&layout, 120.0, FormRect::new(20.0, 80.0, 140.0, 100.0));
+        let mut harness = overlay_harness(app, 1.5, ZOOM_PAGE);
+        harness.run_steps(1);
+        click_at(&mut harness, field.center());
+        harness.state_mut().forms.draft = PASSWORD_VALUE.to_owned();
+        harness.run_steps(2);
+        let painted = texts_inside(&harness, field);
+        let masked = PASSWORD_BULLET
+            .to_string()
+            .repeat(PASSWORD_VALUE.chars().count());
+        assert!(
+            painted.iter().any(|text| text == &masked),
+            "the password editor must paint one bullet per character; painted {painted:?}"
+        );
+        assert!(
+            !painted.join("\n").contains(PASSWORD_VALUE),
+            "the editor painted the clear password"
+        );
+        let accesskit = accesskit_texts(&harness).join("\n");
+        assert!(
+            !accesskit.contains(PASSWORD_VALUE),
+            "the editor AccessKit tree leaked the password"
+        );
+
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        harness.step();
+        harness.event(egui::Event::Copy);
+        harness.step();
+        let copied = harness.output().platform_output.commands.iter().any(|command| {
+            matches!(command, egui::OutputCommand::CopyText(text) if text.contains(PASSWORD_VALUE))
+        });
+        assert!(!copied, "copy must be disabled in a password editor");
+        // Cut goes through the same clipboard command; egui's password guard
+        // must refuse it as well.
+        harness.event(egui::Event::Cut);
+        harness.step();
+        let cut = harness.output().platform_output.commands.iter().any(|command| {
+            matches!(command, egui::OutputCommand::CopyText(text) if text.contains(PASSWORD_VALUE))
+        });
+        assert!(!cut, "cut must be disabled in a password editor");
+        // The editor must expose the AccessKit password role, not a text input.
+        use egui_kittest::kittest::Queryable;
+        harness.get_by_role(egui::accesskit::Role::PasswordInput);
+    }
+
+    #[test]
+    fn tab_commits_a_password_field_and_moves_to_the_next_field() {
+        let mut app = open_password_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        app.forms.active = Some("secret-field".to_owned());
+        app.forms.focus_index = 0;
+        app.forms.draft = "committed by tab".to_owned();
+        let mut harness = overlay_harness(app, 1.5, ZOOM_PAGE);
+        harness.run_steps(2);
+        harness.key_press(egui::Key::Tab);
+        harness.run_steps(2);
+        assert_eq!(
+            raw_value(harness.state(), "secret-field"),
+            "committed by tab",
+            "Tab must commit the focused password field"
+        );
+        assert_eq!(value(harness.state(), "secret-field"), MASKED_VALUE);
+        assert_eq!(harness.state().forms.active.as_deref(), Some("plain-field"));
+        assert_eq!(harness.state().forms.focus_index, 0);
+        assert_eq!(
+            harness.state().forms.draft.as_str(),
+            "plain value",
+            "the next field's draft starts from its stored value"
+        );
+    }
+
+    #[test]
+    fn shift_tab_commits_the_plain_draft_and_moves_backward() {
+        let mut app = open_password_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        app.forms.active = Some("plain-field".to_owned());
+        app.forms.focus_index = 0;
+        app.forms.draft = "second value".to_owned();
+        let mut harness = overlay_harness(app, 1.5, ZOOM_PAGE);
+        harness.run_steps(2);
+        harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Tab);
+        harness.run_steps(2);
+        assert_eq!(raw_value(harness.state(), "plain-field"), "second value");
+        assert_eq!(
+            harness.state().forms.active.as_deref(),
+            Some("secret-field")
+        );
+        assert_eq!(harness.state().forms.focus_index, 0);
+        assert_eq!(
+            harness.state().forms.draft.as_str(),
+            PASSWORD_VALUE,
+            "the password field's draft starts from its stored value"
+        );
+    }
+
+    #[test]
+    fn a_correctable_refusal_keeps_focus_and_the_typed_value() {
+        // BUG-101 review: the old version of this test used a read-only field,
+        // which cannot ever be corrected: it enshrined a permanent Tab trap.
+        // A non-editable choice with an unknown typed value is genuinely
+        // correctable (pick one of the listed options), so keeping focus there
+        // is right.
+        let mut app = open_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        app.forms.active = Some("choice-field".to_owned());
+        app.forms.focus_index = 0;
+        app.forms.choice_text = "not-an-option".to_owned();
+        let mut harness = overlay_harness(app, 1.5, ZOOM_PAGE);
+        harness.run_steps(2);
+        harness.key_press(egui::Key::Tab);
+        harness.run_steps(2);
+        assert_eq!(
+            harness.state().forms.active.as_deref(),
+            Some("choice-field"),
+            "a refused commit must keep the field focused so it can be corrected"
+        );
+        assert_eq!(
+            harness.state().forms.choice_text.as_str(),
+            "not-an-option",
+            "a refused commit must keep the typed value"
+        );
+        assert_eq!(raw_value(harness.state(), "choice-field"), "two");
+        assert!(
+            harness
+                .state()
+                .forms_hint()
+                .is_some_and(|hint| hint.contains("only accepts its listed options")),
+            "the failure must be visible; hint {:?}",
+            harness.state().forms_hint()
+        );
+    }
+
+    #[test]
+    fn pressing_escape_cancels_a_password_editor_and_clears_its_history() {
+        let mut app = open_password_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        let layout = overlay_layout(1.5, ZOOM_PAGE);
+        let field = overlay_widget_rect(&layout, 120.0, FormRect::new(20.0, 80.0, 140.0, 100.0));
+        let mut harness = overlay_harness(app, 1.5, ZOOM_PAGE);
+        harness.run_steps(1);
+        click_at(&mut harness, field.center());
+        harness.state_mut().forms.draft = PASSWORD_VALUE.to_owned();
+        harness.run_steps(4);
+        let id = harness
+            .state()
+            .forms
+            .editor_id
+            .expect("the password editor recorded its id");
+        // A real Escape key event, not a direct `clear_focus` call.
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(3);
+        assert!(harness.state().forms.active.is_none());
+        assert!(harness.state().forms.draft.is_empty());
+        assert_eq!(value(harness.state(), "secret-field"), MASKED_VALUE);
+        assert_eq!(
+            raw_value(harness.state(), "secret-field"),
+            PASSWORD_VALUE,
+            "cancel must not change the stored value"
+        );
+        assert!(!painted_texts(&harness).join("\n").contains(PASSWORD_VALUE));
+        let after = egui::widgets::text_edit::TextEditState::load(&harness.ctx, id);
+        assert!(
+            after.is_none_or(|state| format!("{:?}", state.undoer()).contains("undo count: 0")),
+            "Escape must clear the editor undo history"
+        );
+    }
+
+    #[test]
+    fn committing_a_password_field_clears_the_editor_undo_history() {
+        let mut app = open_password_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        let layout = overlay_layout(1.5, ZOOM_PAGE);
+        let field = overlay_widget_rect(&layout, 120.0, FormRect::new(20.0, 80.0, 140.0, 100.0));
+        let mut harness = overlay_harness(app, 1.5, ZOOM_PAGE);
+        harness.run_steps(1);
+        click_at(&mut harness, field.center());
+        harness.state_mut().forms.draft = "typed-secret-9z".to_owned();
+        harness.run_steps(8);
+        let id = harness
+            .state()
+            .forms
+            .editor_id
+            .expect("the password editor recorded its id");
+        let before = egui::widgets::text_edit::TextEditState::load(&harness.ctx, id)
+            .expect("the editor state exists");
+        assert!(
+            !format!("{:?}", before.undoer()).contains("undo count: 0"),
+            "precondition: the undo history holds the typed text"
+        );
+        harness.key_press(egui::Key::Tab);
+        harness.run_steps(2);
+        let after = egui::widgets::text_edit::TextEditState::load(&harness.ctx, id)
+            .expect("the editor state is kept");
+        assert!(
+            format!("{:?}", after.undoer()).contains("undo count: 0"),
+            "commit must clear the editor undo history"
+        );
+        assert_eq!(
+            harness.state().forms.draft.as_str(),
+            "plain value",
+            "Tab moves to the next field, whose draft starts from its stored value"
+        );
+    }
+
+    #[test]
+    fn a_password_value_never_reaches_the_app_log_or_debug_output() {
+        let dir = TempDir::new("password-log");
+        let mut app = open_password_forms();
+        app.set_app_log_directory(dir.path().to_path_buf());
+        app.dispatch(AppCommand::FillAndSign, None);
+        app.set_form_text("secret-field", PASSWORD_VALUE);
+        app.flush_app_log();
+        let log = std::fs::read_to_string(dir.path().join("app.jsonl")).unwrap_or_default();
+        assert!(
+            !log.contains(PASSWORD_VALUE),
+            "the app log leaked the password: {log}"
+        );
+
+        // A NON-empty draft and choice text: an empty draft would pass even a
+        // derived Debug, so the redaction marker is the real assertion.
+        let mut app = open_password_forms();
+        app.forms.active = Some("secret-field".to_owned());
+        app.forms.draft = PASSWORD_VALUE.to_owned();
+        app.forms.choice_text = PASSWORD_VALUE.to_owned();
+        let debug = format!("{:?}", app.forms);
+        assert!(
+            !debug.contains(PASSWORD_VALUE),
+            "Debug leaked the password: {debug}"
+        );
+        assert_eq!(
+            debug.matches("[redacted]").count(),
+            2,
+            "the draft buffer and the choice text must both be redacted: {debug}"
+        );
+    }
+
+    #[test]
+    fn scrub_secret_overwrites_the_buffer_then_clears_it() {
+        let mut secret = PASSWORD_VALUE.to_owned();
+        let buffer = secret.as_ptr();
+        let capacity = secret.capacity();
+        scrub_secret(&mut secret);
+        assert!(secret.is_empty());
+        assert_eq!(
+            secret.as_ptr(),
+            buffer,
+            "the overwrite must reuse the same allocation"
+        );
+        assert_eq!(
+            secret.capacity(),
+            capacity,
+            "the overwrite must not reallocate"
+        );
+        let mut empty = String::new();
+        scrub_secret(&mut empty);
+        assert!(empty.is_empty());
+    }
+
+    #[test]
+    fn flatten_refuses_when_a_password_field_has_a_value() {
+        const FLAT_SENTINEL: &str = "FLAT-PW-7c1d";
+        let mut app = open_password_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        // A fill regenerates the library appearance with the clear `/V`, which
+        // is exactly the value flatten would copy into page content.
+        app.set_form_text("secret-field", FLAT_SENTINEL);
+        assert_eq!(raw_value(&app, "secret-field"), FLAT_SENTINEL);
+        assert!(
+            !pdfium_page_text(&app, 0).contains(FLAT_SENTINEL),
+            "precondition: the page text is clean before flatten"
+        );
+        app.dispatch(AppCommand::FlattenForm, None);
+        assert!(
+            app.forms_flatten_report().is_none(),
+            "flattening a filled password field must be refused"
+        );
+        assert!(app.has_acroform(), "the form must still be present");
+        let hint = app.forms_hint().unwrap_or_default();
+        assert!(hint.contains("password field"), "hint was {hint:?}");
+        assert!(hint.contains("Clear it first"), "hint was {hint:?}");
+        assert!(
+            !pdfium_page_text(&app, 0).contains(FLAT_SENTINEL),
+            "the refusal must keep the password out of the page text"
+        );
+
+        // The painted overlay and its AccessKit tree stay masked too.
+        let layout = overlay_layout(1.5, ZOOM_PAGE);
+        let field = overlay_widget_rect(&layout, 120.0, FormRect::new(20.0, 80.0, 140.0, 100.0));
+        let mut harness = overlay_harness(app, 1.5, ZOOM_PAGE);
+        harness.run_steps(2);
+        assert!(
+            !painted_texts(&harness).join("\n").contains(FLAT_SENTINEL),
+            "the painted frame leaked the password"
+        );
+        assert!(
+            !accesskit_texts(&harness).join("\n").contains(FLAT_SENTINEL),
+            "the AccessKit tree leaked the password"
+        );
+        assert!(
+            texts_inside(&harness, field)
+                .iter()
+                .any(|text| text == MASKED_VALUE),
+            "the refused flatten must leave the resting mask in place"
+        );
+    }
+
+    #[test]
+    fn flatten_refuses_a_password_field_with_a_stale_appearance() {
+        // BUG-100 round 3: empty `/V` is not enough to allow flatten when the
+        // widget still carries a stored `/AP`, which may hold an earlier clear
+        // value.
+        let mut app = open_stale_password_forms();
+        let field = app
+            .forms_model()
+            .and_then(|model| model.field("stale-secret"))
+            .expect("the stale-appearance field is present");
+        assert!(
+            matches!(field.value, FieldValue::Empty),
+            "the fixture has no /V value"
+        );
+        assert!(
+            field.widgets.iter().any(|widget| widget.has_appearance),
+            "the fixture must carry a stored /AP appearance"
+        );
+
+        app.dispatch(AppCommand::FlattenForm, None);
+        assert!(
+            app.forms_flatten_report().is_none(),
+            "flattening a password field with a stored appearance must be refused"
+        );
+        assert!(app.has_acroform(), "the form must still be present");
+        let hint = app.forms_hint().unwrap_or_default();
+        assert!(hint.contains("password field"), "hint was {hint:?}");
+        assert!(hint.contains("Clear it first"), "hint was {hint:?}");
+    }
+
+    #[test]
+    fn xfdf_and_fdf_exports_skip_password_fields() {
+        let mut app = open_password_forms();
+        let dir = TempDir::new("password-export");
+        let xfdf = dir.path().join("form.xfdf");
+        let fdf = dir.path().join("form.fdf");
+        let skipped_xfdf = app.export_xfdf_at(Some(&xfdf)).expect("export XFDF");
+        let skipped_fdf = app.export_fdf_at(Some(&fdf)).expect("export FDF");
+        assert_eq!(skipped_xfdf, 1, "one password field was skipped");
+        assert_eq!(skipped_fdf, 1, "one password field was skipped");
+        let xfdf_text = std::fs::read_to_string(&xfdf).expect("read the XFDF");
+        assert!(
+            !xfdf_text.contains(PASSWORD_VALUE),
+            "XFDF leaked the password: {xfdf_text}"
+        );
+        assert!(!xfdf_text.contains("secret-field"));
+        assert!(xfdf_text.contains("plain value"));
+        let fdf_text = std::fs::read_to_string(&fdf).expect("read the FDF");
+        assert!(
+            !fdf_text.contains(PASSWORD_VALUE),
+            "FDF leaked the password: {fdf_text}"
+        );
+        assert!(!fdf_text.contains("secret-field"));
+        assert!(fdf_text.contains("plain value"));
+        assert!(
+            app.forms_io_status()
+                .is_some_and(|status| status.contains("1 password field")),
+            "the status must say a password field was left out: {:?}",
+            app.forms_io_status()
+        );
+
+        // The panel states the rule even before an export runs.
+        let mut app = open_password_forms();
+        app.forms.panel_open = true;
+        let mut harness = panel_harness(app);
+        harness.run_steps(2);
+        assert!(
+            painted_texts(&harness)
+                .join("\n")
+                .contains("Password fields are never exported."),
+            "the panel must say password fields are not exported"
+        );
+    }
+
+    #[test]
+    fn print_and_image_export_refuse_a_password_value() {
+        // BUG-100 round 3: the print and page-image paths rasterise the stored
+        // appearance, so they must be refused while a password value exists.
+        let mut app = open_password_forms();
+        app.open_print_panel();
+        assert!(
+            !app.print_ui.panel_open(),
+            "the print panel must not open for a filled password field"
+        );
+        let message = app.print_ui.error().unwrap_or_default().to_owned();
+        assert!(message.contains("password"), "print refusal: {message:?}");
+        assert!(
+            message.contains("clear it first"),
+            "print refusal must be plain: {message:?}"
+        );
+
+        use crate::ui::shell::export_card::ExportChoice;
+        for format in [ExportChoice::Png, ExportChoice::Jpeg, ExportChoice::Tiff] {
+            let mut app = open_password_forms();
+            app.export_ui.format = format;
+            let dir = TempDir::new("password-image-export");
+            let chosen = dir.path().join(format!("document.{}", format.extension()));
+            let error = app
+                .export_to_path(&chosen)
+                .expect_err("a page image must not render a password");
+            assert!(error.contains("password"), "{format:?} refusal: {error:?}");
+            assert!(
+                !chosen.exists(),
+                "{format:?} must not write a file when refused"
+            );
+        }
+
+        // Plain-text export does not rasterise an appearance and still works.
+        let mut app = open_password_forms();
+        app.export_ui.format = ExportChoice::Text;
+        let dir = TempDir::new("password-text-export");
+        let chosen = dir.path().join("document.txt");
+        app.export_to_path(&chosen)
+            .expect("text export does not render the password");
+        let text = std::fs::read_to_string(&chosen).unwrap_or_default();
+        assert!(
+            !text.contains(PASSWORD_VALUE),
+            "text export leaked the password: {text:?}"
+        );
+    }
+
+    #[test]
+    fn print_and_image_export_refuse_a_stale_password_appearance() {
+        // BUG-100 round 3 review: an empty /V with a stored /AP is just as
+        // renderable as a value, so the same shared predicate must refuse.
+        let mut app = open_stale_password_forms();
+        app.open_print_panel();
+        assert!(
+            !app.print_ui.panel_open(),
+            "a stored /AP alone must refuse print"
+        );
+        let message = app.print_ui.error().unwrap_or_default().to_owned();
+        assert!(message.contains("password"), "print refusal: {message:?}");
+
+        use crate::ui::shell::export_card::ExportChoice;
+        for format in [ExportChoice::Png, ExportChoice::Jpeg, ExportChoice::Tiff] {
+            let mut app = open_stale_password_forms();
+            app.export_ui.format = format;
+            let dir = TempDir::new("stale-password-image-export");
+            let chosen = dir.path().join(format!("document.{}", format.extension()));
+            let error = app
+                .export_to_path(&chosen)
+                .expect_err("a stored /AP alone must refuse a page image");
+            assert!(error.contains("password"), "{format:?} refusal: {error:?}");
+            assert!(!chosen.exists());
+        }
+    }
+
+    #[test]
+    fn start_print_job_refuses_a_password_filled_after_the_panel_opened() {
+        // BUG-100 round 3 review: the panel is open while the field is empty;
+        // filling it afterwards must still stop the worker.
+        let mut app = open_empty_password_forms();
+        app.open_print_panel();
+        assert!(
+            app.print_ui.panel_open(),
+            "precondition: the panel opens while the password is empty"
+        );
+        app.set_form_text("empty-secret", PASSWORD_VALUE);
+        assert_eq!(raw_value(&app, "empty-secret"), PASSWORD_VALUE);
+        app.start_print_job();
+        assert!(
+            !app.print_ui.is_running(),
+            "the print job must not start after the password is filled"
+        );
+        let message = app.print_ui.error().unwrap_or_default().to_owned();
+        assert!(message.contains("password"), "message: {message:?}");
+    }
+
+    #[test]
+    fn a_read_only_password_refusal_does_not_say_clear_it_first() {
+        // BUG-100 round 3 review: nothing can be cleared in a read-only session.
+        let mut app = open_password_forms();
+        let id = app.state().active_tab_id().expect("the fixture has a tab");
+        app.read_only_tabs.insert(id);
+        app.open_print_panel();
+        let message = app.print_ui.error().unwrap_or_default().to_owned();
+        assert!(
+            message.contains("cannot be changed here"),
+            "print refusal: {message:?}"
+        );
+        assert!(
+            !message.contains("clear it first"),
+            "a read-only refusal must not tell the person to clear: {message:?}"
+        );
+
+        use crate::ui::shell::export_card::ExportChoice;
+        let mut app = open_password_forms();
+        let id = app.state().active_tab_id().expect("the fixture has a tab");
+        app.read_only_tabs.insert(id);
+        app.export_ui.format = ExportChoice::Png;
+        let dir = TempDir::new("read-only-password-export");
+        let chosen = dir.path().join("document.png");
+        let error = app
+            .export_to_path(&chosen)
+            .expect_err("a read-only password must refuse an image export");
+        assert!(
+            error.contains("cannot be changed here"),
+            "export refusal: {error:?}"
+        );
+        assert!(
+            !error.contains("clear it first"),
+            "a read-only refusal must not tell the person to clear: {error:?}"
+        );
+
+        // A field's own read-only flag is just as impossible to clear.
+        let mut app = open_read_only_password_forms();
+        app.open_print_panel();
+        let message = app.print_ui.error().unwrap_or_default().to_owned();
+        assert!(
+            message.contains("cannot be changed here"),
+            "field read-only refusal: {message:?}"
+        );
+        assert!(
+            !message.contains("clear it first"),
+            "a field read-only refusal must not tell the person to clear: {message:?}"
+        );
+    }
+
+    #[test]
+    fn clearing_a_password_lets_print_and_image_export_run() {
+        // BUG-100 round 4: after a successful in-app clear the regenerated
+        // appearance is empty, so the clear instruction really lets the raster
+        // surfaces run and leaves no sentinel in the page.
+        let mut app = open_password_forms();
+        let field = FormRect::new(20.0, 80.0, 140.0, 100.0);
+        let before = render_saved_page(&app, 2.0);
+        let before_ink = ink_in_pdf_rect(&before, field, 2.0, 120.0);
+        assert!(
+            before_ink > 20,
+            "precondition: the stored value is painted; found {before_ink} ink pixels"
+        );
+
+        app.set_form_text("secret-field", "");
+        assert_eq!(raw_value(&app, "secret-field"), "");
+        let after = render_saved_page(&app, 2.0);
+        let after_ink = ink_in_pdf_rect(&after, field, 2.0, 120.0);
+        assert!(
+            after_ink * 2 < before_ink,
+            "the cleared appearance must lose its glyphs: before {before_ink}, after {after_ink}"
+        );
+        app.open_print_panel();
+        assert!(
+            app.print_ui.panel_open(),
+            "print must open after the password is cleared"
+        );
+        app.dispatch(AppCommand::FlattenForm, None);
+        assert!(
+            app.forms_flatten_report().is_some(),
+            "flatten must succeed after the clear"
+        );
+        assert!(
+            !pdfium_page_text(&app, 0).contains(PASSWORD_VALUE),
+            "flatten leaked the cleared password"
+        );
+
+        use crate::ui::shell::export_card::ExportChoice;
+        let mut app = open_password_forms();
+        app.set_form_text("secret-field", "");
+        app.export_ui.format = ExportChoice::Png;
+        app.export_ui.dpi = 72;
+        let dir = TempDir::new("cleared-password-export");
+        let chosen = dir.path().join("document.png");
+        app.export_to_path(&chosen)
+            .expect("image export must run after the password is cleared");
+        assert!(
+            chosen.is_file(),
+            "the one-page image export writes its single part"
+        );
+    }
+
+    #[test]
+    fn clearing_a_field_without_a_regenerated_appearance_still_refuses_raster_renders() {
+        // BUG-100 round 4: `set_text` skips empty-rect widgets, so their old
+        // clear /AP survives a clear and the guard must keep refusing.
+        let mut app = open_empty_rect_stale_password_forms();
+        assert_eq!(raw_value(&app, "rect-secret"), PASSWORD_VALUE);
+        app.set_form_text("rect-secret", "");
+        assert_eq!(raw_value(&app, "rect-secret"), "");
+        assert!(
+            app.forms_model()
+                .and_then(|model| model.field("rect-secret"))
+                .is_some_and(|field| field.widgets.iter().any(|widget| widget.has_appearance)),
+            "the empty-rect widget keeps its stored /AP after the clear"
+        );
+
+        app.open_print_panel();
+        assert!(
+            !app.print_ui.panel_open(),
+            "a surviving stale appearance must refuse print"
+        );
+        assert!(
+            app.print_ui
+                .error()
+                .unwrap_or_default()
+                .contains("password"),
+            "print refusal: {:?}",
+            app.print_ui.error()
+        );
+
+        use crate::ui::shell::export_card::ExportChoice;
+        let mut app = open_empty_rect_stale_password_forms();
+        app.set_form_text("rect-secret", "");
+        app.export_ui.format = ExportChoice::Png;
+        let dir = TempDir::new("empty-rect-password-export");
+        let chosen = dir.path().join("document.png");
+        let error = app
+            .export_to_path(&chosen)
+            .expect_err("a surviving stale appearance must refuse an image export");
+        assert!(error.contains("password"), "export refusal: {error:?}");
+        assert!(!chosen.exists());
+
+        let mut app = open_empty_rect_stale_password_forms();
+        app.set_form_text("rect-secret", "");
+        app.dispatch(AppCommand::FlattenForm, None);
+        assert!(
+            app.forms_flatten_report().is_none(),
+            "a surviving stale appearance must refuse flatten"
+        );
+        assert!(
+            app.forms_hint().unwrap_or_default().contains("password"),
+            "flatten refusal: {:?}",
+            app.forms_hint()
+        );
+    }
+
+    #[test]
+    fn a_cleared_password_survives_save_and_reopen_without_refusing_renders() {
+        let mut app = open_password_forms();
+        app.set_form_text("secret-field", "");
+        let target = TempPath::new("cleared-password", "pdf");
+        app.save_active_as(target.path())
+            .expect("save the cleared password form");
+
+        let mut viewer = PdfxiApp::new();
+        assert!(matches!(
+            viewer.open_document(target.path()),
+            crate::OpenOutcome::Opened { .. }
+        ));
+        let field = viewer
+            .forms_model()
+            .and_then(|model| model.field("secret-field"))
+            .expect("the reopened password field is present");
+        assert_eq!(field.value.as_text(), Some(""));
+        assert!(
+            field.widgets.iter().all(|widget| !widget.has_appearance),
+            "the saved bytes must not restore an /AP for a cleared password"
+        );
+        assert!(
+            !pdfium_page_text(&viewer, 0).contains(PASSWORD_VALUE),
+            "the reopened page text must not carry the cleared password"
+        );
+
+        viewer.open_print_panel();
+        assert!(
+            viewer.print_ui.panel_open(),
+            "print must open after reopening a cleared password: {:?}",
+            viewer.print_ui.error()
+        );
+
+        use crate::ui::shell::export_card::ExportChoice;
+        viewer.export_ui.format = ExportChoice::Png;
+        viewer.export_ui.dpi = 72;
+        let dir = TempDir::new("reopened-cleared-password-export");
+        let chosen = dir.path().join("document.png");
+        viewer
+            .export_to_path(&chosen)
+            .expect("image export must run after reopening a cleared password");
+        assert!(chosen.is_file());
+
+        viewer.dispatch(AppCommand::FlattenForm, None);
+        assert!(
+            viewer.forms_flatten_report().is_some(),
+            "flatten must succeed after reopening a cleared password: {:?}",
+            viewer.forms_hint()
+        );
+        assert!(
+            !pdfium_page_text(&viewer, 0).contains(PASSWORD_VALUE),
+            "flatten must not write the cleared password into the page"
+        );
+    }
+
+    #[test]
+    fn flatten_rereads_the_form_instead_of_trusting_the_cache() {
+        let mut app = open_empty_password_forms();
+        let id = app.state().active_tab_id().expect("the fixture has a tab");
+        // Fill directly in the session; the Fill & Sign cache still says the
+        // field is empty, so a cache-only flatten guard would let it through.
+        app.sessions
+            .get_mut(&id)
+            .expect("the fixture session exists")
+            .edit(|document| {
+                pdfxi_forms::set_text(document, "empty-secret", PASSWORD_VALUE)
+                    .expect("set the password directly");
+                Ok(())
+            })
+            .expect("direct session edit");
+        assert_eq!(raw_value(&app, "empty-secret"), "");
+
+        app.dispatch(AppCommand::FlattenForm, None);
+        assert!(
+            app.forms_flatten_report().is_none(),
+            "flatten must refuse a password filled behind a stale cache"
+        );
+        assert!(
+            app.forms_hint()
+                .unwrap_or_default()
+                .contains("password field"),
+            "flatten hint: {:?}",
+            app.forms_hint()
+        );
+        assert!(
+            !pdfium_page_text(&app, 0).contains(PASSWORD_VALUE),
+            "the refused flatten must not write the password into the page"
+        );
+    }
+
+    #[test]
+    fn clearing_a_password_widget_that_never_had_an_appearance_is_not_refused() {
+        let mut app = open_direct_widget_password_forms();
+        app.set_form_text("direct-secret", "");
+        let field = app
+            .forms_model()
+            .and_then(|model| model.field("direct-secret"))
+            .expect("the direct-widget password field is present");
+        assert_eq!(field.value.as_text(), Some(""));
+        assert!(
+            field.widgets.iter().all(|widget| !widget.has_appearance),
+            "a cleared widget that never had an /AP must not be marked as a risk"
+        );
+        app.open_print_panel();
+        assert!(
+            app.print_ui.panel_open(),
+            "a cleared password widget that never had an /AP must not refuse print: {:?}",
+            app.print_ui.error()
+        );
+    }
+
+    #[test]
+    fn flatten_of_a_read_only_password_field_uses_the_read_only_sentence() {
+        let mut app = open_read_only_password_forms();
+        app.dispatch(AppCommand::FlattenForm, None);
+        assert!(app.forms_flatten_report().is_none());
+        let hint = app.forms_hint().unwrap_or_default();
+        assert!(
+            hint.contains("cannot be changed here"),
+            "flatten hint: {hint:?}"
+        );
+        assert!(
+            !hint.contains("Clear it first"),
+            "a read-only field must not be told to clear: {hint:?}"
+        );
+    }
+
+    #[test]
+    fn the_raster_guard_rereads_the_form_instead_of_trusting_the_cache() {
+        let mut app = open_password_forms();
+        app.forms.model = None;
+        app.open_print_panel();
+        assert!(
+            !app.print_ui.panel_open(),
+            "an absent cache must not hide the password from the guard"
+        );
+        assert!(
+            app.print_ui
+                .error()
+                .unwrap_or_default()
+                .contains("password")
+        );
+
+        use crate::ui::shell::export_card::ExportChoice;
+        let mut app = open_empty_password_forms();
+        let id = app.state().active_tab_id().expect("the fixture has a tab");
+        // A direct session edit leaves the Fill & Sign cache at the old revision
+        // with the empty value; the guard must notice and re-read.
+        app.sessions
+            .get_mut(&id)
+            .expect("the fixture session exists")
+            .edit(|document| {
+                pdfxi_forms::set_text(document, "empty-secret", PASSWORD_VALUE)
+                    .expect("set the password directly");
+                Ok(())
+            })
+            .expect("direct session edit");
+        app.export_ui.format = ExportChoice::Png;
+        let dir = TempDir::new("stale-cache-export");
+        let chosen = dir.path().join("document.png");
+        let error = app
+            .export_to_path(&chosen)
+            .expect_err("a stale cache must not hide the password from the guard");
+        assert!(error.contains("password"), "export refusal: {error:?}");
+    }
+
+    #[test]
+    fn an_unreadable_acroform_refuses_raster_print_and_image_export() {
+        let mut app = open_unreadable_acroform();
+        app.open_print_panel();
+        assert!(
+            !app.print_ui.panel_open(),
+            "an unreadable form must refuse print"
+        );
+        let message = app.print_ui.error().unwrap_or_default().to_owned();
+        assert!(
+            message.contains("could not be read"),
+            "print refusal: {message:?}"
+        );
+
+        use crate::ui::shell::export_card::ExportChoice;
+        let mut app = open_unreadable_acroform();
+        app.export_ui.format = ExportChoice::Png;
+        let dir = TempDir::new("unreadable-acroform-export");
+        let chosen = dir.path().join("document.png");
+        let error = app
+            .export_to_path(&chosen)
+            .expect_err("an unreadable form must refuse an image export");
+        assert!(
+            error.contains("could not be read"),
+            "export refusal: {error:?}"
+        );
+        assert!(!chosen.exists());
+    }
+
+    #[test]
+    fn the_resting_password_mask_is_readable_in_both_themes() {
+        for theme in [
+            crate::design::ThemeMode::Light,
+            crate::design::ThemeMode::Dark,
+        ] {
+            let mut app = open_password_forms();
+            app.theme = theme;
+            let palette = Palette::for_mode(theme);
+            let frame = overlay_frame(&mut app);
+            let rect = overlay_widget_rect(
+                &overlay_layout(1.5, ZOOM_PAGE),
+                120.0,
+                FormRect::new(20.0, 80.0, 140.0, 100.0),
+            );
+            let contrast = mask_text_contrast(&frame, rect, palette.field);
+            assert!(
+                contrast >= 4.5,
+                "{theme:?}: the resting password mask must reach 4.5:1, got {contrast:.2}:1"
+            );
+        }
+    }
+
+    #[test]
+    fn an_empty_password_field_is_still_covered_at_rest() {
+        let mut app = open_empty_password_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        let layout = overlay_layout(1.5, ZOOM_PAGE);
+        let field = overlay_widget_rect(&layout, 120.0, FormRect::new(20.0, 80.0, 140.0, 100.0));
+        let mut harness = overlay_harness(app, 1.5, ZOOM_PAGE);
+        harness.run_steps(2);
+        let covered = harness.output().shapes.iter().any(|clipped| {
+            matches!(&clipped.shape, egui::Shape::Rect(shape)
+                if shape.rect.contains_rect(field) && shape.fill.a() > 0)
+        });
+        assert!(
+            covered,
+            "a password widget without /V must still be covered by an opaque face"
+        );
+    }
+
+    #[test]
+    fn tab_passes_over_a_read_only_field() {
+        let mut app = open_locked_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        app.forms.active = Some("plain-field".to_owned());
+        app.forms.focus_index = 0;
+        app.forms.draft = "plain value".to_owned();
+        let mut harness = overlay_harness(app, 1.5, ZOOM_PAGE);
+        harness.run_steps(2);
+        harness.key_press(egui::Key::Tab);
+        harness.run_steps(2);
+        assert_eq!(
+            harness.state().forms.active.as_deref(),
+            Some("tail-field"),
+            "Tab must pass over the read-only field, not trap on it"
+        );
+        harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Tab);
+        harness.run_steps(2);
+        assert_eq!(
+            harness.state().forms.active.as_deref(),
+            Some("plain-field"),
+            "Shift+Tab must pass back over the read-only field"
+        );
+    }
+
+    #[test]
+    fn tab_through_unchanged_fields_adds_no_revision() {
+        let mut app = open_three_text_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        let id = app.state().active_tab_id().expect("the fixture has a tab");
+        let revisions = |app: &PdfxiApp| {
+            app.sessions
+                .get(&id)
+                .expect("the fixture session exists")
+                .revision_count()
+        };
+        let before = revisions(&app);
+        app.forms.active = Some("one-field".to_owned());
+        app.forms.focus_index = 0;
+        app.forms.draft = "one".to_owned();
+        let mut harness = overlay_harness(app, 1.5, ZOOM_PAGE);
+        harness.run_steps(2);
+        for _ in 0..3 {
+            harness.key_press(egui::Key::Tab);
+            harness.run_steps(2);
+        }
+        assert_eq!(
+            harness.state().forms.active.as_deref(),
+            Some("one-field"),
+            "three Tabs wrap back to the first field"
+        );
+        assert_eq!(
+            revisions(harness.state()),
+            before,
+            "Tab through unchanged fields must add zero revisions"
+        );
+        harness.state_mut().forms.draft = "changed".to_owned();
+        harness.key_press(egui::Key::Tab);
+        harness.run_steps(2);
+        assert_eq!(
+            revisions(harness.state()),
+            before + 1,
+            "one changed field must add exactly one revision"
+        );
+        assert_eq!(raw_value(harness.state(), "one-field"), "changed");
+    }
+
+    #[test]
+    fn clearing_case_only_and_whitespace_only_edits_each_add_one_revision() {
+        // BUG-100 round 3: the unchanged guard compares exact text, so clearing,
+        // an upper-case-only change and a trailing-space-only change are real
+        // edits. Each must add exactly one revision, never zero and never two.
+        let mut app = open_three_text_forms();
+        let id = app.state().active_tab_id().expect("the fixture has a tab");
+        let revisions = |app: &PdfxiApp| {
+            app.sessions
+                .get(&id)
+                .expect("the fixture session exists")
+                .revision_count()
+        };
+        let before = revisions(&app);
+        app.set_form_text("one-field", "");
+        assert_eq!(
+            revisions(&app),
+            before + 1,
+            "clearing a field must add exactly one revision"
+        );
+        app.set_form_text("two-field", "TWO");
+        assert_eq!(
+            revisions(&app),
+            before + 2,
+            "a case-only change must add exactly one revision"
+        );
+        app.set_form_text("three-field", "three ");
+        assert_eq!(
+            revisions(&app),
+            before + 3,
+            "a whitespace-only change must add exactly one revision"
+        );
+        assert_eq!(raw_value(&app, "one-field"), "");
+        assert_eq!(raw_value(&app, "two-field"), "TWO");
+        assert_eq!(raw_value(&app, "three-field"), "three ");
+    }
+
+    #[test]
+    fn tab_from_a_multi_select_choice_moves_instead_of_trapping() {
+        // BUG-101 round 3: the choice draft is seeded with the joined display
+        // value ("alpha, beta"). Comparing only the first selected option
+        // rejected it and re-focused the same field forever.
+        let mut app = open_multi_select_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        let id = app.state().active_tab_id().expect("the fixture has a tab");
+        let before = app
+            .sessions
+            .get(&id)
+            .expect("the fixture session exists")
+            .revision_count();
+        app.forms.active = Some("multi-field".to_owned());
+        app.forms.focus_index = 0;
+        app.forms.choice_text = "alpha, beta".to_owned();
+        let mut harness = overlay_harness(app, 1.5, ZOOM_PAGE);
+        harness.run_steps(2);
+        harness.key_press(egui::Key::Tab);
+        harness.run_steps(2);
+        assert_eq!(
+            harness.state().forms.active.as_deref(),
+            Some("after-field"),
+            "Tab must leave a multi-select choice, not trap on it"
+        );
+        assert_eq!(
+            harness
+                .state()
+                .sessions
+                .get(&id)
+                .expect("the fixture session exists")
+                .revision_count(),
+            before,
+            "leaving an unchanged multi-select field must add no revision"
+        );
+        assert_eq!(raw_value(harness.state(), "multi-field"), "alpha, beta");
+    }
+
+    #[test]
+    fn tab_releases_the_field_when_the_active_tab_becomes_read_only() {
+        // BUG-101 round 3: a field that was already focused when the tab turned
+        // read-only cannot commit anything, so Tab must move instead of
+        // re-focusing the same field for ever.
+        let mut app = open_password_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        let id = app.state().active_tab_id().expect("the fixture has a tab");
+        app.read_only_tabs.insert(id);
+        app.forms.active = Some("secret-field".to_owned());
+        app.forms.focus_index = 0;
+        app.forms.draft = PASSWORD_VALUE.to_owned();
+        let mut harness = overlay_harness(app, 1.5, ZOOM_PAGE);
+        harness.run_steps(2);
+        harness.key_press(egui::Key::Tab);
+        harness.run_steps(2);
+        assert!(
+            harness.state().forms.active.is_none(),
+            "a read-only tab has no editor, so Tab must release the field instead of trapping"
+        );
+        assert_eq!(
+            raw_value(harness.state(), "secret-field"),
+            PASSWORD_VALUE,
+            "a read-only tab must not change the stored value"
+        );
+    }
+
+    #[test]
+    fn clicking_away_commits_and_clears_the_password_undo_history() {
+        let mut app = open_password_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        let layout = overlay_layout(1.5, ZOOM_PAGE);
+        let field = overlay_widget_rect(&layout, 120.0, FormRect::new(20.0, 80.0, 140.0, 100.0));
+        let mut harness = overlay_harness(app, 1.5, ZOOM_PAGE);
+        harness.run_steps(1);
+        click_at(&mut harness, field.center());
+        harness.state_mut().forms.draft = "typed-secret-9z".to_owned();
+        harness.run_steps(4);
+        let id = harness
+            .state()
+            .forms
+            .editor_id
+            .expect("the password editor recorded its id");
+        assert!(
+            !format!(
+                "{:?}",
+                egui::widgets::text_edit::TextEditState::load(&harness.ctx, id)
+                    .expect("editor state")
+                    .undoer()
+            )
+            .contains("undo count: 0"),
+            "precondition: the editor history holds the typed text"
+        );
+        // A real click on empty canvas space, not a direct state mutation.
+        click_at(&mut harness, egui::pos2(700.0, 850.0));
+        harness.run_steps(3);
+        assert!(harness.state().forms.active.is_none());
+        assert_eq!(
+            raw_value(harness.state(), "secret-field"),
+            "typed-secret-9z",
+            "click-away must commit the draft"
+        );
+        let after = egui::widgets::text_edit::TextEditState::load(&harness.ctx, id)
+            .expect("the editor state is kept");
+        assert!(
+            format!("{:?}", after.undoer()).contains("undo count: 0"),
+            "click-away must clear the editor undo history"
+        );
+        assert!(
+            !painted_texts(&harness)
+                .join("\n")
+                .contains("typed-secret-9z"),
+            "the committed frame must not paint the clear password"
+        );
+    }
+
+    #[test]
+    fn enter_commits_a_typed_value() {
+        let mut app = open_password_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        let layout = overlay_layout(1.5, ZOOM_PAGE);
+        let field = overlay_widget_rect(&layout, 120.0, FormRect::new(20.0, 80.0, 140.0, 100.0));
+        let mut harness = overlay_harness(app, 1.5, ZOOM_PAGE);
+        harness.run_steps(1);
+        click_at(&mut harness, field.center());
+        harness.state_mut().forms.draft = "committed by enter".to_owned();
+        harness.run_steps(4);
+        harness.key_press(egui::Key::Enter);
+        harness.run_steps(3);
+        assert!(harness.state().forms.active.is_none());
+        assert_eq!(
+            raw_value(harness.state(), "secret-field"),
+            "committed by enter"
+        );
+        assert!(
+            !painted_texts(&harness)
+                .join("\n")
+                .contains("committed by enter"),
+            "the committed frame must paint the mask, not the value"
+        );
+    }
+
+    #[test]
+    fn tab_from_the_last_field_wraps_to_the_first() {
+        let mut app = open_password_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        app.forms.active = Some("plain-field".to_owned());
+        app.forms.focus_index = 0;
+        app.forms.draft = "plain value".to_owned();
+        let mut harness = overlay_harness(app, 1.5, ZOOM_PAGE);
+        harness.run_steps(2);
+        harness.key_press(egui::Key::Tab);
+        harness.run_steps(2);
+        assert_eq!(
+            harness.state().forms.active.as_deref(),
+            Some("secret-field"),
+            "Tab from the last widget must wrap to the first through form_widgets_ui"
+        );
+    }
+
+    #[test]
+    fn shift_tab_from_the_first_field_wraps_to_the_last() {
+        let mut app = open_password_forms();
+        app.theme = crate::design::ThemeMode::Light;
+        app.forms.active = Some("secret-field".to_owned());
+        app.forms.focus_index = 0;
+        app.forms.draft = PASSWORD_VALUE.to_owned();
+        let mut harness = overlay_harness(app, 1.5, ZOOM_PAGE);
+        harness.run_steps(2);
+        harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Tab);
+        harness.run_steps(2);
+        assert_eq!(
+            harness.state().forms.active.as_deref(),
+            Some("plain-field"),
+            "Shift+Tab from the first widget must wrap to the last through form_widgets_ui"
+        );
+    }
+
+    #[test]
+    fn password_review_pictures() {
+        let Some(dir) = std::env::var_os("PDFXI_PASSWORD_SHOTS")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+        else {
+            return;
+        };
+        std::fs::create_dir_all(&dir).expect("picture folder");
+        for (theme, theme_name) in [
+            (crate::settings::ThemePreference::Dark, "dark"),
+            (crate::settings::ThemePreference::Light, "light"),
+        ] {
+            for editing in [false, true] {
+                let mut app = open_password_forms();
+                app.set_theme_for_picture(theme);
+                app.theme = if matches!(theme, crate::settings::ThemePreference::Dark) {
+                    crate::design::ThemeMode::Dark
+                } else {
+                    crate::design::ThemeMode::Light
+                };
+                if editing {
+                    app.forms.active = Some("secret-field".to_owned());
+                    app.forms.focus_index = 0;
+                    app.forms.draft = PASSWORD_VALUE.to_owned();
+                }
+                if let Some(tab) = app.state.active_tab_mut() {
+                    tab.set_page_count(1);
+                }
+                app.state
+                    .set_zoom(crate::Zoom::custom(1.5))
+                    .expect("the password fixture has a tab");
+                app.scroll_x = 0.0;
+                app.scroll_y = 0.0;
+                let state = if editing { "editing" } else { "rest" };
+                let frame = crate::ui::shell::shots::draw_with(
+                    &mut app,
+                    egui::vec2(1280.0, 800.0),
+                    None,
+                    &mut |app, ctx| app.frame_ui(ctx),
+                );
+                crate::ui::shell::shots::write_bmp(
+                    &dir.join(format!("{theme_name}-{state}-150.bmp")),
+                    &frame,
+                );
+            }
+        }
+        for (theme, theme_name) in [
+            (crate::settings::ThemePreference::Dark, "dark"),
+            (crate::settings::ThemePreference::Light, "light"),
+        ] {
+            let mut app = open_password_forms();
+            app.set_theme_for_picture(theme);
+            app.theme = if matches!(theme, crate::settings::ThemePreference::Dark) {
+                crate::design::ThemeMode::Dark
+            } else {
+                crate::design::ThemeMode::Light
+            };
+            app.forms.panel_open = true;
+            let frame = crate::ui::shell::shots::draw_with(
+                &mut app,
+                egui::vec2(900.0, 700.0),
+                None,
+                &mut |app, ctx| {
+                    crate::design::apply(ctx, app.theme);
+                    app.forms_panel_ui(ctx);
+                },
+            );
+            crate::ui::shell::shots::write_bmp(
+                &dir.join(format!("panel-{theme_name}.bmp")),
+                &frame,
+            );
+        }
     }
 }

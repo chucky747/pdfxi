@@ -11,6 +11,7 @@
 //! document text. The service password stays inside the T-0251 `Secret` and is
 //! never rendered, logged, stored in application state, or written to settings.
 
+use std::fmt;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -120,7 +121,7 @@ pub(crate) enum ProbeFailure {
 }
 
 /// A target the user selected on the connection screen.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) enum ConnectTarget {
     /// Discover the local service registration on loopback.
     Discover,
@@ -136,6 +137,19 @@ pub(crate) enum ConnectTarget {
         /// Pairing code used as the explicit endpoint credential.
         code: String,
     },
+}
+
+impl fmt::Debug for ConnectTarget {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Discover => formatter.write_str("Discover"),
+            Self::Explicit { url, .. } => formatter
+                .debug_struct("Explicit")
+                .field("url", url)
+                .field("code", &"<redacted>")
+                .finish(),
+        }
+    }
 }
 
 /// Calls only the T-0251 metadata routes against an endpoint.
@@ -287,6 +301,15 @@ impl AssistantConnection {
     /// The last endpoint that answered, without credentials.
     pub(crate) fn last_endpoint(&self) -> Option<&str> {
         self.last_endpoint.as_deref()
+    }
+
+    /// The current pairing/connection error text, when there is one.
+    ///
+    /// The central error watcher uses this presence only; the text itself is
+    /// never logged. It is a fixed sentence or a redacted `AssistantError`
+    /// string from this module.
+    pub(crate) fn pair_error(&self) -> Option<&str> {
+        self.pair_error.as_deref()
     }
 
     /// The connected endpoint, including the in-memory credential.
@@ -721,7 +744,7 @@ impl PdfxiApp {
             if ui.button("Pair and check").clicked() {
                 self.dispatch(AppCommand::AssistantPair, Some(ui.ctx()));
             }
-            if let Some(error) = &self.assistant.pair_error {
+            if let Some(error) = self.assistant.pair_error() {
                 ui.label(
                     egui::RichText::new(error)
                         .size(10.0)
@@ -824,6 +847,23 @@ mod tests {
     use crate::ui::shell::assistant_stub::{
         EXPECTED_AUTH, INFO, INFO_NEWER, PASSWORD, Stub, test_config,
     };
+    /// BUG-080: the pairing code is a credential and must not appear in Debug.
+    #[test]
+    fn connect_target_debug_redacts_the_pairing_code() {
+        const CODE: &str = "pair-code-3f9a";
+        let target = ConnectTarget::Explicit {
+            url: "http://127.0.0.1:4096".to_owned(),
+            code: CODE.to_owned(),
+        };
+        let rendered = format!("{target:?}");
+        assert!(
+            !rendered.contains(CODE),
+            "the Debug output leaked the pairing code: {rendered:?}"
+        );
+        assert!(rendered.contains("<redacted>"));
+        assert!(rendered.contains("127.0.0.1:4096"));
+    }
+
     fn connected_to(stub: &Stub) -> AssistantConnection {
         let endpoint = ServiceEndpoint::explicit(&stub.url, PASSWORD).expect("endpoint");
         let outcome = probe_endpoint_with(endpoint, test_config(), &CancelFlag::new())

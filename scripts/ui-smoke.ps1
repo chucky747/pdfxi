@@ -18,7 +18,9 @@
 #   powershell -NoProfile -File scripts/ui-smoke.ps1 -SelfTest
 #
 # -SelfTest is a viewer-free check of the chord-abort -> SKIP -> exit 2 path.
-# The installed viewer and CLI must share a directory with pdfium.dll.
+# The viewer needs pdfium.dll copied beside it (source:
+# %LOCALAPPDATA%\pdfxi\pdfium\bin\pdfium.dll); the check runs before the
+# first window opens. The CLI defaults to the viewer's directory.
 
 [CmdletBinding(DefaultParameterSetName = 'Run')]
 param(
@@ -108,13 +110,13 @@ if ($SelfTest) {
 if (-not $FixtureDir) { $FixtureDir = Join-Path $root 'fixtures\ui-smoke' }
 $installDir = Split-Path $Exe -Parent
 if (-not $Cli) { $Cli = Join-Path $installDir 'pdfxi.exe' }
-if (-not $PdfiumPath) { $PdfiumPath = Join-Path $installDir 'pdfium.dll' }
 if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) { throw "viewer not found: $Exe" }
 if (-not (Test-Path -LiteralPath $Cli -PathType Leaf)) { throw "CLI not found: $Cli" }
-if (-not (Test-Path -LiteralPath $PdfiumPath -PathType Leaf)) { throw "pdfium.dll not found: $PdfiumPath" }
+# Stop before the first window when the viewer cannot load PDFium.
+. (Join-Path $PSScriptRoot 'pdfium-preflight.ps1')
+$PdfiumPath = Assert-ViewerPdfium -Exe $Exe -PdfiumPath $PdfiumPath
 $Exe = (Resolve-Path -LiteralPath $Exe).Path
 $Cli = (Resolve-Path -LiteralPath $Cli).Path
-$PdfiumPath = (Resolve-Path -LiteralPath $PdfiumPath).Path
 
 # The harness resolves its process by this path and writes screenshots here.
 # Set both after dot-sourcing: the harness defaults them to the real install.

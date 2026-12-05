@@ -60,6 +60,13 @@ pub struct Palette {
     pub text_muted: Color32,
     /// Accent red used for primary actions.
     pub accent: Color32,
+    /// Readable danger text for destructive actions (BUG-072).
+    ///
+    /// This is deliberately a separate token from [`Self::accent`]: the accent
+    /// is tuned for fills and rules, and in the light theme it is only 4.12:1
+    /// on the soft pink hover fill. Light uses a deeper red; dark uses a
+    /// lighter red with a margin over 4.5:1 on the dark hover fill.
+    pub danger: Color32,
     /// Soft pink tint used for active selections and cards.
     pub accent_soft: Color32,
     /// Border for soft accent surfaces.
@@ -95,10 +102,13 @@ impl Palette {
             canvas: Color32::from_rgb(0xf0, 0xf0, 0xf0),
             border: Color32::from_rgb(0xe0, 0xe0, 0xe0),
             field: Color32::from_rgb(0xff, 0xff, 0xff),
-            control_border: Color32::from_rgb(0x8c, 0x8c, 0x8c),
+            // 3.5:1 on the checkbox fill (0xf2), 3.9:1 on the panel: a 1 pt
+            // hairline needs the extra margin to survive anti-aliasing (BUG-072).
+            control_border: Color32::from_rgb(0x80, 0x80, 0x80),
             text: Color32::from_rgb(0x1a, 0x1a, 0x1a),
             text_muted: Color32::from_rgb(0x6e, 0x6e, 0x6e),
             accent: Color32::from_rgb(0xe4, 0x00, 0x2b),
+            danger: Color32::from_rgb(0xb0, 0x00, 0x20),
             accent_soft: Color32::from_rgb(0xfc, 0xe8, 0xe8),
             accent_border: Color32::from_rgb(0xf5, 0xc2, 0xc7),
             success: Color32::from_rgb(0x2e, 0x7d, 0x32),
@@ -118,10 +128,13 @@ impl Palette {
             canvas: Color32::from_rgb(0x0e, 0x0e, 0x0e),
             border: Color32::from_rgb(0x33, 0x33, 0x33),
             field: Color32::from_rgb(0x12, 0x12, 0x12),
-            control_border: Color32::from_rgb(0x76, 0x76, 0x76),
+            // 3.8:1 on the checkbox fill (0x26): same 1 pt hairline margin as
+            // the light theme (BUG-072).
+            control_border: Color32::from_rgb(0x80, 0x80, 0x80),
             text: Color32::from_rgb(0xf5, 0xf5, 0xf5),
             text_muted: Color32::from_rgb(0xa0, 0xa0, 0xa0),
             accent: Color32::from_rgb(0xff, 0x4b, 0x4b),
+            danger: Color32::from_rgb(0xff, 0x6b, 0x6b),
             accent_soft: Color32::from_rgb(0x3a, 0x1f, 0x24),
             accent_border: Color32::from_rgb(0x5c, 0x2a, 0x30),
             success: Color32::from_rgb(0x4c, 0xaf, 0x50),
@@ -136,6 +149,149 @@ impl Palette {
         match mode {
             ThemeMode::Light => Self::light(),
             ThemeMode::Dark => Self::dark(),
+        }
+    }
+
+    /// The colours of one button style, for every interaction state.
+    #[must_use]
+    pub fn button_style(&self, kind: ButtonKind) -> ButtonStyle {
+        let disabled = ButtonState {
+            fill: self.surface,
+            text: self.text_muted,
+            border: self.control_border,
+        };
+        match kind {
+            ButtonKind::Main => {
+                // Move the accent away from the label colour: darken it when
+                // the label is white, lighten it when the label is near-black.
+                // Either direction raises the contrast in hover and pressed.
+                let (hover, pressed) = if self.on_accent() == Color32::WHITE {
+                    (
+                        self.accent.gamma_multiply(0.90),
+                        self.accent.gamma_multiply(0.80),
+                    )
+                } else {
+                    (
+                        self.accent.gamma_multiply(1.10),
+                        self.accent.gamma_multiply(1.20),
+                    )
+                };
+                ButtonStyle {
+                    idle: ButtonState {
+                        fill: self.accent,
+                        text: self.on_accent(),
+                        border: self.accent,
+                    },
+                    hovered: ButtonState {
+                        fill: hover,
+                        text: self.on_accent(),
+                        border: hover,
+                    },
+                    pressed: ButtonState {
+                        fill: pressed,
+                        text: self.on_accent(),
+                        border: pressed,
+                    },
+                    disabled,
+                }
+            }
+            ButtonKind::Normal => ButtonStyle {
+                idle: ButtonState {
+                    fill: self.surface,
+                    text: self.text,
+                    border: self.control_border,
+                },
+                hovered: ButtonState {
+                    fill: self.surface_hover,
+                    text: self.text,
+                    border: self.text_muted,
+                },
+                pressed: ButtonState {
+                    fill: self.accent_soft,
+                    text: self.text,
+                    border: self.accent,
+                },
+                disabled,
+            },
+            ButtonKind::Danger => ButtonStyle {
+                idle: ButtonState {
+                    fill: self.panel,
+                    text: self.danger,
+                    border: self.accent,
+                },
+                hovered: ButtonState {
+                    fill: self.accent_soft,
+                    text: self.danger,
+                    border: self.accent,
+                },
+                pressed: ButtonState {
+                    fill: self.accent,
+                    text: self.on_accent(),
+                    border: self.accent,
+                },
+                disabled,
+            },
+        }
+    }
+}
+
+/// The three button styles the shell uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ButtonKind {
+    /// The primary action of a card: accent fill with readable text.
+    Main,
+    /// An ordinary button: the neutral surface look.
+    Normal,
+    /// A destructive action such as Clear, Delete or Remove.
+    Danger,
+}
+
+/// Colours for one visual state of a button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ButtonState {
+    /// Background fill.
+    pub fill: Color32,
+    /// Label colour.
+    pub text: Color32,
+    /// Outline colour.
+    pub border: Color32,
+}
+
+/// Colours for every visual state of one button style.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ButtonStyle {
+    /// At rest.
+    pub idle: ButtonState,
+    /// Pointer over the button.
+    pub hovered: ButtonState,
+    /// Pointer held on the button, or keyboard focus.
+    pub pressed: ButtonState,
+    /// Disabled button.
+    pub disabled: ButtonState,
+}
+
+/// The interaction state of a button, used by the contrast tests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ButtonInteraction {
+    /// At rest.
+    Idle,
+    /// Pointer over the button.
+    Hovered,
+    /// Pointer held on the button, or keyboard focus.
+    Pressed,
+    /// Disabled button.
+    Disabled,
+}
+
+impl ButtonStyle {
+    /// The colours for one interaction state.
+    #[must_use]
+    pub fn state(&self, state: ButtonInteraction) -> ButtonState {
+        match state {
+            ButtonInteraction::Idle => self.idle,
+            ButtonInteraction::Hovered => self.hovered,
+            ButtonInteraction::Pressed => self.pressed,
+            ButtonInteraction::Disabled => self.disabled,
         }
     }
 }
@@ -304,8 +460,24 @@ pub fn apply(ctx: &egui::Context, mode: ThemeMode) {
     style.spacing.interact_size = vec2(40.0, metrics::CONTROL);
     style.spacing.icon_width = 18.0;
     style.spacing.menu_margin = egui::Margin::same(8);
-    style.spacing.window_margin = egui::Margin::same(14);
+    // 8-point card margin: enough to keep text and controls off the frame at
+    // 800x400, small enough that a card's frame still fits inside the page.
+    style.spacing.window_margin = egui::Margin::same(8);
     style.spacing.indent = 16.0;
+    // A visible scroll bar that does not claim content width. The default
+    // floating bar is transparent at rest, so a card whose body is cut off at
+    // 800x400 looked like it had no way to scroll (BUG-071 review). It stays
+    // floating (zero allocated width) so rows keep their measured edges.
+    let mut scroll = egui::style::ScrollStyle::floating();
+    scroll.bar_width = 8.0;
+    scroll.floating_width = 6.0;
+    scroll.dormant_handle_opacity = 0.45;
+    scroll.active_handle_opacity = 0.75;
+    scroll.interact_handle_opacity = 1.0;
+    scroll.dormant_background_opacity = 0.12;
+    scroll.active_background_opacity = 0.28;
+    scroll.interact_background_opacity = 0.45;
+    style.spacing.scroll = scroll;
 
     style.visuals = match mode {
         ThemeMode::Light => egui::Visuals::light(),
@@ -342,7 +514,9 @@ pub fn apply(ctx: &egui::Context, mode: ThemeMode) {
     style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, palette.text);
     style.visuals.widgets.active.bg_fill = palette.accent_soft;
     style.visuals.widgets.active.weak_bg_fill = palette.accent_soft;
-    style.visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, palette.accent);
+    // BUG-072: a pressed button used to paint its label in the accent red,
+    // which is hard to read on the soft fill. Keep the normal body colour.
+    style.visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, palette.text);
 
     for (corner, radius) in [
         (&mut style.visuals.widgets.inactive.corner_radius, 6u8),
@@ -1168,6 +1342,17 @@ mod tests {
                 let ratio = contrast_ratio(edge.color, behind);
                 assert!(ratio >= 3.0, "{mode:?}: edge contrast {ratio}");
             }
+            // A checkbox is filled with the inactive surface, so its 1 pt edge
+            // must clear 3:1 against that fill, not only the panel. Anti-
+            // aliasing eats part of a hairline, so keep a small margin
+            // (BUG-072; the light theme sat exactly at 3.00 before).
+            let checkbox_fill = style.visuals.widgets.inactive.bg_fill;
+            assert_eq!(checkbox_fill, palette.surface);
+            let checkbox_edge = contrast_ratio(edge.color, checkbox_fill);
+            assert!(
+                checkbox_edge >= 3.5,
+                "{mode:?}: checkbox edge contrast {checkbox_edge}"
+            );
             assert!(style.spacing.interact_size.y >= 32.0);
             // A checkbox whose corners reach its middle looks like a radio button.
             let corner = f32::from(style.visuals.widgets.inactive.corner_radius.nw);
@@ -1177,6 +1362,113 @@ mod tests {
             );
             let error = contrast_ratio(style.visuals.error_fg_color, palette.panel);
             assert!(error >= 4.5, "{mode:?}: error text contrast {error}");
+        }
+    }
+
+    #[test]
+    fn button_styles_keep_text_readable_in_every_state() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let palette = Palette::for_mode(mode);
+            for kind in [ButtonKind::Main, ButtonKind::Normal, ButtonKind::Danger] {
+                let style = palette.button_style(kind);
+                for state in [
+                    ButtonInteraction::Idle,
+                    ButtonInteraction::Hovered,
+                    ButtonInteraction::Pressed,
+                    ButtonInteraction::Disabled,
+                ] {
+                    let colors = style.state(state);
+                    let ratio = contrast_ratio(colors.text, colors.fill);
+                    assert!(
+                        ratio >= 4.5,
+                        "{mode:?} {kind:?} {state:?}: text {:?} on {:?} is {ratio}",
+                        colors.text,
+                        colors.fill
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn button_styles_have_distinct_fills() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let palette = Palette::for_mode(mode);
+            let main = palette.button_style(ButtonKind::Main).idle.fill;
+            let normal = palette.button_style(ButtonKind::Normal).idle.fill;
+            let danger = palette.button_style(ButtonKind::Danger).idle.fill;
+            assert_ne!(main, normal, "{mode:?}: main and normal share a fill");
+            assert_ne!(normal, danger, "{mode:?}: normal and danger share a fill");
+            assert_ne!(main, danger, "{mode:?}: main and danger share a fill");
+        }
+    }
+
+    #[test]
+    fn main_and_danger_are_colour_coded() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let palette = Palette::for_mode(mode);
+            let main = palette.button_style(ButtonKind::Main);
+            let danger = palette.button_style(ButtonKind::Danger);
+            assert_eq!(main.idle.fill, palette.accent, "{mode:?}: main fill");
+            assert_eq!(main.idle.text, palette.on_accent(), "{mode:?}: main text");
+            assert_eq!(
+                danger.idle.border, palette.accent,
+                "{mode:?}: danger outline"
+            );
+            assert!(
+                contrast_ratio(danger.idle.text, palette.panel) >= 4.5,
+                "{mode:?}: danger label on the panel"
+            );
+        }
+    }
+
+    /// BUG-072: the reported bug was a pressed button whose label turned red.
+    /// Render a real egui button, hover it, hold the primary pointer on it and
+    /// assert the colour egui would paint is the normal body text colour.
+    #[test]
+    fn pressed_or_hovered_button_keeps_the_normal_text_colour() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let ctx = egui::Context::default();
+            apply(&ctx, mode);
+            let palette = Palette::for_mode(mode);
+            let pointer = egui::pos2(60.0, 24.0);
+            let mut hovered = None;
+            let mut pressed = None;
+            for step in 0..4 {
+                let mut input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(240.0, 80.0),
+                    )),
+                    time: Some(f64::from(step) * 0.1),
+                    focused: true,
+                    ..Default::default()
+                };
+                if step >= 1 {
+                    input.events.push(egui::Event::PointerMoved(pointer));
+                }
+                if step >= 2 {
+                    input.events.push(egui::Event::PointerButton {
+                        pos: pointer,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                }
+                let _ = ctx.run(input, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let response = ui.add(egui::Button::new("Pressed"));
+                        let visuals = ui.style().interact(&response);
+                        if response.is_pointer_button_down_on() {
+                            pressed = Some(visuals.text_color());
+                        } else if response.hovered() {
+                            hovered = Some(visuals.text_color());
+                        }
+                    });
+                });
+            }
+            assert_eq!(hovered, Some(palette.text), "{mode:?}: hovered label");
+            assert_eq!(pressed, Some(palette.text), "{mode:?}: pressed label");
         }
     }
 

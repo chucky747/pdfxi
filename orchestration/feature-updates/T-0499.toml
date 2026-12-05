@@ -1,0 +1,57 @@
+# T-0499 - BUG-083 leaving the Protect PDF card erases the typed passwords
+#
+# Round 2 after reviewer CHANGES REQUESTED (six findings). No docs/features.toml
+# row changes: the Protect PDF card is shell behaviour and is not a matrix row.
+
+task = "T-0499"
+lane = "security"
+status = "verified"
+evidence = "docs/evidence/security/T-0499.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/protect_card.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-security/src/protect.rs",
+    "docs/evidence/security/T-0499.md",
+]
+notes = """
+BUG-083 round 2. Every leaving path still calls ProtectUiState::close, but the
+card now also clears egui's own state:
+
+1. TextEditState undo history: field ids are recorded on each draw, erase_secrets
+   sets pending_undo_clear, and the first frame with a Context calls
+   TextEditState::load + clear_undoer + store for each field. Repro test types in
+   the real widget, waits past the undoer's 1 s stable time, closes, reopens and
+   asserts Ctrl+Z (platform COMMAND) cannot restore the password.
+2. Escape precedence: ui.rs lines 2604-2613 snapshot ownership before
+   CloseFind/AssistantStop and before the prompts are drawn; the card closes only
+   when !escape_claimed and then consumes the key. Tests cover Find, assistant
+   thinking, unsaved-changes prompt and password prompt.
+3. One open helper: open_protect_card() (open + prime witnessed_cards) is used by
+   the Protect command and the removal success path; test runs a frame next to an
+   already-open card and keeps result + decrypted-copy lines.
+4. overwrite_secret overwrites the whole String allocation (length == capacity)
+   with NULs via a same-size replace_range + black_box + SeqCst fence, and the
+   test reads the NULs; ProtectOptions in pdfxi-security gained a Drop that
+   zeroizes its Vec<u8> copies (overwrite_bytes/zeroize_bytes) with its own test.
+5. docs/features.toml untouched. ui_controls.rs:2373-2375 still exempts
+   protect_card_ui with the round-1 reason; file outside this claim, flagged for
+   the integrator.
+6. The viewport close_requested erasure is gone (a cancelled platform close must
+   not lose input); Drop for ProtectUiState is the real-close path. The app-level
+   request_platform_close -> process::exit path cannot run Drop; one suggested
+   line in ui.rs finish_clean_window_close (1572-1574) is reported, not applied.
+
+Honesty: clearing is best effort. Safe Rust has no volatile store and unsafe is
+forbidden, so black_box + compiler fence is the strongest available. Surviving
+copies: freed reallocation blocks from earlier longer values, pdfxi-security
+cipher/hash internals, OS swap/hibernation/crash dumps. AccessKit and clipboard
+are masked/suppressed (reviewer verified).
+
+Gates: protect_card 43 (pdfium filter) / 42 (ui-only filter), pdfxi-security
+395 + 9 + 1 + 8, ui_controls 39, full app --test-threads=1 lib 1069 passed,
+clippy both crates exit 0, cargo fmt --all --check exit 0.
+
+Files changed: protect_card.rs, ui.rs (2604-2613 only), pdfxi-security/protect.rs.
+No commit; claim released.
+"""

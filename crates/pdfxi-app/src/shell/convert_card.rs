@@ -15,7 +15,9 @@ use pdfxi_convert::{
     ConvertInput, ConvertOptions, ConvertSource, CreateImageFormat, convert_to_pdf,
 };
 
+use crate::design::{ButtonKind, Palette};
 use crate::ui::PdfxiApp;
+use crate::ui::shell::widgets::shell_button;
 
 /// File extensions the native converter accepts.
 pub(crate) const CONVERT_EXTENSIONS: [&str; 7] = ["png", "jpg", "jpeg", "txt", "md", "html", "htm"];
@@ -81,71 +83,87 @@ impl PdfxiApp {
         let mut choose_output = false;
         let mut convert = false;
         let mut remove = None;
+        let palette = Palette::for_mode(self.theme);
 
-        egui::Window::new("Convert to PDF")
+        let page = super::widgets::page_card_area(ctx);
+        let body_height = super::widgets::card_body_height(page, 130.0);
+        let narrow = page.width() < 240.0;
+        let window = egui::Window::new(if narrow { "Convert" } else { "Convert to PDF" })
+            .id(egui::Id::new("Convert to PDF"))
             .open(&mut open)
             .resizable(true)
-            .default_width(400.0)
+            .default_pos(page.min)
+            .default_width(400.0_f32.min(super::widgets::card_window_width(page)))
+            .max_width(super::widgets::card_window_width(page))
+            .max_height(page.height())
+            .constrain_to(page)
             .show(ctx, |ui| {
-                ui.heading("Convert to PDF");
-                ui.label(
-                    egui::RichText::new(
-                        "Text, Markdown, HTML, PNG and JPEG. Office files need an \
+                ui.set_max_width(ui.available_width());
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                super::widgets::card_scroll("convert-body", body_height).show(ui, |ui| {
+                    ui.heading("Convert to PDF");
+                    ui.label(
+                        egui::RichText::new(
+                            "Text, Markdown, HTML, PNG and JPEG. Office files need an \
                          extractor this build does not have.",
-                    )
-                    .size(10.0)
-                    .weak(),
-                );
-                if ui.button("Add files").clicked() {
-                    add_files = true;
-                }
-                if self.convert.source_names.is_empty() {
-                    ui.label("No files chosen");
-                }
-                for (index, name) in self.convert.source_names.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        ui.label(name);
-                        if ui.button("Remove").clicked() {
-                            remove = Some(index);
-                        }
-                    });
-                }
-                ui.separator();
-                let output = self.convert.output.as_ref().map_or_else(
-                    || "No output chosen".to_owned(),
-                    |path| path.display().to_string(),
-                );
-                ui.label(format!("Output: {output}"));
-                if ui.button("Choose output").clicked() {
-                    choose_output = true;
-                }
-                ui.horizontal(|ui| {
-                    ui.label("Title");
-                    ui.add(
-                        crate::ui::shell::widgets::text_box(&mut self.convert.title)
-                            .hint_text("Optional PDF title")
-                            .desired_width(240.0),
+                        )
+                        .size(10.0)
+                        .weak(),
                     );
+                    if shell_button(ui, palette, "Add files", ButtonKind::Normal).clicked() {
+                        add_files = true;
+                    }
+                    if self.convert.source_names.is_empty() {
+                        ui.label("No files chosen");
+                    }
+                    for (index, name) in self.convert.source_names.iter().enumerate() {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(name);
+                            if shell_button(ui, palette, "Remove", ButtonKind::Danger).clicked() {
+                                remove = Some(index);
+                            }
+                        });
+                    }
+                    ui.separator();
+                    let output = self.convert.output.as_ref().map_or_else(
+                        || "No output chosen".to_owned(),
+                        |path| path.display().to_string(),
+                    );
+                    ui.label(format!("Output: {output}"));
+                    if shell_button(ui, palette, "Choose output", ButtonKind::Normal).clicked() {
+                        choose_output = true;
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Title");
+                        ui.add(
+                            crate::ui::shell::widgets::text_box(&mut self.convert.title)
+                                .hint_text("Optional PDF title")
+                                .desired_width(240.0_f32.min(page.width() - 60.0).max(80.0)),
+                        );
+                    });
+                    ui.label("Page size: Letter");
+                    if let Some(progress) = &self.convert.progress {
+                        ui.label(progress);
+                    }
+                    if let Some(error) = &self.convert.error {
+                        ui.colored_label(ui.visuals().error_fg_color, error);
+                    }
                 });
-                ui.label("Page size: Letter");
-                if let Some(progress) = &self.convert.progress {
-                    ui.label(progress);
-                }
-                if let Some(error) = &self.convert.error {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
-                }
                 ui.separator();
-                if ui
-                    .add_enabled(
-                        !self.convert.sources.is_empty() && self.convert.output.is_some(),
-                        egui::Button::new("Convert"),
-                    )
-                    .on_disabled_hover_text("Add at least one file and choose an output")
-                    .clicked()
-                {
+                let ready = !self.convert.sources.is_empty() && self.convert.output.is_some();
+                let convert_button = ui
+                    .add_enabled_ui(ready, |ui| {
+                        shell_button(ui, palette, "Convert", ButtonKind::Main)
+                    })
+                    .inner
+                    .on_disabled_hover_text("Add at least one file and choose an output");
+                if convert_button.clicked() {
                     convert = true;
                 }
             });
+        if narrow && let Some(window) = &window {
+            super::widgets::accessible_window_name(&window.response, "Convert to PDF");
+        }
 
         if add_files {
             self.choose_convert_sources();

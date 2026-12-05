@@ -14,6 +14,10 @@
 #   powershell -NoProfile -File scripts/e2e.ps1 -Suite smoke -Exe <viewer.exe>
 #   powershell -NoProfile -File scripts/e2e.ps1 -Suite smoke -Journey home-recent-compact -Exe <exe>
 #   powershell -NoProfile -File scripts/e2e.ps1 -Journey bug-004-line-selection -PointerInput -Exe <exe>
+#   powershell -NoProfile -File scripts/e2e.ps1 -Suite smoke -Exe target\debug\pdfxi-ui.exe -PdfiumPath <pdfium.dll>
+#
+# Copy pdfium.dll from the PDFium cache beside the viewer; the check runs
+# before the first journey window opens.
 #
 # Pointer input (click/drag/wheel) is opt-in: -PointerInput is off by default.
 # A journey declaring requires: "pointer_input", or containing a pointer step,
@@ -35,6 +39,7 @@ param(
     [string]$Suite = 'smoke',
     [string]$Exe = '',
     [string]$Cli = '',
+    [string]$PdfiumPath = '',
     [string]$OutDir = '',
     [string]$Journey = '',
     [switch]$List,
@@ -1281,6 +1286,9 @@ if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) {
     exit 1
 }
 $script:ViewerPath = (Resolve-Path -LiteralPath $Exe).Path
+# Stop before the first journey window when the viewer cannot load PDFium.
+. (Join-Path $PSScriptRoot 'pdfium-preflight.ps1')
+$PdfiumPath = Assert-ViewerPdfium -Exe $script:ViewerPath -PdfiumPath $PdfiumPath
 if (-not $Cli) {
     $candidate = Join-Path (Split-Path $script:ViewerPath -Parent) 'pdfxi.exe'
     if (Test-Path -LiteralPath $candidate -PathType Leaf) { $Cli = $candidate }

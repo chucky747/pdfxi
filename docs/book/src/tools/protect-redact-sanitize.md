@@ -14,15 +14,21 @@ filling, and a **Protect and save as...** action (default
 empty; then anyone can open the PDF. Leaving both empty is refused. Encryption is
 AES-256 (revision 6) with fresh random keys and salts on every save.
 
-The automated tests reopen a saved file with the security reader. They confirm
-that the correct password works, a wrong password is rejected, a missing one is
-rejected when an opening password is set, and the permission bits match the
-selected grants. The app itself does not reopen the file after saving.
+The app writes a temporary file beside the destination and reopens those bytes
+with the security reader. It reports success only when the opening password
+decrypts it, the owner password grants the owner role, the page count matches the
+source, and the stored permission mask matches the selected grants. Only then is
+the temporary file renamed over the destination; a file that fails any check is
+removed and reported as an error, never shown as protected. An existing
+destination stays byte-identical when the check fails. The save refuses to
+overwrite the open document, including a case variant on Windows and a hard link
+or alias to it.
 
 A **Remove protection...** section reads a protected file with its owner password
-and writes a decrypted copy, then opens it. If the owner password was left empty
-when the file was protected, the password that opens the file is also the owner
-password.
+and writes a decrypted copy, then opens it. The owner password is required: a
+user (open) password unlocks reading but is refused because it must not strip the
+owner's permission mask. If the owner password was left empty when the file was
+protected, the password that opens the file is also the owner password.
 
 Permissions are advisory: a reader that ignores the `/P` mask can still open the
 file. See [Security](../security.md).

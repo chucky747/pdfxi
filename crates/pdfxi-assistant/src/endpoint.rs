@@ -175,7 +175,7 @@ fn home_directory() -> Option<PathBuf> {
 }
 
 /// Registration file shape written by OpenCode 2.3.2.
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 struct RegistrationFile {
     id: String,
     version: String,
@@ -183,6 +183,19 @@ struct RegistrationFile {
     #[serde(default)]
     pid: Option<u32>,
     password: String,
+}
+
+impl fmt::Debug for RegistrationFile {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("RegistrationFile")
+            .field("id", &self.id)
+            .field("version", &self.version)
+            .field("url", &self.url)
+            .field("pid", &self.pid)
+            .field("password", &"<redacted>")
+            .finish()
+    }
 }
 
 impl RegistrationFile {
@@ -295,6 +308,26 @@ mod tests {
         "pid":17164,
         "password":"top-secret-password"
     }"#;
+
+    /// BUG-080: the registration password must not appear in Debug.
+    #[test]
+    fn registration_file_debug_redacts_the_password() {
+        const PASSWORD_VALUE: &str = "registration-pw-7b1c";
+        let file = RegistrationFile {
+            id: "svc-1".to_owned(),
+            version: "2.3.2".to_owned(),
+            url: "http://127.0.0.1:28894".to_owned(),
+            pid: Some(42),
+            password: PASSWORD_VALUE.to_owned(),
+        };
+        let rendered = format!("{file:?}");
+        assert!(
+            !rendered.contains(PASSWORD_VALUE),
+            "the Debug output leaked the registration password: {rendered:?}"
+        );
+        assert!(rendered.contains("<redacted>"));
+        assert!(rendered.contains("svc-1"));
+    }
 
     #[test]
     fn registration_path_is_derived_from_home() {

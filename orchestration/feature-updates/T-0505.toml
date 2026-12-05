@@ -1,0 +1,87 @@
+# T-0505 - BUG-075: Home's one date, normal Open button and hidden empty panel
+#
+# A UX/layout bug fix plus reviewer rounds on the already-shipped Home surface.
+# No new feature-parity row.
+
+task = "T-0505"
+lane = "app"
+status = "verified"
+evidence = "docs/evidence/app/T-0505.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/empty_state.rs",
+    "crates/pdfxi-app/src/shell/shots.rs",
+    "docs/evidence/app/T-0505.md",
+    "docs/evidence/ui/T-0505/before/light-800x600-empty.png",
+    "docs/evidence/ui/T-0505/before/dark-800x600-empty.png",
+    "docs/evidence/ui/T-0505/before/light-1280x800-empty.png",
+    "docs/evidence/ui/T-0505/before/dark-1280x800-empty.png",
+    "docs/evidence/ui/T-0505/before/light-800x600-recents.png",
+    "docs/evidence/ui/T-0505/before/dark-800x600-recents.png",
+    "docs/evidence/ui/T-0505/before/light-1280x800-recents.png",
+    "docs/evidence/ui/T-0505/before/dark-1280x800-recents.png",
+    "docs/evidence/ui/T-0505/before/light-800x600-long.png",
+    "docs/evidence/ui/T-0505/before/dark-800x600-long.png",
+    "docs/evidence/ui/T-0505/before/light-1280x800-long.png",
+    "docs/evidence/ui/T-0505/before/dark-1280x800-long.png",
+    "docs/evidence/ui/T-0505/after/light-800x600-empty.png",
+    "docs/evidence/ui/T-0505/after/dark-800x600-empty.png",
+    "docs/evidence/ui/T-0505/after/light-1280x800-empty.png",
+    "docs/evidence/ui/T-0505/after/dark-1280x800-empty.png",
+    "docs/evidence/ui/T-0505/after/light-800x600-recents.png",
+    "docs/evidence/ui/T-0505/after/dark-800x600-recents.png",
+    "docs/evidence/ui/T-0505/after/light-1280x800-recents.png",
+    "docs/evidence/ui/T-0505/after/dark-1280x800-recents.png",
+    "docs/evidence/ui/T-0505/after/light-800x600-long.png",
+    "docs/evidence/ui/T-0505/after/dark-800x600-long.png",
+    "docs/evidence/ui/T-0505/after/light-1280x800-long.png",
+    "docs/evidence/ui/T-0505/after/dark-1280x800-long.png",
+]
+notes = '''
+feature_rows stays empty: this is a UX/layout correction on the existing Home
+surface, not a new parity row.
+
+Round 1 fixed BUG-075 (one day, shared primary Open buttons, hidden empty Home
+panel). Round 2 fixed the parallel-test flake with a per-test ScratchDir,
+long-title elision and Open-button visibility/style checks. Round 3 removed the
+per-row profile canonicalization with a OnceLock, made elision grapheme-safe,
+kept the "(missing)" suffix, introduced the neutral Files/Documents labels and
+derived the Open-button band. Round 4 (this delivery):
+
+1. The frame path now does no filesystem work at all. A thread-local
+   HomeFrameCache stores the recent path list, the missing flags and a
+   refreshed_at time. It refreshes only when the path list changes or 2.0 s of
+   frame time pass; otherwise recent_row_ui uses the cached flag and never
+   calls entry.is_missing(). profile_root() is resolved once at the top of
+   empty_home_ui (before any row) and passed down, so no resolver call remains
+   in the row. Red: stat counter 521 -> 4521 over 20 rows x 200 frames; green:
+   no movement. Red: the TTL test saw the removed file immediately; green: it is
+   still cached at 1 s and missing at 2.1 s. Release timing: 20 rows x 200
+   frames fell from 143.5318 ms (0.718 ms/frame) to 41.276 ms (0.206 ms/frame);
+   the reviewer's round-3 figure was 0.81 ms/frame. The old 4.3 ms/frame claim
+   in the round-2 evidence was the pre-OnceLock measurement and is corrected.
+2. A parent directly under a folder named Users (case-insensitive, any drive)
+   shows Files unless it is the current profile root (Documents). Tests cover
+   C:\Users\bob with current alice, D:\Users\bob\x keeping x, and a
+   case-insensitive Users variant.
+3. Windows path assertions are behind cfg(windows); cfg(unix) equivalents use
+   /Users/alice, /Users/bob and / so the rules are tested on a Unix runner.
+4. OPEN_BUTTON_BAND remains derived from the button style; the stable
+   "fixtures" scratch leaf keeps evidence frames comparable. Round 4 does not
+   change any pixels, so the 24 round-3 pictures are kept.
+
+Tests: 25 Home tests. Stress: 10/10 default-parallel runs for --features ui and
+10/10 for --features ui,pdfium. ui_controls 39 passed. Full default-parallel
+suite (after deleting target/tmp/export-card): lib 1203 passed / 0 failed / 6
+ignored, app_log_privacy 5, mcp_edit_verify 1, ui_controls 39, EXIT=0. Clippy
+--features ui and --features ui,pdfium both EXIT=0; cargo fmt --all --check
+EXIT=0.
+
+Claim: the first attempts hit stale owns entries (ui.rs, then shots.rs); after
+the orchestrator removed them, `cargo xtask claim T-0505 --lane app` succeeded
+and `cargo xtask release T-0505` was run after the final gates. This round
+edited only empty_state.rs, evidence and this fragment, not
+ui.rs/dialogs.rs/forms.rs/shots.rs.
+
+No commit.
+'''

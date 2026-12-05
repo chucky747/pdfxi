@@ -18,7 +18,7 @@ use crate::ui::{AppCommand, PdfxiApp};
 const SCALE: f32 = 1.5;
 
 /// A drawn frame: opaque RGB pixels.
-struct Frame {
+pub(crate) struct Frame {
     width: usize,
     height: usize,
     pixels: Vec<Color32>,
@@ -115,6 +115,19 @@ fn fill_triangle(
 
 /// Run the real frame until it settles and draw it.
 fn draw(app: &mut PdfxiApp, size: egui::Vec2, click: Option<egui::Pos2>) -> Frame {
+    draw_with(app, size, click, &mut |app, ctx| app.frame_ui(ctx))
+}
+
+/// Draw whatever `ui` paints, with the same settling loop as [`draw`].
+///
+/// Used by the error-banner evidence pictures to draw just that panel (and by
+/// the default full frame above). The body never opens a window.
+pub(crate) fn draw_with(
+    app: &mut PdfxiApp,
+    size: egui::Vec2,
+    click: Option<egui::Pos2>,
+    ui: &mut dyn FnMut(&mut PdfxiApp, &egui::Context),
+) -> Frame {
     let ctx = egui::Context::default();
     let mut textures = HashMap::new();
     let mut output = None;
@@ -139,7 +152,7 @@ fn draw(app: &mut PdfxiApp, size: egui::Vec2, click: Option<egui::Pos2>) -> Fram
         if let Some(viewport) = input.viewports.get_mut(&egui::ViewportId::ROOT) {
             viewport.native_pixels_per_point = Some(SCALE);
         }
-        let run = ctx.run(input, |ctx| app.frame_ui(ctx));
+        let run = ctx.run(input, |ctx| ui(app, ctx));
         apply_textures(&mut textures, &run.textures_delta);
         output = Some(run);
     }
@@ -170,7 +183,7 @@ fn draw(app: &mut PdfxiApp, size: egui::Vec2, click: Option<egui::Pos2>) -> Fram
 }
 
 /// Write an uncompressed 24-bit bitmap, so no image encoder is needed.
-fn write_bmp(path: &Path, frame: &Frame) {
+pub(crate) fn write_bmp(path: &Path, frame: &Frame) {
     let row = (frame.width * 3).next_multiple_of(4);
     let size = 54 + row * frame.height;
     let mut out = Vec::with_capacity(size);
@@ -190,6 +203,20 @@ fn write_bmp(path: &Path, frame: &Frame) {
         out.resize(start + row, 0);
     }
     std::fs::write(path, out).expect("write the picture");
+}
+
+/// One drawn pixel of the last frame, in physical pixels.
+///
+/// Test-only: lets a widget test compare a painted fill with a palette token
+/// without needing a GPU renderer.
+pub(crate) fn pixel(frame: &Frame, x: usize, y: usize) -> Color32 {
+    assert!(
+        x < frame.width && y < frame.height,
+        "pixel ({x}, {y}) is outside the {}x{} frame",
+        frame.width,
+        frame.height
+    );
+    frame.pixels[y * frame.width + x]
 }
 
 fn fixture() -> PathBuf {
@@ -213,6 +240,12 @@ fn screens() -> Vec<(&'static str, PdfxiApp)> {
     let mut password = with_document();
     password.password_prompt = Some(locked());
     out.push(("password", password));
+    let mut password_small = with_document();
+    password_small.password_prompt = Some(locked());
+    out.push(("password-800", password_small));
+    let mut password_400 = with_document();
+    password_400.password_prompt = Some(locked());
+    out.push(("password-400", password_400));
     let mut wrong = with_document();
     wrong.password_prompt = Some(super::session::PasswordPrompt {
         input: "guess".to_owned(),
@@ -223,26 +256,45 @@ fn screens() -> Vec<(&'static str, PdfxiApp)> {
     for (name, command) in [
         ("find", AppCommand::OpenFind),
         ("protect", AppCommand::Protect),
+        ("protect-800", AppCommand::Protect),
+        ("protect-400", AppCommand::Protect),
         ("sign", AppCommand::Sign),
+        ("sign-800", AppCommand::Sign),
+        ("sign-400", AppCommand::Sign),
         ("request-signature", AppCommand::RequestSignature),
         ("place-signature", AppCommand::PlaceSignature),
+        ("place-signature-400", AppCommand::PlaceSignature),
         ("print", AppCommand::Print),
+        ("print-400", AppCommand::Print),
         ("export", AppCommand::Export),
         ("convert", AppCommand::ConvertToPdf),
+        ("convert-400", AppCommand::ConvertToPdf),
         ("combine", AppCommand::CombineFiles),
+        ("combine-400", AppCommand::CombineFiles),
         ("organize", AppCommand::Organize),
+        ("organize-400", AppCommand::Organize),
         ("redact", AppCommand::Redact),
+        ("redact-400", AppCommand::Redact),
         ("edit", AppCommand::EditDocument),
+        ("edit-400", AppCommand::EditDocument),
         ("fill-sign", AppCommand::FillAndSign),
+        ("fill-sign-400", AppCommand::FillAndSign),
         ("properties", AppCommand::DocumentProperties),
+        ("properties-400", AppCommand::DocumentProperties),
         ("help", AppCommand::OpenHelp),
+        ("help-400", AppCommand::OpenHelp),
         ("notifications", AppCommand::ToggleNotifications),
+        ("notifications-400", AppCommand::ToggleNotifications),
+        ("app-log-400", AppCommand::OpenAppLog),
         ("assistant", AppCommand::AiAssistant),
     ] {
         let mut app = with_document();
         app.dispatch(command, None);
         out.push((name, app));
     }
+    let mut note = with_document();
+    note.begin_note_draft_at(0, 40.0, 40.0);
+    out.push(("add-comment-400", note));
     let mut close = with_document();
     let id = close.state.active_tab_id().expect("a tab is open");
     close.pending_close = Some(super::session::PendingClose {
@@ -250,9 +302,26 @@ fn screens() -> Vec<(&'static str, PdfxiApp)> {
         title: "report.pdf".to_owned(),
     });
     out.push(("close-prompt", close));
+    let mut close_small = with_document();
+    let id = close_small.state.active_tab_id().expect("a tab is open");
+    close_small.pending_close = Some(super::session::PendingClose {
+        id,
+        title: "report.pdf".to_owned(),
+    });
+    out.push(("close-prompt-800", close_small));
+    let mut close_400 = with_document();
+    let id = close_400.state.active_tab_id().expect("a tab is open");
+    close_400.pending_close = Some(super::session::PendingClose {
+        id,
+        title: "report.pdf".to_owned(),
+    });
+    out.push(("close-prompt-400", close_400));
     let mut banner = with_document();
     banner.show_open_error("PDFXI could not open \"report.pdf\".");
     out.push(("error-banner", banner));
+    let mut banner_400 = with_document();
+    banner_400.show_open_error("PDFXI could not open \"report.pdf\".");
+    out.push(("error-banner-400", banner_400));
     for name in ["bar-1600", "bar-narrow"] {
         let mut app = with_document();
         app.tools_open = true;
@@ -273,11 +342,46 @@ fn click(screen: &str) -> Option<egui::Pos2> {
 
 /// Window size of a screen, in points.
 fn window(screen: &str) -> egui::Vec2 {
+    if screen.ends_with("-800") {
+        return vec2(800.0, 600.0);
+    }
+    if screen.ends_with("-400") {
+        return vec2(800.0, 400.0);
+    }
     match screen {
         // 1600x1000 physical pixels at 150%, where the bar used to be cut off.
         "bar-1600" => vec2(1067.0, 667.0),
         "bar-narrow" | "bar-more" => vec2(800.0, 600.0),
         _ => vec2(1280.0, 800.0),
+    }
+}
+
+/// The Diagnose preview opens from the error banner, which needs a live
+/// `egui::Context`, so it is drawn here rather than from [`screens`].
+#[test]
+fn diagnose_review_picture() {
+    let Some(dir) = std::env::var_os("PDFXI_SHOTS")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+    else {
+        return;
+    };
+    std::fs::create_dir_all(&dir).expect("picture folder");
+    for (theme, name) in [
+        (ThemePreference::Dark, "dark"),
+        (ThemePreference::Light, "light"),
+    ] {
+        let mut app = with_document();
+        app.show_open_error("PDFXI could not open \"report.pdf\".");
+        app.set_theme_for_picture(theme);
+        let opened = std::cell::Cell::new(false);
+        let frame = draw_with(&mut app, window("diagnose-400"), None, &mut |app, ctx| {
+            if !opened.replace(true) {
+                app.diagnose_open_from_banner(ctx);
+            }
+            app.frame_ui(ctx);
+        });
+        write_bmp(&dir.join(format!("{name}-diagnose-400.bmp")), &frame);
     }
 }
 
