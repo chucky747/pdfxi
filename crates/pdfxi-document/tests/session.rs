@@ -266,3 +266,60 @@ fn revision_cap_drops_the_oldest_and_reports_it() {
     assert!(matches!(session.undo(), Err(SessionError::NothingToUndo)));
     assert_eq!(title(&session).as_deref(), Some("revision 4"));
 }
+
+#[test]
+fn revision_id_is_monotonic_across_undo_and_new_edits() {
+    let (_dir, path, _bytes) = copy_fixture("revision-id", "microsoft-excel-2019-sample.pdf");
+    let mut session = DocumentSession::open(&path).expect("open fixture");
+    let opened = session.revision_id();
+
+    session
+        .edit(|document| set_title(document, "First revision"))
+        .expect("first edit");
+    let first = session.revision_id();
+    assert!(first > opened, "an edit must move the id forward");
+
+    session.undo().expect("undo the first edit");
+    let undone = session.revision_id();
+    assert!(undone > first, "undo must move the id forward, not back");
+    assert_eq!(session.revision_count(), 0, "undo depth is zero again");
+
+    session.redo().expect("redo the first edit");
+    let redone = session.revision_id();
+    assert!(redone > undone, "redo must move the id forward");
+    assert_eq!(session.revision_count(), 1, "redo restores the undo depth");
+    assert_eq!(
+        session.snapshot().revision_id(),
+        session.revision_id(),
+        "the snapshot reports the same revision id"
+    );
+
+    session.undo().expect("undo the redone edit");
+    session
+        .edit(|document| set_title(document, "Second revision"))
+        .expect("second edit");
+    let second = session.revision_id();
+    assert!(second > redone);
+    assert_eq!(
+        session.revision_count(),
+        1,
+        "the undo depth is back where the first edit left it"
+    );
+    assert_ne!(
+        second, first,
+        "a new edit after undo must not reuse the old revision id"
+    );
+
+    session
+        .edit_full(|document| set_title(document, "Rewritten revision"))
+        .expect("full rewrite");
+    assert!(
+        session.revision_id() > second,
+        "a rewrite must move the id forward"
+    );
+
+    // A save after undo + a new edit writes the new data, never the undone edit.
+    session.save().expect("save");
+    let reopened = DocumentSession::open(&path).expect("reopen");
+    assert_eq!(title(&reopened).as_deref(), Some("Rewritten revision"));
+}

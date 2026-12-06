@@ -1,0 +1,22 @@
+=== title_bar::tests, 20 runs at default parallelism (flake stress) ===
+run 1 exit=0  test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 1283 filtered out
+run 2 exit=0  test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 1283 filtered out
+run 3 exit=0  test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 1283 filtered out
+run 4 exit=0  test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 1283 filtered out
+run 5 exit=0  test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 1283 filtered out
+run 6 exit=0  test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 1283 filtered out
+run 7 exit=0  test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 1283 filtered out
+run 8 exit=0  test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 1283 filtered out
+run 9 exit=0  test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 1283 filtered out
+run 10 exit=0  test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 1283 filtered out
+run 11 exit=0  test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 1283 filtered out
+run 12 exit=0  test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 1283 filtered out
+run 13 exit=0  test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 1283 filtered out
+run 14 exit=0  test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 1283 filtered out
+run 15 exit=0  test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 1283 filtered out
+run 16 exit=0  test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 1283 filtered out
+run 17 exit=0  test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 1283 filtered out
+run 18 exit=0  test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 1283 filtered out
+run 19 exit=0  test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 1283 filtered out
+run 20 exit=0  test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 1283 filtered out
+FAILURES=0

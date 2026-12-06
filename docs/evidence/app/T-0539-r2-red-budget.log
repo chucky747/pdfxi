@@ -1,0 +1,15 @@
+﻿The budget/depth test with each bound weakened.
+
+== entry budget raised by 1000 ==
+test ui::library::tests::storage_walk_is_bounded_by_its_entry_budget_and_depth ... FAILED
+thread 'ui::library::tests::storage_walk_is_bounded_by_its_entry_budget_and_depth' (42100) panicked at crates\pdfxi-app\src\library.rs:698:9:
+  left: Some(50)
+ right: Some(30)
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 0.00s
+
+== depth limit raised to 100 ==
+test ui::library::tests::storage_walk_is_bounded_by_its_entry_budget_and_depth ... FAILED
+thread 'ui::library::tests::storage_walk_is_bounded_by_its_entry_budget_and_depth' (47184) panicked at crates\pdfxi-app\src\library.rs:720:9:
+  left: 21
+ right: 12
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 0.01s

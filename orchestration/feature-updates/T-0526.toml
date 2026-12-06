@@ -1,0 +1,41 @@
+# T-0526 - BUG-121 ui_controls gate does not scan `shell_button_sized(`
+#
+# Test-gate defect on an existing surface. No feature-parity rows.
+
+task = "T-0526"
+lane = "app"
+status = "in_progress"
+evidence = "docs/evidence/app/T-0526.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/tests/ui_controls.rs",
+    "docs/evidence/app/T-0526.md",
+]
+notes = """
+feature_rows stays empty: BUG-121 is a static-gate coverage defect in
+tests/ui_controls.rs, not a new parity row.
+
+Card mxbi40f7-p3-x8b8yg (BUG-121):
+- CONTROL_PATTERNS gains `shell_button_sized(` next to `shell_button(`.
+- FUNCTION_ALLOWLIST gains the matching factory entry with its reason (returns
+  egui::Response; the caller dispatches the action).
+- scanner_flags_a_dead_shell_button_sized is a discarded-response dead fixture
+  with no `.clicked()` fallback; removing the pattern makes it invisible
+  (findings: []).
+- bookmark_sized_actions_are_in_scope_of_the_gate reads the real
+  src/shell/bookmarks_panel.rs (read-only), pins the five sized call sites and
+  asserts a clean scan. repository_shell_has_no_dead_controls stays green.
+
+Red first: with the pattern removed the fixture produced findings: []; with it
+restored the test passes. See target/lanes/app/red-bug121.log and the evidence
+file.
+
+Green: ui_controls 54/54 serial and parallel; app_log_privacy 5/5; app lib
+1382 passed serial with the Office COM export test skipped (the host aborts it
+with exit 0xffffffff; export_card.rs is T-0525's file), and 1382 passed / 1
+failed parallel where the only failure is T-0525's
+side_panel::a_single_bookmark_does_not_shrink_the_220_default. A later parallel
+rerun was blocked by T-0522's mid-edit protect_card.rs/keyboard.rs signature
+mismatch; reported separately. clippy --features ui and --features ui,pdfium
+exit 0; cargo fmt -p pdfxi-app -- --check exit 0. No commit, no Kanban edits.
+"""

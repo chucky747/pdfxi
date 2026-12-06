@@ -1,0 +1,76 @@
+# T-0524 - BUG-110 Diagnose labels/Drop latency/coverage; BUG-113 forms and
+# claim bookkeeping
+#
+# Shell tests and documentation bookkeeping, not a feature-parity surface:
+# no docs/features.toml row changes.
+
+task = "T-0524"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/app/T-0524.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/shell/forms.rs",
+    "docs/evidence/app/T-0509.md",
+    "docs/evidence/app/T-0524.md",
+    "docs/decisions/0019-diagnose-with-ai.md",
+    "docs/book/src/gui.md",
+    "orchestration/feature-updates/T-0512.toml",
+]
+notes = """
+BUG-110 labels: T-0509.md and the inbox note are relabelled to the real round 8
+(round 1 was the initial delivery; the first review was round 2). Every retained
+section moved by one, including the red-first headings and the "after round 3"
+and "round-2 UI changes" notes.
+
+BUG-110 Drop latency: new test
+`drop_after_a_clean_close_does_not_wait_for_ocr_twice` holds the test OCR worker
+for 2.5 s (past the close's 2 s bound), calls `finish_clean_window_close`, and
+requires `drop(app)` under 200 ms. Red first with the close wait temporarily
+skipped: "Drop waited for OCR a second time: 2.0064581s"; green after restoring
+it.
+
+BUG-110 card Diagnose coverage: documented decision, not a per-card button.
+Card failures reach the App log fixed event and its per-row Diagnose action
+(one step away under Help > App log); the banner and crash banner keep their own
+Diagnose. The exact wording is in ADR 0019 and docs/book/src/gui.md. Follow-up
+for the orchestrator: a separate card for per-card buttons if the owner wants
+them. No Kanban edit was made.
+
+BUG-113: forms.rs:2294's non-test `expect` is gone (now `let Some(response) =
+placed else { ... return; }` at forms.rs:2299; the first remaining expect is in
+`mod tests`). The `shell_button_named` FUNCTION_ALLOWLIST entry at
+tests/ui_controls.rs:2461 belongs to T-0510, not T-0512. T-0512.toml now lists
+shell/mod.rs and tests/ui_controls.rs and records both corrections. The
+`accessible_window_name` enabled report is a documented decision (the window
+area is a name carrier; child controls carry their own state) and is pinned by
+`a_named_window_area_stays_enabled_while_a_child_control_is_disabled`; the
+helper is T-0520's widgets.rs and was not edited. A question opened by a
+title/bar click now closes the open popup in the same frame through
+`close_popups_on_modal_transition` (top of shell_ui, after the title bar,
+command bar and tools panel, and after shell_ui), with the
+`a_bar_click_question_closes_the_open_popup_in_the_same_frame` test red first
+(menu still showing: left 1, right 0) and green after.
+
+Gates on the settled shared tree: diagnose 44/0 x4; keyboard 56/0; ui::tests::
+51/0; lib serial and parallel 1384/0/6; ui_controls 54/0; app_log_privacy 5/0;
+clippy ui and ui,pdfium exit 0; fmt exit 0. Another app-lane session edited
+protect_card.rs/ui.rs during the run; the transient mid-write compile error was
+retried after it settled.
+
+Round 2 (reviewer, CHANGES REQUESTED): restored the five mojibake sequences in
+docs/book/src/gui.md to U+2014 (four) and U+2713 (one), UTF-8 without BOM; the
+whole-file before/after check is emdash 0/check 0/mojibake 4+1 -> 4/1/0+0, and
+HEAD has the same 4/1/0+0. Fixed the T-0509 memory note text at lines 41, 47 and
+53 to rounds 6, 7 and 8. Replaced the new paragraph's "Help > App log" with the
+real path (title-bar Help control or F1, then the App Log button) in gui.md and
+ADR 0019. BUG-113 was accepted and its parts were not changed. Round 2 gates on
+the settled tree: diagnose 44/0 x4, ui::tests 51/0, lib serial and parallel
+1394/0/6, ui_controls 54/0, app_log_privacy 5/0, clippy ui and ui,pdfium exit 0,
+fmt exit 0. Intermediate full runs were red only in other lanes' mid-edit
+modules (BUG-122 user_error.rs, the button-style shots.rs, BUG-118/T-0527
+app_log_window.rs and its keyboard status expectation); each was attributed and
+green on retry. export_card.rs (BUG-119) was never edited. No commit, no Kanban
+edit; the claim is released.
+"""

@@ -10,9 +10,104 @@
 //! [`AppLogReader`] and only draws what the reader returned.
 
 use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
 
-use crate::app_log::{AppLogReader, AppLogRecord, DEFAULT_READ_LIMIT, Level, ReadOptions};
+use crate::app_log::{
+    AppLogReader, AppLogRecord, ClearOutcome, DEFAULT_READ_LIMIT, Level, ReadOptions,
+};
 use crate::ui::{AppCommand, PdfxiApp};
+
+/// How long the window waits before re-reading after a queued Clear.
+const CLEAR_RETRY: Duration = Duration::from_millis(40);
+
+/// Upper bound on the Clear reload retries, so a writer that never finishes
+/// cannot leave the window in a perpetual refresh loop.
+const CLEAR_DEADLINE: Duration = Duration::from_millis(2000);
+
+/// A Clear that could not be queued because the writer channel is full.
+const CLEAR_BUSY_NOTICE: &str =
+    "The app log could not be cleared because the writer is busy. Try again in a moment.";
+
+/// Clear when no writer exists at all: there is no file to remove.
+const CLEAR_DISABLED_NOTICE: &str =
+    "The app log is not being written, so there is nothing to clear.";
+
+/// Clear when the writer channel is disconnected (the worker stopped).
+const CLEAR_STOPPED_NOTICE: &str = "The app log could not be cleared because its writer stopped. Close and reopen PDFXI, then try again.";
+
+/// A synchronous writer could not remove the files because another program is
+/// holding them.
+const CLEAR_SYNC_FAILED_NOTICE: &str = "The app log could not be cleared because another program is holding the log files. Close it and try again.";
+
+/// A queued Clear whose worker reported a failed removal.
+const CLEAR_WORKER_FAILED_NOTICE: &str = "The app log could not be cleared. Close any program that is reading the log files, then try again.";
+
+/// A queued Clear that did not remove the rows before the bound.
+const CLEAR_TIMEOUT_NOTICE: &str =
+    "The app log could not be cleared because it is still being written. Refresh and try again.";
+
+/// One in-flight asynchronous Clear.
+pub(crate) struct ClearProgress {
+    /// [`crate::app_log::AppLog::clear_failures`] before the request.
+    baseline_failures: u64,
+    /// Give up and tell the user when this instant passes with rows still set.
+    deadline: Instant,
+    /// Earliest instant for the next reload attempt.
+    next_attempt: Instant,
+    /// The boundary between the rows this Clear must remove and rows written
+    /// afterwards.
+    cleared_at: ClearedAt,
+}
+
+/// Marker for the rows a Clear request is meant to remove.
+///
+/// Captured from the rows loaded when the user confirms. A record outside this
+/// set was written after the request (or was already outside the read), so a
+/// re-read that holds only such records proves the files were cleared even
+/// though the new log is not empty. Comparing record identities instead of
+/// wall-clock milliseconds keeps records written in the same millisecond
+/// precise.
+#[derive(Default)]
+struct ClearedAt {
+    before: BTreeSet<RecordKey>,
+}
+
+/// Identity of one record, matching the reader's de-duplication key.
+type RecordKey = (String, u32, String, crate::app_log::Area, u64, String);
+
+impl ClearedAt {
+    /// Capture the rows currently on screen as the ones Clear must remove.
+    fn capture(records: &[AppLogRecord]) -> Self {
+        Self {
+            before: records.iter().map(record_key).collect(),
+        }
+    }
+
+    /// Whether `record` was already loaded before the Clear was requested.
+    fn was_loaded_before(&self, record: &AppLogRecord) -> bool {
+        self.before.contains(&record_key(record))
+    }
+
+    /// Whether every row arrived after the Clear request.
+    ///
+    /// An empty list is trivially only new rows, which is how a fully emptied
+    /// log confirms the clear.
+    fn only_new_rows(&self, records: &[AppLogRecord]) -> bool {
+        records.iter().all(|record| !self.was_loaded_before(record))
+    }
+}
+
+/// The stable identity used to compare a record across a re-read.
+fn record_key(record: &AppLogRecord) -> RecordKey {
+    (
+        record.time.clone(),
+        record.pid,
+        record.session.clone(),
+        record.area,
+        record.seq,
+        record.message.clone(),
+    )
+}
 
 /// State of the App log window.
 #[derive(Default)]
@@ -37,32 +132,48 @@ pub(crate) struct AppLogUiState {
     pub(crate) skipped: usize,
     /// Whether the last read stopped at the row cap.
     pub(crate) truncated: bool,
-    /// When an asynchronous Clear should be followed by a reload.
-    ///
-    /// The UI thread never waits for the writer; the window refreshes after a
-    /// short delay so the cleared files are visible without a blocking ack.
-    pub(crate) refresh_after: Option<std::time::Instant>,
-    /// Whether the delayed reload already asked for one repaint.
-    pub(crate) refresh_repaint_scheduled: bool,
+    /// Number of matching in-memory rows hidden by the display row cap.
+    pub(crate) hidden_matches: usize,
+    /// A queued Clear that still needs its reload retries.
+    pub(crate) clear: Option<ClearProgress>,
 }
 
 impl PdfxiApp {
     /// Open the App log window and load the newest rows.
+    ///
+    /// A Clear that was still in flight when the window closed is picked up
+    /// here. If its worker failed while the window was closed, the failure is
+    /// reported now instead of being lost; otherwise the retry continues.
     pub(crate) fn open_app_log(&mut self) {
+        let abandoned = self.app_log_ui.clear.take();
         self.app_log_ui.open = true;
         self.app_log_ui.clear_pending = false;
-        self.app_log_ui.refresh_after = None;
-        self.app_log_ui.refresh_repaint_scheduled = false;
         self.refresh_app_log();
-        self.status = "App log".to_owned();
+        self.status = match abandoned {
+            Some(progress) if self.app_log.clear_failures() > progress.baseline_failures => {
+                self.app_log_ui.notice = Some(CLEAR_WORKER_FAILED_NOTICE.to_owned());
+                self.record_failure(crate::app_log::FailureEvent::AppFailed);
+                "The app log could not be cleared".to_owned()
+            }
+            Some(progress) if progress.cleared_at.only_new_rows(&self.app_log_ui.loaded) => {
+                self.app_log_ui.notice = None;
+                "App log cleared".to_owned()
+            }
+            Some(progress) => {
+                self.app_log_ui.clear = Some(progress);
+                "App log clear requested".to_owned()
+            }
+            None => "App log".to_owned(),
+        };
     }
 
     /// Close the App log window.
+    ///
+    /// An in-flight Clear is kept so a worker failure that happens after the
+    /// window closes is reported on the next open.
     pub(crate) fn close_app_log(&mut self) {
         self.app_log_ui.open = false;
         self.app_log_ui.clear_pending = false;
-        self.app_log_ui.refresh_after = None;
-        self.app_log_ui.refresh_repaint_scheduled = false;
         self.status = "App log closed".to_owned();
     }
 
@@ -86,7 +197,7 @@ impl PdfxiApp {
     /// Filter the already loaded rows by level and search text.
     fn filter_app_log(&mut self) {
         let search = self.app_log_ui.search.trim().to_lowercase();
-        self.app_log_ui.rows = self
+        let mut matches: Vec<AppLogRecord> = self
             .app_log_ui
             .loaded
             .iter()
@@ -96,9 +207,12 @@ impl PdfxiApp {
                     .is_none_or(|level| record.level == level)
                     && (search.is_empty() || record.message.to_lowercase().contains(&search))
             })
-            .take(DEFAULT_READ_LIMIT)
             .cloned()
             .collect();
+        let total = matches.len();
+        matches.truncate(DEFAULT_READ_LIMIT);
+        self.app_log_ui.hidden_matches = total.saturating_sub(matches.len());
+        self.app_log_ui.rows = matches;
         self.app_log_ui.selected.clear();
         self.app_log_ui.notice = None;
     }
@@ -168,26 +282,116 @@ impl PdfxiApp {
         self.status = "The app log was kept".to_owned();
     }
 
-    /// Delete both log files without waiting, then reload on a later frame.
+    /// Delete both log files without waiting, then reload on later frames.
     ///
-    /// A full writer channel reports the failure immediately and is also
-    /// written as a fixed `App action failed` event by the dispatcher.
+    /// A queued Clear has no acknowledgement, so the status says "App log
+    /// clear requested" until a re-read confirms that only rows written after
+    /// the request remain. A second confirmation while one is pending is
+    /// ignored, so it cannot replace the first clear's boundary. A busy writer,
+    /// a stopped writer, a synchronous removal failure and a missing writer
+    /// each report their own plain sentence. A failed clear re-reads, so the
+    /// rows that remain are visible again.
     pub(crate) fn app_log_clear_confirm(&mut self) {
         self.app_log_ui.clear_pending = false;
-        if self.app_log.request_clear() {
-            self.app_log_ui.loaded.clear();
-            self.app_log_ui.rows.clear();
-            self.app_log_ui.selected.clear();
-            self.app_log_ui.notice = None;
-            self.app_log_ui.refresh_after =
-                Some(std::time::Instant::now() + std::time::Duration::from_millis(50));
-            self.app_log_ui.refresh_repaint_scheduled = false;
-            self.status = "App log cleared".to_owned();
-        } else {
-            self.app_log_ui.notice = Some("The app log could not be cleared".to_owned());
-            self.status = "The app log could not be cleared".to_owned();
-            self.note_failure(crate::app_log::FailureEvent::AppFailed);
+        // A second confirmation must not replace the in-flight boundary with
+        // one captured from the already-emptied rows.
+        if self.app_log_ui.clear.is_some() {
+            self.status = "App log clear requested".to_owned();
+            return;
         }
+        // Read the counter before queueing: the worker may fail the clear
+        // before this call returns.
+        let baseline_failures = self.app_log.clear_failures();
+        // Capture the rows this Clear must remove before the request, so a
+        // later record can never be mistaken for a leftover.
+        let cleared_at = ClearedAt::capture(&self.app_log_ui.loaded);
+        match self.app_log.request_clear() {
+            ClearOutcome::Queued => {
+                // The rows may be removed optimistically, but the status must
+                // not claim success until a re-read proves the files cleared.
+                self.app_log_ui.loaded.clear();
+                self.app_log_ui.rows.clear();
+                self.app_log_ui.selected.clear();
+                self.app_log_ui.hidden_matches = 0;
+                self.app_log_ui.notice = None;
+                let now = Instant::now();
+                self.app_log_ui.clear = Some(ClearProgress {
+                    baseline_failures,
+                    deadline: now + CLEAR_DEADLINE,
+                    next_attempt: now + CLEAR_RETRY,
+                    cleared_at,
+                });
+                self.status = "App log clear requested".to_owned();
+            }
+            ClearOutcome::Cleared => {
+                // A synchronous writer has already removed the files.
+                self.app_log_ui.loaded.clear();
+                self.app_log_ui.rows.clear();
+                self.app_log_ui.selected.clear();
+                self.app_log_ui.hidden_matches = 0;
+                self.app_log_ui.notice = None;
+                self.status = "App log cleared".to_owned();
+            }
+            ClearOutcome::Busy => self.app_log_clear_failed(CLEAR_BUSY_NOTICE),
+            ClearOutcome::Failed => self.app_log_clear_failed(CLEAR_STOPPED_NOTICE),
+            ClearOutcome::SyncFailed => self.app_log_clear_failed(CLEAR_SYNC_FAILED_NOTICE),
+            ClearOutcome::Disabled => {
+                // No writer exists, so this is not a failure and nothing is
+                // logged; the status and notice say exactly that.
+                self.app_log_ui.clear = None;
+                self.refresh_app_log();
+                self.app_log_ui.notice = Some(CLEAR_DISABLED_NOTICE.to_owned());
+                self.status = "Nothing to clear".to_owned();
+            }
+        }
+    }
+
+    /// Report a failed Clear, re-read the rows that remain, and stop retries.
+    fn app_log_clear_failed(&mut self, notice: &str) {
+        self.app_log_ui.clear = None;
+        // A worker-side failure can leave rows (or new rows) on disk. Read
+        // them before showing the failure so the list is not left empty.
+        self.refresh_app_log();
+        self.app_log_ui.notice = Some(notice.to_owned());
+        self.status = "The app log could not be cleared".to_owned();
+        self.record_failure(crate::app_log::FailureEvent::AppFailed);
+    }
+
+    /// Advance one in-flight Clear: detect a worker failure, retry the reload,
+    /// and stop when the rows are empty or the deadline passes.
+    ///
+    /// Called once per frame while a clear is pending. Taking `now` makes the
+    /// bounded retry deterministic in tests without sleeping.
+    pub(crate) fn app_log_poll_clear(&mut self, now: Instant) {
+        let Some(progress) = self.app_log_ui.clear.take() else {
+            return;
+        };
+        if self.app_log.clear_failures() > progress.baseline_failures {
+            self.app_log_clear_failed(CLEAR_WORKER_FAILED_NOTICE);
+            return;
+        }
+        if now < progress.next_attempt {
+            self.app_log_ui.clear = Some(progress);
+            return;
+        }
+        self.refresh_app_log();
+        if progress.cleared_at.only_new_rows(&self.app_log_ui.loaded) {
+            // The files were cleared. A record written during the retry is a
+            // new line, not evidence that the clear is still in progress.
+            self.app_log_ui.notice = None;
+            self.status = "App log cleared".to_owned();
+            return;
+        }
+        if now >= progress.deadline {
+            self.app_log_clear_failed(CLEAR_TIMEOUT_NOTICE);
+            return;
+        }
+        self.app_log_ui.clear = Some(ClearProgress {
+            baseline_failures: progress.baseline_failures,
+            deadline: progress.deadline,
+            next_attempt: now + CLEAR_RETRY,
+            cleared_at: progress.cleared_at,
+        });
     }
 
     /// Replace the exact level filter.
@@ -212,6 +416,12 @@ impl PdfxiApp {
     #[must_use]
     pub fn app_log_row_count(&self) -> usize {
         self.app_log_ui.rows.len()
+    }
+
+    /// Matching in-memory rows hidden by the display cap (harness accessor).
+    #[must_use]
+    pub fn app_log_hidden_matches(&self) -> usize {
+        self.app_log_ui.hidden_matches
     }
 
     /// Number of selected rows (harness accessor).
@@ -243,15 +453,13 @@ impl PdfxiApp {
         if !self.app_log_ui.open {
             return;
         }
-        if let Some(at) = self.app_log_ui.refresh_after {
-            let now = std::time::Instant::now();
-            if now >= at {
-                self.app_log_ui.refresh_after = None;
-                self.app_log_ui.refresh_repaint_scheduled = false;
-                self.refresh_app_log();
-            } else if !self.app_log_ui.refresh_repaint_scheduled {
-                self.app_log_ui.refresh_repaint_scheduled = true;
-                ctx.request_repaint_after(at - now);
+        if self.app_log_ui.clear.is_some() {
+            self.app_log_poll_clear(Instant::now());
+            if let Some(progress) = &self.app_log_ui.clear {
+                let wait = progress
+                    .next_attempt
+                    .saturating_duration_since(Instant::now());
+                ctx.request_repaint_after(wait.max(Duration::from_millis(5)));
             }
         }
         let palette = crate::design::Palette::for_mode(self.theme);
@@ -283,10 +491,8 @@ impl PdfxiApp {
                 // first filter row fully inside the body instead of half cut.
                 let footer_space = if self.app_log_ui.clear_pending {
                     100.0
-                } else if narrow {
-                    84.0
                 } else {
-                    50.0
+                    84.0
                 };
                 let body_height = super::widgets::card_body_height(page, footer_space);
                 super::widgets::card_scroll("app-log-body", body_height).show(ui, |ui| {
@@ -357,6 +563,12 @@ impl PdfxiApp {
                         format!("{count} line(s), {selected} selected")
                     };
                     ui.label(summary);
+                    if self.app_log_ui.hidden_matches > 0 {
+                        ui.label(format!(
+                            "Showing the newest {count} of {} matches; the older ones are hidden.",
+                            count + self.app_log_ui.hidden_matches
+                        ));
+                    }
                     if self.app_log_ui.skipped > 0 {
                         ui.label(format!(
                             "{} corrupt line(s) were skipped",
@@ -488,43 +700,101 @@ impl PdfxiApp {
                     }
                 });
                 ui.separator();
-                ui.horizontal_wrapped(|ui| {
-                    if !narrow && ui.button("Open folder").clicked() {
-                        self.dispatch(AppCommand::AppLogOpenFolder, Some(ui.ctx()));
-                    }
-                    let refresh = if narrow { "Reload" } else { "Refresh" };
-                    let refresh_button = ui.button(refresh);
-                    if narrow {
-                        super::widgets::accessible_name(&refresh_button, "Refresh");
-                    }
-                    if refresh_button.clicked() {
-                        self.dispatch(AppCommand::AppLogRefresh, Some(ui.ctx()));
-                    }
-                    if ui.button("Copy").clicked() {
-                        self.dispatch(AppCommand::AppLogCopy, Some(ui.ctx()));
-                    }
-                    if ui.button("Close").clicked() {
-                        self.dispatch(AppCommand::CloseAppLog, Some(ui.ctx()));
-                    }
-                    let clear = egui::Button::new(
-                        egui::RichText::new("Clear").color(palette.accent).strong(),
-                    )
-                    .fill(palette.accent_soft)
-                    .stroke(egui::Stroke::new(1.0_f32, palette.accent_border));
-                    if ui.add(clear).clicked() {
-                        self.dispatch(AppCommand::AppLogClearRequest, Some(ui.ctx()));
-                    }
-                });
+                // Two explicit rows: `ui.scope` (inside `shell_button`) does
+                // not participate in `horizontal_wrapped`'s wrapping, so a
+                // single wrapped row overflowed the narrow App log card
+                // (T-0515). While Clear is armed, the confirmation replaces
+                // the normal footer so the card keeps one footer height.
                 if self.app_log_ui.clear_pending {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(
-                            "Clear the app log? This removes both log files and cannot be undone.",
-                        );
-                        if ui.button("Clear the log").clicked() {
+                    ui.label(
+                        "Clear the app log? This removes both log files and cannot be undone.",
+                    );
+                    ui.horizontal(|ui| {
+                        if super::widgets::shell_button(
+                            ui,
+                            palette,
+                            "Clear the log",
+                            crate::design::ButtonKind::Danger,
+                        )
+                        .clicked()
+                        {
                             self.dispatch(AppCommand::AppLogClearConfirm, Some(ui.ctx()));
                         }
-                        if ui.button("Keep the log").clicked() {
+                        if super::widgets::shell_button(
+                            ui,
+                            palette,
+                            "Keep the log",
+                            crate::design::ButtonKind::Normal,
+                        )
+                        .clicked()
+                        {
                             self.dispatch(AppCommand::AppLogClearCancel, Some(ui.ctx()));
+                        }
+                    });
+                } else {
+                    ui.horizontal(|ui| {
+                        if !narrow
+                            && super::widgets::shell_button(
+                                ui,
+                                palette,
+                                "Open folder",
+                                crate::design::ButtonKind::Normal,
+                            )
+                            .clicked()
+                        {
+                            self.dispatch(AppCommand::AppLogOpenFolder, Some(ui.ctx()));
+                        }
+                        let refresh = if narrow { "Reload" } else { "Refresh" };
+                        let refresh_button = if narrow {
+                            super::widgets::shell_button_named(
+                                ui,
+                                palette,
+                                refresh,
+                                "Refresh",
+                                crate::design::ButtonKind::Normal,
+                            )
+                        } else {
+                            super::widgets::shell_button(
+                                ui,
+                                palette,
+                                refresh,
+                                crate::design::ButtonKind::Normal,
+                            )
+                        };
+                        if refresh_button.clicked() {
+                            self.dispatch(AppCommand::AppLogRefresh, Some(ui.ctx()));
+                        }
+                        if super::widgets::shell_button(
+                            ui,
+                            palette,
+                            "Copy",
+                            crate::design::ButtonKind::Normal,
+                        )
+                        .clicked()
+                        {
+                            self.dispatch(AppCommand::AppLogCopy, Some(ui.ctx()));
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        if super::widgets::shell_button(
+                            ui,
+                            palette,
+                            "Close",
+                            crate::design::ButtonKind::Normal,
+                        )
+                        .clicked()
+                        {
+                            self.dispatch(AppCommand::CloseAppLog, Some(ui.ctx()));
+                        }
+                        if super::widgets::shell_button(
+                            ui,
+                            palette,
+                            "Clear",
+                            crate::design::ButtonKind::Danger,
+                        )
+                        .clicked()
+                        {
+                            self.dispatch(AppCommand::AppLogClearRequest, Some(ui.ctx()));
                         }
                     });
                 }
@@ -646,6 +916,18 @@ mod tests {
         app.flush_app_log();
         app.dispatch(AppCommand::OpenAppLog, None);
         app
+    }
+
+    /// Write one valid record into the rotated file, so a blocked current file
+    /// cannot hide it from the reader.
+    fn write_rotated_record(directory: &std::path::Path, message: &str) {
+        let line = format!(
+            "{{\"time\":\"2026-12-05T12:00:00.000Z\",\"level\":\"info\",\"area\":\"app\",\
+             \"message\":\"{message}\",\"version\":\"test\",\"pid\":1,\"session\":\"s\",\
+             \"seq\":1}}\n"
+        );
+        std::fs::write(directory.join(crate::app_log::ROTATED_FILE_NAME), line)
+            .expect("write the rotated record");
     }
 
     #[test]
@@ -1003,11 +1285,18 @@ mod tests {
         harness.get_by_label("Clear").click();
         harness.run();
         harness.get_by_label("Clear the log").click();
-        harness.run();
+        // The confirmed clear keeps a bounded reload retry in flight. Let the
+        // worker finish, then run the retry explicitly, so the assertion does
+        // not depend on how many frames the harness happens to step.
+        harness.run_steps(1);
+        harness.state_mut().flush_app_log();
+        harness
+            .state_mut()
+            .app_log_poll_clear(Instant::now() + Duration::from_millis(100));
         assert_eq!(
             harness.state().app_log_row_count(),
             0,
-            "confirmed clear wins"
+            "the empty reload confirms the clear"
         );
     }
 
@@ -1107,5 +1396,497 @@ mod tests {
         });
         let _ = ctx.run(input, |ctx| app.handle_keyboard(ctx));
         assert!(app.app_log_open(), "Ctrl+Shift+L opens the app log");
+    }
+
+    #[test]
+    fn a_worker_side_clear_failure_is_reported_with_a_plain_sentence() {
+        let dir = temp_dir("clear-worker-fail");
+        let log = crate::app_log::AppLog::with_directory(dir.clone());
+        log.info(crate::app_log::Area::App, "A line to clear");
+        log.flush();
+        // A directory at the rotated name makes the worker's second removal
+        // fail after the current file is already gone. The rows look empty but
+        // the clear did not complete.
+        std::fs::create_dir(dir.join(crate::app_log::ROTATED_FILE_NAME))
+            .expect("create the blocking rotated name");
+        let mut app = PdfxiApp::new();
+        app.set_app_log_for_test(log);
+        app.dispatch(AppCommand::OpenAppLog, None);
+        app.dispatch(AppCommand::AppLogClearConfirm, None);
+        // The blocking Flush is acknowledged only after the queued Clear ran.
+        app.flush_app_log();
+        assert!(
+            app.app_log.clear_failures() >= 1,
+            "the worker observed the failed removal"
+        );
+        app.app_log_poll_clear(std::time::Instant::now());
+        let app = &app;
+        assert!(
+            app.app_log_ui.clear.is_none(),
+            "a failed clear stops its retries"
+        );
+        assert!(
+            app.app_log_ui
+                .notice
+                .as_deref()
+                .is_some_and(|notice| notice.contains("could not be cleared")),
+            "the window explains the failure: {:?}",
+            app.app_log_ui.notice
+        );
+        assert_eq!(app.status(), "The app log could not be cleared");
+        assert!(!app.app_log_clear_pending());
+        assert!(
+            app.failure_budget
+                .contains_key(&crate::app_log::FailureEvent::AppFailed),
+            "the failure is a fixed App action failed event"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_queued_clear_retries_the_reload_and_stops_when_the_rows_are_empty() {
+        use std::time::{Duration, Instant};
+
+        let dir = temp_dir("clear-retry-ok");
+        {
+            let log = crate::app_log::AppLog::with_directory(dir.clone());
+            log.info(crate::app_log::Area::App, "A line to clear");
+            log.flush();
+        }
+        let mut app = PdfxiApp::new();
+        app.set_app_log_for_test(crate::app_log::AppLog::queued_clear_for_test(dir.clone()));
+        app.dispatch(AppCommand::OpenAppLog, None);
+        assert_eq!(app.app_log_row_count(), 1, "the line loaded first");
+
+        let start = Instant::now();
+        app.dispatch(AppCommand::AppLogClearConfirm, None);
+        assert_eq!(app.status(), "App log clear requested");
+        assert_eq!(
+            app.app_log_row_count(),
+            0,
+            "the status is requested, not cleared"
+        );
+        assert!(
+            app.app_log_ui.clear.is_some(),
+            "a queued clear keeps a retry in flight"
+        );
+
+        // Before the retry interval nothing has been re-read.
+        app.app_log_poll_clear(start);
+        assert!(
+            app.app_log_ui.clear.is_some(),
+            "the retry waits for its interval"
+        );
+        assert_eq!(app.app_log_row_count(), 0, "the rows are still hidden");
+
+        // Simulate the queued clear landing between frames.
+        std::fs::remove_file(dir.join(crate::app_log::LOG_FILE_NAME))
+            .expect("remove the seed file");
+        // The first retry runs at CLEAR_RETRY, not at the start instant.
+        app.app_log_poll_clear(start + Duration::from_millis(1000));
+        assert!(
+            app.app_log_ui.clear.is_none(),
+            "the retry stops when the reload is empty"
+        );
+        assert_eq!(app.app_log_row_count(), 0, "the empty reload wins");
+        assert!(app.app_log_ui.notice.is_none());
+        assert_eq!(app.status(), "App log cleared");
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_queued_clear_gives_up_after_a_bounded_retry() {
+        use std::time::{Duration, Instant};
+
+        let dir = temp_dir("clear-retry-bound");
+        {
+            let log = crate::app_log::AppLog::with_directory(dir.clone());
+            log.info(crate::app_log::Area::App, "A line that never clears");
+            log.flush();
+        }
+        let mut app = PdfxiApp::new();
+        app.set_app_log_for_test(crate::app_log::AppLog::queued_clear_for_test(dir.clone()));
+        app.dispatch(AppCommand::OpenAppLog, None);
+        assert_eq!(app.app_log_row_count(), 1);
+
+        let start = Instant::now();
+        app.dispatch(AppCommand::AppLogClearConfirm, None);
+        // The queued clear never runs; the window must stop retrying at the
+        // bound instead of refreshing forever.
+        app.app_log_poll_clear(start + Duration::from_millis(60));
+        assert!(
+            app.app_log_ui.clear.is_some(),
+            "the retry is still in flight before the deadline"
+        );
+        app.app_log_poll_clear(start + Duration::from_millis(2500));
+        assert!(app.app_log_ui.clear.is_none(), "the bounded retry stops");
+        assert!(
+            app.app_log_ui
+                .notice
+                .as_deref()
+                .is_some_and(|notice| notice.contains("could not be cleared")),
+            "the window explains the give-up: {:?}",
+            app.app_log_ui.notice
+        );
+        assert_eq!(app.status(), "The app log could not be cleared");
+        assert!(
+            app.failure_budget
+                .contains_key(&crate::app_log::FailureEvent::AppFailed),
+            "the give-up is a fixed App action failed event"
+        );
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_queued_clear_reports_requested_until_the_empty_reload_confirms() {
+        let dir = temp_dir("clear-requested");
+        {
+            let log = crate::app_log::AppLog::with_directory(dir.clone());
+            log.info(crate::app_log::Area::App, "A line to clear");
+            log.flush();
+        }
+        let mut app = PdfxiApp::new();
+        app.set_app_log_for_test(crate::app_log::AppLog::queued_clear_for_test(dir.clone()));
+        app.dispatch(AppCommand::OpenAppLog, None);
+        assert_eq!(app.app_log_row_count(), 1);
+
+        let start = Instant::now();
+        app.dispatch(AppCommand::AppLogClearConfirm, None);
+        assert_eq!(app.status(), "App log clear requested");
+        assert_eq!(
+            app.app_log_row_count(),
+            0,
+            "the optimistic row clear is not the confirmation"
+        );
+        assert!(app.app_log_ui.clear.is_some());
+
+        std::fs::remove_file(dir.join(crate::app_log::LOG_FILE_NAME))
+            .expect("remove the seed file");
+        app.app_log_poll_clear(start + Duration::from_millis(100));
+        assert!(app.app_log_ui.clear.is_none());
+        assert_eq!(app.app_log_row_count(), 0);
+        assert!(app.app_log_ui.notice.is_none());
+        assert_eq!(app.status(), "App log cleared");
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_worker_clear_re_reads_the_rows_that_remain() {
+        let dir = temp_dir("clear-reread");
+        write_rotated_record(&dir, "Remaining line");
+        // A directory at the current name makes the worker's removal fail
+        // before the rotated row is touched, so a row really remains.
+        std::fs::create_dir(dir.join(crate::app_log::LOG_FILE_NAME))
+            .expect("block the current file");
+        let mut app = PdfxiApp::new();
+        app.set_app_log_for_test(crate::app_log::AppLog::with_directory(dir.clone()));
+        app.dispatch(AppCommand::OpenAppLog, None);
+        assert_eq!(app.app_log_row_count(), 1);
+
+        app.dispatch(AppCommand::AppLogClearConfirm, None);
+        assert_eq!(app.status(), "App log clear requested");
+        // The Flush is acknowledged only after the queued Clear ran.
+        app.flush_app_log();
+        assert!(
+            app.app_log.clear_failures() >= 1,
+            "the worker observed the failed removal"
+        );
+        app.app_log_poll_clear(Instant::now());
+        assert!(app.app_log_ui.clear.is_none());
+        assert!(
+            app.app_log_ui
+                .notice
+                .as_deref()
+                .is_some_and(|notice| notice.contains("could not be cleared")),
+            "the window explains the failure: {:?}",
+            app.app_log_ui.notice
+        );
+        assert_eq!(
+            app.app_log_row_count(),
+            1,
+            "the rows that remain are re-read after a failed clear"
+        );
+        assert_eq!(app.status(), "The app log could not be cleared");
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clear_cause_sentences_distinguish_disabled_failed_and_busy() {
+        fn notice_for(log: crate::app_log::AppLog) -> (String, String) {
+            let mut app = PdfxiApp::new();
+            app.set_app_log_for_test(log);
+            app.dispatch(AppCommand::OpenAppLog, None);
+            app.dispatch(AppCommand::AppLogClearConfirm, None);
+            let notice = app.app_log_ui.notice.clone().unwrap_or_default();
+            (notice, app.status().to_owned())
+        }
+
+        let root = temp_dir("clear-causes");
+        let (disabled_notice, disabled_status) =
+            notice_for(crate::app_log::AppLog::disabled_for_test(root.join("off")));
+        let (failed_notice, failed_status) = notice_for(
+            crate::app_log::AppLog::dead_writer_for_test(root.join("dead")),
+        );
+        let (busy_notice, busy_status) =
+            notice_for(crate::app_log::AppLog::stalled_for_test(root.join("busy")));
+
+        assert!(
+            disabled_notice.contains("not being written"),
+            "Disabled must say the log is not being written: {disabled_notice}"
+        );
+        assert!(
+            failed_notice.contains("writer stopped"),
+            "Failed must say the writer stopped: {failed_notice}"
+        );
+        assert!(
+            busy_notice.contains("busy"),
+            "Busy must say the writer is busy: {busy_notice}"
+        );
+        assert_eq!(disabled_status, "Nothing to clear");
+        assert_eq!(failed_status, "The app log could not be cleared");
+        assert_eq!(busy_status, "The app log could not be cleared");
+        assert_ne!(disabled_notice, failed_notice);
+        assert_ne!(disabled_notice, busy_notice);
+        assert_ne!(failed_notice, busy_notice);
+        for notice in [&disabled_notice, &failed_notice, &busy_notice] {
+            assert!(
+                !notice.to_lowercase().contains("reading it"),
+                "a cause sentence must not blame another reader: {notice}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_synchronous_clear_failure_names_the_locked_file_not_a_stopped_writer() {
+        let dir = temp_dir("clear-sync-fail");
+        write_rotated_record(&dir, "Held by another program");
+        // A directory at the current name makes the synchronous removal fail
+        // while the writer itself is still alive.
+        std::fs::create_dir(dir.join(crate::app_log::LOG_FILE_NAME))
+            .expect("block the synchronous removal");
+        let mut app = PdfxiApp::new();
+        app.set_app_log_for_test(crate::app_log::AppLog::sync_for_test(dir.clone()));
+        app.dispatch(AppCommand::OpenAppLog, None);
+        assert_eq!(app.app_log_row_count(), 1);
+
+        app.dispatch(AppCommand::AppLogClearConfirm, None);
+        let notice = app.app_log_ui.notice.clone().unwrap_or_default();
+        assert!(
+            notice.contains("holding the log files"),
+            "a synchronous failure names the held file: {notice}"
+        );
+        assert!(
+            !notice.contains("writer stopped") && !notice.contains("Close and reopen PDFXI"),
+            "a live synchronous writer is not a dead worker: {notice}"
+        );
+        assert_eq!(app.status(), "The app log could not be cleared");
+        assert_eq!(
+            app.app_log_row_count(),
+            1,
+            "the remaining row is re-read after the synchronous failure"
+        );
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_second_confirm_keeps_the_first_clear_boundary() {
+        let dir = temp_dir("clear-second-confirm");
+        {
+            let log = crate::app_log::AppLog::with_directory(dir.clone());
+            log.info(crate::app_log::Area::App, "Old line still on disk");
+            log.flush();
+        }
+        let mut app = PdfxiApp::new();
+        app.set_app_log_for_test(crate::app_log::AppLog::queued_clear_for_test(dir.clone()));
+        app.dispatch(AppCommand::OpenAppLog, None);
+        assert_eq!(app.app_log_row_count(), 1);
+
+        let start = Instant::now();
+        app.dispatch(AppCommand::AppLogClearConfirm, None);
+        assert_eq!(app.status(), "App log clear requested");
+        assert!(app.app_log_ui.clear.is_some());
+
+        // A second confirm while the first is pending must not replace the
+        // boundary with an empty one.
+        app.dispatch(AppCommand::AppLogClearConfirm, None);
+        assert!(app.app_log_ui.clear.is_some());
+        assert_eq!(app.status(), "App log clear requested");
+
+        // The queued clear never runs, so the old row is still on disk. It must
+        // be treated as a leftover, not as a new record that proves success.
+        app.app_log_poll_clear(start + Duration::from_millis(100));
+        assert!(
+            app.app_log_ui.clear.is_some(),
+            "the old row is still a leftover after a second confirm"
+        );
+        assert_eq!(app.status(), "App log clear requested");
+        assert_eq!(app.app_log_row_count(), 1, "the old row is still on disk");
+        assert!(app.app_log_ui.notice.is_none());
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_record_written_during_the_clear_retry_is_kept_and_not_called_a_timeout() {
+        let dir = temp_dir("clear-new-row");
+        {
+            let log = crate::app_log::AppLog::with_directory(dir.clone());
+            log.info(crate::app_log::Area::App, "Old line");
+            log.flush();
+        }
+        let mut app = PdfxiApp::new();
+        app.set_app_log_for_test(crate::app_log::AppLog::queued_clear_for_test(dir.clone()));
+        app.dispatch(AppCommand::OpenAppLog, None);
+        assert_eq!(app.app_log_row_count(), 1);
+
+        let start = Instant::now();
+        app.dispatch(AppCommand::AppLogClearConfirm, None);
+        assert_eq!(app.status(), "App log clear requested");
+
+        // The queued clear lands, then the app writes a new line while the
+        // window is still retrying its reload.
+        std::fs::remove_file(dir.join(crate::app_log::LOG_FILE_NAME))
+            .expect("remove the seed file");
+        {
+            let log = crate::app_log::AppLog::with_directory(dir.clone());
+            log.info(crate::app_log::Area::App, "New line after the clear");
+            log.flush();
+        }
+
+        // Poll past the bound: only a pre-clear row would be a timeout.
+        app.app_log_poll_clear(start + Duration::from_millis(2500));
+        assert!(
+            app.app_log_ui.notice.is_none(),
+            "a record written after the request is not a clear timeout: {:?}",
+            app.app_log_ui.notice
+        );
+        assert_eq!(app.status(), "App log cleared");
+        assert!(app.app_log_ui.clear.is_none());
+        assert_eq!(app.app_log_row_count(), 1, "the new record is kept");
+        assert_eq!(
+            app.app_log_ui.rows[0].message, "New line after the clear",
+            "the kept row is the new record"
+        );
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_worker_failure_after_the_window_closes_is_reported_on_the_next_open() {
+        let dir = temp_dir("clear-after-close");
+        write_rotated_record(&dir, "Remaining after close");
+        std::fs::create_dir(dir.join(crate::app_log::LOG_FILE_NAME))
+            .expect("block the current file");
+        let mut app = PdfxiApp::new();
+        app.set_app_log_for_test(crate::app_log::AppLog::with_directory(dir.clone()));
+        app.dispatch(AppCommand::OpenAppLog, None);
+        assert_eq!(app.app_log_row_count(), 1);
+
+        app.dispatch(AppCommand::AppLogClearConfirm, None);
+        assert_eq!(app.status(), "App log clear requested");
+        app.dispatch(AppCommand::CloseAppLog, None);
+        assert!(!app.app_log_open());
+
+        // The failure is observed with the window closed.
+        app.flush_app_log();
+        assert!(
+            app.app_log.clear_failures() >= 1,
+            "the worker observed the failed removal"
+        );
+
+        app.dispatch(AppCommand::OpenAppLog, None);
+        assert!(app.app_log_open());
+        assert!(
+            app.app_log_ui
+                .notice
+                .as_deref()
+                .is_some_and(|notice| notice.contains("could not be cleared")),
+            "the next open reports the closed-window failure: {:?}",
+            app.app_log_ui.notice
+        );
+        assert_eq!(app.status(), "The app log could not be cleared");
+        assert_eq!(app.app_log_row_count(), 1, "the remaining row is shown");
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_filter_cap_tells_the_user_older_matches_are_hidden() {
+        let dir = temp_dir("filter-cap");
+        let mut app = PdfxiApp::new();
+        app.set_app_log_directory(dir.clone());
+        for index in 0..(DEFAULT_READ_LIMIT + 25) {
+            app.log_app(
+                Level::Info,
+                crate::app_log::Area::App,
+                &format!("filter line {index}"),
+            );
+        }
+        app.flush_app_log();
+        app.dispatch(AppCommand::OpenAppLog, None);
+
+        let total = app.app_log_ui.loaded.len();
+        assert!(
+            total > DEFAULT_READ_LIMIT,
+            "the test needs more matches than the display cap: {total}"
+        );
+        assert_eq!(
+            app.app_log_row_count(),
+            DEFAULT_READ_LIMIT,
+            "the display keeps the newest {DEFAULT_READ_LIMIT} matches"
+        );
+
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1000.0, 760.0))
+            .build_state(|ctx, app| app.app_log_window_ui(ctx), app);
+        harness.run();
+        harness.get_by_label_contains(&format!(
+            "Showing the newest {DEFAULT_READ_LIMIT} of {total} matches"
+        ));
+        drop(harness);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_generic_edit_error_after_an_ocr_failure_is_logged_as_edit() {
+        let dir = temp_dir("sticky-ocr");
+        let mut app = PdfxiApp::new();
+        app.set_app_log_directory(dir.clone());
+        // OCR failed and its status remains visible.
+        app.edit.ocr_failed = true;
+        app.sync_app_log_errors();
+        // A later, unrelated edit error appears while the OCR flag is still set.
+        app.edit.error = Some("could not place the text".to_owned());
+        app.sync_app_log_errors();
+        app.flush_app_log();
+
+        let read = AppLogReader::new(&dir).read(&ReadOptions::with_limit(1000));
+        let edit = read
+            .records
+            .iter()
+            .filter(|record| {
+                record.level == Level::Error && record.area == crate::app_log::Area::Edit
+            })
+            .count();
+        let ocr = read
+            .records
+            .iter()
+            .filter(|record| {
+                record.level == Level::Error && record.area == crate::app_log::Area::Ocr
+            })
+            .count();
+        assert_eq!(ocr, 1, "the OCR failure is logged once");
+        assert_eq!(
+            edit, 1,
+            "the later generic edit error keeps the Edit identity"
+        );
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

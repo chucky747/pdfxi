@@ -1,0 +1,14 @@
+    Blocking waiting for file lock on package cache
+    Checking pdfxi-core v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-core)
+    Checking pdfxi-text v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-text)
+    Checking pdfxi-accessibility v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-accessibility)
+   Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+    Checking pdfxi-standards v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-standards)
+    Checking pdfxi-assistant v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-assistant)
+    Checking pdfxi-render v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-render)
+    Checking pdfxi-security v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-security)
+    Checking pdfxi-convert v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-convert)
+    Checking pdfxi-edit v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-edit)
+    Checking pdfxi-forms v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-forms)
+    Checking pdfxi-document v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-document)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 21.07s

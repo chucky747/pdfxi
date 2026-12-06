@@ -1,0 +1,14 @@
+{
+  "id": "T-0544",
+  "lane": "release",
+  "title": "PDFXI 0.1.16 build, sign, install and desktop-shortcut check",
+  "priority": "P2",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "docs/evidence/release/T-0544.md"
+  ],
+  "acceptance": "Card mx89q0md-1s-4r30pg, following docs/evidence/release/T-0403.md: (1) confirm Cargo.toml has 13 occurrences of version = 0.1.16, zero 0.1.15, and cargo metadata --no-deps reports every workspace package 0.1.16; (2) cargo build --workspace --release and cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium, both exit 0, with pdfium.dll beside the viewer; (3) $env:PDFXI_SIGN_THUMBPRINT='95A135FA8A63BFCDBE7AB9E874BA5D743A4783C3'; scripts/package.ps1 -SkipBuild -TargetDir target\\integration -> paste SIGNING/SIGNED lines with status=Valid for pdfxi.exe, pdfxi-ui.exe and the setup exe; (4) install with scripts/install.ps1 -TargetDir $env:LOCALAPPDATA\\Programs\\PDFXI -DesktopShortcut from the packaged payload, paste SHORTCUT line(s); (5) verify the desktop shortcut resolves to the installed new binary (paste target path, arguments, working dir, mtime) and scripts/verify-signatures.ps1 Viewer/Cli -> Valid; (6) read FileVersion/ProductVersion from the installed pdfxi.exe and pdfxi-ui.exe and confirm 0.1.16; (7) record installed versions, hashes and paths in docs/evidence/release/T-0544.md. No mouse input; the hands-on check stays with human-tester.",
+  "notes": "Written by the orchestrator. Build/sign/install only; no source edits.",
+  "evidence": "docs/evidence/release/T-0544.md"
+}

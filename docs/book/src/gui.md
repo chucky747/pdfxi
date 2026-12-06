@@ -155,6 +155,18 @@ deliberate content exception is the armed Fill & Sign flatten step, which keeps
 the page form editor typable; its pointer clicks are still blocked. Keyboard
 ownership is described next.
 
+**By decision, a card does not add its own Diagnose button; the App log row
+remains the bridge.** A card that fails shows its typed sentence and writes the
+same fixed event to the App log, where every error row has the per-row
+**Diagnose** action, so the diagnosis is one step away from the **PDFXI help**
+window (the title-bar **Help** control or F1, then its **App log** button) for
+Protect, Export, Redact, Organize, Convert, Forms, Comments, Print, OCR, the
+assistant chat and the signing cards. The error banner and the crash banner keep
+their own **Diagnose** action. This keeps one question per failure, keeps the
+App log row as the record context, reuses the shared error component that
+already carries the banner entry point, and adds no duplicate error surface; a
+per-card button is a separate follow-up, not a gap.
+
 ## Keys while a question is open
 
 A password prompt, an unsaved-changes prompt, the file-changed dialog, the print

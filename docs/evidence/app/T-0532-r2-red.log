@@ -1,0 +1,31 @@
+   Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 30.60s
+     Running unittests src\lib.rs (target\lanes\app5\debug\build\pdfxi-app/03c76265e6a545a0\out\pdfxi_app-03c76265e6a545a0.exe)
+
+running 2 tests
+test design::tests::button_styles_keep_text_readable_in_every_state ... FAILED
+test ui::shell::widgets::tests::main_button_labels_clear_the_floor_in_real_frames ... FAILED
+
+failures:
+
+---- design::tests::button_styles_keep_text_readable_in_every_state stdout ----
+
+thread 'design::tests::button_styles_keep_text_readable_in_every_state' (33620) panicked at crates\pdfxi-app\src\design.rs:1728:21:
+assertion `left == right` failed: Light Main Hovered: the fill is translucent
+  left: 230
+ right: 255
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- ui::shell::widgets::tests::main_button_labels_clear_the_floor_in_real_frames stdout ----
+
+thread 'ui::shell::widgets::tests::main_button_labels_clear_the_floor_in_real_frames' (23076) panicked at crates\pdfxi-app\src\shell\widgets.rs:1541:17:
+Light focus: label on painted #E9_33_55_FF is 4.1424745846470765
+
+
+failures:
+    design::tests::button_styles_keep_text_readable_in_every_state
+    ui::shell::widgets::tests::main_button_labels_clear_the_floor_in_real_frames
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 1151 filtered out; finished in 0.36s
+
+error: test failed, to rerun pass `-p pdfxi-app --lib`

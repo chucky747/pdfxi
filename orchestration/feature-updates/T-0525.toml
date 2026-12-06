@@ -1,0 +1,93 @@
+# T-0525 - Remaining fixed test paths (BUG-116), dock docs/coverage (BUG-120)
+# and the thumbnail doc split (BUG-117).
+#
+# Test hygiene and documentation only: no feature-row status changes.
+
+task = "T-0525"
+lane = "qa"
+status = "fixed"
+evidence = "docs/evidence/qa/T-0525.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/signature_place.rs",
+    "crates/pdfxi-edit/tests/redaction_document.rs",
+    "crates/pdfxi-app/src/shell/comments.rs",
+    "crates/pdfxi-app/src/app_log.rs",
+    "crates/pdfxi-app/src/shell/export_card.rs",
+    "crates/pdfxi-app/src/shell/side_panel.rs",
+    "crates/pdfxi-app/src/shell/shots.rs",
+    "docs/evidence/app/T-0515.md",
+    "docs/evidence/app/T-0517.md",
+    "docs/evidence/qa/T-0525.md",
+    "docs/evidence/qa/T-0531.md",
+    "orchestration/feature-updates/T-0525.toml",
+]
+notes = """
+BUG-116: signature_place.rs no longer shares target/tmp/place PNGs: the producer
+and test artifact writes use a per-call TempDir guard whose name mixes tag, PID,
+nanoseconds, a counter and a stack address; create_dir runs after proving
+absence and Drop removes exactly that tree. Every fixed signature.png/
+rotated-signature.png/deep-signature.png and every saved PDF now lives inside the
+private folder. The stale test simulates the old path with a PID/nanos-scoped
+file name, so it cannot collide with a real producer. Red: two calls returned
+the same <pid>-unique-fixed path. Green: 40/40 signature_place tests, 20/20 runs
+(800 tests) at default parallelism.
+
+redaction_document.rs replaced the fixed author3/author5/author6 lane artifact
+folders and the sibling-absence checks with a per-call Artifacts guard under
+target/tmp/redaction-document. write_artifact now takes the guard. The stale
+jpx-redacted.pdf is simulated under a PID/nanos-scoped name in the old lane
+folder, so a real producer or another process cannot collide with it. Red: two
+calls returned <pid>-unique-fixed. Green: 28/28 tests, 20/20 runs (560 tests).
+
+comments.rs writes the annotated capture into a per-call CaptureDir guard and
+copies commented.pdf only when PDFXI_COMMENTS_CAPTURE_DIR is set; the producer
+no longer writes commented.pdf to the fixed target/lanes/app/t0242-capture path
+(only an explicit PDFXI_COMMENTS_CAPTURE_DIR copy can), and the stale test
+writes the PID/nanos-scoped commented-stale-<pid>-<nanos>.pdf there so it
+cannot collide with a real capture. Red: two calls returned <pid>-unique-fixed.
+Green: capture producer and uniqueness test 2/2, 20/20 runs (20 tests).
+
+app_log.rs and export_card.rs stale-folder tests were red only when run alone
+because the old name was <pid>-<tag>-<counter> and the shared counter was 0.
+Both now assert the name shape: the fresh suffix must carry the wall clock, a
+counter and a per-process component, which fails under the old scheme at any
+counter. Red: "got 8916-stale-7" and "got 42992-reuse-7"; a second red with the
+exact legacy name reproduced the adoption panic. Legacy folders are wrapped in
+RemoveOnDrop. Green: app_log 20/20 runs (400 tests), export_card 20/20 runs
+(520 tests), full app lib 1384 passed.
+
+BUG-120: side_panel.rs:590 now says the short/empty list keeps the 220 default
+and never shrinks the dock. a_user_dragged_dock_height_survives_a_window_growth
+adds the 1280x800 -> 800x400 -> 1280x800 step (clamped at the minimum, the
+stored user height returns on regrow). one_bookmark_app plus
+a_single_bookmark_does_not_shrink_the_220_default cover the one-row case; the
+first draft's "no scrollbar" claim was wrong (section chrome is 233 points) and
+was corrected. docs/evidence/app/T-0517.md's fmt row was refreshed: cargo fmt
+--all --check is exit 0 on the 2026-12-06 tree, the pdfxi-security note was
+stale.
+
+BUG-117: thumbnail_style and thumbnail_scale now have separate doc blocks (the
+style block no longer runs into the scale block), and the short-panel example is
+about 0.45 instead of 0.55 ((84-28)/124 = 0.4516).
+
+Round 2 (T-0531): the button-kind sampler was extended with the reachable normal
+call sites (Protect Cancel/Open decrypted copy, Sign Load identity/Certificate
+identity help/Close, Place Signature placement help, File changed Cancel, App log
+Open folder/Refresh/Copy/Close and the armed Clear the log/Keep the log,
+Assistant Pair and check). Red: "Open decrypted copy was not painted"; green
+after the fixtures were extended. Sign Send request and Signature request help
+(below the fast sampler's scroll viewport), Assistant Disconnect (Connected state
+only), the narrow Reload label and Flatten stay named as unsampled in T-0515.md.
+The one-bookmark doc comment dropped the stale "must not force a dock scrollbar"
+clause; the test behaviour is unchanged. T-0515, T-0517 and T-0525 evidence were
+updated and T-0531 evidence was added.
+
+Gates: app lib serial 1384 passed / parallel 1384 passed (6 ignored); pdfxi-edit
+lib 388 serial and 388 parallel; ui_controls 54; app_log_privacy 5; clippy ui
+and ui,pdfium exit 0; fmt exit 0. Claim released. No commit, no Kanban edit.
+
+Claim note: cargo xtask claim refused because the task owns
+docs/evidence/app/T-0520.md, which belongs to app T-0520. That path was not
+touched; a local manual claim excludes it and adds the T-0517 evidence file.
+"""

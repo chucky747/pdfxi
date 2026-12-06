@@ -1,0 +1,130 @@
+=== BUG-074 red: before the toolbar and icon fixes ===
+
+cargo :    Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+At line:1 char:245
++ ... ntent $log; cargo test -p pdfxi-app --features ui,pdfium --lib comman ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling pd...ates\pdfxi-app):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 24.83s
+     Running unittests src\lib.rs 
+(target\lanes\app\debug\build\pdfxi-app/7511e0b4c80b37a6\out\pdfxi_app-7511e0b4c80b37a6.exe)
+
+running 12 tests
+test ui::shell::command_bar::tests::command_bar_does_not_overlap_at_1066_points ... ok
+test ui::shell::command_bar::tests::command_bar_keeps_full_labels_at_1280 ... FAILED
+test ui::shell::command_bar::tests::command_bar_keeps_full_labels_when_they_fit ... ok
+test ui::shell::command_bar::tests::command_bar_names_the_signing_tile_request_signature ... ok
+test ui::shell::command_bar::tests::command_bar_never_overlaps_across_the_transition ... ok
+test ui::shell::command_bar::tests::command_bar_preserves_accessible_names_in_compact_mode ... ok
+test ui::shell::command_bar::tests::labelled_toolbar_reports_real_disabled_state ... ok
+test ui::shell::command_bar::tests::toolbar_commands_have_distinct_icon_ids ... ok
+test ui::shell::command_bar::tests::top_bar_zoom_buttons_are_disabled_without_a_document ... ok
+test ui::shell::command_bar::tests::top_bar_zoom_buttons_are_next_to_find_and_dispatch ... ok
+test ui::shell::command_bar::tests::top_bar_zoom_buttons_disable_at_the_clamps ... ok
+test ui::shell::command_bar::tests::top_bar_zoom_buttons_keep_find_adjacent ... ok
+
+failures:
+
+---- ui::shell::command_bar::tests::command_bar_keeps_full_labels_at_1280 stdout ----
+
+thread 'ui::shell::command_bar::tests::command_bar_keeps_full_labels_at_1280' (48888) panicked at crates\pdfxi-app\src\shell\command_bar.rs:731:13:
+Open must keep its label at 1280, not collapse to a 32 pt icon: [[8.0 8.0] - [40.0 40.0]]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::shell::command_bar::tests::command_bar_keeps_full_labels_at_1280
+
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 1289 filtered out; finished in 0.92s
+
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+cargo :    Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+At line:1 char:174
++ ... olbar.log'; cargo test -p pdfxi-app --features ui,pdfium --lib "ui::s ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling pd...ates\pdfxi-app):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 20.26s
+     Running unittests src\lib.rs 
+(target\lanes\app\debug\build\pdfxi-app/7511e0b4c80b37a6\out\pdfxi_app-7511e0b4c80b37a6.exe)
+
+running 1 test
+test ui::shell::command_bar::tests::toolbar_commands_have_distinct_icon_ids ... FAILED
+
+failures:
+
+---- ui::shell::command_bar::tests::toolbar_commands_have_distinct_icon_ids stdout ----
+
+thread 'ui::shell::command_bar::tests::toolbar_commands_have_distinct_icon_ids' (12396) panicked at crates\pdfxi-app\src\shell\command_bar.rs:706:17:
+toolbar commands "Undo" and "Rotate counter-clockwise" share icon ArrowLeft; every command needs a distinct icon id
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::shell::command_bar::tests::toolbar_commands_have_distinct_icon_ids
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1300 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 1.56s
+At line:1 char:412
++ ... TEXITCODE"; cargo test -p pdfxi-app --features ui,pdfium --lib "ui::s ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 1.56s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running unittests src\lib.rs 
+(target\lanes\app\debug\build\pdfxi-app/7511e0b4c80b37a6\out\pdfxi_app-7511e0b4c80b37a6.exe)
+
+running 1 test
+test ui::shell::widgets::tests::sparkle_matches_the_standard_glyph_extent ... FAILED
+
+failures:
+
+---- ui::shell::widgets::tests::sparkle_matches_the_standard_glyph_extent stdout ----
+
+thread 'ui::shell::widgets::tests::sparkle_matches_the_standard_glyph_extent' (50260) panicked at crates\pdfxi-app\src\shell\widgets.rs:1231:9:
+the AI Assistant glyph (20, 20) is larger than the star (18, 17)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::shell::widgets::tests::sparkle_matches_the_standard_glyph_extent
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1300 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 1.01s
+At line:1 char:649
++ ... TEXITCODE"; cargo test -p pdfxi-app --features ui,pdfium --lib "ui::s ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 1.01s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running unittests src\lib.rs 
+(target\lanes\app\debug\build\pdfxi-app/7511e0b4c80b37a6\out\pdfxi_app-7511e0b4c80b37a6.exe)
+
+running 1 test
+test ui::shell::widgets::tests::labelled_and_compact_toolbar_icons_share_one_size ... FAILED
+
+failures:
+
+---- ui::shell::widgets::tests::labelled_and_compact_toolbar_icons_share_one_size stdout ----
+
+thread 'ui::shell::widgets::tests::labelled_and_compact_toolbar_icons_share_one_size' (17700) panicked at crates\pdfxi-app\src\shell\widgets.rs:1268:9:
+assertion `left == right` failed: the labelled glyph (15, 18) and compact glyph (20, 20) differ
+  left: (15, 18)
+ right: (20, 20)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::shell::widgets::tests::labelled_and_compact_toolbar_icons_share_one_size
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1300 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+਍

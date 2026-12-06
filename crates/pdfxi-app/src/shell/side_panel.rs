@@ -11,19 +11,71 @@ use crate::ui::{AppCommand, PdfxiApp};
 use pdfxi_render::{CancellationToken, thumbnail::ThumbnailSpec};
 
 use super::capabilities::{Capability, RailItem};
-use super::widgets::shell_icon_button;
+use super::widgets::{shell_icon_button, shell_row_label, shell_small_button};
+
+/// What the storage meter measures (BUG-076 review, BUG-115).
+///
+/// The meter counts only the `.pdf` files under the library folder and its
+/// subfolders. The Files panel lists only the top folder, so the two are not
+/// the same set. The shared folder is a separate location and is not part of
+/// this total. The bar has a fixed 10 GB scale and hides its fill when the
+/// library is larger, instead of pinning at 100% above 1 GB.
+pub(crate) const STORAGE_HINT: &str = "Total size of the PDFs in your library folder and its subfolders. The Files list shows only the top folder. The bar shows up to 10 GB; above that the track stays empty. Click to open the folder.";
+
+/// Fixed scale of the storage bar, in bytes.
+///
+/// BUG-115: the old scale was `max(used, 1 GB)`, so every library above 1 GB
+/// painted a full bar and the fill stopped meaning anything. A fixed 10 GB
+/// scale makes 1-10 GB readable; a larger library hides the fill rather than
+/// claiming it is exactly full.
+pub(crate) const STORAGE_BAR_SCALE_BYTES: u64 = 10 * 1024 * 1024 * 1024;
+
+/// The fill fraction of the storage bar, or `None` when it is over its scale.
+///
+/// `None` hides the accent fill; the track and the textual total stay, so the
+/// meter never pins a larger library at 100%.
+pub(crate) fn storage_fraction(used: u64) -> Option<f32> {
+    if used > STORAGE_BAR_SCALE_BYTES {
+        None
+    } else {
+        Some((used as f64 / STORAGE_BAR_SCALE_BYTES as f64).clamp(0.0, 1.0) as f32)
+    }
+}
+
+/// Icons the side panel paints, shared with the chrome icon-uniqueness test.
+pub(crate) const ICON_REFRESH: Icon = Icon::Refresh;
+pub(crate) const ICON_PAGE_MENU: Icon = Icon::More;
+pub(crate) const ICON_ADD_PAGE: Icon = Icon::Plus;
+pub(crate) const ICON_TOGGLE_GRID: Icon = Icon::Grid;
+pub(crate) const ICON_TOGGLE_LIST: Icon = Icon::List;
 
 /// Test-only: id under which the thumbnail scroll geometry is recorded.
 #[cfg(test)]
 const THUMBNAILS_SCROLL_ID: &str = "pdfxi.pages_panel.thumbnails_scroll";
 
-/// Test-only: id under which the bookmark scroll geometry is recorded.
-#[cfg(test)]
-const BOOKMARKS_SCROLL_ID: &str = "pdfxi.pages_panel.bookmarks_scroll";
-
 /// Test-only: id under which the whole Pages panel geometry is recorded.
 #[cfg(test)]
 const PAGES_LAYOUT_ID: &str = "pdfxi.pages_panel.layout";
+
+// Test-only: the last drawn storage bar and its optional fill.
+#[cfg(test)]
+thread_local! {
+    static STORAGE_BAR_LAYOUT: std::cell::RefCell<Option<(egui::Rect, Option<egui::Rect>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The last drawn storage bar and fill, for the painted-scale tests.
+#[cfg(test)]
+fn storage_bar_layout() -> Option<(egui::Rect, Option<egui::Rect>)> {
+    STORAGE_BAR_LAYOUT.with(|layout| *layout.borrow())
+}
+
+/// Context temp-data key for the height the user dragged the bookmark dock to.
+///
+/// `None` (no value) keeps the dock on its automatic 220-point default, so
+/// growing the window restores it. A value is the height in points the user
+/// last chose with the resize handle (BUG-094).
+const DOCK_USER_HEIGHT_ID: &str = "pdfxi.pages_panel.dock_user_height";
 
 /// Test-only: the drawn geometry of the Pages panel in one frame, in points.
 #[cfg(test)]
@@ -87,18 +139,25 @@ impl PdfxiApp {
         }
     }
 
-    /// Storage total and a bar scaled to the larger of used and 1 GB.
+    /// Storage total and a bar with a fixed 10 GB scale.
+    ///
+    /// BUG-076: the old line said only `0.0 MB used in PDFXI`, which explained
+    /// neither which storage it measured nor why the bar was nearly empty.
+    /// BUG-115: the bar used to scale to `max(used, 1 GB)`, so it was always
+    /// full above 1 GB. The caption now names the fixed scale and the recursive
+    /// total, the AccessKit names carry the same scale, and a library above the
+    /// scale hides the fill instead of claiming 100%.
     fn storage_meter_ui(&mut self, ui: &mut egui::Ui, palette: Palette) {
-        let root = self.settings.library_root_or_default();
-        let folder = root
-            .as_ref()
-            .and_then(|path| path.file_name())
-            .and_then(|name| name.to_str())
-            .unwrap_or("library");
-        let text = format!(
-            "{} used in {folder}",
-            crate::ui::library::format_bytes(self.storage_bytes)
-        );
+        let used = crate::ui::library::format_bytes(self.storage_bytes);
+        let scale_text = crate::ui::library::format_bytes(STORAGE_BAR_SCALE_BYTES);
+        let over_scale = self.storage_bytes > STORAGE_BAR_SCALE_BYTES;
+        // State the denominator in the painted line as well as the hover text;
+        // a 6 pt hairline with no scale read as an unexplained bar.
+        let text = if over_scale {
+            format!("Library storage · {used} (over {scale_text})")
+        } else {
+            format!("Library storage · {used} of {scale_text}")
+        };
         let label = ui.add(
             egui::Label::new(
                 egui::RichText::new(text)
@@ -108,18 +167,47 @@ impl PdfxiApp {
             .wrap_mode(egui::TextWrapMode::Extend)
             .sense(egui::Sense::click()),
         );
-        let (rect, bar) =
-            ui.allocate_exact_size(egui::vec2(ui.available_width(), 6.0), egui::Sense::click());
-        bar.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Other, true, "Open storage folder")
+        // The value must survive into AccessKit; the old node said only
+        // "Library storage" and dropped the number (BUG-076 review). BUG-115:
+        // name the bar's fixed scale too, so a screen reader hears the same
+        // denominator the painted line shows.
+        label.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::WidgetType::Button,
+                true,
+                format!("Library storage, {used} used, bar up to {scale_text}"),
+            )
         });
-        let used = self.storage_bytes as f32;
-        let scale = used.max(1024.0 * 1024.0 * 1024.0);
-        let fraction = (used / scale).clamp(0.0, 1.0);
-        ui.painter().rect_filled(rect, 3.0, palette.surface);
-        let fill =
-            egui::Rect::from_min_size(rect.min, egui::vec2(rect.width() * fraction, rect.height()));
-        ui.painter().rect_filled(fill, 3.0, palette.accent);
+        let label = label.on_hover_text(STORAGE_HINT);
+        let (rect, bar) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 8.0), egui::Sense::click());
+        let bar_name = if over_scale {
+            format!("Storage bar, {used} used, over the {scale_text} scale")
+        } else {
+            format!("Storage bar, {used} of {scale_text} used")
+        };
+        bar.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Other, true, bar_name.clone())
+        });
+        let bar = bar.on_hover_text(STORAGE_HINT);
+        let fraction = storage_fraction(self.storage_bytes);
+        ui.painter().rect_filled(rect, 4.0, palette.surface);
+        ui.painter().rect_stroke(
+            rect,
+            4.0,
+            egui::Stroke::new(1.0_f32, palette.border),
+            egui::StrokeKind::Inside,
+        );
+        let fill = fraction.map(|fraction| {
+            egui::Rect::from_min_size(rect.min, egui::vec2(rect.width() * fraction, rect.height()))
+        });
+        if let Some(fill) = fill {
+            ui.painter().rect_filled(fill, 4.0, palette.accent);
+        }
+        #[cfg(test)]
+        STORAGE_BAR_LAYOUT.with(|layout| {
+            *layout.borrow_mut() = Some((rect, fill));
+        });
         if label.clicked() || bar.clicked() {
             self.dispatch(AppCommand::OpenStorageFolder, Some(ui.ctx()));
         }
@@ -134,7 +222,7 @@ impl PdfxiApp {
                     .color(palette.text_muted),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if shell_icon_button(ui, palette, Icon::Recent, 22.0, "Refresh")
+                if shell_icon_button(ui, palette, ICON_REFRESH, 24.0, "Refresh")
                     .on_hover_text("Refresh the library")
                     .clicked()
                 {
@@ -155,14 +243,14 @@ impl PdfxiApp {
         for entry in self.library_entries.clone() {
             let title = short_title(&entry.title, 18);
             ui.horizontal(|ui| {
-                if ui.selectable_label(false, title).clicked() {
+                if shell_row_label(ui, &title).clicked() {
                     self.dispatch(
                         AppCommand::OpenPath(entry.path.to_string_lossy().into_owned()),
                         Some(ui.ctx()),
                     );
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button("Reveal").clicked() {
+                    if shell_small_button(ui, "Reveal").clicked() {
                         self.dispatch(
                             AppCommand::RevealInExplorer(entry.path.clone()),
                             Some(ui.ctx()),
@@ -195,7 +283,7 @@ impl PdfxiApp {
                     entry.title.clone()
                 };
                 let title = short_title(&title, 20);
-                if ui.selectable_label(false, title).clicked() && !entry.is_missing() {
+                if shell_row_label(ui, &title).clicked() && !entry.is_missing() {
                     self.dispatch(
                         AppCommand::OpenPath(entry.path.to_string_lossy().into_owned()),
                         Some(ui.ctx()),
@@ -203,13 +291,13 @@ impl PdfxiApp {
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if entry.is_missing() {
-                        if ui.small_button("Remove").clicked() {
+                        if shell_small_button(ui, "Remove").clicked() {
                             self.dispatch(
                                 AppCommand::RemoveRecent(entry.path.clone()),
                                 Some(ui.ctx()),
                             );
                         }
-                    } else if ui.small_button("Star").clicked() {
+                    } else if shell_small_button(ui, "Star").clicked() {
                         self.dispatch(AppCommand::ToggleStar(entry.path.clone()), Some(ui.ctx()));
                     }
                 });
@@ -238,14 +326,14 @@ impl PdfxiApp {
                 .unwrap_or("Untitled");
             let title = short_title(title, 18);
             ui.horizontal(|ui| {
-                if ui.selectable_label(false, title).clicked() {
+                if shell_row_label(ui, &title).clicked() {
                     self.dispatch(
                         AppCommand::OpenPath(path.to_string_lossy().into_owned()),
                         Some(ui.ctx()),
                     );
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button("Unstar").clicked() {
+                    if shell_small_button(ui, "Unstar").clicked() {
                         self.dispatch(AppCommand::ToggleStar(path.clone()), Some(ui.ctx()));
                     }
                 });
@@ -289,7 +377,7 @@ impl PdfxiApp {
                                     entry.name,
                                     crate::ui::library::format_bytes(entry.size)
                                 );
-                                if ui.selectable_label(false, label).clicked() {
+                                if shell_row_label(ui, &label).clicked() {
                                     open = Some(entry.path.clone());
                                 }
                             }
@@ -493,13 +581,13 @@ impl PdfxiApp {
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if self.capabilities.contains(Capability::Export) {
-                    if shell_icon_button(ui, palette, Icon::More, 22.0, "Page options")
+                    if shell_icon_button(ui, palette, ICON_PAGE_MENU, 24.0, "Page options")
                         .on_hover_text("Page options")
                         .clicked()
                     {
                         self.dispatch(AppCommand::PageMenu, Some(ui.ctx()));
                     }
-                    if shell_icon_button(ui, palette, Icon::Plus, 22.0, "Add page")
+                    if shell_icon_button(ui, palette, ICON_ADD_PAGE, 24.0, "Add page")
                         .on_hover_text("Add page")
                         .clicked()
                     {
@@ -507,11 +595,11 @@ impl PdfxiApp {
                     }
                 }
                 let glyph = if self.grid_view {
-                    Icon::List
+                    ICON_TOGGLE_LIST
                 } else {
-                    Icon::Grid
+                    ICON_TOGGLE_GRID
                 };
-                if shell_icon_button(ui, palette, glyph, 22.0, "Toggle page layout")
+                if shell_icon_button(ui, palette, glyph, 24.0, "Toggle page layout")
                     .on_hover_text("Grid or list view")
                     .clicked()
                 {
@@ -535,50 +623,110 @@ impl PdfxiApp {
         // panel is short, and the dock keeps its 220-point default when there
         // is room.
         const THUMBNAILS_MIN_HEIGHT: f32 = 96.0;
+        // T-0515: the dock must always show its header and scroll its rows.
+        // When Find or the error banner removes most of a 400-point window the
+        // old `(available - 96).clamp(0, 360)` collapsed the dock to zero and
+        // half-covered the "Bookmarks" header. Only those transient overlays
+        // may take the whole panel and skip the page list. On an ordinary
+        // screen (Tools, Settings, App log, Export) the page list keeps its
+        // 96-point minimum so at least one tile stays visible; the bookmark
+        // dock takes what is left and scrolls its rows.
+        const DOCK_MIN_HEIGHT: f32 = 96.0;
+        // The page list needs at least this much to render a tile and scroll.
+        const THUMBNAILS_DRAW_MIN: f32 = 48.0;
+        const BOTH_MIN_HEIGHT: f32 = DOCK_MIN_HEIGHT + THUMBNAILS_DRAW_MIN;
+        // The dock's roomy default. A short or empty bookmark list keeps this
+        // height; it never shrinks the dock (BUG-120).
+        const DOCK_DEFAULT_HEIGHT: f32 = 220.0;
+        let mut skip_thumbnails = false;
         if self.capabilities.contains(Capability::Bookmarks) && self.state.active_tab_id().is_some()
         {
-            let available = ui.available_height();
-            let max_dock = (available - THUMBNAILS_MIN_HEIGHT).clamp(0.0, 360.0);
-            let min_dock = 96.0_f32.min(max_dock);
-            let dock = egui::TopBottomPanel::bottom("pages_bookmarks")
+            let available = ui.available_height().max(0.0);
+            let transient = self.find_open || self.open_error_banner.is_some();
+            skip_thumbnails = transient && available < BOTH_MIN_HEIGHT;
+            let (min_dock, max_dock) = if skip_thumbnails {
+                (available, available)
+            } else {
+                let max_dock = (available - THUMBNAILS_MIN_HEIGHT).clamp(0.0, 360.0);
+                (DOCK_MIN_HEIGHT.min(max_dock), max_dock)
+            };
+            let dock_id = egui::Id::new("pages_bookmarks");
+            // BUG-094: egui remembers a resizable panel's last height, so the
+            // clamp from an 800x400 window survived into 800x600 and 1280x800
+            // until the user dragged the handle. Forget the remembered height
+            // unless the user dragged it; then re-apply the dragged height
+            // (clamped to the current room) so a deliberate size survives a
+            // resize. Without a drag the dock keeps its 220-point default,
+            // clamped to the room and to at least one row; a short or empty
+            // bookmark list does not shrink it, so the default is the same at
+            // every supported size.
+            //
+            // Discarding the persisted `PanelState` drops egui's remembered
+            // height and rect only. `check_for_id_clash` still runs inside
+            // `show_inside` and uses the per-pass `used_ids`, so id-clash
+            // detection for `pages_bookmarks` is not disabled; if egui ever
+            // moves that check behind the persisted-state path, this removal
+            // would bypass it for this panel.
+            ui.ctx()
+                .data_mut(|data| data.remove::<egui::containers::panel::PanelState>(dock_id));
+            let user_height = ui
+                .ctx()
+                .data(|data| data.get_temp::<f32>(egui::Id::new(DOCK_USER_HEIGHT_ID)));
+            let requested = user_height
+                .unwrap_or(DOCK_DEFAULT_HEIGHT)
+                .clamp(min_dock, max_dock);
+            let dock = egui::TopBottomPanel::bottom(dock_id)
                 .resizable(true)
-                .default_height(220.0)
+                .default_height(requested)
                 .height_range(min_dock..=max_dock)
                 .frame(egui::Frame::new())
                 .show_inside(ui, |ui| {
                     let scroll = egui::ScrollArea::vertical()
                         .id_salt("pages_bookmarks_scroll")
                         .show(ui, |ui| self.bookmarks_section_ui(ui, palette));
-                    #[cfg(test)]
-                    ui.ctx().data_mut(|data| {
-                        data.insert_temp(
-                            egui::Id::new(BOOKMARKS_SCROLL_ID),
-                            (scroll.inner_rect, scroll.content_size),
-                        );
-                    });
-                    #[cfg(not(test))]
-                    let _ = scroll;
+                    // Fill the requested height so a short list cannot
+                    // auto-shrink the dock below its 220-point default; the
+                    // page list above keeps the space it would have with a
+                    // full-length list (BUG-094).
+                    ui.expand_to_include_rect(ui.max_rect());
+                    scroll
                 });
+            // A drag of the top edge is the user's choice: remember the height
+            // they landed on so a later window growth keeps it (BUG-094). At
+            // the 800x400 minimum the range is one point, so a drag cannot
+            // choose a height and must not be stored; it would pin the dock to
+            // the minimum after growth. There is no double-click reset: only a
+            // later drag replaces the stored height.
+            let dragged = ui
+                .ctx()
+                .read_response(dock_id.with("__resize"))
+                .is_some_and(|response| response.dragged());
+            if dragged && min_dock < max_dock {
+                let height = dock.response.rect.height();
+                if (height - requested).abs() > 0.5 {
+                    ui.ctx().data_mut(|data| {
+                        data.insert_temp(egui::Id::new(DOCK_USER_HEIGHT_ID), height);
+                    });
+                }
+            }
             #[cfg(test)]
             {
-                let (viewport, content) = ui
-                    .ctx()
-                    .data(|data| {
-                        data.get_temp::<(egui::Rect, egui::Vec2)>(egui::Id::new(
-                            BOOKMARKS_SCROLL_ID,
-                        ))
-                    })
-                    .unwrap_or((egui::Rect::NOTHING, egui::Vec2::ZERO));
+                let scroll = &dock.inner;
                 bookmarks_layout = Some(BookmarkDockLayout {
                     panel: dock.response.rect,
-                    viewport,
-                    content,
+                    viewport: scroll.inner_rect,
+                    content: scroll.content_size,
                 });
             }
             #[cfg(not(test))]
             let _ = dock;
         }
-        self.thumbnails_ui(ui);
+        // A scroll area forced into a few points does not clip its tiles and
+        // paints them over the dock header. That is why only the transient
+        // overlays above may skip the list; an ordinary screen always keeps it.
+        if !skip_thumbnails && ui.available_height() >= THUMBNAILS_DRAW_MIN {
+            self.thumbnails_ui(ui);
+        }
 
         #[cfg(test)]
         {
@@ -618,22 +766,27 @@ impl PdfxiApp {
     /// Generate the visible thumbnails, then draw them as a list or a grid.
     fn thumbnails_ui(&mut self, ui: &mut egui::Ui) {
         let page_count = self.state.active_tab().map_or(0, |tab| tab.page_count());
-        self.ensure_thumbnails(ui, page_count);
+        // T-0515: a short Pages panel (Tools, Settings, App log, Export at
+        // 800x400) scales the tile down instead of clipping it to a red
+        // border. The list stays scrollable.
+        let scale = thumbnail_scale(ui.available_height());
+        self.ensure_thumbnails(ui, page_count, scale);
         if self.grid_view {
-            self.thumbnail_grid_ui(ui, page_count);
+            self.thumbnail_grid_ui(ui, page_count, scale);
         } else {
-            self.thumbnail_list_ui(ui, page_count);
+            self.thumbnail_list_ui(ui, page_count, scale);
         }
     }
 
     /// Enqueue and generate a bounded number of visible thumbnails.
-    fn ensure_thumbnails(&mut self, ui: &mut egui::Ui, page_count: usize) {
+    fn ensure_thumbnails(&mut self, ui: &mut egui::Ui, page_count: usize, scale: f32) {
         if self.thumbs.page_count() != page_count {
             self.thumbs.reset(page_count);
             #[cfg(feature = "pdfium")]
             self.thumb_textures.clear();
         }
-        self.thumbs.set_row_height(crate::ui::THUMB_ROW_HEIGHT);
+        self.thumbs
+            .set_row_height(crate::ui::THUMB_ROW_HEIGHT * scale);
         self.thumbs
             .set_viewport_height(ui.available_height().max(1.0));
 
@@ -661,11 +814,15 @@ impl PdfxiApp {
     }
 
     /// Draw the vertical thumbnail list.
-    fn thumbnail_list_ui(&mut self, ui: &mut egui::Ui, page_count: usize) {
+    fn thumbnail_list_ui(&mut self, ui: &mut egui::Ui, page_count: usize, scale: f32) {
+        let palette = Palette::for_mode(self.theme);
         let active = self.thumbs.active_page();
         let follow = self.thumb_follow_active;
         let mut clicked = None;
-        let tile_size = egui::vec2(crate::ui::THUMB_TILE_WIDTH, crate::ui::THUMB_TILE_HEIGHT);
+        let tile_size = egui::vec2(
+            crate::ui::THUMB_TILE_WIDTH * scale,
+            crate::ui::THUMB_TILE_HEIGHT * scale,
+        );
         #[cfg(feature = "pdfium")]
         let spec = ThumbnailSpec::new(crate::ui::THUMB_MAX_SIDE, crate::ui::THUMB_MAX_SIDE);
 
@@ -684,16 +841,12 @@ impl PdfxiApp {
                                 page_label.as_str(),
                             )
                         });
-                        let fill = if is_active {
-                            egui::Color32::from_rgb(214, 231, 252)
-                        } else {
-                            ui.visuals().extreme_bg_color
-                        };
-                        let stroke = if is_active {
-                            egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(40, 110, 200))
-                        } else {
-                            ui.visuals().widgets.inactive.fg_stroke
-                        };
+                        // BUG-076: one selection colour shared with the rail
+                        // and the title-bar tabs. An unselected tile uses the
+                        // neutral border; the inactive widget text stroke was
+                        // near-white in dark mode and drew a white frame around
+                        // the white page raster.
+                        let (fill, stroke, label_color) = thumbnail_style(is_active, palette);
                         ui.painter().rect_filled(rect, 3.0, fill);
                         ui.painter()
                             .rect_stroke(rect, 3.0, stroke, egui::StrokeKind::Outside);
@@ -727,11 +880,11 @@ impl PdfxiApp {
                         if follow && is_active {
                             response.scroll_to_me(Some(egui::Align::Center));
                         }
-                        if is_active {
-                            ui.label(egui::RichText::new(format!("Page {}", page + 1)).strong());
-                        } else {
-                            ui.label(format!("Page {}", page + 1));
-                        }
+                        ui.label(
+                            egui::RichText::new(format!("Page {}", page + 1))
+                                .strong()
+                                .color(label_color),
+                        );
                         (rect, response)
                     })
                     .inner;
@@ -761,11 +914,12 @@ impl PdfxiApp {
     }
 
     /// Draw a compact thumbnail grid (two columns in the pages panel).
-    fn thumbnail_grid_ui(&mut self, ui: &mut egui::Ui, page_count: usize) {
+    fn thumbnail_grid_ui(&mut self, ui: &mut egui::Ui, page_count: usize, scale: f32) {
+        let palette = Palette::for_mode(self.theme);
         let active = self.thumbs.active_page();
         let follow = self.thumb_follow_active;
         let mut clicked = None;
-        let tile = egui::vec2(84.0, 104.0);
+        let tile = egui::vec2(84.0 * scale, 104.0 * scale);
         #[cfg(feature = "pdfium")]
         let spec = ThumbnailSpec::new(crate::ui::THUMB_MAX_SIDE, crate::ui::THUMB_MAX_SIDE);
 
@@ -782,16 +936,7 @@ impl PdfxiApp {
                             page_label.as_str(),
                         )
                     });
-                    let fill = if is_active {
-                        egui::Color32::from_rgb(214, 231, 252)
-                    } else {
-                        ui.visuals().extreme_bg_color
-                    };
-                    let stroke = if is_active {
-                        egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(40, 110, 200))
-                    } else {
-                        ui.visuals().widgets.inactive.fg_stroke
-                    };
+                    let (fill, stroke, label_color) = thumbnail_style(is_active, palette);
                     ui.painter().rect_filled(rect, 3.0, fill);
                     ui.painter()
                         .rect_stroke(rect, 3.0, stroke, egui::StrokeKind::Outside);
@@ -822,7 +967,7 @@ impl PdfxiApp {
                         egui::Align2::CENTER_BOTTOM,
                         format!("{}", page + 1),
                         egui::FontId::proportional(9.5),
-                        ui.visuals().text_color(),
+                        label_color,
                     );
                     if response.clicked() {
                         clicked = Some(page);
@@ -894,6 +1039,40 @@ impl PdfxiApp {
     }
 }
 
+/// Scale factor for one page tile when the Pages panel is short.
+///
+/// The tile plus its label is about 152 points. A panel that only has 84
+/// points left shows a tile scaled to about 0.45 instead of clipping the fixed
+/// tile to its red border.
+fn thumbnail_scale(available_height: f32) -> f32 {
+    let natural = crate::ui::THUMB_TILE_HEIGHT;
+    // The label and spacing below the tile do not scale.
+    ((available_height - 28.0) / natural).clamp(0.4, 1.0)
+}
+
+/// Fill, frame and label colour of one page thumbnail.
+///
+/// Selected tiles use the shared [`crate::design::SelectionStyle`]; unselected
+/// tiles use the neutral panel border. The inactive widget text stroke is
+/// near-white in dark mode, which drew a bright frame around the white page
+/// raster (BUG-076 review).
+fn thumbnail_style(active: bool, palette: Palette) -> (egui::Color32, egui::Stroke, egui::Color32) {
+    let selection = palette.selection();
+    if active {
+        (
+            selection.fill,
+            egui::Stroke::new(2.0_f32, selection.border),
+            selection.text,
+        )
+    } else {
+        (
+            palette.surface,
+            egui::Stroke::new(1.0_f32, palette.border),
+            palette.text,
+        )
+    }
+}
+
 /// Fit a texture of `size` inside `available`, preserving its aspect ratio.
 ///
 /// The thumbnail renderer already honours the page's aspect; the panel used to
@@ -920,6 +1099,7 @@ fn short_title(title: &str, max_chars: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::design::ThemeMode;
     use pdfxi_document::DocumentSession;
     use pdfxi_edit::{Rect, add_highlight, list_annotations};
     use std::path::Path;
@@ -1048,6 +1228,254 @@ mod tests {
         format!("{width}x{height} at {scale}x ({theme})")
     }
 
+    /// BUG-076 review: an unselected dark thumbnail used the near-white
+    /// inactive text stroke as its frame. It must use the neutral border; the
+    /// selected tile keeps the shared selection outline.
+    #[test]
+    fn thumbnail_frames_are_neutral_unselected_and_accent_selected() {
+        for theme in [ThemePreference::Light, ThemePreference::Dark] {
+            let palette = Palette::for_mode(match theme {
+                ThemePreference::Light => crate::design::ThemeMode::Light,
+                ThemePreference::Dark => crate::design::ThemeMode::Dark,
+                ThemePreference::System => crate::design::ThemeMode::Light,
+            });
+            let (_, unselected, _) = thumbnail_style(false, palette);
+            assert_eq!(unselected.color, palette.border);
+            assert_eq!(unselected.width, 1.0);
+            let selection = palette.selection();
+            let (_, selected, _) = thumbnail_style(true, palette);
+            assert_eq!(selected.color, selection.border);
+            assert_eq!(selected.width, 2.0);
+            assert_ne!(unselected.color, crate::design::Palette::dark().text);
+        }
+    }
+
+    /// BUG-076/BUG-115: the storage meter must say what it measures, state the
+    /// fixed 10 GB scale in the painted line and the AccessKit names, and say
+    /// that the recursive meter is not the shallow Files list.
+    #[test]
+    fn storage_meter_names_what_it_measures() {
+        let app = pages_app("microsoft-excel-2019-sample.pdf", 2);
+        let used = crate::ui::library::format_bytes(app.storage_bytes);
+        let scale = crate::ui::library::format_bytes(STORAGE_BAR_SCALE_BYTES);
+        let mut harness = pages_harness(egui::vec2(800.0, 600.0), 1.0, ThemePreference::Light, app);
+        harness.run_steps(2);
+        harness.get_by_label(&format!("Library storage, {used} used, bar up to {scale}"));
+        harness.get_by_label(&format!("Storage bar, {used} of {scale} used"));
+        assert!(
+            STORAGE_HINT.contains("library folder"),
+            "the hover text must name the library folder: {STORAGE_HINT}"
+        );
+        assert!(
+            STORAGE_HINT.contains("10 GB"),
+            "the hover text must state the bar's scale: {STORAGE_HINT}"
+        );
+        assert!(
+            STORAGE_HINT.contains("subfolders") && STORAGE_HINT.contains("Files list"),
+            "the hover text must distinguish the recursive meter from the shallow Files list: \
+             {STORAGE_HINT}"
+        );
+    }
+
+    /// Render the storage meter alone and return the frame, the bar rect and the
+    /// fill rect (if the fill is painted).
+    fn render_storage_meter(
+        theme: ThemeMode,
+        used: u64,
+    ) -> (
+        crate::ui::shell::widgets::tests::Frame,
+        egui::Rect,
+        Option<egui::Rect>,
+    ) {
+        use crate::ui::shell::widgets::tests::draw_scene;
+        let palette = Palette::for_mode(theme);
+        let mut app = PdfxiApp::new();
+        app.storage_bytes = used;
+        let size = egui::vec2(240.0, 96.0);
+        let (frame, _) = draw_scene(theme, size, None, false, 2, &mut |ui, _| {
+            app.storage_meter_ui(ui, palette);
+        });
+        let (bar, fill) = storage_bar_layout().expect("the storage meter recorded its bar");
+        (frame, bar, fill)
+    }
+
+    /// BUG-115: the bar had a `max(used, 1 GB)` scale, so every library above
+    /// 1 GB painted a full bar. At 2 GB the fill must stop near one fifth.
+    #[test]
+    fn storage_bar_is_not_full_above_one_gigabyte() {
+        use crate::ui::shell::widgets::tests::pixel;
+        let gb = 1024_u64 * 1024 * 1024;
+        assert_eq!(storage_fraction(gb), Some(0.1));
+        let two = storage_fraction(2 * gb).expect("2 GB is inside the 10 GB scale");
+        assert!(two > 0.0 && two < 0.5, "2 GB paints {two} of the bar");
+
+        for theme in [ThemeMode::Light, ThemeMode::Dark] {
+            let palette = Palette::for_mode(theme);
+            let (frame, bar, fill) = render_storage_meter(theme, 2 * gb);
+            let fill = fill.expect("2 GB is inside the scale, so a fill is painted");
+            assert!(
+                fill.width() < bar.width() * 0.5,
+                "{theme:?}: the 2 GB fill is {:?} of the bar {bar:?}",
+                fill
+            );
+            assert_eq!(
+                pixel(&frame, bar.left() + bar.width() * 0.1, bar.center().y),
+                palette.accent,
+                "{theme:?}: the left tenth must be filled"
+            );
+            assert_eq!(
+                pixel(&frame, bar.left() + bar.width() * 0.5, bar.center().y),
+                palette.surface,
+                "{theme:?}: the middle of a 2 GB bar must still be the track"
+            );
+        }
+    }
+
+    /// BUG-115: above the fixed 10 GB scale the fill is hidden instead of
+    /// pretending the library is exactly full; the AccessKit name says so.
+    #[test]
+    fn storage_bar_hides_the_fill_above_its_scale() {
+        use crate::ui::shell::widgets::tests::pixel;
+        let gb = 1024_u64 * 1024 * 1024;
+        assert_eq!(storage_fraction(12 * gb), None);
+
+        for theme in [ThemeMode::Light, ThemeMode::Dark] {
+            let palette = Palette::for_mode(theme);
+            let (frame, bar, fill) = render_storage_meter(theme, 12 * gb);
+            assert_eq!(fill, None, "{theme:?}: the over-scale fill must be hidden");
+            for fraction in [0.1_f32, 0.5, 0.9] {
+                assert_eq!(
+                    pixel(&frame, bar.left() + bar.width() * fraction, bar.center().y),
+                    palette.surface,
+                    "{theme:?}: the track at {fraction} must stay empty"
+                );
+            }
+        }
+
+        let mut app = PdfxiApp::new();
+        app.storage_bytes = 12 * gb;
+        app.active_rail = RailItem::Files;
+        app.library_loaded = true;
+        let mut harness = pages_harness(egui::vec2(800.0, 600.0), 1.0, ThemePreference::Light, app);
+        harness.run_steps(2);
+        let used = crate::ui::library::format_bytes(12 * gb);
+        let scale = crate::ui::library::format_bytes(STORAGE_BAR_SCALE_BYTES);
+        harness.get_by_label(&format!("Library storage, {used} used, bar up to {scale}"));
+        harness.get_by_label(&format!("Storage bar, {used} used, over the {scale} scale"));
+    }
+
+    /// BUG-076 review: measure the painted inset, not only the constant. The
+    /// text must sit at least 6 points from each side of every bookmark button.
+    #[test]
+    fn bookmark_buttons_keep_a_six_point_text_inset() {
+        let app = selected_bookmarks_app();
+        let mut harness = pages_harness(egui::vec2(800.0, 600.0), 1.0, ThemePreference::Light, app);
+        harness.run_steps(3);
+        let font = egui::FontId::proportional(10.5);
+        for (label, painted) in [
+            ("Add bookmark", "Add"),
+            ("Rename", "Rename"),
+            ("Delete", "Delete"),
+            ("Move up", "Move up"),
+            ("Move down", "Move down"),
+        ] {
+            let rect = button_rect(&harness, label);
+            let text_width = harness.ctx.fonts_mut(|fonts| {
+                fonts
+                    .layout_no_wrap(painted.to_owned(), font.clone(), egui::Color32::WHITE)
+                    .size()
+                    .x
+            });
+            let inset = (rect.width() - text_width) / 2.0;
+            assert!(
+                inset >= 6.0,
+                "{label} paints {painted:?} with only {inset} points of inset: {rect:?}"
+            );
+        }
+    }
+
+    /// T-0515: icon buttons in the side panels must still be 24-point targets.
+    #[test]
+    fn panel_icon_actions_meet_the_24_point_target() {
+        let mut pages = pages_harness(
+            egui::vec2(1280.0, 800.0),
+            1.0,
+            ThemePreference::Light,
+            pages_app("powerpoint-slides.pdf", 3),
+        );
+        pages.run_steps(3);
+        for label in ["Page options", "Add page", "Toggle page layout"] {
+            let rect = button_rect(&pages, label);
+            assert!(
+                rect.height() >= 23.5,
+                "{label} is only {} points tall",
+                rect.height()
+            );
+        }
+
+        let mut files = PdfxiApp::new();
+        files.active_rail = RailItem::Files;
+        files.library_loaded = true;
+        let mut files = pages_harness(
+            egui::vec2(1280.0, 800.0),
+            1.0,
+            ThemePreference::Light,
+            files,
+        );
+        files.run_steps(3);
+        let rect = button_rect(&files, "Refresh");
+        assert!(
+            rect.height() >= 23.5,
+            "Files Refresh is only {} points tall",
+            rect.height()
+        );
+    }
+
+    /// BUG-115 review: the real Files-panel Refresh action reaches the shared
+    /// focus ring, not only the widget test's copy of it.
+    #[test]
+    fn the_real_panel_icon_actions_paint_the_shared_ring() {
+        use crate::ui::shell::widgets::tests::{focus_rings, reset_focus_rings};
+        let mut app = PdfxiApp::new();
+        app.active_rail = RailItem::Files;
+        app.library_loaded = true;
+        let mut harness =
+            pages_harness(egui::vec2(1280.0, 800.0), 1.0, ThemePreference::Light, app);
+        harness.run_steps(3);
+        reset_focus_rings();
+        harness.get_by_label("Refresh").focus();
+        harness.run_steps(3);
+        let scale = harness.ctx.pixels_per_point();
+        let node = button_rect(&harness, "Refresh");
+        let center = egui::pos2(node.center().x / scale, node.center().y / scale);
+        let rings = focus_rings();
+        assert!(
+            rings.iter().any(|ring| ring.contains(center)),
+            "the real Refresh button painted no shared ring; rings {rings:?}, center {center:?}"
+        );
+    }
+
+    /// BUG-076: the five bookmark actions share one width and one height.
+    #[test]
+    fn bookmark_actions_share_one_width_and_height() {
+        let app = selected_bookmarks_app();
+        let mut harness = pages_harness(egui::vec2(800.0, 600.0), 1.0, ThemePreference::Light, app);
+        harness.run_steps(3);
+        let labels = ["Add bookmark", "Rename", "Delete", "Move up", "Move down"];
+        let rects: Vec<(&str, egui::Rect)> = labels
+            .into_iter()
+            .map(|label| (label, button_rect(&harness, label)))
+            .collect();
+        for (label, rect) in &rects {
+            assert!(
+                (rect.width() - rects[0].1.width()).abs() < 0.5
+                    && (rect.height() - rects[0].1.height()).abs() < 0.5,
+                "{label} is not the same size as Add bookmark: {rect:?} vs {:?}",
+                rects[0].1
+            );
+        }
+    }
+
     /// BUG-091: at every documented size and scale the page thumbnail viewport
     /// must end above the Bookmarks dock. Before the fix the dock was clamped to
     /// the whole remaining height, the thumbnail scroll area was laid out with
@@ -1125,6 +1553,150 @@ mod tests {
                         );
                     }
                 }
+            }
+        }
+    }
+
+    /// T-0515: with Find or the error banner open at the 800x400 minimum (and
+    /// 800x600), the Bookmarks dock keeps a visible header and every bookmark
+    /// action can be reached by scrolling. The old clamp collapsed the dock to
+    /// zero and half-covered the header.
+    #[test]
+    fn pages_dock_stays_visible_with_find_or_banner_at_the_minimum_window() {
+        use crate::ui::AppCommand;
+        for (width, height) in [(800.0_f32, 400.0_f32), (800.0, 600.0)] {
+            for (theme, theme_name) in THEMES {
+                for overlay in ["find", "banner"] {
+                    let mut app = selected_bookmarks_app();
+                    let row_title = app
+                        .bookmarks
+                        .outline
+                        .as_ref()
+                        .and_then(|outline| outline.roots.last())
+                        .map(|root| root.title.clone())
+                        .expect("the fixture has a bookmark row");
+                    if overlay == "find" {
+                        app.dispatch(AppCommand::OpenFind, None);
+                    } else {
+                        app.show_open_error("PDFXI could not open \"report.pdf\".");
+                    }
+                    let label = format!("{width}x{height} ({theme_name}), {overlay}");
+                    let mut harness = pages_harness(egui::vec2(width, height), 1.0, theme, app);
+                    harness.run_steps(4);
+                    let layout = pages_layout(&harness);
+                    let pixels_per_point = harness.ctx.pixels_per_point();
+                    let dock = layout.bookmarks.expect("the bookmark dock is drawn");
+                    let dock_panel = scaled(dock.panel, pixels_per_point);
+                    let panel = scaled(layout.panel, pixels_per_point);
+                    assert!(
+                        dock_panel.height() > 0.0,
+                        "{label}: the dock has no height ({dock_panel:?})"
+                    );
+                    assert!(
+                        panel.contains_rect(dock_panel),
+                        "{label}: the dock {dock_panel:?} escapes the panel {panel:?}"
+                    );
+                    let header = button_rect(&harness, "Bookmarks");
+                    assert!(
+                        dock_panel.contains_rect(header),
+                        "{label}: the Bookmarks header {header:?} is clipped by the dock \
+                         {dock_panel:?}"
+                    );
+
+                    let dock_viewport = scaled(dock.viewport, pixels_per_point).expand(0.5);
+                    let dock_input = dock.viewport;
+                    for control in ["Add bookmark", "Rename", "Delete", "Move up", "Move down"] {
+                        let mut steps = 0;
+                        while !dock_viewport.contains_rect(button_rect(&harness, control))
+                            && steps < 400
+                        {
+                            wheel(&mut harness, dock_input.center(), 1.0);
+                            harness.run_steps(3);
+                            steps += 1;
+                        }
+                        let rect = button_rect(&harness, control);
+                        assert!(
+                            dock_viewport.contains_rect(rect),
+                            "{label}: {control} {rect:?} never became reachable inside \
+                             {dock_viewport:?} after {steps} wheel steps"
+                        );
+                    }
+
+                    // The rows themselves, not only the action buttons, must be
+                    // reachable: wheel to the last bookmark title and require a
+                    // visible slice of the row inside the dock.
+                    let mut steps = 0;
+                    while !dock_viewport.contains_rect(harness.get_by_label(&row_title).rect())
+                        && steps < 400
+                    {
+                        wheel(&mut harness, dock_input.center(), 1.0);
+                        harness.run_steps(3);
+                        steps += 1;
+                    }
+                    let row = harness.get_by_label(&row_title).rect();
+                    let visible = row.intersect(dock_viewport);
+                    assert!(
+                        visible.height() >= 8.0 && visible.width() >= 8.0,
+                        "{label}: bookmark row {row_title:?} {row:?} never became visible in \
+                         {dock_viewport:?} after {steps} wheel steps (visible {visible:?})"
+                    );
+                }
+            }
+        }
+    }
+
+    /// T-0515 round 2: an ordinary screen (Tools, Settings, App log, Export) at
+    /// 800x400 must keep a visible page tile. Only the transient Find/error
+    /// banner overlays may skip the page list.
+    #[test]
+    fn page_tile_stays_on_ordinary_screens_at_800x400() {
+        use crate::ui::AppCommand;
+        for (theme, theme_name) in THEMES {
+            for screen in ["tools", "settings", "app-log", "export"] {
+                let app = pages_app("microsoft-excel-2019-sample.pdf", 2);
+                let mut harness = pages_harness(egui::vec2(800.0, 400.0), 1.0, theme, app);
+                harness.run_steps(2);
+                match screen {
+                    "tools" => harness.state_mut().tools_open = true,
+                    "app-log" => {
+                        harness.state_mut().dispatch(AppCommand::OpenAppLog, None);
+                    }
+                    "export" => {
+                        harness.state_mut().dispatch(AppCommand::Export, None);
+                    }
+                    "settings" => {
+                        harness.get_by_label("Settings").click();
+                    }
+                    _ => {}
+                }
+                harness.run_steps(4);
+
+                let label = format!("800x400 ({theme_name}), {screen}");
+                let layout = pages_layout(&harness);
+                let pixels_per_point = harness.ctx.pixels_per_point();
+                let viewport = scaled(layout.thumbnails_viewport, pixels_per_point);
+                assert!(
+                    viewport.height() >= 48.0,
+                    "{label}: the page viewport collapsed to {viewport:?}"
+                );
+                let page = button_rect(&harness, "Page 1");
+                assert!(
+                    viewport.expand(0.5).contains_rect(page),
+                    "{label}: page 1 {page:?} is clipped by the page viewport {viewport:?}"
+                );
+                assert!(
+                    viewport.bottom() >= page.bottom() + 12.0,
+                    "{label}: page 1 {page:?} leaves no room for its label in {viewport:?}"
+                );
+
+                let dock = layout.bookmarks.expect("the bookmark dock is drawn");
+                let dock_panel = scaled(dock.panel, pixels_per_point);
+                let header = button_rect(&harness, "Bookmarks");
+                assert!(
+                    dock_panel.contains_rect(header),
+                    "{label}: the Bookmarks header {header:?} is clipped by the dock \
+                     {dock_panel:?}"
+                );
             }
         }
     }
@@ -1253,8 +1825,9 @@ mod tests {
         );
     }
 
-    /// BUG-091: with plenty of room the dock keeps its natural content height
-    /// and neither the pages nor the bookmarks need a scrollbar.
+    /// BUG-091/BUG-094: with plenty of room the dock keeps its 220-point
+    /// default even for an empty bookmark list, and neither the pages nor the
+    /// bookmarks need a scrollbar.
     #[test]
     fn a_roomy_window_keeps_the_dock_and_needs_no_scrollbar() {
         for scale in SCALES {
@@ -1267,15 +1840,19 @@ mod tests {
                 let dock = layout.bookmarks.expect("the bookmark dock is drawn");
 
                 assert!(
-                    (dock.panel.height() - dock.content.y).abs() < 2.0,
-                    "{label}: the dock must shrink to its content when there is room, got {} \
-                     for content {:?}",
-                    dock.panel.height(),
-                    dock.content
+                    (dock.panel.height() - 220.0).abs() < 2.0,
+                    "{label}: the roomy dock must keep its 220-point default even for an \
+                     empty list, got {}",
+                    dock.panel.height()
                 );
                 assert!(
                     dock.panel.height() > 180.0,
                     "{label}: the roomy window must not shrink the dock like a short one, got {}",
+                    dock.panel.height()
+                );
+                assert!(
+                    dock.panel.height() <= 222.0,
+                    "{label}: the roomy dock must not grow past its 220-point default, got {}",
                     dock.panel.height()
                 );
                 assert!(
@@ -1298,6 +1875,342 @@ mod tests {
                     layout.thumbnails_viewport
                 );
             }
+        }
+    }
+
+    /// The drawn dock rectangle from the last frame.
+    fn dock_rect(harness: &Harness<'_, PdfxiApp>) -> egui::Rect {
+        pages_layout(harness)
+            .bookmarks
+            .expect("the bookmark dock is drawn")
+            .panel
+    }
+
+    /// A Pages app with `count` root bookmarks, so the dock content is taller
+    /// than any allowed dock height.
+    fn long_bookmarks_app(count: usize) -> PdfxiApp {
+        use pdfxi_edit::geometry::PageIndex;
+        use pdfxi_edit::navigation::{Bookmark, Destination, FitType, Outline};
+        let mut app = pages_app("microsoft-excel-2019-sample.pdf", 2);
+        let mut outline = Outline::new();
+        for index in 0..count {
+            let bookmark = Bookmark::new(format!("Bookmark {}", index + 1))
+                .expect("a valid bookmark title")
+                .with_destination(Destination::new(PageIndex::new(index % 2), FitType::Fit));
+            outline.roots.push(bookmark);
+        }
+        app.bookmarks.outline = Some(outline);
+        app.bookmarks.open = true;
+        app
+    }
+
+    /// A Pages app with exactly one root bookmark (BUG-120 short-content
+    /// coverage).
+    fn one_bookmark_app() -> PdfxiApp {
+        long_bookmarks_app(1)
+    }
+
+    /// BUG-120: a single bookmark is short content; it must not shrink the
+    /// 220-point default dock.
+    #[test]
+    fn a_single_bookmark_does_not_shrink_the_220_default() {
+        for (theme, theme_name) in THEMES {
+            let app = one_bookmark_app();
+            assert_eq!(
+                app.bookmarks
+                    .outline
+                    .as_ref()
+                    .expect("the one-bookmark outline")
+                    .roots
+                    .len(),
+                1,
+                "the fixture must carry exactly one bookmark"
+            );
+            let mut harness = pages_harness(egui::vec2(1280.0, 800.0), 1.0, theme, app);
+            harness.run_steps(4);
+            let layout = pages_layout(&harness);
+            let dock = layout.bookmarks.expect("the bookmark dock is drawn");
+            assert!(
+                (dock.panel.height() - 220.0).abs() < 2.0,
+                "{theme_name}: one bookmark must keep the 220-point default, got {}",
+                dock.panel.height()
+            );
+            assert!(
+                dock.viewport.height() > 180.0,
+                "{theme_name}: the dock must keep its roomy viewport, got {:?}",
+                dock.viewport
+            );
+        }
+    }
+
+    /// Drag the dock's top edge from `from_y` to `to_y` at `x`.
+    fn drag_dock_edge(harness: &mut Harness<'_, PdfxiApp>, x: f32, from_y: f32, to_y: f32) {
+        let point = |y: f32| egui::pos2(x, y);
+        harness.event(egui::Event::PointerMoved(point(from_y)));
+        harness.run_steps(1);
+        harness.event(egui::Event::PointerButton {
+            pos: point(from_y),
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run_steps(1);
+        harness.event(egui::Event::PointerMoved(point(to_y)));
+        harness.run_steps(3);
+        harness.event(egui::Event::PointerButton {
+            pos: point(to_y),
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run_steps(2);
+    }
+
+    /// BUG-094: the dock used to keep the height it was clamped to in a smaller
+    /// window. After the window grows it must return to the 220-point default
+    /// (capped by the room and by its content) unless the user dragged it.
+    #[test]
+    fn bookmark_dock_returns_to_its_default_height_after_the_window_grows() {
+        for (theme, theme_name) in THEMES {
+            let mut harness = pages_harness(
+                egui::vec2(800.0, 400.0),
+                1.0,
+                theme,
+                long_bookmarks_app(100),
+            );
+            harness.run_steps(4);
+            let small = dock_rect(&harness).height();
+            assert!(
+                small >= 72.0,
+                "{theme_name}: the 800x400 dock must keep at least one row, got {small}"
+            );
+            assert!(
+                small < 160.0,
+                "{theme_name}: the 800x400 dock must stay short, got {small}"
+            );
+
+            harness.set_size(egui::vec2(800.0, 600.0));
+            harness.run_steps(4);
+            let middle = dock_rect(&harness).height();
+            assert!(
+                (middle - 220.0).abs() < 3.0,
+                "{theme_name}: 800x600 must restore the 220-point default, got {middle}"
+            );
+
+            harness.set_size(egui::vec2(1280.0, 800.0));
+            harness.run_steps(4);
+            let grown = dock_rect(&harness).height();
+            assert!(
+                (grown - 220.0).abs() < 3.0,
+                "{theme_name}: 1280x800 must keep the 220-point default, got {grown}"
+            );
+            assert!(
+                grown > small + 40.0,
+                "{theme_name}: growing the window must give the dock room back: {small} -> {grown}"
+            );
+        }
+    }
+
+    /// BUG-094: once the user drags the dock to a height, growing the window
+    /// must not snap it back to the automatic default.
+    #[test]
+    fn a_user_dragged_dock_height_survives_a_window_growth() {
+        const TARGET: f32 = 160.0;
+        for (theme, theme_name) in THEMES {
+            let mut harness = pages_harness(
+                egui::vec2(800.0, 600.0),
+                1.0,
+                theme,
+                long_bookmarks_app(100),
+            );
+            harness.run_steps(4);
+            let before = dock_rect(&harness);
+            assert!(
+                (before.height() - 220.0).abs() < 3.0,
+                "{theme_name}: the default dock is 220 points, got {}",
+                before.height()
+            );
+
+            drag_dock_edge(
+                &mut harness,
+                before.center().x,
+                before.top(),
+                before.bottom() - TARGET,
+            );
+            let dragged = dock_rect(&harness).height();
+            assert!(
+                (dragged - TARGET).abs() < 6.0,
+                "{theme_name}: dragging the top edge must set about {TARGET} points, got {dragged}"
+            );
+
+            harness.set_size(egui::vec2(1280.0, 800.0));
+            harness.run_steps(4);
+            let grown = dock_rect(&harness).height();
+            assert!(
+                (grown - dragged).abs() < 6.0,
+                "{theme_name}: the dragged height must survive growth: {dragged} -> {grown}"
+            );
+            assert!(
+                (grown - 220.0).abs() > 20.0,
+                "{theme_name}: growth must not snap back to the automatic default, got {grown}"
+            );
+
+            // BUG-120: 1280x800 -> 800x400 -> 1280x800. The minimum room
+            // clamps the dragged height, but the stored user height must come
+            // back when the window grows again.
+            harness.set_size(egui::vec2(800.0, 400.0));
+            harness.run_steps(4);
+            let small = dock_rect(&harness).height();
+            assert!(
+                small >= 72.0 && small < grown,
+                "{theme_name}: the 800x400 room must clamp the dragged height, got {small} \
+                 from {grown}"
+            );
+            harness.set_size(egui::vec2(1280.0, 800.0));
+            harness.run_steps(4);
+            let regrown = dock_rect(&harness).height();
+            assert!(
+                (regrown - grown).abs() < 6.0,
+                "{theme_name}: the dragged height must survive shrink and regrow: \
+                 {grown} -> {small} -> {regrown}"
+            );
+        }
+    }
+
+    /// BUG-094: at the 800x400 minimum the allowed range is a single point, so
+    /// a drag cannot choose a height. It must not be stored as the user's
+    /// height, or growth would keep the dock small; growth must restore the
+    /// 220-point default.
+    #[test]
+    fn a_drag_at_the_minimum_does_not_pin_the_dock_height() {
+        for (theme, theme_name) in THEMES {
+            let mut harness = pages_harness(
+                egui::vec2(800.0, 400.0),
+                1.0,
+                theme,
+                long_bookmarks_app(100),
+            );
+            harness.run_steps(4);
+            let before = dock_rect(&harness);
+            assert!(
+                before.height() < 96.0,
+                "{theme_name}: the 800x400 dock is clamped below one row, got {}",
+                before.height()
+            );
+
+            drag_dock_edge(
+                &mut harness,
+                before.center().x,
+                before.top(),
+                before.top() + 20.0,
+            );
+            let stored = harness
+                .ctx
+                .data(|data| data.get_temp::<f32>(egui::Id::new(DOCK_USER_HEIGHT_ID)));
+            assert!(
+                stored.is_none(),
+                "{theme_name}: a drag inside a one-point range must not store a user height, \
+                 got {stored:?}"
+            );
+
+            harness.set_size(egui::vec2(1280.0, 800.0));
+            harness.run_steps(4);
+            let grown = dock_rect(&harness).height();
+            assert!(
+                (grown - 220.0).abs() < 3.0,
+                "{theme_name}: growth after a minimum drag must restore the 220-point default, \
+                 got {grown}"
+            );
+        }
+    }
+
+    /// BUG-094: the same restore must hold in grid view and in the narrow
+    /// 800-wide panel, and a 100-row list must scroll rather than collapse.
+    #[test]
+    fn bookmark_dock_restores_in_grid_view_and_a_narrow_panel() {
+        for (theme, theme_name) in THEMES {
+            let mut app = long_bookmarks_app(100);
+            app.grid_view = true;
+            let mut harness = pages_harness(egui::vec2(800.0, 400.0), 1.0, theme, app);
+            harness.run_steps(4);
+            let small = dock_rect(&harness).height();
+            assert!(
+                small >= 72.0,
+                "{theme_name}: grid view at 800x400 kept only {small} points"
+            );
+
+            harness.set_size(egui::vec2(800.0, 600.0));
+            harness.run_steps(4);
+            let middle = dock_rect(&harness).height();
+            assert!(
+                (middle - 220.0).abs() < 3.0,
+                "{theme_name}: grid view at 800x600 must restore 220, got {middle}"
+            );
+
+            harness.set_size(egui::vec2(1280.0, 800.0));
+            harness.run_steps(4);
+            let grown = dock_rect(&harness).height();
+            assert!(
+                (grown - 220.0).abs() < 3.0,
+                "{theme_name}: grid view at 1280x800 must keep 220, got {grown}"
+            );
+            assert!(
+                grown > small + 40.0,
+                "{theme_name}: grid view growth must return room: {small} -> {grown}"
+            );
+        }
+    }
+
+    /// BUG-094: 100 bookmarks keep the 220-point default when there is room and
+    /// leave a scrollable ("more") dock at the 800x400 minimum.
+    #[test]
+    fn a_long_bookmark_list_keeps_the_220_default_and_scrolls_at_the_minimum() {
+        for (theme, theme_name) in THEMES {
+            let mut harness = pages_harness(
+                egui::vec2(1280.0, 800.0),
+                1.0,
+                theme,
+                long_bookmarks_app(100),
+            );
+            harness.run_steps(4);
+            let layout = pages_layout(&harness);
+            let dock = layout.bookmarks.expect("the bookmark dock is drawn");
+            assert!(
+                (dock.panel.height() - 220.0).abs() < 3.0,
+                "{theme_name}: 100 bookmarks with room must cap the dock at its 220-point \
+                 default, got {}",
+                dock.panel.height()
+            );
+            assert!(
+                dock.content.y > dock.viewport.height() + 1.0,
+                "{theme_name}: 100 bookmarks must overflow the dock and scroll, content {:?} \
+                 viewport {:?}",
+                dock.content,
+                dock.viewport
+            );
+            assert!(
+                layout.thumbnails_viewport.height() > 300.0,
+                "{theme_name}: the page list must keep its room above the dock, got {:?}",
+                layout.thumbnails_viewport
+            );
+
+            harness.set_size(egui::vec2(800.0, 400.0));
+            harness.run_steps(4);
+            let small = pages_layout(&harness)
+                .bookmarks
+                .expect("the bookmark dock is drawn");
+            assert!(
+                small.panel.height() >= 72.0,
+                "{theme_name}: the dock must not collapse below one row at 800x400, got {}",
+                small.panel.height()
+            );
+            assert!(
+                small.content.y > small.viewport.height() + 1.0,
+                "{theme_name}: the minimum dock must still offer its scrollbar, content {:?} \
+                 viewport {:?}",
+                small.content,
+                small.viewport
+            );
         }
     }
 

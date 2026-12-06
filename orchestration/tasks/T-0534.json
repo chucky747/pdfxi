@@ -1,0 +1,17 @@
+{
+  "id": "T-0534",
+  "lane": "app6",
+  "title": "BUG-124 App rustdoc gate: commands.rs FailureEvent and ui.rs private Self::find_query",
+  "priority": "P3",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "crates/pdfxi-app/src/shell/commands.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "docs/evidence/app/T-0534.md",
+    "orchestration/feature-updates/T-0534.toml"
+  ],
+  "acceptance": "Card mxblarqx-t5-0tk4yj: RUSTDOCFLAGS=\"-D warnings\" cargo doc -p pdfxi-app --no-deps --features ui,pdfium exits 0. Fix commands.rs:587 which links FailureEvent (private/wrong item) and ui.rs:2372 which links the private Self::find_query: use the correct public item or plain backticks. Then run the workspace gate RUSTDOCFLAGS=\"-D warnings\" cargo doc --workspace --no-deps and paste the result; if another crate fails, attribute it and fix it only if no other claim owns the file, else open a blocker. Record the command in the evidence as the docs gate.",
+  "notes": "Written by the orchestrator. ui.rs was released by T-0524; no other lane holds it now.",
+  "evidence": "docs/evidence/app/T-0534.md"
+}

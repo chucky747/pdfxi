@@ -3,6 +3,47 @@
 use crate::design::{ButtonKind, ButtonState, Icon, Palette, TitlePalette, icon, metrics};
 use crate::settings::WindowControlStyle;
 
+// T-0515: every button painted through `shell_button` during a test frame.
+//
+// The call-site kind tests read this list and then sample the rendered frame,
+// so a screen cannot claim one button kind while painting another. It is
+// thread-local because every test renders on its own thread.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static PAINTED_BUTTONS: std::cell::RefCell<Vec<PaintedButton>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// One button painted during a test frame and the state that chose its fill.
+#[cfg(test)]
+#[derive(Clone, Debug)]
+pub(crate) struct PaintedButton {
+    /// The visible label / accessible name argument.
+    pub(crate) label: String,
+    /// The button kind the call site passed.
+    pub(crate) kind: ButtonKind,
+    /// The button rectangle in points.
+    pub(crate) rect: egui::Rect,
+    /// Whether the button owned keyboard focus.
+    pub(crate) focused: bool,
+    /// Whether the pointer hovered it.
+    pub(crate) hovered: bool,
+    /// Whether the button was enabled.
+    pub(crate) enabled: bool,
+}
+
+/// Clear the recorded buttons before drawing a test frame.
+#[cfg(test)]
+pub(crate) fn reset_painted_buttons() {
+    PAINTED_BUTTONS.with(|buttons| buttons.borrow_mut().clear());
+}
+
+/// The buttons painted since [`reset_painted_buttons`], in paint order.
+#[cfg(test)]
+pub(crate) fn painted_buttons() -> Vec<PaintedButton> {
+    PAINTED_BUTTONS.with(|buttons| buttons.borrow().clone())
+}
+
 /// Inset between the page edge and a card that opens there.
 ///
 /// It also covers the window frame and title-bar chrome egui adds outside the
@@ -164,6 +205,43 @@ pub(crate) fn shell_panel_frame(palette: Palette, horizontal: i8) -> egui::Frame
         })
 }
 
+/// The painted label colour for a labelled command-bar tool.
+///
+/// T-0515: an active tool used the accent red on the soft accent fill, which is
+/// 4.12:1 in the light theme. The fill and the accent icon still mark the
+/// active tool; the label uses the body text colour so it clears 4.5:1.
+fn tool_label_color(palette: Palette, enabled: bool, active: bool, hovered: bool) -> egui::Color32 {
+    if !enabled {
+        palette.text_muted.gamma_multiply(0.5)
+    } else if active || hovered {
+        palette.text
+    } else {
+        palette.text_muted
+    }
+}
+
+// T-0539: the rectangles whose shared ring was painted, so a test at a real
+// chrome call site can prove its focused control reaches this paint path.
+#[cfg(test)]
+thread_local! {
+    static FOCUS_RINGS: std::cell::RefCell<Vec<egui::Rect>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Paint the shared keyboard-focus ring around a small control.
+fn paint_focus_ring(ui: &egui::Ui, response: &egui::Response) {
+    if response.has_focus() {
+        #[cfg(test)]
+        FOCUS_RINGS.with(|rings| rings.borrow_mut().push(response.rect));
+        ui.painter().rect_stroke(
+            response.rect.expand(2.0),
+            egui::CornerRadius::same(8),
+            egui::Stroke::new(2.0_f32, ui.visuals().text_color()),
+            egui::StrokeKind::Outside,
+        );
+    }
+}
+
 /// A borderless icon button used across the shell.
 pub(crate) fn shell_icon_button(
     ui: &mut egui::Ui,
@@ -172,6 +250,10 @@ pub(crate) fn shell_icon_button(
     size: f32,
     label: &str,
 ) -> egui::Response {
+    // T-0515: every icon button is at least a 24-point target. The clamped
+    // size drives both the hit area and the glyph box; no production caller
+    // asks for less than 24, so this only guards the factory.
+    let size = size.max(MIN_TARGET);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::click());
     // Report the real enabled state so a disabled icon button is disabled in
     // the accessibility tree too, and paint it muted (egui suppresses hover
@@ -189,6 +271,7 @@ pub(crate) fn shell_icon_button(
         palette.text_muted
     };
     icon(ui.painter(), rect.shrink(size * 0.27), glyph, color);
+    paint_focus_ring(ui, &response);
     response
 }
 
@@ -202,7 +285,9 @@ pub(crate) fn traffic_light(
     glyph: Icon,
     hover_text: &str,
 ) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::click());
+    // T-0515: a 24-point target; the 12-point circle stays the visible light.
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(MIN_TARGET, MIN_TARGET), egui::Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, hover_text));
     let center = rect.center();
     let lit = if response.hovered() {
@@ -349,6 +434,8 @@ pub(crate) fn title_icon_button(
     size: f32,
     label: &str,
 ) -> egui::Response {
+    // T-0515: the title-bar icon buttons share the 24-point minimum target.
+    let size = size.max(MIN_TARGET);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
     if response.hovered() {
@@ -360,13 +447,100 @@ pub(crate) fn title_icon_button(
         palette.text_muted
     };
     icon(ui.painter(), rect.shrink(size * 0.27), glyph, color);
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect.expand(2.0),
+            egui::CornerRadius::same(9),
+            egui::Stroke::new(2.0_f32, palette.text),
+            egui::StrokeKind::Outside,
+        );
+    }
     response
 }
 
-/// Font shared by the labelled tool button and the command bar's width probe.
-fn tool_button_font() -> egui::FontId {
-    egui::FontId::proportional(12.0)
+/// Center of the unread badge on a square title-bar button (BUG-076).
+///
+/// The dot sits inside the button's top-right corner, on the bell itself,
+/// rather than occupying a separate label slot that pushes the other title-bar
+/// buttons apart.
+#[must_use]
+pub(crate) fn badge_center(rect: egui::Rect) -> egui::Pos2 {
+    egui::pos2(rect.right() - 6.0, rect.top() + 6.0)
 }
+
+/// Text inside the unread badge: the real count up to 99, then `99+`.
+#[must_use]
+pub(crate) fn badge_text(unread: usize) -> String {
+    if unread > 99 {
+        "99+".to_owned()
+    } else {
+        unread.to_string()
+    }
+}
+
+/// [`title_icon_button`] with a small count dot on its top-right corner.
+///
+/// The number is painted, not laid out, so it adds no AccessKit node and no
+/// width to the row. The accessible name carries the same count the badge
+/// paints, so a screen reader hears "Notifications, 3 unread"; the button
+/// keeps its fixed label for the healthy state too (BUG-076 review).
+pub(crate) fn title_icon_button_badged(
+    ui: &mut egui::Ui,
+    palette: TitlePalette,
+    glyph: Icon,
+    size: f32,
+    label: &str,
+    unread: usize,
+) -> egui::Response {
+    let response = title_icon_button(ui, palette, glyph, size, label);
+    let name = format!("{label}, {} unread", badge_text(unread));
+    accessible_name(&response, &name);
+    if unread > 0 {
+        let center = badge_center(response.rect);
+        ui.painter().circle_filled(center, 6.0, palette.accent);
+        let font = if unread > 99 {
+            6.0
+        } else if unread > 9 {
+            7.0
+        } else {
+            8.5
+        };
+        ui.painter().text(
+            center,
+            egui::Align2::CENTER_CENTER,
+            badge_text(unread),
+            egui::FontId::proportional(font),
+            palette.on_accent(),
+        );
+    }
+    // BUG-115: the healthy zero state used to return before the tooltip, so the
+    // bell was the only title-bar control with no hover explanation. It now
+    // always says what the button is, and for 100+ the same `99+` wording the
+    // badge paints.
+    let explanation = match unread {
+        0 => "No unread notifications".to_owned(),
+        1 => "1 unread notification".to_owned(),
+        2..=99 => format!("{unread} unread notifications"),
+        _ => "99+ unread notifications".to_owned(),
+    };
+    response.on_hover_text(explanation)
+}
+
+/// Font shared by the labelled tool button and the command bar's width probe.
+///
+/// 11.5 pt plus the tighter 24-point horizontal padding (21 left of the label
+/// plus 3 right) lets the full labels fit a 1920-wide screen at 150% (1280
+/// points) even after the first edit adds Undo and Redo (BUG-074 review).
+fn tool_button_font() -> egui::FontId {
+    egui::FontId::proportional(11.5)
+}
+
+/// Centre of the glyph inside a labelled tool button, from its left edge.
+const TOOL_GLYPH_CENTER: f32 = 11.0;
+/// Left edge of the painted label, from the button's left edge.
+const TOOL_TEXT_LEFT: f32 = 21.0;
+/// Space kept after the label, so text never touches the right edge.
+const TOOL_TEXT_RIGHT: f32 = 3.0;
 
 /// Exact width of a labelled tool button for `label`, in UI points.
 ///
@@ -378,7 +552,7 @@ pub(crate) fn shell_tool_button_width(ui: &egui::Ui, label: &str) -> f32 {
     let galley =
         ui.painter()
             .layout_no_wrap(label.to_owned(), tool_button_font(), egui::Color32::WHITE);
-    galley.size().x + 40.0
+    galley.size().x + TOOL_TEXT_LEFT + TOOL_TEXT_RIGHT
 }
 
 /// Toolbar button with an icon and label.
@@ -418,19 +592,30 @@ pub(crate) fn shell_tool_button(
     icon(
         ui.painter(),
         egui::Rect::from_center_size(
-            egui::pos2(rect.left() + 15.0, rect.center().y),
-            egui::Vec2::splat(14.0),
+            egui::pos2(rect.left() + TOOL_GLYPH_CENTER, rect.center().y),
+            egui::Vec2::splat(metrics::GLYPH),
         ),
         glyph,
         color,
     );
     ui.painter().text(
-        egui::pos2(rect.left() + 27.0, rect.center().y),
+        egui::pos2(rect.left() + TOOL_TEXT_LEFT, rect.center().y),
         egui::Align2::LEFT_CENTER,
         label,
         tool_button_font(),
-        color,
+        tool_label_color(palette, enabled, active, response.hovered()),
     );
+    if enabled && response.has_focus() {
+        // BUG-074 review: the toolbar had no keyboard-focus cue. A 2 pt ring
+        // in the body text colour matches `shell_button` and is visible on
+        // both themes.
+        ui.painter().rect_stroke(
+            rect.expand(2.0),
+            egui::CornerRadius::same(9),
+            egui::Stroke::new(2.0_f32, palette.text),
+            egui::StrokeKind::Outside,
+        );
+    }
     response
 }
 
@@ -471,10 +656,18 @@ pub(crate) fn shell_compact_tool_button(
     };
     icon(
         ui.painter(),
-        egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(16.0)),
+        egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(metrics::GLYPH)),
         glyph,
         color,
     );
+    if enabled && response.has_focus() {
+        ui.painter().rect_stroke(
+            rect.expand(2.0),
+            egui::CornerRadius::same(9),
+            egui::Stroke::new(2.0_f32, palette.text),
+            egui::StrokeKind::Outside,
+        );
+    }
     response
 }
 
@@ -548,6 +741,31 @@ pub(crate) fn shell_button(
     label: &str,
     kind: ButtonKind,
 ) -> egui::Response {
+    shell_button_impl(ui, palette, label, kind, None)
+}
+
+/// [`shell_button`] with a caller-chosen rectangle, for grid rows.
+///
+/// The bookmark dock paints five equal two-column actions; giving the shared
+/// helper the same size keeps those rows on the shared disabled and ring
+/// treatment instead of egui's opacity-only disabled look (BUG-103).
+pub(crate) fn shell_button_sized(
+    ui: &mut egui::Ui,
+    palette: Palette,
+    label: &str,
+    kind: ButtonKind,
+    size: egui::Vec2,
+) -> egui::Response {
+    shell_button_impl(ui, palette, label, kind, Some(size))
+}
+
+fn shell_button_impl(
+    ui: &mut egui::Ui,
+    palette: Palette,
+    label: &str,
+    kind: ButtonKind,
+    size: Option<egui::Vec2>,
+) -> egui::Response {
     let style = palette.button_style(kind);
     let enabled = ui.is_enabled();
     let response = ui
@@ -569,21 +787,70 @@ pub(crate) fn shell_button(
             paint_button_state(&mut widgets.hovered, hovered);
             paint_button_state(&mut widgets.active, pressed);
             paint_button_state(&mut widgets.noninteractive, style.disabled);
-            ui.add(egui::Button::new(label))
+            let button = egui::Button::new(label)
+                .min_size(size.unwrap_or(egui::vec2(0.0, crate::design::metrics::CONTROL)));
+            match size {
+                Some(size) => ui.add_sized(size, button),
+                None => ui.add(button),
+            }
         })
         .inner;
     if enabled && (response.has_focus() || (kind == ButtonKind::Main && response.hovered())) {
         // The Main fill and its border are the same colour, and the dark hover
         // fill only moves 1.08:1 from idle. A 2 pt body-colour ring gives a
         // visible hover and keyboard-focus cue: 17:1 on the light panel, 15:1
-        // on the dark panel, and still 3.7:1 / 3.0:1 on the accent fill.
+        // on the dark panel, and still 3.59:1 / 3.0:1 on the accent fill.
+        // An outside stroke of 2 pt starting at 1.5 reaches 3.5 points past the
+        // button, so the 4-point and 6-point item spacing used by the Protect
+        // card and the bookmark grid never receives the ring on the next
+        // control.
         ui.painter().rect_stroke(
-            response.rect.expand(3.0),
+            response.rect.expand(1.5),
             egui::CornerRadius::same(9),
             egui::Stroke::new(2.0_f32, palette.text),
             egui::StrokeKind::Outside,
         );
     }
+    #[cfg(test)]
+    PAINTED_BUTTONS.with(|buttons| {
+        buttons.borrow_mut().push(PaintedButton {
+            label: label.to_owned(),
+            kind,
+            rect: response.rect,
+            focused: response.has_focus(),
+            hovered: response.hovered(),
+            enabled,
+        });
+    });
+    response
+}
+
+/// The smallest allowed interactive target, matching WCAG 2.5.8.
+pub(crate) const MIN_TARGET: f32 = 24.0;
+
+/// A compact secondary action that still meets the 24-point target.
+///
+/// `Ui::small_button` is about 18 points tall. These actions sit in side-panel
+/// rows and comment threads where the surrounding row is short, so the target
+/// is raised to [`MIN_TARGET`] instead of shrinking to the text.
+pub(crate) fn shell_small_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
+    let response = ui.add(egui::Button::new(label).min_size(egui::vec2(0.0, MIN_TARGET)));
+    paint_focus_ring(ui, &response);
+    response
+}
+
+/// A frameless row label that is a real 24-point click target.
+///
+/// Used for the Files, Recent and Starred rows. A `selectable_label` is only
+/// as tall as its text; a document title that is the only way to open a file
+/// must not be a sub-24-point target.
+pub(crate) fn shell_row_label(ui: &mut egui::Ui, label: &str) -> egui::Response {
+    let response = ui.add(
+        egui::Button::new(label)
+            .frame(false)
+            .min_size(egui::vec2(0.0, MIN_TARGET)),
+    );
+    paint_focus_ring(ui, &response);
     response
 }
 
@@ -636,17 +903,32 @@ pub(crate) fn shell_button_named(
 
 /// The one filled button that finishes a card or answers a question.
 ///
-/// Kept as a [`egui::Button`] builder for the dialog that already adds it; the
-/// colours come from the same Main tokens as [`shell_button`].
-pub(crate) fn primary_button(palette: Palette, label: &str) -> egui::Button<'_> {
-    let style = palette.button_style(ButtonKind::Main);
-    egui::Button::new(egui::RichText::new(label).color(style.idle.text))
-        .fill(style.idle.fill)
-        .stroke(egui::Stroke::new(1.0_f32, style.idle.border))
+/// It paints through [`shell_button`] with [`ButtonKind::Main`], so the accent
+/// tokens, the shared disabled tokens and the 2 pt hover/focus ring are the
+/// same as every other main action (BUG-103). The deferred widget keeps the
+/// existing `ui.add(primary_button(palette, label))` call shape.
+pub(crate) fn primary_button(palette: Palette, label: &str) -> PrimaryButton<'_> {
+    PrimaryButton { palette, label }
+}
+
+/// The deferred widget behind [`primary_button`].
+pub(crate) struct PrimaryButton<'a> {
+    palette: Palette,
+    label: &'a str,
+}
+
+impl egui::Widget for PrimaryButton<'_> {
+    fn ui(self, ui: &mut egui::Ui) -> egui::Response {
+        // The shared implementation, not the `shell_button` factory: this is
+        // the same paint path, and the no-dead-controls scanner reads the
+        // factory name at a call site (the caller of `primary_button`
+        // dispatches the action).
+        shell_button_impl(ui, self.palette, self.label, ButtonKind::Main, None)
+    }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::design::{ButtonKind, Palette, ThemeMode, apply, contrast_ratio};
     use std::cell::Cell;
@@ -658,7 +940,17 @@ mod tests {
     /// for 1.0 scale, where a 1 pt checkbox edge is exactly one pixel.
     const SCALE: f32 = 1.0;
 
-    struct Frame {
+    /// The controls that painted the shared ring since the last reset.
+    pub(crate) fn focus_rings() -> Vec<egui::Rect> {
+        FOCUS_RINGS.with(|rings| rings.borrow().clone())
+    }
+
+    /// Clear the recorded focus rings before drawing a test frame.
+    pub(crate) fn reset_focus_rings() {
+        FOCUS_RINGS.with(|rings| rings.borrow_mut().clear());
+    }
+
+    pub(crate) struct Frame {
         width: usize,
         height: usize,
         pixels: Vec<egui::Color32>,
@@ -715,8 +1007,9 @@ mod tests {
         clip: egui::Rect,
         v: [egui::epaint::Vertex; 3],
         texture: &egui::ColorImage,
+        scale: f32,
     ) {
-        let p: Vec<egui::Pos2> = v.iter().map(|vertex| vertex.pos * SCALE).collect();
+        let p: Vec<egui::Pos2> = v.iter().map(|vertex| vertex.pos * scale).collect();
         let area = (p[1] - p[0]).x * (p[2] - p[0]).y - (p[1] - p[0]).y * (p[2] - p[0]).x;
         if area.abs() < 1e-6 {
             return;
@@ -757,7 +1050,7 @@ mod tests {
         }
     }
 
-    fn write_bmp(path: &std::path::Path, frame: &Frame) {
+    pub(crate) fn write_bmp(path: &std::path::Path, frame: &Frame) {
         let row = (frame.width * 3).next_multiple_of(4);
         let size = 54 + row * frame.height;
         let mut out = Vec::with_capacity(size);
@@ -783,7 +1076,21 @@ mod tests {
     /// pointer moves there; with `press` the last frames also hold the primary
     /// button down, so a button shows its real hovered or pressed state without
     /// any mouse or window.
-    fn draw_scene(
+    pub(crate) fn draw_scene(
+        theme: ThemeMode,
+        size: egui::Vec2,
+        pointer: Option<egui::Pos2>,
+        press: bool,
+        steps: usize,
+        draw: &mut dyn FnMut(&mut egui::Ui, &Cell<Option<egui::Rect>>),
+    ) -> (Frame, Option<egui::Rect>) {
+        draw_scene_scaled(SCALE, theme, size, pointer, press, steps, draw)
+    }
+
+    /// [`draw_scene`] at an explicit physical scale, for the 1.5x and 2x ring
+    /// pictures (BUG-103).
+    pub(crate) fn draw_scene_scaled(
+        scale: f32,
         theme: ThemeMode,
         size: egui::Vec2,
         pointer: Option<egui::Pos2>,
@@ -834,13 +1141,13 @@ mod tests {
             output = Some(run);
         }
         let output = output.expect("at least one frame ran");
-        let (width, height) = ((size.x * SCALE) as usize, (size.y * SCALE) as usize);
+        let (width, height) = ((size.x * scale) as usize, (size.y * scale) as usize);
         let mut frame = Frame {
             width,
             height,
             pixels: vec![egui::Color32::BLACK; width * height],
         };
-        for primitive in ctx.tessellate(output.shapes, SCALE) {
+        for primitive in ctx.tessellate(output.shapes, scale) {
             let egui::epaint::Primitive::Mesh(mesh) = primitive.primitive else {
                 continue;
             };
@@ -848,12 +1155,18 @@ mod tests {
                 continue;
             };
             let clip = egui::Rect::from_min_max(
-                (primitive.clip_rect.min.to_vec2() * SCALE).to_pos2(),
-                (primitive.clip_rect.max.to_vec2() * SCALE).to_pos2(),
+                (primitive.clip_rect.min.to_vec2() * scale).to_pos2(),
+                (primitive.clip_rect.max.to_vec2() * scale).to_pos2(),
             );
             for corner in mesh.indices.as_chunks::<3>().0 {
                 let vertex = |i: usize| mesh.vertices[corner[i] as usize];
-                fill_triangle(&mut frame, clip, [vertex(0), vertex(1), vertex(2)], texture);
+                fill_triangle(
+                    &mut frame,
+                    clip,
+                    [vertex(0), vertex(1), vertex(2)],
+                    texture,
+                    scale,
+                );
             }
         }
         (frame, target.get())
@@ -936,7 +1249,56 @@ mod tests {
         (frame, target.expect("button rect"))
     }
 
-    fn pixel(frame: &Frame, x: f32, y: f32) -> egui::Color32 {
+    /// Render one [`primary_button`] and return its painted frame and rect.
+    fn render_primary(
+        theme: ThemeMode,
+        enabled: bool,
+        focus: bool,
+        hover: bool,
+    ) -> (Frame, egui::Rect) {
+        render_primary_at(SCALE, theme, enabled, focus, hover, false)
+    }
+
+    /// Render one [`primary_button`] held down by the pointer, so egui paints
+    /// its active visual.
+    fn render_primary_pressed(theme: ThemeMode) -> (Frame, egui::Rect) {
+        render_primary_at(SCALE, theme, true, false, false, true)
+    }
+
+    fn render_primary_at(
+        scale: f32,
+        theme: ThemeMode,
+        enabled: bool,
+        focus: bool,
+        hover: bool,
+        press: bool,
+    ) -> (Frame, egui::Rect) {
+        let palette = Palette::for_mode(theme);
+        let size = egui::vec2(260.0, 110.0);
+        let mut draw = |ui: &mut egui::Ui, target: &Cell<Option<egui::Rect>>| {
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.add_space(8.0);
+                let response = ui
+                    .add_enabled_ui(enabled, |ui| ui.add(primary_button(palette, "Continue")))
+                    .inner;
+                target.set(Some(response.rect));
+                if focus {
+                    ui.memory_mut(|memory| memory.request_focus(response.id));
+                }
+            });
+        };
+        let (_, discovered) = draw_scene_scaled(scale, theme, size, None, false, 1, &mut draw);
+        let pointer = if hover || press {
+            discovered.map(|rect| rect.center())
+        } else {
+            None
+        };
+        let (frame, target) = draw_scene_scaled(scale, theme, size, pointer, press, 6, &mut draw);
+        (frame, target.expect("button rect"))
+    }
+
+    pub(crate) fn pixel(frame: &Frame, x: f32, y: f32) -> egui::Color32 {
         let x = x.round().clamp(0.0, (frame.width - 1) as f32) as usize;
         let y = y.round().clamp(0.0, (frame.height - 1) as f32) as usize;
         frame.pixels[y * frame.width + x]
@@ -976,13 +1338,14 @@ mod tests {
                 let (frame, rect) = render_button(theme, kind, false, false, false);
                 let fill = button_fill(&frame, rect);
                 assert_eq!(
-                    fill, palette.surface,
-                    "{theme:?} {kind:?}: disabled fill is not the neutral surface"
+                    fill,
+                    palette.button_style(kind).disabled.fill,
+                    "{theme:?} {kind:?}: disabled fill is not the shared disabled token"
                 );
                 let label = painted_label_color(&frame, rect, fill);
                 let ratio = contrast_ratio(label, fill);
                 assert!(
-                    ratio >= 3.0,
+                    ratio >= 4.5,
                     "{theme:?} {kind:?}: disabled label {label:?} on {fill:?} is {ratio}"
                 );
             }
@@ -998,6 +1361,64 @@ mod tests {
         }
     }
 
+    /// Render one disabled Normal button at the bookmark dock's real 10.5 pt
+    /// button font and 72x32 two-column geometry.
+    fn render_bookmark_button(theme: ThemeMode) -> (Frame, egui::Rect) {
+        let palette = Palette::for_mode(theme);
+        let size = egui::vec2(240.0, 90.0);
+        let mut draw = |ui: &mut egui::Ui, target: &Cell<Option<egui::Rect>>| {
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.add_space(8.0);
+                ui.scope(|ui| {
+                    ui.style_mut()
+                        .text_styles
+                        .insert(egui::TextStyle::Button, egui::FontId::proportional(10.5));
+                    ui.spacing_mut().button_padding = egui::vec2(8.0, 7.0);
+                    let response = ui
+                        .add_enabled_ui(false, |ui| {
+                            shell_button_sized(
+                                ui,
+                                palette,
+                                "Rename",
+                                ButtonKind::Normal,
+                                egui::vec2(72.0, 32.0),
+                            )
+                        })
+                        .inner;
+                    target.set(Some(response.rect));
+                });
+            });
+        };
+        let (frame, target) = draw_scene(theme, size, None, false, 2, &mut draw);
+        (frame, target.expect("bookmark button rect"))
+    }
+
+    /// BUG-123: the bookmark dock sets a 10.5 pt button font so five equal
+    /// actions fit two columns. A smaller glyph never paints a
+    /// full-coverage pixel, so its darkest anti-aliased pixel measures lower
+    /// than the token. There was no bookmark-specific painted assertion; this
+    /// one holds the same 4.5:1 floor as the other real-frame button tests.
+    #[test]
+    fn bookmark_sized_disabled_label_clears_the_text_floor() {
+        for theme in [ThemeMode::Light, ThemeMode::Dark] {
+            let palette = Palette::for_mode(theme);
+            let (frame, rect) = render_bookmark_button(theme);
+            let fill = button_fill(&frame, rect);
+            assert_eq!(
+                fill,
+                palette.button_style(ButtonKind::Normal).disabled.fill,
+                "{theme:?}: bookmark disabled fill is not the shared token"
+            );
+            let label = painted_label_color(&frame, rect, fill);
+            let ratio = contrast_ratio(label, fill);
+            assert!(
+                ratio >= 4.5,
+                "{theme:?}: bookmark disabled label {label:?} on {fill:?} is {ratio}"
+            );
+        }
+    }
+
     #[test]
     fn main_button_focus_ring_is_visible_in_a_real_frame() {
         for theme in [ThemeMode::Light, ThemeMode::Dark] {
@@ -1007,7 +1428,7 @@ mod tests {
             assert_eq!(rect, focused_rect, "{theme:?}: button moved");
             // Clear of the button frame and its 1 pt expansion; only an
             // explicit ring reaches this far.
-            let x = rect.left() - 4.0;
+            let x = rect.left() - 3.0;
             let y = rect.center().y;
             let plain_pixel = pixel(&plain, x, y);
             let focus_pixel = pixel(&focused, x, y);
@@ -1027,7 +1448,7 @@ mod tests {
             let (plain, rect) = render_button(theme, ButtonKind::Main, true, false, false);
             let (hovered, hovered_rect) = render_button(theme, ButtonKind::Main, true, false, true);
             assert_eq!(rect, hovered_rect, "{theme:?}: button moved");
-            let x = rect.left() - 4.0;
+            let x = rect.left() - 3.0;
             let y = rect.center().y;
             let plain_pixel = pixel(&plain, x, y);
             let hover_pixel = pixel(&hovered, x, y);
@@ -1037,6 +1458,306 @@ mod tests {
             );
             let ratio = contrast_ratio(hover_pixel, palette.panel);
             assert!(ratio >= 1.5, "{theme:?}: hover ring contrast {ratio}");
+        }
+    }
+
+    /// BUG-103: `primary_button` was still a bare `egui::Button` builder, so
+    /// the dialogs' main action had no 2 pt hover/focus ring while
+    /// `shell_button(Main)` had one. It now delegates to the shared helper.
+    #[test]
+    fn primary_button_paints_the_shared_main_ring() {
+        for theme in [ThemeMode::Light, ThemeMode::Dark] {
+            let palette = Palette::for_mode(theme);
+            for (state, focus, hover) in [("focus", true, false), ("hover", false, true)] {
+                let (plain, rect) = render_primary(theme, true, false, false);
+                let (cued, cued_rect) = render_primary(theme, true, focus, hover);
+                assert_eq!(rect, cued_rect, "{theme:?} {state}: button moved");
+                // Clear of the frame and its 1 pt expansion; only the ring
+                // reaches this far.
+                let x = rect.left() - 3.0;
+                let y = rect.center().y;
+                let plain_pixel = pixel(&plain, x, y);
+                let cued_pixel = pixel(&cued, x, y);
+                assert_ne!(
+                    cued_pixel, plain_pixel,
+                    "{theme:?} {state}: primary_button painted no ring"
+                );
+                let ratio = contrast_ratio(cued_pixel, palette.panel);
+                assert!(
+                    ratio >= 1.5,
+                    "{theme:?} {state}: primary ring contrast {ratio}"
+                );
+            }
+        }
+    }
+
+    /// BUG-103 review: focus and hover must paint the same 2 pt ring, and the
+    /// hover frame must be compared with idle so a missing hover cue cannot
+    /// hide behind the focused frame.
+    #[test]
+    fn primary_button_focus_and_hover_share_the_ring_but_not_the_fill() {
+        for theme in [ThemeMode::Light, ThemeMode::Dark] {
+            let (focus, focus_rect) = render_primary(theme, true, true, false);
+            let (hover, hover_rect) = render_primary(theme, true, false, true);
+            let (idle, idle_rect) = render_primary(theme, true, false, false);
+            assert_eq!(focus_rect, hover_rect, "{theme:?}: button moved");
+            let x = focus_rect.left() - 3.0;
+            let y = focus_rect.center().y;
+            let focus_ring = pixel(&focus, x, y);
+            let hover_ring = pixel(&hover, x, y);
+            let idle_pixel = pixel(&idle, x, y);
+            assert_eq!(
+                focus_ring, hover_ring,
+                "{theme:?}: focus and hover paint different rings"
+            );
+            assert_ne!(
+                focus_ring, idle_pixel,
+                "{theme:?}: the focused frame has no ring"
+            );
+            assert_ne!(
+                hover_ring, idle_pixel,
+                "{theme:?}: the hovered frame has no ring"
+            );
+            let focus_fill = button_fill(&focus, focus_rect);
+            let hover_fill = button_fill(&hover, hover_rect);
+            let idle_fill = button_fill(&idle, idle_rect);
+            assert_ne!(
+                focus_fill, hover_fill,
+                "{theme:?}: focus and hover use the same fill"
+            );
+            assert_ne!(
+                hover_fill, idle_fill,
+                "{theme:?}: the hover fill is the idle fill"
+            );
+            // BUG-123 review: egui paints the active visual (style.pressed)
+            // for keyboard focus, so the focused frame must not keep the idle
+            // fill. This pins the reviewer's measured idle/focus difference.
+            assert_ne!(
+                focus_fill, idle_fill,
+                "{theme:?}: the focused frame kept the idle fill"
+            );
+        }
+    }
+
+    /// BUG-123 review: the focused Main button paints the active visual, and
+    /// the light pressed fill used to be translucent, so white composited to
+    /// only 4.14:1. The fill is sampled from the painted frame (the composite
+    /// over the panel); the label is the design's on-accent text. Idle, hover,
+    /// focus and pressed must all clear 4.5:1 in both themes.
+    #[test]
+    fn main_button_labels_clear_the_floor_in_real_frames() {
+        for theme in [ThemeMode::Light, ThemeMode::Dark] {
+            let palette = Palette::for_mode(theme);
+            let style = palette.button_style(ButtonKind::Main);
+            let (idle, idle_rect) = render_primary(theme, true, false, false);
+            let (hover, hover_rect) = render_primary(theme, true, false, true);
+            let (focus, focus_rect) = render_primary(theme, true, true, false);
+            let (pressed, pressed_rect) = render_primary_pressed(theme);
+            let states = [
+                ("idle", &idle, idle_rect, style.idle.fill),
+                ("hover", &hover, hover_rect, style.hovered.fill),
+                ("focus", &focus, focus_rect, style.pressed.fill),
+                ("pressed", &pressed, pressed_rect, style.pressed.fill),
+            ];
+            for (state, frame, rect, _) in states {
+                let fill = button_fill(frame, rect);
+                let ratio = contrast_ratio(palette.on_accent(), fill);
+                assert!(
+                    ratio >= 4.5,
+                    "{theme:?} {state}: label on painted {fill:?} is {ratio}"
+                );
+            }
+            assert_eq!(
+                button_fill(&focus, focus_rect),
+                button_fill(&pressed, pressed_rect),
+                "{theme:?}: focus did not paint the active fill"
+            );
+            for (state, frame, rect, expected) in states {
+                assert_eq!(
+                    button_fill(frame, rect),
+                    expected,
+                    "{theme:?} {state}: the painted fill is not the opaque token"
+                );
+            }
+        }
+    }
+
+    /// BUG-103: a disabled `primary_button` used the accent fill at 50%
+    /// opacity instead of the shared disabled tokens.
+    #[test]
+    fn primary_button_disabled_uses_the_shared_disabled_tokens() {
+        for theme in [ThemeMode::Light, ThemeMode::Dark] {
+            let palette = Palette::for_mode(theme);
+            let (enabled, enabled_rect) = render_primary(theme, true, false, false);
+            let (disabled, disabled_rect) = render_primary(theme, false, false, false);
+            let enabled_fill = button_fill(&enabled, enabled_rect);
+            let disabled_fill = button_fill(&disabled, disabled_rect);
+            assert_eq!(
+                disabled_fill,
+                palette.button_style(ButtonKind::Main).disabled.fill,
+                "{theme:?}: disabled primary_button is not the shared disabled fill"
+            );
+            assert_ne!(
+                enabled_fill, disabled_fill,
+                "{theme:?}: disabled primary_button looks enabled"
+            );
+            let label = painted_label_color(&disabled, disabled_rect, disabled_fill);
+            let ratio = contrast_ratio(label, disabled_fill);
+            assert!(
+                ratio >= 4.5,
+                "{theme:?}: disabled primary label {label:?} is {ratio}"
+            );
+        }
+    }
+
+    /// Measure how far the painted focus ring reaches below a button.
+    ///
+    /// The scan starts just outside the button and walks down in quarter
+    /// points; the last non-panel pixel is the outermost ring pixel. This is
+    /// independent of any next control, so a ring that reaches into the gap
+    /// cannot be hidden by the neighbour's own pixels.
+    fn painted_ring_reach(frame: &Frame, rect: egui::Rect, panel: egui::Color32) -> f32 {
+        let x = rect.center().x;
+        let mut reach = 0.0;
+        let mut dy = 0.5;
+        while dy <= 8.0 {
+            if pixel(frame, x, rect.bottom() + dy) != panel {
+                reach = dy;
+            }
+            dy += 0.25;
+        }
+        reach
+    }
+
+    /// BUG-103: the ring reaches about 3.5 points outside the button. The
+    /// bookmark action grid uses 6-point row spacing and the Protect card uses
+    /// 4-point spacing, so the painted outer edge must stay strictly above the
+    /// next control at both spacings.
+    #[test]
+    fn primary_button_ring_fits_four_and_six_point_item_spacing() {
+        use std::cell::Cell as StdCell;
+        for theme in [ThemeMode::Light, ThemeMode::Dark] {
+            let palette = Palette::for_mode(theme);
+            // Measure the real painted reach on a lone focused button.
+            let (measure_frame, measure_rect) = render_primary(theme, true, true, false);
+            let reach = painted_ring_reach(&measure_frame, measure_rect, palette.panel);
+            assert!(
+                reach >= 3.0,
+                "{theme:?}: the ring only reaches {reach} points"
+            );
+            assert!(
+                reach < 4.0,
+                "{theme:?}: the ring reaches {reach} points, which would enter a \
+                 4-point gap"
+            );
+
+            for spacing in [4.0_f32, 6.0] {
+                let size = egui::vec2(260.0, 150.0);
+                let rects: Rc<StdCell<Option<(egui::Rect, egui::Rect)>>> =
+                    Rc::new(StdCell::new(None));
+                let rects_for_draw = Rc::clone(&rects);
+                let mut draw = move |ui: &mut egui::Ui, _target: &Cell<Option<egui::Rect>>| {
+                    ui.add_space(8.0);
+                    ui.spacing_mut().item_spacing.y = spacing;
+                    let first = ui.add(primary_button(palette, "Continue"));
+                    ui.memory_mut(|memory| memory.request_focus(first.id));
+                    let second = ui.add(primary_button(palette, "Cancel"));
+                    rects_for_draw.set(Some((first.rect, second.rect)));
+                };
+                let (frame, _) = draw_scene(theme, size, None, false, 3, &mut draw);
+                let (first, second) = rects.get().expect("two buttons");
+                let ring_bottom = first.bottom() + reach;
+                assert!(
+                    ring_bottom < second.top(),
+                    "{theme:?} {spacing}: the ring at {ring_bottom} is not strictly \
+                     above the next control at {}",
+                    second.top()
+                );
+                // The ring is painted in the gap, not clipped away.
+                let gap_pixel = pixel(&frame, first.center().x, first.bottom() + 2.5);
+                assert_ne!(
+                    gap_pixel, palette.panel,
+                    "{theme:?} {spacing}: no ring pixel in the {spacing}-point gap"
+                );
+                if spacing > 4.5 {
+                    // The old 5-point reach painted here; the 3.5-point reach
+                    // leaves the 6-point gap panel-coloured past the ring.
+                    let beyond = pixel(&frame, first.center().x, first.bottom() + 4.5);
+                    assert_eq!(
+                        beyond, palette.panel,
+                        "{theme:?} {spacing}: the ring still reaches the 4.5-point pixel"
+                    );
+                }
+            }
+        }
+    }
+
+    /// BUG-103: the bookmark dock's fixed-size actions must use the shared
+    /// disabled cue, not egui's opacity-only disabled look.
+    #[test]
+    fn sized_shell_buttons_use_the_shared_disabled_tokens() {
+        for theme in [ThemeMode::Light, ThemeMode::Dark] {
+            let palette = Palette::for_mode(theme);
+            let style = palette.button_style(ButtonKind::Normal);
+            let size = egui::vec2(120.0, 32.0);
+            let draw = |enabled: bool| {
+                let mut draw = move |ui: &mut egui::Ui, target: &Cell<Option<egui::Rect>>| {
+                    ui.add_space(8.0);
+                    let response = ui
+                        .add_enabled_ui(enabled, |ui| {
+                            shell_button_sized(ui, palette, "Rename", ButtonKind::Normal, size)
+                        })
+                        .inner;
+                    target.set(Some(response.rect));
+                };
+                let (frame, rect) =
+                    draw_scene(theme, egui::vec2(160.0, 80.0), None, false, 2, &mut draw);
+                (frame, rect.expect("button rect"))
+            };
+            let (enabled_frame, enabled_rect) = draw(true);
+            let (disabled_frame, disabled_rect) = draw(false);
+            let enabled_fill = button_fill(&enabled_frame, enabled_rect);
+            let disabled_fill = button_fill(&disabled_frame, disabled_rect);
+            assert_eq!(
+                disabled_fill, style.disabled.fill,
+                "{theme:?}: a sized disabled control is not the shared disabled fill"
+            );
+            assert_ne!(
+                enabled_fill, disabled_fill,
+                "{theme:?}: a sized disabled control looks enabled"
+            );
+        }
+    }
+
+    /// BUG-103: 1.5x and 2x pictures of the shared Main ring.
+    #[test]
+    fn primary_button_ring_pictures() {
+        let Some(dir) = std::env::var_os("PDFXI_SHOTS")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+        else {
+            return;
+        };
+        std::fs::create_dir_all(&dir).expect("picture folder");
+        let prefix = std::env::var("PDFXI_SHOTS_PREFIX").unwrap_or_else(|_| "after".to_owned());
+        for scale in [1.5_f32, 2.0] {
+            for (theme, name) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
+                for (state, focus, hover) in [("focus", true, false), ("hover", false, true)] {
+                    let (frame, _) = render_primary_at(scale, theme, true, focus, hover, false);
+                    write_bmp(
+                        &dir.join(format!("{prefix}-{name}-ring-{state}-{scale:.1}x.bmp")),
+                        &frame,
+                    );
+                }
+                // Enabled and disabled side by side at 1x for the state cue.
+                for (state, enabled) in [("enabled", true), ("disabled", false)] {
+                    let (frame, _) = render_primary_at(SCALE, theme, enabled, false, false, false);
+                    write_bmp(
+                        &dir.join(format!("{prefix}-{name}-primary-{state}.bmp")),
+                        &frame,
+                    );
+                }
+            }
         }
     }
 
@@ -1134,6 +1855,470 @@ mod tests {
         harness.run();
         harness.get_by_label("Main action");
         harness.get_by_label("Delete");
+    }
+
+    /// T-0515: compact controls must not be smaller than the 24-point target.
+    #[test]
+    fn compact_actions_meet_the_24_point_target() {
+        use egui_kittest::kittest::Queryable;
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(420.0, 180.0))
+            .build_ui(|ui| {
+                let _ = shell_small_button(ui, "Reveal");
+                let _ = shell_row_label(ui, "Quarterly budget");
+            });
+        harness.run();
+        for label in ["Reveal", "Quarterly budget"] {
+            let rect = harness
+                .get_by_role_and_label(egui::accesskit::Role::Button, label)
+                .rect();
+            let height = rect.height() / harness.ctx.pixels_per_point();
+            assert!(height >= 23.5, "{label} target is {height} points tall");
+        }
+    }
+
+    /// T-0515: the icon-button factories clamp every requested size to the
+    /// 24-point minimum, so a chrome caller cannot shrink the hit target below
+    /// WCAG 2.5.8.
+    #[test]
+    fn icon_buttons_clamp_to_the_24_point_target() {
+        use egui_kittest::kittest::Queryable;
+        let palette = Palette::for_mode(ThemeMode::Light);
+        let title = crate::design::TitlePalette::for_mode(ThemeMode::Light);
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(240.0, 100.0))
+            .build_ui(move |ui| {
+                let _ = shell_icon_button(ui, palette, Icon::Search, 16.0, "Tiny icon");
+                let _ = title_icon_button(ui, title, Icon::Plus, 18.0, "Tiny title icon");
+            });
+        harness.run();
+        for label in ["Tiny icon", "Tiny title icon"] {
+            let rect = harness
+                .get_by_role_and_label(egui::accesskit::Role::Button, label)
+                .rect();
+            let height = rect.height() / harness.ctx.pixels_per_point();
+            let width = rect.width() / harness.ctx.pixels_per_point();
+            assert!(
+                height >= 23.5 && width >= 23.5,
+                "{label} target is {width}x{height} points"
+            );
+        }
+    }
+
+    /// T-0515: an active labelled tool keeps the accent icon but its label is
+    /// body text, so it clears 4.5:1 on the soft selection fill.
+    #[test]
+    fn active_tool_labels_clear_4_5_on_the_selection_fill() {
+        for mode in [
+            crate::design::ThemeMode::Light,
+            crate::design::ThemeMode::Dark,
+        ] {
+            let palette = Palette::for_mode(mode);
+            let color = tool_label_color(palette, true, true, false);
+            let ratio = crate::design::contrast_ratio(color, palette.accent_soft);
+            assert!(
+                ratio >= 4.5,
+                "{mode:?}: active tool label on the selection fill is {ratio}"
+            );
+        }
+    }
+
+    /// Bounding box of the non-background pixels in `frame`.
+    fn painted_extent(
+        frame: &Frame,
+        area: egui::Rect,
+        background: egui::Color32,
+    ) -> (usize, usize) {
+        let left = area.left().max(0.0) as usize;
+        let right = (area.right().max(0.0) as usize).min(frame.width);
+        let top = area.top().max(0.0) as usize;
+        let bottom = (area.bottom().max(0.0) as usize).min(frame.height);
+        let mut min_x = usize::MAX;
+        let mut max_x = 0usize;
+        let mut min_y = usize::MAX;
+        let mut max_y = 0usize;
+        for y in top..bottom {
+            for x in left..right {
+                if frame.pixels[y * frame.width + x] != background {
+                    min_x = min_x.min(x);
+                    max_x = max_x.max(x);
+                    min_y = min_y.min(y);
+                    max_y = max_y.max(y);
+                }
+            }
+        }
+        assert!(min_x != usize::MAX, "nothing was painted in {area:?}");
+        (max_x - min_x + 1, max_y - min_y + 1)
+    }
+
+    /// BUG-074: the AI Assistant sparkle used a 0.42 radius while the star used
+    /// 0.38, so it looked larger than the rest in the same 16-point box.
+    #[test]
+    fn sparkle_matches_the_standard_glyph_extent() {
+        let sparkle = glyph_extent(Icon::Sparkle);
+        let star = glyph_extent(Icon::Star);
+        assert!(
+            sparkle.0.abs_diff(star.0) <= 1 && sparkle.1.abs_diff(star.1) <= 1,
+            "the AI Assistant glyph {sparkle:?} is larger than the star {star:?}"
+        );
+    }
+
+    /// BUG-074 review: the two rotate glyphs were tiny squiggles beside their
+    /// siblings. Their painted box must be close to the file glyph's and large
+    /// enough to read at 16 points.
+    #[test]
+    fn rotation_glyphs_are_as_large_as_their_siblings() {
+        let reference = glyph_extent(Icon::File);
+        for glyph in [Icon::RotateLeft, Icon::RotateRight] {
+            let extent = glyph_extent(glyph);
+            assert!(
+                extent.0 >= 12 && extent.1 >= 12,
+                "{glyph:?} paints only {extent:?}"
+            );
+            assert!(
+                extent.0 + 1 >= reference.0 && extent.1 + 1 >= reference.1,
+                "{glyph:?} {extent:?} is smaller than File {reference:?}"
+            );
+            assert!(
+                extent.0 <= metrics::GLYPH as usize && extent.1 <= metrics::GLYPH as usize,
+                "{glyph:?} {extent:?} spills out of the {}-point box",
+                metrics::GLYPH
+            );
+        }
+    }
+
+    /// BUG-074 review: Undo and Redo were only covered by an id test, not by a
+    /// painted extent. Both must be as legible as their siblings.
+    #[test]
+    fn undo_and_redo_glyphs_are_large_enough() {
+        let reference = glyph_extent(Icon::File);
+        for glyph in [Icon::Undo, Icon::Redo] {
+            let extent = glyph_extent(glyph);
+            assert!(
+                extent.0 >= 12 && extent.1 >= 12,
+                "{glyph:?} paints only {extent:?}"
+            );
+            assert!(
+                extent.0 + 1 >= reference.0 && extent.1 + 1 >= reference.1,
+                "{glyph:?} {extent:?} is smaller than File {reference:?}"
+            );
+        }
+    }
+
+    /// BUG-076 review: the badge used to collapse every count above nine to
+    /// `9+`. The real count is kept up to 99, then `99+`.
+    #[test]
+    fn badge_text_keeps_counts_up_to_ninety_nine() {
+        assert_eq!(badge_text(0), "0");
+        assert_eq!(badge_text(1), "1");
+        assert_eq!(badge_text(9), "9");
+        assert_eq!(badge_text(10), "10");
+        assert_eq!(badge_text(99), "99");
+        assert_eq!(badge_text(100), "99+");
+        assert_eq!(badge_text(12_345), "99+");
+    }
+
+    /// BUG-076 review: the bell's AccessKit name must carry the same count
+    /// the badge paints, including the healthy zero state.
+    #[test]
+    fn unread_badge_names_its_count() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable;
+        for unread in [0, 1, 9, 10, 99, 100] {
+            let mut harness = Harness::builder()
+                .with_size(egui::vec2(120.0, 80.0))
+                .build_ui(|ui| {
+                    let palette = TitlePalette::for_mode(ThemeMode::Dark);
+                    let _ = title_icon_button_badged(
+                        ui,
+                        palette,
+                        Icon::Bell,
+                        26.0,
+                        "Notifications",
+                        unread,
+                    );
+                });
+            harness.run();
+            let name = format!("Notifications, {} unread", badge_text(unread));
+            harness.get_by_label(&name);
+        }
+    }
+
+    /// BUG-115: the 0-unread bell must explain itself on hover; the old helper
+    /// returned early for zero and skipped the tooltip entirely.
+    #[test]
+    fn zero_unread_bell_has_a_tooltip() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable;
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(120.0, 80.0))
+            .build_ui(|ui| {
+                let palette = TitlePalette::for_mode(ThemeMode::Dark);
+                let _ = title_icon_button_badged(ui, palette, Icon::Bell, 26.0, "Notifications", 0);
+            });
+        harness.run();
+        let bell = harness.get_by_label("Notifications, 0 unread").rect();
+        harness.hover_at(bell.center());
+        harness.run_steps(4);
+        harness.get_by_label("No unread notifications");
+    }
+
+    /// BUG-115 review: a count over 99 shows `99+` in the tooltip exactly as
+    /// the badge and the accessible name do.
+    #[test]
+    fn over_99_bell_tooltip_says_99_plus() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable;
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(120.0, 80.0))
+            .build_ui(|ui| {
+                let palette = TitlePalette::for_mode(ThemeMode::Dark);
+                let _ =
+                    title_icon_button_badged(ui, palette, Icon::Bell, 26.0, "Notifications", 100);
+            });
+        harness.run();
+        let bell = harness.get_by_label("Notifications, 99+ unread").rect();
+        harness.hover_at(bell.center());
+        harness.run_steps(4);
+        harness.get_by_label("99+ unread notifications");
+    }
+
+    /// BUG-115: every chrome icon label is painted through the one
+    /// `shell_icon_button`, so the shared ring covers the toolbar zoom pair, the
+    /// bottom bar and the side-panel actions. This is the call-site label list;
+    /// removing `paint_focus_ring` from the factory fails it. The real bottom
+    /// bar and Files panel are also exercised: `bottom_bar::tests::
+    /// the_real_bottom_bar_icons_paint_the_shared_ring` and `side_panel::tests::
+    /// the_real_panel_icon_actions_paint_the_shared_ring` focus their own
+    /// controls and read the same recorded rings.
+    #[test]
+    fn chrome_icon_buttons_paint_the_shared_ring() {
+        for theme in [ThemeMode::Light, ThemeMode::Dark] {
+            let palette = Palette::for_mode(theme);
+            for label in [
+                "Zoom out",
+                "Zoom in",
+                "Full screen",
+                "Present",
+                "Refresh",
+                "Page options",
+                "Add page",
+                "Toggle page layout",
+            ] {
+                let render = |focus: bool| {
+                    let (frame, rect) = draw_scene(
+                        theme,
+                        egui::vec2(160.0, 90.0),
+                        None,
+                        false,
+                        6,
+                        &mut |ui, target: &Cell<Option<egui::Rect>>| {
+                            ui.add_space(8.0);
+                            ui.horizontal(|ui| {
+                                ui.add_space(8.0);
+                                let glyph = if label == "Full screen" || label == "Present" {
+                                    Icon::Fullscreen
+                                } else if label == "Zoom out" {
+                                    Icon::ZoomOut
+                                } else if label == "Zoom in" {
+                                    Icon::ZoomIn
+                                } else if label == "Refresh" {
+                                    Icon::Refresh
+                                } else if label == "Page options" {
+                                    Icon::More
+                                } else if label == "Add page" {
+                                    Icon::Plus
+                                } else {
+                                    Icon::Grid
+                                };
+                                let response = shell_icon_button(ui, palette, glyph, 24.0, label);
+                                target.set(Some(response.rect));
+                                if focus {
+                                    ui.memory_mut(|memory| memory.request_focus(response.id));
+                                }
+                            });
+                        },
+                    );
+                    (frame, rect.expect("the icon button was drawn"))
+                };
+                let (plain, rect) = render(false);
+                let (focused, focused_rect) = render(true);
+                assert_eq!(rect, focused_rect, "{theme:?} {label}: the button moved");
+                let x = rect.left() - 3.0;
+                let y = rect.center().y;
+                assert_ne!(
+                    pixel(&focused, x, y),
+                    pixel(&plain, x, y),
+                    "{theme:?} {label}: no shared focus ring was painted"
+                );
+            }
+        }
+    }
+
+    /// Render one tool button and return its painted frame and rect.
+    fn render_tool_button(theme: ThemeMode, compact: bool, focus: bool) -> (Frame, egui::Rect) {
+        let palette = Palette::for_mode(theme);
+        let size = egui::vec2(260.0, 100.0);
+        let mut draw = |ui: &mut egui::Ui, target: &Cell<Option<egui::Rect>>| {
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.add_space(8.0);
+                let response = if compact {
+                    shell_compact_tool_button(ui, palette, Icon::File, "Open", false)
+                } else {
+                    shell_tool_button(ui, palette, Icon::File, "Open", false)
+                };
+                target.set(Some(response.rect));
+                if focus {
+                    ui.memory_mut(|memory| memory.request_focus(response.id));
+                }
+            });
+        };
+        let (frame, rect) = draw_scene(theme, size, None, false, 6, &mut draw);
+        (frame, rect.expect("the tool button was drawn"))
+    }
+
+    /// BUG-074 review: both toolbar layouts had no keyboard-focus cue.
+    #[test]
+    fn toolbar_buttons_paint_a_focus_ring() {
+        for compact in [false, true] {
+            for theme in [ThemeMode::Light, ThemeMode::Dark] {
+                let palette = Palette::for_mode(theme);
+                let (plain, rect) = render_tool_button(theme, compact, false);
+                let (focused, focused_rect) = render_tool_button(theme, compact, true);
+                assert_eq!(rect, focused_rect, "{theme:?}: the button moved");
+                // Clear of the button edge; only the explicit ring reaches it.
+                let x = rect.left() - 3.0;
+                let y = rect.center().y;
+                let plain_pixel = pixel(&plain, x, y);
+                let focus_pixel = pixel(&focused, x, y);
+                assert_ne!(
+                    focus_pixel, plain_pixel,
+                    "{theme:?} compact={compact}: no focus ring was painted"
+                );
+                let ratio = contrast_ratio(focus_pixel, palette.panel);
+                assert!(
+                    ratio >= 1.5,
+                    "{theme:?} compact={compact}: focus ring contrast {ratio}"
+                );
+            }
+        }
+    }
+
+    fn glyph_extent(glyph: Icon) -> (usize, usize) {
+        let (frame, _) = draw_scene(
+            ThemeMode::Light,
+            egui::vec2(48.0, 48.0),
+            None,
+            false,
+            3,
+            &mut |ui, _| {
+                let center = ui.max_rect().center();
+                icon(
+                    ui.painter(),
+                    egui::Rect::from_center_size(center, egui::Vec2::splat(metrics::GLYPH)),
+                    glyph,
+                    egui::Color32::BLACK,
+                );
+            },
+        );
+        painted_extent(
+            &frame,
+            egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(48.0, 48.0)),
+            Palette::light().panel,
+        )
+    }
+
+    /// BUG-074: the labelled toolbar glyph used a 14-point box while the
+    /// compact form used 16, so the same command changed size when the bar
+    /// collapsed. Both now use [`metrics::GLYPH`].
+    #[test]
+    fn labelled_and_compact_toolbar_icons_share_one_size() {
+        let labelled = button_glyph_extent(false);
+        let compact = button_glyph_extent(true);
+        assert_eq!(
+            labelled, compact,
+            "the labelled glyph {labelled:?} and compact glyph {compact:?} differ"
+        );
+    }
+
+    fn button_glyph_extent(compact: bool) -> (usize, usize) {
+        let (frame, rect) = draw_scene(
+            ThemeMode::Light,
+            egui::vec2(80.0, 56.0),
+            None,
+            false,
+            3,
+            &mut |ui, target| {
+                let palette = Palette::light();
+                let response = if compact {
+                    shell_compact_tool_button(ui, palette, Icon::Sparkle, "AI Assistant", false)
+                } else {
+                    shell_tool_button(ui, palette, Icon::Sparkle, "AI Assistant", false)
+                };
+                target.set(Some(response.rect));
+            },
+        );
+        let rect = rect.expect("the button was drawn");
+        // Only the glyph strip: the labelled form also paints a text label.
+        let strip = if compact {
+            rect
+        } else {
+            egui::Rect::from_min_max(rect.min, egui::pos2(rect.left() + 21.0, rect.bottom()))
+        };
+        painted_extent(&frame, strip, Palette::light().panel)
+    }
+
+    /// T-0515: panel icon buttons and compact text actions show the shared
+    /// keyboard-focus ring; before this they took focus invisibly.
+    #[test]
+    fn compact_panel_controls_paint_a_focus_ring() {
+        for theme in [ThemeMode::Light, ThemeMode::Dark] {
+            let palette = Palette::for_mode(theme);
+            for which in ["icon", "small"] {
+                let render = |focus: bool| {
+                    let (frame, rect) = draw_scene(
+                        theme,
+                        egui::vec2(160.0, 90.0),
+                        None,
+                        false,
+                        6,
+                        &mut |ui, target: &Cell<Option<egui::Rect>>| {
+                            ui.add_space(8.0);
+                            ui.horizontal(|ui| {
+                                ui.add_space(8.0);
+                                let response = if which == "icon" {
+                                    shell_icon_button(ui, palette, Icon::Gear, 24.0, "Settings")
+                                } else {
+                                    shell_small_button(ui, "Reveal")
+                                };
+                                target.set(Some(response.rect));
+                                if focus {
+                                    ui.memory_mut(|memory| memory.request_focus(response.id));
+                                }
+                            });
+                        },
+                    );
+                    (frame, rect.expect("the control was drawn"))
+                };
+                let (plain, rect) = render(false);
+                let (focused, focused_rect) = render(true);
+                assert_eq!(rect, focused_rect, "{theme:?} {which}: the control moved");
+                let x = rect.left() - 3.0;
+                let y = rect.center().y;
+                let plain_pixel = pixel(&plain, x, y);
+                let focus_pixel = pixel(&focused, x, y);
+                assert_ne!(
+                    focus_pixel, plain_pixel,
+                    "{theme:?} {which}: no focus ring was painted"
+                );
+                let ratio = contrast_ratio(focus_pixel, palette.panel);
+                assert!(
+                    ratio >= 1.5,
+                    "{theme:?} {which}: focus ring contrast {ratio}"
+                );
+            }
+        }
     }
 
     /// The scrim is present in both themes and heavier in the dark one, so the

@@ -1,0 +1,68 @@
+# T-0527 - BUG-118 App log clear notes
+#
+# App-log behaviour only: no docs/features.toml row changes.
+
+task = "T-0527"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/app/T-0527.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/app_log.rs",
+    "crates/pdfxi-app/src/shell/app_log_window.rs",
+    "crates/pdfxi-app/src/shell/keyboard.rs",
+    "docs/book/src/app-log.md",
+    "docs/evidence/app/T-0527.md",
+    "orchestration/feature-updates/T-0527.toml",
+]
+notes = """
+BUG-118 makes the App log Clear contract honest after BUG-095. Each behavior
+has a failing-first test.
+
+1. A queued Clear sets `App log clear requested`; `App log cleared` is set only
+   after the re-read confirms. Test
+   `a_queued_clear_reports_requested_until_the_empty_reload_confirms`; the
+   keyboard test `enter_confirms_the_app_log_clear` now asserts requested
+   first and cleared after the re-read.
+2. A failed worker Clear re-reads before showing its notice, so remaining rows
+   are visible. Test `a_failed_worker_clear_re_reads_the_rows_that_remain`.
+3. Busy, Failed (disconnected worker), SyncFailed (a synchronous writer's
+   removal failed, normally a held file) and Disabled (no writer) have distinct
+   plain sentences; Disabled is a no-op that logs no failure. Tests
+   `clear_cause_sentences_distinguish_disabled_failed_and_busy` and
+   `a_synchronous_clear_failure_names_the_locked_file_not_a_stopped_writer`.
+4. `ClearProgress.cleared_at` is a record-identity marker captured at confirm:
+   a record written during the retry is kept and is not called a timeout. Test
+   `a_record_written_during_the_clear_retry_is_kept_and_not_called_a_timeout`.
+   Identity comparison avoids same-millisecond ambiguity.
+5. An in-flight Clear survives the window closing; a worker failure seen after
+   that is reported on the next open (notice, status and one fixed App action
+   failed). Test
+   `a_worker_failure_after_the_window_closes_is_reported_on_the_next_open`.
+
+Review round 2:
+
+6. `ClearOutcome::Failed` now means only a disconnected worker. The synchronous
+   fallback removal failure is `ClearOutcome::SyncFailed` with a locked-file
+   sentence, so a live writer is not called dead.
+7. A second confirm while a clear is pending is ignored and keeps the first
+   `cleared_at` boundary. Test
+   `a_second_confirm_keeps_the_first_clear_boundary`.
+8. `enter_confirms_the_app_log_clear` uses a queued-clear writer plus an explicit
+   `Instant` poll, not the first-frame/40 ms assumption; 20/20 direct runs pass.
+9. Card item (6): T-0518's 1355/1330 are that task's verified snapshot, not the
+   current tree; T-0518 evidence is left unchanged and T-0527 records the live
+   count.
+
+The book page documents the requested status, the re-read confirmation, the
+causes (busy, stopped, held file, disabled), the ignored second confirmation,
+the next-open report, and the 1000-row re-read cap. The list still clears
+optimistically on Queued because `ui_controls`' `dispatched_app_log_commands_act`
+(owned by the already-verified T-0526) asserts that; the changed contract is the
+status wording.
+
+Gates on the round-2 final tree: app_log_window 26/0; keyboard clear test 1/0
+(20/20 repeats); app_log module 20/0; app_log_privacy 5/0; ui_controls 54/0; lib
+serial 1401/0/6; lib parallel 1401/0/6; clippy ui and ui,pdfium exit 0; the three
+task `.rs` files are rustfmt-clean and `cargo fmt --all --check` exits 0.
+"""

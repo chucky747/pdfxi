@@ -1,0 +1,4 @@
+    Blocking waiting for file lock on package cache
+   Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 39s
+  Executable unittests src\lib.rs (target\lanes\app5\debug\build\pdfxi-app/03c76265e6a545a0\out\pdfxi_app-03c76265e6a545a0.exe)

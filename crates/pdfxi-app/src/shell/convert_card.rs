@@ -488,4 +488,48 @@ mod tests {
         assert_eq!(app.convert.source_names[1], "page.html");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// BUG-105: the Convert card is not document-scoped. Its title is the
+    /// card's written default and must survive a tab switch while the
+    /// document-scoped cards close. This is the documented exception next to
+    /// Export (ADR 0018).
+    #[test]
+    fn convert_title_survives_a_tab_switch_while_document_cards_close() {
+        let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+        let mut app = PdfxiApp::new();
+        for name in ["minimal.pdf", "text.pdf"] {
+            assert!(
+                matches!(
+                    app.open_document(&fixtures.join(name)),
+                    crate::OpenOutcome::Opened { .. }
+                ),
+                "the fixture {name} must open"
+            );
+        }
+        let first = app.tab_strip_snapshot()[0].0;
+        app.activate_tab(first);
+
+        app.handle_convert_command();
+        app.convert.title = "Quarterly report".to_owned();
+        app.protect.open = true;
+        app.signing.open = true;
+
+        app.dispatch(crate::ui::AppCommand::ActivateNextTab, None);
+        assert_ne!(
+            app.state.active_tab_id(),
+            Some(first),
+            "the active tab must really change"
+        );
+
+        assert!(
+            app.convert_card_open(),
+            "Convert is not document-scoped and stays open"
+        );
+        assert_eq!(
+            app.convert.title, "Quarterly report",
+            "the Convert title is the card's written default and survives the switch"
+        );
+        assert!(!app.protect.open, "Protect is document-scoped and closes");
+        assert!(!app.signing.open, "Sign is document-scoped and closes");
+    }
 }

@@ -1,0 +1,19 @@
+{
+  "id": "T-0532",
+  "lane": "app5",
+  "title": "BUG-123 Button polish notes: bookmark Rename painted contrast, stale owns lines, focus/gap wording",
+  "priority": "P4",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "crates/pdfxi-app/src/design.rs",
+    "crates/pdfxi-app/src/shell/widgets.rs",
+    "docs/evidence/app/T-0520.md","docs/evidence/app/T-0504.md",
+    "docs/evidence/ui/T-0520/",
+    "orchestration/feature-updates/T-0520.toml",
+    "docs/evidence/app/T-0532.md"
+  ],
+  "acceptance": "Card mxbjytua-re-1aggz2: (1) the light bookmark Rename label's darkest AA pixel is #646464 on #E0E0E0 = 4.483, under 4.5 while the token is 6.30 and other real-frame tests clear 5.1-5.6 and there is no bookmark-specific painted contrast assertion: darken the 10.5 pt bookmark label slightly or add a bookmark-specific painted assertion at the same 4.5 floor (prefer making it actually clear 4.5). (2) T-0520.md:94-99, T-0520.toml:100-103 and the memory inbox note still say the task JSON UI owns entry needs changing, but it now reads docs/evidence/ui/T-0520/: refresh. (3) T-0520.md:60 says the focus frame uses the pressed/focused fill; focus uses the idle fill (the ring distinguishes it). (4) T-0520.md:53-55 says a 1.5-point gap to the button edge; the visible gap to the fill is ~0.5 pt. Each code change fails first.",
+  "notes": "Written by the orchestrator. design.rs/widgets.rs were released by T-0520.",
+  "evidence": "docs/evidence/app/T-0532.md"
+}

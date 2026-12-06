@@ -1,0 +1,41 @@
+﻿cargo :    Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+At line:1 char:137
++ ... =$env:TEMP; cargo test -p pdfxi-app --features ui,pdfium --lib -- ui: ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling pd...ates\pdfxi-app):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 34.38s
+     Running unittests src\lib.rs 
+(target\lanes\app9\debug\build\pdfxi-app/fc67c3cb6aa2a9d1\out\pdfxi_app-fc67c3cb6aa2a9d1.exe)
+
+running 3 tests
+test ui::shell::side_panel::tests::storage_bar_is_not_full_above_one_gigabyte ... FAILED
+test ui::shell::side_panel::tests::storage_bar_hides_the_fill_above_its_scale ... FAILED
+test ui::shell::side_panel::tests::storage_meter_names_what_it_measures ... ok
+
+failures:
+
+---- ui::shell::side_panel::tests::storage_bar_is_not_full_above_one_gigabyte stdout ----
+
+thread 'ui::shell::side_panel::tests::storage_bar_is_not_full_above_one_gigabyte' (55752) panicked at crates\pdfxi-app\src\shell\side_panel.rs:1308:9:
+assertion `left == right` failed
+  left: Some(1.0)
+ right: Some(0.1)
+
+---- ui::shell::side_panel::tests::storage_bar_hides_the_fill_above_its_scale stdout ----
+
+thread 'ui::shell::side_panel::tests::storage_bar_hides_the_fill_above_its_scale' (10332) panicked at crates\pdfxi-app\src\shell\side_panel.rs:1340:9:
+assertion `left == right` failed
+  left: Some(1.0)
+ right: None
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::shell::side_panel::tests::storage_bar_hides_the_fill_above_its_scale
+    ui::shell::side_panel::tests::storage_bar_is_not_full_above_one_gigabyte
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 1415 filtered out; finished in 0.09s
+
+error: test failed, to rerun pass `-p pdfxi-app --lib`

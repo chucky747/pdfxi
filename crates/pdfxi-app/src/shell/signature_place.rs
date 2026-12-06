@@ -957,6 +957,7 @@ impl PdfxiApp {
         if !self.signature_place.open {
             return;
         }
+        let palette = Palette::for_mode(self.theme);
         let mut open = true;
         let mut place = false;
         let mut choose_image = false;
@@ -1048,7 +1049,14 @@ impl PdfxiApp {
                         }
                     }
                     PlaceMode::Image => {
-                        if ui.button("Choose image...").clicked() {
+                        if super::widgets::shell_button(
+                            ui,
+                            palette,
+                            "Choose image...",
+                            crate::design::ButtonKind::Normal,
+                        )
+                        .clicked()
+                        {
                             choose_image = true;
                         }
                         if let Some(path) = &self.signature_place.image_path {
@@ -1096,14 +1104,37 @@ impl PdfxiApp {
             };
             ui.separator();
             ui.horizontal_wrapped(|ui| {
-                let place_button = ui.add_enabled(place_enabled, egui::Button::new(place_label));
-                if narrow {
-                    super::widgets::accessible_name(&place_button, place_accessible);
-                }
+                let place_button = ui
+                    .add_enabled_ui(place_enabled, |ui| {
+                        if narrow {
+                            super::widgets::shell_button_named(
+                                ui,
+                                palette,
+                                place_label,
+                                place_accessible,
+                                crate::design::ButtonKind::Main,
+                            )
+                        } else {
+                            super::widgets::shell_button(
+                                ui,
+                                palette,
+                                place_label,
+                                crate::design::ButtonKind::Main,
+                            )
+                        }
+                    })
+                    .inner;
                 if place_button.clicked() {
                     place = true;
                 }
-                if ui.button("Signature placement help").clicked() {
+                if super::widgets::shell_button(
+                    ui,
+                    palette,
+                    "Signature placement help",
+                    crate::design::ButtonKind::Normal,
+                )
+                .clicked()
+                {
                     help = true;
                 }
             });
@@ -1159,10 +1190,109 @@ mod tests {
             .join("../../fixtures/realworld/microsoft-excel-2019-sample.pdf")
     }
 
-    fn temp_dir() -> PathBuf {
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/place");
-        std::fs::create_dir_all(&dir).expect("create the temp directory");
-        dir
+    /// A per-call private directory that removes exactly itself on drop.
+    ///
+    /// The name mixes the tag, the PID, the wall clock in nanoseconds, a
+    /// per-process counter and a stack address, so parallel tests and a later
+    /// process with a reused PID cannot share a folder (BUG-116). `create_dir`
+    /// runs only after the path is proven absent; an `AlreadyExists` race tries
+    /// the next name.
+    struct TempDir {
+        path: PathBuf,
+    }
+
+    impl TempDir {
+        fn path(&self) -> &std::path::Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn temp_dir(tag: &str) -> TempDir {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/place");
+        std::fs::create_dir_all(&root).expect("create the temp directory root");
+        for _ in 0..64 {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_nanos());
+            let unique = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let marker = 0u8;
+            let address = std::ptr::addr_of!(marker) as usize as u64;
+            let dir = root.join(format!(
+                "{}-{tag}-{nanos:x}-{unique:x}-{:x}",
+                std::process::id(),
+                address.rotate_left(17) ^ u64::from(std::process::id())
+            ));
+            if dir.exists() {
+                continue;
+            }
+            match std::fs::create_dir(&dir) {
+                Ok(()) => return TempDir { path: dir },
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("create the temporary directory: {error}"),
+            }
+        }
+        panic!("could not create a fresh signature-place temporary directory");
+    }
+
+    /// BUG-116: two calls never share a directory, a stale file in the old
+    /// fixed `target/tmp/place` folder cannot be adopted, and the private
+    /// directory is removed when its guard drops.
+    #[test]
+    fn temp_directories_are_private_per_call_and_removed_on_drop() {
+        struct RemoveOnDrop(PathBuf);
+
+        impl Drop for RemoveOnDrop {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+
+        let legacy = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/place");
+        std::fs::create_dir_all(&legacy).expect("create the legacy place root");
+        // BUG-126: a real run may own the legacy `signature.png`. The stale
+        // simulation uses a PID/nanos-scoped name so it can never overwrite
+        // that file, while still leaving a stale artifact in the old folder.
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |duration| duration.as_nanos());
+        let stale_name = format!("signature-stale-{}-{nanos:x}.png", std::process::id());
+        assert_ne!(
+            stale_name, "signature.png",
+            "a stale simulation must not occupy the fixed producer file name"
+        );
+        let stale = legacy.join(&stale_name);
+        std::fs::write(&stale, b"stale legacy image").expect("write the stale legacy image");
+        let _legacy_cleanup = RemoveOnDrop(stale);
+
+        let first = temp_dir("unique");
+        let first_path = first.path().to_path_buf();
+        let second = temp_dir("unique");
+        assert_ne!(
+            first_path,
+            second.path(),
+            "two calls must never share one directory"
+        );
+        assert!(
+            !first.path().join("signature.png").exists(),
+            "a fresh directory must not inherit the legacy fixed image"
+        );
+        assert!(
+            !first.path().join(&stale_name).exists(),
+            "a fresh directory must not see the stale simulation"
+        );
+        assert!(first.path().is_dir() && second.path().is_dir());
+        drop(first);
+        assert!(
+            !first_path.exists(),
+            "the private directory must be removed on drop"
+        );
     }
 
     fn letter() -> Rect {
@@ -1277,14 +1407,10 @@ mod tests {
             test_support::app_with_boxes(media, crop, rotate, crate::Zoom::custom(1.0), rotation);
         app.open_place_signature_dialog();
         app.signature_place.mode = PlaceMode::Image;
-        // Tests run in parallel and may use equal images, so the name must be
-        // unique per call or one test reads a file another is writing.
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let path = temp_dir().join(format!(
-            "signature-aspect-{}-{}.png",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
+        // The directory is private to this call, so the image name is fixed
+        // inside it and no parallel test can read a file another is writing.
+        let dir = temp_dir("aspect");
+        let path = dir.path().join("signature-aspect.png");
         std::fs::write(&path, png).expect("write the test image");
         app.load_signature_image(&path);
         assert!(
@@ -1440,7 +1566,8 @@ mod tests {
         let (mut app, _id) = app_with_card();
         app.signature_place.mode = PlaceMode::Image;
 
-        let missing = temp_dir().join("does-not-exist-signature.png");
+        let dir = temp_dir("bad-image");
+        let missing = dir.path().join("does-not-exist-signature.png");
         app.load_signature_image(&missing);
         assert!(app.signature_place.image_path.is_none());
         assert!(
@@ -1452,7 +1579,7 @@ mod tests {
             app.signature_place.error
         );
 
-        let garbage = temp_dir().join(format!("garbage-{}.png", std::process::id()));
+        let garbage = dir.path().join("garbage.png");
         std::fs::write(&garbage, b"not an image at all").expect("write the bad file");
         app.load_signature_image(&garbage);
         assert!(app.signature_place.image_size.is_none());
@@ -1461,7 +1588,7 @@ mod tests {
             Some("Choose a PNG or JPEG image")
         );
 
-        let huge = temp_dir().join(format!("huge-{}.png", std::process::id()));
+        let huge = dir.path().join("huge.png");
         let file = std::fs::File::create(&huge).expect("create the huge file");
         file.set_len(MAX_SIGNATURE_IMAGE_BYTES + 1)
             .expect("size the huge file");
@@ -2146,7 +2273,8 @@ mod tests {
             .into_iter()
             .find(|view| view.kind == Some(AnnotationKind::Stamp))
             .expect("stamp");
-        let target = temp_dir().join(format!("click-typed-{}.pdf", std::process::id()));
+        let dir = temp_dir("click-typed");
+        let target = dir.path().join("click-typed.pdf");
         app.sessions
             .get_mut(&id)
             .expect("session")
@@ -2176,7 +2304,8 @@ mod tests {
             .into_iter()
             .find(|view| view.kind == Some(AnnotationKind::Pencil))
             .expect("ink");
-        let target = temp_dir().join(format!("click-drawn-{}.pdf", std::process::id()));
+        let dir = temp_dir("click-drawn");
+        let target = dir.path().join("click-drawn.pdf");
         app.sessions
             .get_mut(&id)
             .expect("session")
@@ -2211,7 +2340,8 @@ mod tests {
         assert_eq!(stamp.contents, "Alex Signer");
         assert_eq!(stamp.stamp_name.as_deref(), Some("Approved"));
 
-        let target = temp_dir().join(format!("typed-{}.pdf", std::process::id()));
+        let dir = temp_dir("typed");
+        let target = dir.path().join("typed.pdf");
         app.sessions
             .get_mut(&id)
             .expect("session")
@@ -2246,7 +2376,8 @@ mod tests {
                 .any(|annotation| annotation.kind == Some(AnnotationKind::Pencil))
         );
 
-        let target = temp_dir().join(format!("drawn-{}.pdf", std::process::id()));
+        let dir = temp_dir("drawn");
+        let target = dir.path().join("drawn.pdf");
         app.sessions
             .get_mut(&id)
             .expect("session")
@@ -2267,7 +2398,8 @@ mod tests {
         let mut app = PdfxiApp::new();
         app.open_document(&excel_fixture());
         let id = app.state.active_tab_id().expect("the fixture opens");
-        let image = temp_dir().join("signature.png");
+        let dir = temp_dir("image-signature");
+        let image = dir.path().join("signature.png");
         std::fs::write(&image, TINY_PNG).expect("write the png");
 
         app.dispatch(AppCommand::PlaceSignature, None);
@@ -2282,7 +2414,7 @@ mod tests {
         );
         assert!(app.sessions.get(&id).expect("session").is_dirty());
 
-        let target = temp_dir().join(format!("image-{}.pdf", std::process::id()));
+        let target = dir.path().join("image.pdf");
         app.sessions
             .get_mut(&id)
             .expect("session")
@@ -2429,7 +2561,8 @@ mod tests {
             crate::Zoom::custom(1.0),
             Rotation::Deg0,
         );
-        let image = temp_dir().join("rotated-signature.png");
+        let dir = temp_dir("rotated-signature");
+        let image = dir.path().join("rotated-signature.png");
         std::fs::write(&image, TINY_PNG).expect("write the png");
         app.open_place_signature_dialog();
         app.signature_place.mode = PlaceMode::Image;
@@ -2458,7 +2591,8 @@ mod tests {
     fn a_16_bit_png_reports_the_plain_place_message() {
         let mut app = PdfxiApp::new();
         app.open_document(&excel_fixture());
-        let image = temp_dir().join("deep-signature.png");
+        let dir = temp_dir("deep-signature");
+        let image = dir.path().join("deep-signature.png");
         let mut bytes = TINY_PNG.to_vec();
         bytes[24] = 16;
         std::fs::write(&image, &bytes).expect("write the 16-bit png");
@@ -2574,7 +2708,8 @@ mod tests {
         local: CanvasRect,
         tag: &str,
     ) -> (usize, usize, Vec<u8>) {
-        let path = temp_dir().join(format!("render-{tag}-{}.pdf", std::process::id()));
+        let dir = temp_dir("render");
+        let path = dir.path().join(format!("render-{tag}.pdf"));
         app.sessions
             .get_mut(&id)
             .expect("session")
@@ -2642,7 +2777,8 @@ mod tests {
             crate::Zoom::custom(1.0),
             Rotation::Deg0,
         );
-        let image = temp_dir().join(format!("asymmetric-{tag}.png"));
+        let dir = temp_dir("asymmetric");
+        let image = dir.path().join(format!("asymmetric-{tag}.png"));
         std::fs::write(&image, asymmetric_png()).expect("write the asymmetric png");
         app.open_place_signature_dialog();
         app.signature_place.mode = PlaceMode::Image;
@@ -3047,7 +3183,8 @@ mod tests {
                 crate::Zoom::custom(1.0),
                 Rotation::Deg0,
             );
-            let image = temp_dir().join(format!("default-image-{rotate}.png"));
+            let dir = temp_dir("default-image");
+            let image = dir.path().join(format!("default-image-{rotate}.png"));
             std::fs::write(&image, TINY_PNG).expect("write the png");
             app.open_place_signature_dialog();
             app.signature_place.mode = PlaceMode::Image;

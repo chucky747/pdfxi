@@ -26,6 +26,7 @@ use pdfxi_security::{
 };
 
 use super::widgets::{labelled_field, text_box};
+use crate::design::Palette;
 use crate::tabs::normalize_path_key;
 use crate::ui::PdfxiApp;
 
@@ -117,8 +118,9 @@ fn overwrite_secret(secret: &mut String) -> usize {
 ///
 /// Best effort, for the reasons in [`overwrite_secret`]: the whole allocation is
 /// filled with NUL and the string is cleared, so the buffer this state owns no
-/// longer holds the password when it is dropped.
-fn scrub_secret(secret: &mut String) {
+/// longer holds the password when it is dropped. Crate-visible so the
+/// application-close path can scrub the signing card's password too (BUG-097).
+pub(crate) fn scrub_secret(secret: &mut String) {
     if overwrite_secret(secret) == 0 {
         return;
     }
@@ -171,13 +173,23 @@ impl ProtectUiState {
         if !self.pending_undo_clear {
             return;
         }
+        self.clear_undo_history_now(ctx);
+        self.pending_undo_clear = false;
+    }
+
+    /// Clear the recorded fields' egui undo history immediately.
+    ///
+    /// Used by the deferred close-path clear and, with the same field ids, by
+    /// the process-exit path where no later frame runs (BUG-097). Loading and
+    /// storing an absent state is a no-op, so this is safe to call more than
+    /// once and without a pending request.
+    pub(crate) fn clear_undo_history_now(&self, ctx: &egui::Context) {
         for id in self.field_ids.into_iter().flatten() {
             if let Some(mut state) = egui::widgets::text_edit::TextEditState::load(ctx, id) {
                 state.clear_undoer();
                 state.store(ctx, id);
             }
         }
-        self.pending_undo_clear = false;
     }
 
     /// Record whether another surface claims this frame's Escape.
@@ -316,12 +328,18 @@ impl PdfxiApp {
 
     /// Draw the Protect PDF window.
     pub(crate) fn protect_card_ui(&mut self, ctx: &egui::Context) {
+        let palette = Palette::for_mode(self.theme);
         // BUG-083: egui's TextEdit undo history is cleared in the first frame
         // after a close, which is the first frame with a Context.
         self.protect.clear_undo_history(ctx);
         if !self.protect.open {
             return;
         }
+        // BUG-125: the form text editor now consumes Escape itself, so a
+        // focused field that really drew has already taken the key. A
+        // read-only or off-screen field never draws, leaves the key to the
+        // card, and Protect closes normally. No state-diff confirmation is
+        // needed here.
         // BUG-083: Escape closes the card like the title-bar X, but only when
         // no other surface claimed the same press. `handle_keyboard` records
         // Find, a running assistant turn and the password/unsaved-changes
@@ -331,6 +349,9 @@ impl PdfxiApp {
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
             self.protect.close();
+            // The undo-history clear is deferred to the next frame; ask for it
+            // even if egui would otherwise go idle after the key/click (BUG-097).
+            ctx.request_repaint();
             self.status = "Protect PDF closed".to_owned();
             return;
         }
@@ -340,6 +361,8 @@ impl PdfxiApp {
         let document_cards = self.open_document_cards();
         if document_cards & !self.protect.witnessed_cards != 0 {
             self.protect.close();
+            // The deferred undo clear needs one more frame (BUG-097).
+            ctx.request_repaint();
             self.status = "Protect PDF closed".to_owned();
             return;
         }
@@ -438,12 +461,26 @@ impl PdfxiApp {
                     );
                     self.protect.field_ids[2] = Some(remove_field.id);
                     ui.weak("If the PDF has only one password, use that one.");
-                    if ui.button("Remove protection...").clicked() {
+                    if super::widgets::shell_button(
+                        ui,
+                        palette,
+                        "Remove protection...",
+                        crate::design::ButtonKind::Danger,
+                    )
+                    .clicked()
+                    {
                         remove_pick = true;
                     }
                     if let Some(path) = &self.protect.decrypted_path {
                         ui.label(format!("Decrypted copy: {}", path.display()));
-                        if ui.button("Open decrypted copy").clicked() {
+                        if super::widgets::shell_button(
+                            ui,
+                            palette,
+                            "Open decrypted copy",
+                            crate::design::ButtonKind::Normal,
+                        )
+                        .clicked()
+                        {
                             open_decrypted = true;
                         }
                     }
@@ -462,14 +499,33 @@ impl PdfxiApp {
                     } else {
                         "Protect and save as..."
                     };
-                    let protect_button = ui.button(save_label);
-                    if narrow {
-                        super::widgets::accessible_name(&protect_button, "Protect and save as...");
-                    }
+                    let protect_button = if narrow {
+                        super::widgets::shell_button_named(
+                            ui,
+                            palette,
+                            save_label,
+                            "Protect and save as...",
+                            crate::design::ButtonKind::Main,
+                        )
+                    } else {
+                        super::widgets::shell_button(
+                            ui,
+                            palette,
+                            save_label,
+                            crate::design::ButtonKind::Main,
+                        )
+                    };
                     if protect_button.clicked() {
                         protect_save = true;
                     }
-                    if ui.button("Cancel").clicked() {
+                    if super::widgets::shell_button(
+                        ui,
+                        palette,
+                        "Cancel",
+                        crate::design::ButtonKind::Normal,
+                    )
+                    .clicked()
+                    {
                         cancel = true;
                     }
                 });
@@ -480,6 +536,8 @@ impl PdfxiApp {
 
         if cancel {
             self.protect.close();
+            // The deferred undo clear needs one more frame (BUG-097).
+            ctx.request_repaint();
             return;
         }
         if protect_save {
@@ -493,6 +551,8 @@ impl PdfxiApp {
         }
         if !open {
             self.protect.close();
+            // The window's X is a close path; the undo clear runs next frame.
+            ctx.request_repaint();
         }
     }
 
@@ -1587,6 +1647,11 @@ auth={auth_time:?} protect_to_path={total_time:?}"
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/minimal.pdf")
     }
 
+    fn forms_fixture() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/realworld/pdfxi-forms-selfmade.pdf")
+    }
+
     fn type_close_path_secrets(app: &mut PdfxiApp) {
         app.protect.user_password = USER_SECRET.to_owned();
         app.protect.owner_password = OWNER_SECRET.to_owned();
@@ -1619,8 +1684,12 @@ auth={auth_time:?} protect_to_path={total_time:?}"
     }
 
     fn viewer_harness(app: PdfxiApp) -> Harness<'static, PdfxiApp> {
+        viewer_harness_sized(app, 1280.0, 800.0)
+    }
+
+    fn viewer_harness_sized(app: PdfxiApp, width: f32, height: f32) -> Harness<'static, PdfxiApp> {
         let mut harness = Harness::builder()
-            .with_size(egui::vec2(1280.0, 800.0))
+            .with_size(egui::vec2(width, height))
             .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
         harness.run_steps(4);
         harness
@@ -1702,6 +1771,45 @@ auth={auth_time:?} protect_to_path={total_time:?}"
         let mut empty = String::new();
         scrub_secret(&mut empty);
         assert!(empty.is_empty());
+    }
+
+    /// BUG-097: the undo clear runs on the frame after the close, so the close
+    /// path must request that frame instead of letting egui go idle with the
+    /// password still in the text-edit undoer.
+    #[test]
+    fn closing_the_card_requests_the_frame_that_clears_the_undoer() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let mut app = app_with_excel();
+        app.dispatch(AppCommand::Protect, None);
+        type_close_path_secrets(&mut app);
+        // Opening another document card closes Protect during a frame with no
+        // input event, so only the close path can ask for the undo-clearing
+        // frame. The click/key close paths already receive a repaint from the
+        // input event itself and cannot isolate this request.
+        app.protect.witnessed_cards = 0;
+        app.redact.open = true;
+        // A fresh context has no repaint pending, so the callback observes only
+        // the requests made during this frame.
+        let ctx = egui::Context::default();
+        let requests = std::sync::Arc::new(AtomicUsize::new(0));
+        let counter = std::sync::Arc::clone(&requests);
+        ctx.set_request_repaint_callback(move |_| {
+            counter.fetch_add(1, Ordering::SeqCst);
+        });
+        // The first pass consumes egui's initial "repaint twice" budget and
+        // calls the callback at pass start. Two empty passes leave the next
+        // pass with no pending repaint, so the callback then observes only the
+        // request made by this close path.
+        for _ in 0..2 {
+            let _ = ctx.run(egui::RawInput::default(), |_ctx| {});
+        }
+        requests.store(0, Ordering::SeqCst);
+        let _ = ctx.run(egui::RawInput::default(), |ctx| app.protect_card_ui(ctx));
+        assert!(!app.protect.open, "another card closes Protect");
+        assert!(
+            requests.load(Ordering::SeqCst) > 0,
+            "the close path must request the frame that clears the undo history"
+        );
     }
 
     /// BUG-083: Escape is a close path and must clear the secrets too.
@@ -1968,6 +2076,48 @@ auth={auth_time:?} protect_to_path={total_time:?}"
         }
     }
 
+    /// BUG-097: the process-exit path clears the recorded undo history with no
+    /// later frame. This exercises the same helper `request_platform_close`
+    /// calls just before `std::process::exit`.
+    #[test]
+    fn clear_undo_history_now_clears_the_stored_undoer() {
+        let mut app = app_with_excel();
+        app.dispatch(AppCommand::Protect, None);
+        let mut harness = viewer_harness(app);
+        harness
+            .get_by_role_and_label(Role::PasswordInput, "Password to open the PDF")
+            .click();
+        harness.step();
+        harness.event(egui::Event::Text(USER_SECRET.to_owned()));
+        harness.step();
+        harness.run_steps(8);
+        let ids: Vec<egui::Id> = harness
+            .state()
+            .protect
+            .field_ids
+            .iter()
+            .flatten()
+            .copied()
+            .collect();
+        assert_eq!(ids.len(), 3, "all three field ids were recorded");
+        let before = egui::widgets::text_edit::TextEditState::load(&harness.ctx, ids[0])
+            .expect("the first field state");
+        assert!(
+            !format!("{:?}", before.undoer()).contains("undo count: 0"),
+            "precondition: the undoer holds the typed text"
+        );
+        harness.state().protect.clear_undo_history_now(&harness.ctx);
+        for id in ids {
+            let state = egui::widgets::text_edit::TextEditState::load(&harness.ctx, id)
+                .expect("the field state is kept");
+            let debug = format!("{:?}", state.undoer());
+            assert!(
+                debug.contains("undo count: 0"),
+                "the exit clear must empty the undo history: {debug}"
+            );
+        }
+    }
+
     /// BUG-083 finding 2: Find claims Escape before the Protect card.
     #[test]
     fn escape_with_find_open_closes_find_only() {
@@ -2062,6 +2212,218 @@ auth={auth_time:?} protect_to_path={total_time:?}"
             !harness.state().password_prompt_open(),
             "Escape cancels the password prompt"
         );
+        assert!(
+            harness.state().protect.open,
+            "the Protect card keeps its typed password"
+        );
+        assert_eq!(harness.state().protect.user_password, USER_SECRET);
+    }
+
+    /// BUG-097: a real annotation thread `egui::Window` is drawn before the
+    /// Protect card and reads Escape without consuming it. The press must close
+    /// the thread and keep the typed password.
+    #[test]
+    fn escape_with_the_annotation_popup_open_keeps_the_protect_card() {
+        let mut app = app_with_excel();
+        // A real note in the real document gives `annotation_popup_ui` a
+        // selected entry to draw; setting `popup_open` alone is not enough.
+        app.dispatch(
+            AppCommand::AddNote {
+                page: 0,
+                x: 72.0,
+                y: 500.0,
+                contents: "Root comment".to_owned(),
+            },
+            None,
+        );
+        let handle = app
+            .annotations()
+            .first()
+            .expect("AddNote creates one annotation")
+            .view
+            .id
+            .clone();
+        app.dispatch(AppCommand::Protect, None);
+        type_close_path_secrets(&mut app);
+        app.open_annotation_popup(0, &handle);
+        let mut harness = viewer_harness(app);
+        assert!(
+            harness.state().comments.popup_open,
+            "precondition: the thread popup is open"
+        );
+        assert!(
+            harness.query_by_label_contains("Comment -").is_some(),
+            "precondition: the full frame actually drew the thread window"
+        );
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(3);
+        assert!(
+            !harness.state().comments.popup_open,
+            "Escape closes the annotation thread window"
+        );
+        assert!(
+            harness.state().protect.open,
+            "the Protect card keeps its typed password"
+        );
+        assert_eq!(harness.state().protect.user_password, USER_SECRET);
+    }
+
+    /// BUG-097: a real focused form text editor on the self-made AcroForm
+    /// fixture reads Escape before the Protect card. The press must cancel the
+    /// draft and keep the typed password.
+    #[test]
+    fn escape_with_a_real_form_editor_keeps_the_protect_card() {
+        let mut app = PdfxiApp::new();
+        assert!(matches!(
+            app.open_document(&forms_fixture()),
+            crate::OpenOutcome::Opened { .. }
+        ));
+        app.dispatch(AppCommand::Protect, None);
+        type_close_path_secrets(&mut app);
+        app.focus_form_widget("text-field", 0, [200.0, 200.0]);
+        app.forms.draft = "B097-form-draft".to_owned();
+        assert_eq!(app.forms.active.as_deref(), Some("text-field"));
+        let mut harness = viewer_harness(app);
+        assert_eq!(
+            harness.state().forms.active.as_deref(),
+            Some("text-field"),
+            "precondition: the real editor is focused"
+        );
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(3);
+        assert!(
+            harness.state().protect.open,
+            "the Protect card keeps its typed password"
+        );
+        assert_eq!(harness.state().protect.user_password, USER_SECRET);
+        assert!(
+            harness.state().forms.active.is_none(),
+            "the real editor handled Escape and cancelled the draft"
+        );
+        assert!(
+            harness.state().forms.draft.is_empty(),
+            "the cancelled draft was scrubbed"
+        );
+    }
+
+    /// BUG-097: a focused field on a read-only tab never draws an editor, so it
+    /// must not keep the Protect card from closing on Escape.
+    #[test]
+    fn escape_with_a_read_only_focused_field_closes_the_protect_card() {
+        let mut app = PdfxiApp::new();
+        assert!(matches!(
+            app.open_document(&forms_fixture()),
+            crate::OpenOutcome::Opened { .. }
+        ));
+        app.dispatch(AppCommand::Protect, None);
+        type_close_path_secrets(&mut app);
+        let id = app.state.active_tab_id().expect("a tab is open");
+        app.read_only_tabs.insert(id);
+        // A focused field that cannot draw its editor leaves `forms.active` set
+        // while nothing handles Escape.
+        app.forms.active = Some("text-field".to_owned());
+        app.forms.focus_index = 0;
+        let mut harness = viewer_harness(app);
+        assert_eq!(
+            harness.state().forms.active.as_deref(),
+            Some("text-field"),
+            "precondition: the field still looks focused"
+        );
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(3);
+        assert!(
+            !harness.state().protect.open,
+            "a read-only focused field must not block Escape"
+        );
+        assert_close_path_secrets_gone(harness.state());
+    }
+
+    /// BUG-125: the old confirmation inferred "the editor handled Escape" from
+    /// `forms.active` becoming `None`. A same-frame non-Escape clear (the click
+    /// that commits the field, through the same `set_form_text` path) also
+    /// clears `active` and must not keep Protect open. With the editor
+    /// consuming Escape itself, only a consumed key can keep the card open.
+    #[test]
+    fn a_same_frame_click_commit_does_not_hold_the_escape_claim() {
+        let mut app = PdfxiApp::new();
+        assert!(matches!(
+            app.open_document(&forms_fixture()),
+            crate::OpenOutcome::Opened { .. }
+        ));
+        app.dispatch(AppCommand::Protect, None);
+        type_close_path_secrets(&mut app);
+        app.focus_form_widget("text-field", 0, [200.0, 200.0]);
+        app.forms.draft = "B125-form-draft".to_owned();
+        let mut harness = viewer_harness(app);
+        assert_eq!(
+            harness.state().forms.active.as_deref(),
+            Some("text-field"),
+            "precondition: the real editor is focused"
+        );
+        // Queue the Escape, then commit the field through the click path before
+        // the frame runs. `active` is already `None` when the page is drawn, so
+        // no editor consumes the key; the clear came from the commit, not from
+        // the editor's Escape handler.
+        harness.key_press(egui::Key::Escape);
+        harness
+            .state_mut()
+            .set_form_text("text-field", "B125-form-committed");
+        assert!(
+            harness.state().forms.active.is_none(),
+            "precondition: the click commit cleared the field"
+        );
+        harness.run_steps(3);
+        assert!(
+            !harness.state().protect.open,
+            "a non-Escape clear must not keep the Escape claim"
+        );
+        assert_close_path_secrets_gone(harness.state());
+    }
+
+    /// BUG-097: an egui popup drawn before the Protect card (the title-bar
+    /// Settings menu is an `egui::Popup`) reads Escape without consuming it.
+    /// The press must close the popup and keep the typed password.
+    #[test]
+    fn escape_with_a_title_bar_popup_open_keeps_the_protect_card() {
+        let mut app = app_with_excel();
+        app.dispatch(AppCommand::Protect, None);
+        type_close_path_secrets(&mut app);
+        let mut harness = viewer_harness(app);
+        harness.get_by_label("Settings").click();
+        harness.run_steps(2);
+        assert!(
+            egui::Popup::is_any_open(&harness.ctx),
+            "precondition: the Settings popup is open"
+        );
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(3);
+        assert!(
+            harness.state().protect.open,
+            "the Protect card keeps its typed password"
+        );
+        assert_eq!(harness.state().protect.user_password, USER_SECRET);
+    }
+
+    /// BUG-097: the bottom-bar More menu is an `egui::Popup` drawn before the
+    /// Protect card. In the narrowest window it is the only way to reach those
+    /// controls; its Escape must not also close and wipe the card.
+    #[test]
+    fn escape_with_the_bottom_bar_more_menu_open_keeps_the_protect_card() {
+        let mut app = app_with_excel();
+        app.dispatch(AppCommand::Protect, None);
+        type_close_path_secrets(&mut app);
+        let [width, height] = crate::ui::MIN_WINDOW;
+        let mut harness = viewer_harness_sized(app, width, height);
+        harness.set_size(egui::vec2(width, height));
+        harness.run_steps(3);
+        harness.get_by_label("More view options").click();
+        harness.run_steps(3);
+        assert!(
+            egui::Popup::is_any_open(&harness.ctx),
+            "precondition: the More menu is open"
+        );
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(3);
         assert!(
             harness.state().protect.open,
             "the Protect card keeps its typed password"

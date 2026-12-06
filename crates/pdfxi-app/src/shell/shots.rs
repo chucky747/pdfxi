@@ -11,11 +11,17 @@ use std::path::{Path, PathBuf};
 
 use egui::{Color32, ColorImage, TextureId, pos2, vec2};
 
-use crate::settings::ThemePreference;
+use crate::design::ButtonKind;
+use crate::settings::{ThemePreference, WindowControlStyle};
+use crate::ui::library::{Library, LibraryEntry};
 use crate::ui::{AppCommand, PdfxiApp};
 
-/// Physical pixels per UI point, matching the 150% desktop in the review.
+/// Default physical pixels per UI point, matching the 150% desktop in the
+/// review.
 const SCALE: f32 = 1.5;
+
+/// The 200% review scale (T-0513 asks for one 2x picture in each theme).
+const SCALE_2X: f32 = 2.0;
 
 /// A drawn frame: opaque RGB pixels.
 pub(crate) struct Frame {
@@ -72,8 +78,9 @@ fn fill_triangle(
     clip: egui::Rect,
     v: [egui::epaint::Vertex; 3],
     texture: &ColorImage,
+    scale: f32,
 ) {
-    let p: Vec<egui::Pos2> = v.iter().map(|vertex| vertex.pos * SCALE).collect();
+    let p: Vec<egui::Pos2> = v.iter().map(|vertex| vertex.pos * scale).collect();
     let area = (p[1] - p[0]).x * (p[2] - p[0]).y - (p[1] - p[0]).y * (p[2] - p[0]).x;
     if area.abs() < 1e-6 {
         return;
@@ -113,12 +120,8 @@ fn fill_triangle(
     }
 }
 
-/// Run the real frame until it settles and draw it.
-fn draw(app: &mut PdfxiApp, size: egui::Vec2, click: Option<egui::Pos2>) -> Frame {
-    draw_with(app, size, click, &mut |app, ctx| app.frame_ui(ctx))
-}
-
-/// Draw whatever `ui` paints, with the same settling loop as [`draw`].
+/// Draw whatever `ui` paints, with the same settling loop as the review
+/// pictures.
 ///
 /// Used by the error-banner evidence pictures to draw just that panel (and by
 /// the default full frame above). The body never opens a window.
@@ -128,13 +131,39 @@ pub(crate) fn draw_with(
     click: Option<egui::Pos2>,
     ui: &mut dyn FnMut(&mut PdfxiApp, &egui::Context),
 ) -> Frame {
+    draw_with_scale(app, size, click, SCALE, ui)
+}
+
+/// [`draw_with`] at an explicit physical scale.
+pub(crate) fn draw_with_scale(
+    app: &mut PdfxiApp,
+    size: egui::Vec2,
+    click: Option<egui::Pos2>,
+    scale: f32,
+    ui: &mut dyn FnMut(&mut PdfxiApp, &egui::Context),
+) -> Frame {
+    draw_with_scale_frames(app, size, click, scale, 8, ui)
+}
+
+/// [`draw_with_scale`] with an explicit frame count.
+///
+/// The picture suite needs eight frames so popups and scroll positions settle.
+/// A test that only needs the painted widgets can use fewer.
+pub(crate) fn draw_with_scale_frames(
+    app: &mut PdfxiApp,
+    size: egui::Vec2,
+    click: Option<egui::Pos2>,
+    scale: f32,
+    frames: usize,
+    ui: &mut dyn FnMut(&mut PdfxiApp, &egui::Context),
+) -> Frame {
     let ctx = egui::Context::default();
     let mut textures = HashMap::new();
     let mut output = None;
-    for step in 0..8 {
+    for step in 0..frames {
         let mut input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), size)),
-            time: Some(f64::from(step) * 0.5),
+            time: Some(f64::from(step as u32) * 0.5),
             focused: true,
             ..Default::default()
         };
@@ -150,20 +179,20 @@ pub(crate) fn draw_with(
             ];
         }
         if let Some(viewport) = input.viewports.get_mut(&egui::ViewportId::ROOT) {
-            viewport.native_pixels_per_point = Some(SCALE);
+            viewport.native_pixels_per_point = Some(scale);
         }
         let run = ctx.run(input, |ctx| ui(app, ctx));
         apply_textures(&mut textures, &run.textures_delta);
         output = Some(run);
     }
     let output = output.expect("at least one frame ran");
-    let (width, height) = ((size.x * SCALE) as usize, (size.y * SCALE) as usize);
+    let (width, height) = ((size.x * scale) as usize, (size.y * scale) as usize);
     let mut frame = Frame {
         width,
         height,
         pixels: vec![Color32::BLACK; width * height],
     };
-    for primitive in ctx.tessellate(output.shapes, SCALE) {
+    for primitive in ctx.tessellate(output.shapes, scale) {
         let egui::epaint::Primitive::Mesh(mesh) = primitive.primitive else {
             continue;
         };
@@ -171,12 +200,18 @@ pub(crate) fn draw_with(
             continue;
         };
         let clip = egui::Rect::from_min_max(
-            (primitive.clip_rect.min.to_vec2() * SCALE).to_pos2(),
-            (primitive.clip_rect.max.to_vec2() * SCALE).to_pos2(),
+            (primitive.clip_rect.min.to_vec2() * scale).to_pos2(),
+            (primitive.clip_rect.max.to_vec2() * scale).to_pos2(),
         );
         for corner in mesh.indices.as_chunks::<3>().0 {
             let vertex = |i: usize| mesh.vertices[corner[i] as usize];
-            fill_triangle(&mut frame, clip, [vertex(0), vertex(1), vertex(2)], texture);
+            fill_triangle(
+                &mut frame,
+                clip,
+                [vertex(0), vertex(1), vertex(2)],
+                texture,
+                scale,
+            );
         }
     }
     frame
@@ -234,9 +269,62 @@ fn locked() -> super::session::PasswordPrompt {
     super::session::PasswordPrompt::new(Path::new("bank statement.pdf"))
 }
 
+/// A document with `count` unread notifications, so the title-bar bell badge
+/// is part of the chrome review. The store is built in memory; no file is
+/// written, so repeated picture runs leave nothing behind.
+fn with_unread(count: usize) -> PdfxiApp {
+    let mut app = with_document();
+    let mut store = super::notifications::NotificationStore::load(PathBuf::new());
+    for index in 0..count {
+        store.record("Document saved", &format!("report-{index}.pdf"));
+    }
+    app.notifications.store = Some(store);
+    assert_eq!(
+        app.notification_badge_count(),
+        count,
+        "the picture must carry exactly {count} unread"
+    );
+    app
+}
+
+/// A document that has been edited, so Undo and Redo both appear in the
+/// command bar (BUG-074 review).
+fn edited_with_unread() -> PdfxiApp {
+    let mut app = with_unread(1);
+    app.set_active_document_title("Edited once")
+        .expect("the first edit");
+    app.set_active_document_title("Edited twice")
+        .expect("the second edit");
+    app.undo_document().expect("undo the second edit");
+    assert!(
+        app.can_undo() && app.can_redo(),
+        "both history buttons show"
+    );
+    app
+}
+
 /// Every reviewed screen: its name and the app state that shows it.
 fn screens() -> Vec<(&'static str, PdfxiApp)> {
-    let mut out = vec![("home", PdfxiApp::new()), ("document", with_document())];
+    let mut out = vec![
+        ("home", PdfxiApp::new()),
+        ("document", with_document()),
+        // T-0513: the chrome review needs the same frame at all four sizes,
+        // with one unread notification so the bell badge is visible.
+        ("chrome-400", with_unread(1)),
+        ("chrome-800", with_unread(1)),
+        ("chrome-1280", with_unread(1)),
+        ("chrome-2x", with_unread(1)),
+        // Review round: an edited document adds Undo and Redo, and a 12-count
+        // badge shows a two-digit value. The macOS layout is pictured too.
+        ("chrome-edited-1280", edited_with_unread()),
+        ("chrome-edited-2x", edited_with_unread()),
+        ("chrome-unread-12", with_unread(12)),
+        // BUG-115: a count over 99 must be pictured as the painted `99+`.
+        ("chrome-unread-99", with_unread(100)),
+    ];
+    let mut macos = with_unread(1);
+    macos.set_window_controls(WindowControlStyle::MacOs);
+    out.push(("chrome-macos", macos));
     let mut password = with_document();
     password.password_prompt = Some(locked());
     out.push(("password", password));
@@ -356,6 +444,255 @@ fn window(screen: &str) -> egui::Vec2 {
     }
 }
 
+/// Physical pixels per point for a screen: 2x only for the explicit 2x review.
+fn picture_scale(screen: &str) -> f32 {
+    if screen.ends_with("-2x") {
+        SCALE_2X
+    } else {
+        SCALE
+    }
+}
+
+/// The four T-0515 review configurations: three window sizes at 100% and the
+/// widest size at 200%.
+const DESIGN_CONFIGS: [(f32, f32, f32); 4] = [
+    (800.0, 400.0, 1.0),
+    (800.0, 600.0, 1.0),
+    (1280.0, 800.0, 1.0),
+    (1280.0, 800.0, 2.0),
+];
+
+/// A PDF from the committed real-world fixtures.
+fn design_fixture(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/realworld")
+        .join(name)
+}
+
+/// An open document from a named fixture rather than the shared default.
+fn with_named_document(name: &str) -> PdfxiApp {
+    let mut app = PdfxiApp::new();
+    app.open_document(&design_fixture(name));
+    app
+}
+
+/// Seed recents and one star without depending on the user's real library.
+fn seed_library(app: &mut PdfxiApp) {
+    app.library = Library::new(None);
+    for (file, title, page) in [
+        ("microsoft-excel-2019-sample.pdf", "Quarterly budget", 3),
+        ("powerpoint-slides.pdf", "Board deck", 1),
+        ("browser-print.pdf", "Browser handout", 1),
+        ("pdfxi-forms-selfmade.pdf", "Volunteer form", 2),
+    ] {
+        app.library.record_open(&design_fixture(file), title, page);
+    }
+    app.library
+        .toggle_star(&design_fixture("powerpoint-slides.pdf"));
+}
+
+/// A Home screen whose recent list is empty, even when the host has a library.
+fn empty_home() -> PdfxiApp {
+    let mut app = PdfxiApp::new();
+    app.library = Library::new(None);
+    app.library_loaded = true;
+    app
+}
+
+/// Every screen and surface the second design pass reviews, with the state
+/// that shows it. The existing [`screens`] list stays for the older picture
+/// suites; this list adds the panels, dialogs and empty states that were never
+/// pictured.
+fn design_screens() -> Vec<(&'static str, PdfxiApp)> {
+    let mut out = vec![("home-empty", empty_home())];
+    let mut recents = empty_home();
+    seed_library(&mut recents);
+    out.push(("home-recents", recents));
+
+    out.push(("pages", with_document()));
+
+    let mut bookmarks = with_named_document("powerpoint-slides.pdf");
+    bookmarks.active_rail = super::capabilities::RailItem::Pages;
+    out.push(("bookmarks", bookmarks));
+
+    let mut comments = with_document();
+    comments.active_rail = super::capabilities::RailItem::Comments;
+    out.push(("comments", comments));
+
+    let mut tools = with_document();
+    tools.tools_open = true;
+    out.push(("tools", tools));
+
+    let mut files = with_document();
+    files.active_rail = super::capabilities::RailItem::Files;
+    files.library_loaded = true;
+    files.library_entries = [
+        ("microsoft-excel-2019-sample.pdf", "Quarterly budget"),
+        ("powerpoint-slides.pdf", "Board deck"),
+        ("browser-print.pdf", "Browser handout"),
+        ("pdfxi-forms-selfmade.pdf", "Volunteer form"),
+    ]
+    .into_iter()
+    .map(|(file, title)| LibraryEntry {
+        path: design_fixture(file),
+        title: title.to_owned(),
+        modified: None,
+    })
+    .collect();
+    files.storage_bytes = 273_000;
+    out.push(("files", files));
+
+    let mut recent = with_document();
+    recent.active_rail = super::capabilities::RailItem::Recent;
+    seed_library(&mut recent);
+    out.push(("recent", recent));
+
+    let mut starred = with_document();
+    starred.active_rail = super::capabilities::RailItem::Starred;
+    seed_library(&mut starred);
+    out.push(("starred", starred));
+
+    for (name, command) in [
+        ("protect", AppCommand::Protect),
+        ("sign", AppCommand::Sign),
+        ("redact", AppCommand::Redact),
+        ("export", AppCommand::Export),
+        ("organize", AppCommand::Organize),
+        ("combine", AppCommand::CombineFiles),
+        ("convert", AppCommand::ConvertToPdf),
+        ("fill-sign", AppCommand::FillAndSign),
+        ("properties", AppCommand::DocumentProperties),
+        ("print", AppCommand::Print),
+        ("find", AppCommand::OpenFind),
+        ("help", AppCommand::OpenHelp),
+        ("app-log", AppCommand::OpenAppLog),
+        ("notifications", AppCommand::ToggleNotifications),
+        ("assistant", AppCommand::AiAssistant),
+    ] {
+        let mut app = with_document();
+        app.dispatch(command, None);
+        out.push((name, app));
+    }
+
+    let mut ocr = with_document();
+    ocr.dispatch(AppCommand::EditDocument, None);
+    ocr.edit.open_ocr_panel_for_picture();
+    out.push(("ocr", ocr));
+
+    let mut password = with_document();
+    password.password_prompt = Some(locked());
+    out.push(("password", password));
+
+    let mut unsaved = with_document();
+    let id = unsaved.state.active_tab_id().expect("a tab is open");
+    unsaved.pending_close = Some(super::session::PendingClose {
+        id,
+        title: "report.pdf".to_owned(),
+    });
+    out.push(("unsaved", unsaved));
+
+    let mut changed = with_document();
+    let id = changed.state.active_tab_id().expect("a tab is open");
+    changed.save_conflict = Some(super::session::SaveConflict {
+        id,
+        // A neutral placeholder, so the picture never shows this machine's
+        // checkout path.
+        path: PathBuf::from(r"C:\Documents\report.pdf"),
+    });
+    out.push(("file-changed", changed));
+
+    let mut banner = with_document();
+    banner.show_open_error("PDFXI could not open \"report.pdf\".");
+    out.push(("error-banner", banner));
+
+    out.push(("settings", with_document()));
+    out
+}
+
+/// The pointer click a design screen needs before its picture, if any.
+///
+/// Settings is an egui popup owned by the gear toggle in the title bar, so it
+/// is opened with a real click at the gear's centre rather than a state flag.
+fn design_click(screen: &str, size: egui::Vec2) -> Option<egui::Pos2> {
+    if screen != "settings" {
+        return None;
+    }
+    // Windows caption buttons are 46 points each; the content ends six points
+    // before them. The right-to-left row is avatar, bell, help, theme, gear,
+    // each 26 points with an 8-point gap, so the gear centre is 149 points
+    // left of the content edge.
+    const CAPTION: f32 = 46.0;
+    const BUTTON: f32 = 26.0;
+    const GAP: f32 = 8.0;
+    let content_right = size.x - (3.0 * CAPTION + 6.0);
+    let x = content_right - 4.0 * (BUTTON + GAP) - BUTTON / 2.0;
+    Some(egui::pos2(x, 23.0))
+}
+
+/// T-0515: draw the design-review matrix. Nothing is written unless
+/// `PDFXI_SHOTS` names a folder.
+#[test]
+fn design_review_pictures() {
+    let Some(dir) = std::env::var_os("PDFXI_SHOTS")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+    else {
+        return;
+    };
+    let only = std::env::var("PDFXI_SHOTS_ONLY").unwrap_or_default();
+    let wanted = |screen: &str| only.is_empty() || only.split(',').any(|name| name == screen);
+    std::fs::create_dir_all(&dir).expect("picture folder");
+    for (theme, theme_name) in [
+        (ThemePreference::Dark, "dark"),
+        (ThemePreference::Light, "light"),
+    ] {
+        for (width, height, scale) in DESIGN_CONFIGS {
+            let size = egui::vec2(width, height);
+            // Build every screen again for each configuration. A reused app
+            // keeps one-shot state (the Export reveal, scroll offsets) from the
+            // previous context, which made a later picture show a card that the
+            // user would never see after invoking it in that window.
+            for (screen, mut app) in design_screens() {
+                if !wanted(screen) {
+                    continue;
+                }
+                app.set_theme_for_picture(theme);
+                let frame = draw_with_scale(
+                    &mut app,
+                    size,
+                    design_click(screen, size),
+                    scale,
+                    &mut |app, ctx| app.frame_ui(ctx),
+                );
+                write_bmp(
+                    &dir.join(format!(
+                        "{theme_name}-{screen}-{width:.0}x{height:.0}-{scale:.0}x.bmp"
+                    )),
+                    &frame,
+                );
+            }
+            if wanted("diagnose") {
+                let mut app = with_document();
+                app.show_open_error("PDFXI could not open \"report.pdf\".");
+                app.set_theme_for_picture(theme);
+                let opened = std::cell::Cell::new(false);
+                let frame = draw_with_scale(&mut app, size, None, scale, &mut |app, ctx| {
+                    if !opened.replace(true) {
+                        app.diagnose_open_from_banner(ctx);
+                    }
+                    app.frame_ui(ctx);
+                });
+                write_bmp(
+                    &dir.join(format!(
+                        "{theme_name}-diagnose-{width:.0}x{height:.0}-{scale:.0}x.bmp"
+                    )),
+                    &frame,
+                );
+            }
+        }
+    }
+}
+
 /// The Diagnose preview opens from the error banner, which needs a live
 /// `egui::Context`, so it is drawn here rather than from [`screens`].
 #[test]
@@ -404,8 +741,262 @@ fn review_pictures() {
                 continue;
             }
             app.set_theme_for_picture(theme);
-            let frame = draw(&mut app, window(screen), click(screen));
+            let frame = draw_with_scale(
+                &mut app,
+                window(screen),
+                click(screen),
+                picture_scale(screen),
+                &mut |app, ctx| app.frame_ui(ctx),
+            );
             write_bmp(&dir.join(format!("{name}-{screen}.bmp")), &frame);
+        }
+    }
+}
+
+/// The painted pixel at a point in a software frame.
+fn frame_pixel(frame: &Frame, x: f32, y: f32) -> egui::Color32 {
+    let x = x.round().clamp(0.0, (frame.width - 1) as f32) as usize;
+    let y = y.round().clamp(0.0, (frame.height - 1) as f32) as usize;
+    frame.pixels[y * frame.width + x]
+}
+
+/// Composite a premultiplied `fg` over an opaque `bg`, matching the software
+/// rasterizer's blend.
+fn composite_over(fg: egui::Color32, bg: egui::Color32) -> egui::Color32 {
+    let alpha = f32::from(fg.a()) / 255.0;
+    let channel = |front: u8, back: u8| {
+        (f32::from(front) + f32::from(back) * (1.0 - alpha))
+            .round()
+            .clamp(0.0, 255.0) as u8
+    };
+    egui::Color32::from_rgb(
+        channel(fg.r(), bg.r()),
+        channel(fg.g(), bg.g()),
+        channel(fg.b(), bg.b()),
+    )
+}
+
+/// One expected button on a reviewed card: its painted label and its kind.
+type ButtonExpectation = (&'static str, ButtonKind);
+
+/// A reviewed card: screen name, app state and the buttons it must paint.
+type ButtonCase = (&'static str, PdfxiApp, Vec<ButtonExpectation>);
+
+/// T-0515: the primary and danger actions on every reviewed card paint the
+/// kind their call site passes. The test reads the kind recorded by the real
+/// `shell_button` call and samples the rendered frame, so a screen cannot show
+/// one kind while claiming another.
+#[test]
+fn primary_and_danger_actions_paint_their_kind() {
+    use crate::design::{Palette, ThemeMode};
+    use crate::ui::shell::widgets::{painted_buttons, reset_painted_buttons};
+
+    let cases = || -> Vec<ButtonCase> {
+        let mut cases = Vec::new();
+
+        let mut protect = with_document();
+        protect.dispatch(AppCommand::Protect, None);
+        protect.protect.decrypted_path = Some(PathBuf::from(r"C:\Documents\decrypted.pdf"));
+        // A decrypted copy exists in this state, so the card paints both
+        // normal actions next to the primary and danger pair.
+        cases.push((
+            "protect",
+            protect,
+            vec![
+                ("Protect and save as...", ButtonKind::Main),
+                ("Remove protection...", ButtonKind::Danger),
+                ("Cancel", ButtonKind::Normal),
+                ("Open decrypted copy", ButtonKind::Normal),
+            ],
+        ));
+
+        let mut sign = with_document();
+        sign.dispatch(AppCommand::Sign, None);
+        sign.signing.pfx_path = Some(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../pdfxi-security/tests/fixtures/pfx/leaf-aes256.pfx"),
+        );
+        sign.signing.password = "pdfxi-test-pfx".to_owned();
+        sign.load_signing_identity();
+        cases.push((
+            "sign",
+            sign,
+            vec![
+                ("Sign", ButtonKind::Main),
+                ("Load identity", ButtonKind::Normal),
+                ("Certificate identity help", ButtonKind::Normal),
+                ("Close", ButtonKind::Normal),
+            ],
+        ));
+
+        let mut place = with_document();
+        place.dispatch(AppCommand::PlaceSignature, None);
+        place.signature_place.typed = "Ada Lovelace".to_owned();
+        cases.push((
+            "place-signature",
+            place,
+            vec![
+                ("Place typed signature", ButtonKind::Main),
+                ("Signature placement help", ButtonKind::Normal),
+            ],
+        ));
+
+        let mut changed = with_document();
+        let id = changed.state.active_tab_id().expect("a tab is open");
+        changed.save_conflict = Some(super::session::SaveConflict {
+            id,
+            path: PathBuf::from(r"C:\Documents\report.pdf"),
+        });
+        cases.push((
+            "file-changed",
+            changed,
+            vec![
+                ("Save As...", ButtonKind::Main),
+                ("Overwrite", ButtonKind::Danger),
+                ("Cancel", ButtonKind::Normal),
+            ],
+        ));
+
+        let mut unsaved = with_document();
+        let id = unsaved.state.active_tab_id().expect("a tab is open");
+        unsaved.pending_close = Some(super::session::PendingClose {
+            id,
+            title: "report.pdf".to_owned(),
+        });
+        cases.push((
+            "unsaved",
+            unsaved,
+            vec![
+                ("Save", ButtonKind::Main),
+                ("Discard", ButtonKind::Danger),
+                ("Cancel", ButtonKind::Normal),
+            ],
+        ));
+
+        let mut password = with_document();
+        password.password_prompt = Some(locked());
+        cases.push(("password", password, vec![("Open", ButtonKind::Main)]));
+
+        let mut app_log = with_document();
+        app_log.dispatch(AppCommand::OpenAppLog, None);
+        cases.push((
+            "app-log",
+            app_log,
+            vec![
+                ("Clear", ButtonKind::Danger),
+                ("Open folder", ButtonKind::Normal),
+                ("Refresh", ButtonKind::Normal),
+                ("Copy", ButtonKind::Normal),
+                ("Close", ButtonKind::Normal),
+            ],
+        ));
+
+        let mut confirm = with_document();
+        confirm.dispatch(AppCommand::OpenAppLog, None);
+        confirm.app_log_ui.clear_pending = true;
+        cases.push((
+            "app-log-confirm",
+            confirm,
+            vec![
+                ("Clear the log", ButtonKind::Danger),
+                ("Keep the log", ButtonKind::Normal),
+            ],
+        ));
+
+        let mut export = with_document();
+        export.dispatch(AppCommand::Export, None);
+        cases.push(("export", export, vec![("Export", ButtonKind::Main)]));
+
+        let mut assistant = with_document();
+        assistant.dispatch(AppCommand::AiAssistant, None);
+        assistant.assistant.disconnect();
+        assistant
+            .assistant
+            .set_pair_inputs("http://127.0.0.1:1".to_owned(), "code".to_owned());
+        // Show the full Connect screen without a live service: Disconnect only
+        // exists in the Connected state and is named as unsampled in the
+        // evidence. Pair and check is reachable from the disconnected screen.
+        cases.push((
+            "assistant",
+            assistant,
+            vec![
+                ("Connect to OpenCode", ButtonKind::Main),
+                ("Pair and check", ButtonKind::Normal),
+            ],
+        ));
+
+        cases
+    };
+
+    let mut cases = cases();
+    // The kind is theme-independent; the dark-theme fills are covered by
+    // `button_styles_have_distinct_fills` and the contrast tests. Sampling one
+    // theme keeps this rendered test affordable in the fast suite.
+    for (theme, mode) in [(ThemePreference::Light, ThemeMode::Light)] {
+        let palette = Palette::for_mode(mode);
+        for (screen, app, expected) in cases.iter_mut() {
+            app.set_theme_for_picture(theme);
+            reset_painted_buttons();
+            let frame = draw_with_scale_frames(
+                app,
+                // Tall enough that every card's action row is painted, not
+                // clipped under a pinned footer; the kind is what this test
+                // checks, not the short-window layout (covered elsewhere).
+                // The Sign card's request section sits below this fast
+                // viewport, so its two normal buttons are named as unsampled
+                // in the evidence instead of making this test render a 1600pt
+                // frame (measured 78 s).
+                egui::vec2(1280.0, 1000.0),
+                None,
+                1.0,
+                2,
+                &mut |app, ctx| app.frame_ui(ctx),
+            );
+            let painted = painted_buttons();
+            for &(label, kind) in expected.iter() {
+                let entry = painted
+                    .iter()
+                    .rev()
+                    .find(|painted| painted.label == label)
+                    .unwrap_or_else(|| {
+                        panic!(
+                            "{screen} ({mode:?}): {label} was not painted; labels were {:?}",
+                            painted
+                                .iter()
+                                .map(|entry| entry.label.as_str())
+                                .collect::<Vec<_>>()
+                        )
+                    });
+                assert_eq!(
+                    entry.kind, kind,
+                    "{screen} ({mode:?}): {label} was built as {:?}",
+                    entry.kind
+                );
+                let style = palette.button_style(kind);
+                let expected_fill = if !entry.enabled {
+                    style.disabled.fill
+                } else if entry.focused {
+                    // `Style::style` chooses the active (pressed) visuals for a
+                    // focused widget, so a modal's auto-focused action paints
+                    // the pressed fill even without a pointer.
+                    style.pressed.fill
+                } else if entry.hovered {
+                    style.hovered.fill
+                } else {
+                    style.idle.fill
+                };
+                let sampled = frame_pixel(&frame, entry.rect.center().x, entry.rect.top() + 4.0);
+                // The action row's background, sampled clear of the button, so
+                // a focused (pressed) fill's alpha can be composited exactly.
+                let background =
+                    frame_pixel(&frame, entry.rect.left() - 6.0, entry.rect.center().y);
+                let expected = composite_over(expected_fill, background);
+                assert_eq!(
+                    sampled, expected,
+                    "{screen} ({mode:?}): {label} painted {sampled:?}, not the {kind:?} fill \
+                     {expected_fill:?} over {background:?} ({expected:?})"
+                );
+            }
         }
     }
 }

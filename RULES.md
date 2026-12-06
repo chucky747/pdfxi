@@ -43,10 +43,11 @@ public interface into existence.
 - A card moves Todo, In Progress, Review, Done. The `reviewer` subagent checks every
   card in Review. Findings send it back to In Progress. Only the reviewer's `ACCEPT`
   moves it to Done.
-- **Subagent model restriction.** Dispatch subagents only with
-  `opencode-go/hy4-flash-free` or `opencode-go/deepseek-v4.1-flash`. Never
-  dispatch a Claude model as a subagent, and never omit the model on a dispatch
-  where the runtime could pick one.
+- **Subagent model restriction.** Dispatch subagents with
+  `opencode-go/subq-savant-1.4-free`, except reviewers, which keep
+  `opencode-go/deepseek-v4.1-flash`. The owner set this split on 2026-12-06;
+  reviewers stay on deepseek. Never dispatch a Claude model as a subagent, and
+  never omit the model on a dispatch where the runtime could pick one.
 
 ## 3. One workspace, no checkouts
 

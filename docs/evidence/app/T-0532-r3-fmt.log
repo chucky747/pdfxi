@@ -1,0 +1,152 @@
+Diff in \\?\D:\Documents\opencode-work\crates\pdfxi-app\src\shell\command_bar.rs:4:
+ use crate::ui::{AppCommand, PdfxiApp};
+ use crate::{MAX_ZOOM, MIN_ZOOM};
+ 
+[31m-use super::capabilities::{command_bar_features, FeatureButton};
+[0m[32m+use super::capabilities::{FeatureButton, command_bar_features};
+[0m use super::widgets::{
+     accessible_name, shell_compact_tool_button, shell_icon_button, shell_tool_button,
+     shell_tool_button_width,
+Diff in \\?\D:\Documents\opencode-work\crates\pdfxi-app\src\shell\command_bar.rs:427:
+ mod tests {
+     use super::*;
+ 
+[31m-    use crate::ui::shell::capabilities::{Capabilities, RailItem};
+[0m     use crate::Zoom;
+[31m-    use egui_kittest::kittest::{NodeT, Queryable};
+[0m[32m+    use crate::ui::shell::capabilities::{Capabilities, RailItem};
+[0m     use egui_kittest::Harness;
+[32m+    use egui_kittest::kittest::{NodeT, Queryable};
+[0m 
+     fn app_with_zoom(scale: f32) -> PdfxiApp {
+         let mut app = PdfxiApp::new();
+Diff in \\?\D:\Documents\opencode-work\crates\pdfxi-app\src\shell\command_bar.rs:458:
+             );
+         harness.run();
+ 
+[31m-        assert!(!harness
+[0m[31m-            .get_by_label("Zoom out")
+[0m[31m-            .accesskit_node()
+[0m[31m-            .is_disabled());
+[0m[31m-        assert!(!harness
+[0m[31m-            .get_by_label("Zoom in")
+[0m[31m-            .accesskit_node()
+[0m[31m-            .is_disabled());
+[0m[32m+        assert!(
+[0m[32m+            !harness
+[0m[32m+                .get_by_label("Zoom out")
+[0m[32m+                .accesskit_node()
+[0m[32m+                .is_disabled()
+[0m[32m+        );
+[0m[32m+        assert!(
+[0m[32m+            !harness
+[0m[32m+                .get_by_label("Zoom in")
+[0m[32m+                .accesskit_node()
+[0m[32m+                .is_disabled()
+[0m[32m+        );
+[0m         harness.get_by_label("Zoom in").click();
+         harness.run();
+         assert_eq!(
+Diff in \\?\D:\Documents\opencode-work\crates\pdfxi-app\src\shell\rail.rs:1:
+ //! Left icon rail. Items appear only for enabled capabilities.
+ 
+[31m-use crate::design::{icon, metrics, Icon, Palette};
+[0m[32m+use crate::design::{Icon, Palette, icon, metrics};
+[0m use crate::ui::{AppCommand, PdfxiApp};
+ 
+ use super::capabilities::rail_items;
+Diff in \\?\D:\Documents\opencode-work\crates\pdfxi-app\src\shell\rail.rs:119:
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+[31m-    use crate::design::{contrast_ratio, ThemeMode};
+[0m[32m+    use crate::design::{ThemeMode, contrast_ratio};
+[0m     use crate::ui::shell::widgets::tests::{draw_scene_scaled, pixel, write_bmp};
+     use std::cell::Cell;
+     use std::path::PathBuf;
+Diff in \\?\D:\Documents\opencode-work\crates\pdfxi-app\src\shell\shots.rs:9:
+ use std::collections::HashMap;
+ use std::path::{Path, PathBuf};
+ 
+[31m-use egui::{pos2, vec2, Color32, ColorImage, TextureId};
+[0m[32m+use egui::{Color32, ColorImage, TextureId, pos2, vec2};
+[0m 
+ use crate::design::ButtonKind;
+ use crate::settings::{ThemePreference, WindowControlStyle};
+Diff in \\?\D:\Documents\opencode-work\crates\pdfxi-app\src\shell\side_panel.rs:8:
+ use crate::shared_folder::SharedFolderSource;
+ use crate::ui::{AppCommand, PdfxiApp};
+ #[cfg(feature = "pdfium")]
+[31m-use pdfxi_render::{thumbnail::ThumbnailSpec, CancellationToken};
+[0m[32m+use pdfxi_render::{CancellationToken, thumbnail::ThumbnailSpec};
+[0m 
+ use super::capabilities::{Capability, RailItem};
+ use super::widgets::{shell_icon_button, shell_row_label, shell_small_button};
+Diff in \\?\D:\Documents\opencode-work\crates\pdfxi-app\src\shell\side_panel.rs:1101:
+     use super::*;
+     use crate::design::ThemeMode;
+     use pdfxi_document::DocumentSession;
+[31m-    use pdfxi_edit::{add_highlight, list_annotations, Rect};
+[0m[32m+    use pdfxi_edit::{Rect, add_highlight, list_annotations};
+[0m     use std::path::Path;
+     use std::sync::atomic::{AtomicU64, Ordering};
+ 
+Diff in \\?\D:\Documents\opencode-work\crates\pdfxi-app\src\shell\side_panel.rs:1140:
+     // -----------------------------------------------------------------------
+ 
+     use crate::settings::ThemePreference;
+[31m-    use egui_kittest::kittest::Queryable;
+[0m     use egui_kittest::Harness;
+[32m+    use egui_kittest::kittest::Queryable;
+[0m 
+     /// The documented window sizes, in points.
+     const SIZES: [(f32, f32); 3] = [(800.0, 400.0), (800.0, 600.0), (1280.0, 800.0)];
+Diff in \\?\D:\Documents\opencode-work\crates\pdfxi-app\src\shell\side_panel.rs:2340:
+     /// opens no window and uses no pointer input.
+     #[cfg(feature = "pdfium")]
+     mod pictures {
+[31m-        use super::{pages_app, ThemePreference};
+[0m[32m+        use super::{ThemePreference, pages_app};
+[0m         use crate::ui::PdfxiApp;
+[31m-        use egui::{pos2, vec2, Color32, ColorImage, TextureId};
+[0m[32m+        use egui::{Color32, ColorImage, TextureId, pos2, vec2};
+[0m         use std::collections::HashMap;
+         use std::path::{Path, PathBuf};
+ 
+Diff in \\?\D:\Documents\opencode-work\crates\pdfxi-app\src\shell\widgets.rs:1:
+ //! Shared shell widgets: panel frames, icon buttons, and caption chrome.
+ 
+[31m-use crate::design::{icon, metrics, ButtonKind, ButtonState, Icon, Palette, TitlePalette};
+[0m[32m+use crate::design::{ButtonKind, ButtonState, Icon, Palette, TitlePalette, icon, metrics};
+[0m use crate::settings::WindowControlStyle;
+ 
+ // T-0515: every button painted through `shell_button` during a test frame.
+Diff in \\?\D:\Documents\opencode-work\crates\pdfxi-app\src\shell\widgets.rs:920:
+ #[cfg(test)]
+ pub(crate) mod tests {
+     use super::*;
+[31m-    use crate::design::{apply, contrast_ratio, ButtonKind, Palette, ThemeMode};
+[0m[32m+    use crate::design::{ButtonKind, Palette, ThemeMode, apply, contrast_ratio};
+[0m     use std::cell::Cell;
+     use std::collections::HashMap;
+     use std::path::PathBuf;
+Diff in \\?\D:\Documents\opencode-work\crates\pdfxi-app\src\shell\widgets.rs:2002:
+     /// the badge paints, including the healthy zero state.
+     #[test]
+     fn unread_badge_names_its_count() {
+[31m-        use egui_kittest::kittest::Queryable;
+[0m         use egui_kittest::Harness;
+[32m+        use egui_kittest::kittest::Queryable;
+[0m         for unread in [0, 1, 9, 10, 99, 100] {
+             let mut harness = Harness::builder()
+                 .with_size(egui::vec2(120.0, 80.0))
+Diff in \\?\D:\Documents\opencode-work\crates\pdfxi-app\src\shell\widgets.rs:2028:
+     /// returned early for zero and skipped the tooltip entirely.
+     #[test]
+     fn zero_unread_bell_has_a_tooltip() {
+[31m-        use egui_kittest::kittest::Queryable;
+[0m         use egui_kittest::Harness;
+[32m+        use egui_kittest::kittest::Queryable;
+[0m         let mut harness = Harness::builder()
+             .with_size(egui::vec2(120.0, 80.0))
+             .build_ui(|ui| {

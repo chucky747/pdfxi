@@ -1,0 +1,38 @@
+﻿cargo :    Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+At line:1 char:137
++ ... =$env:TEMP; cargo test -p pdfxi-app --features ui,pdfium --lib -- ui: ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling pd...ates\pdfxi-app):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 35.57s
+     Running unittests src\lib.rs 
+(target\lanes\app9\debug\build\pdfxi-app/fc67c3cb6aa2a9d1\out\pdfxi_app-fc67c3cb6aa2a9d1.exe)
+
+running 2 tests
+test ui::tests::storage_scan_runs_off_the_ui_thread_in_one_job ... FAILED
+test ui::tests::storage_scan_cancels_when_the_app_is_dropped ... FAILED
+
+failures:
+
+---- ui::tests::storage_scan_runs_off_the_ui_thread_in_one_job stdout ----
+
+thread 'ui::tests::storage_scan_runs_off_the_ui_thread_in_one_job' (48880) panicked at crates\pdfxi-app\src\ui.rs:3928:9:
+assertion `left == right` failed: no result yet
+  left: 100
+ right: 0
+
+---- ui::tests::storage_scan_cancels_when_the_app_is_dropped stdout ----
+
+thread 'ui::tests::storage_scan_cancels_when_the_app_is_dropped' (55976) panicked at crates\pdfxi-app\src\ui.rs:3997:9:
+scan is in flight
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::tests::storage_scan_cancels_when_the_app_is_dropped
+    ui::tests::storage_scan_runs_off_the_ui_thread_in_one_job
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 1416 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p pdfxi-app --lib`

@@ -69,7 +69,19 @@ diagnostic report must not reintroduce a raw string.
    per-row **Diagnose** action. An unclean previous run shows a crash banner on
    the next start with the same preview rules. The four typed assistant/signing
    slots are in `error_slots`; card errors reach the same preview through the
-   central App log fixed event. The audit is in `docs/evidence/app/T-0509.md`.
+   central App log fixed event. **By decision, a card does not add its own
+   Diagnose button; the App log row remains the bridge.** A card that fails
+   shows its typed sentence and writes the same fixed event to the App log,
+   where every error row has the per-row **Diagnose** action, so the diagnosis
+   is one step away from the **PDFXI help** window (the title-bar **Help**
+   control or F1, then its **App log** button) for Protect, Export, Redact,
+   Organize, Convert, Forms, Comments, Print, OCR, the assistant chat and the
+   signing cards. The error banner and the crash banner keep their own
+   **Diagnose** action. This keeps one question per failure, keeps the App log
+   row as the record context, reuses the shared error component that already
+   carries the banner entry point, and adds no duplicate error surface; a
+   per-card button is a separate follow-up, not a gap. The audit is in
+   `docs/evidence/app/T-0509.md`.
 7. **Crash detection: three states, and a clean quit.** Each run writes
    `diagnose-running-<pid>.json` in the app-log folder with its pid, session
    id, version, heartbeat and `clean=false`. On the first frame the detector
@@ -124,10 +136,12 @@ diagnostic report must not reintroduce a raw string.
   can itself contain a secret chosen by the file maker, and `al1ce`, reversed
   names, initials and 8.3 aliases can survive the account-name check. The report
   does not add a new redaction engine; it never adds free text.
-- The App log fixed events are the safe bridge for card errors until each card
-  is wired to a shared banner. A card that shows a raw message still logs only
-  its fixed event, and the App log row Diagnose report never copies the raw
-  message.
+- The App log fixed events are the deliberate, documented bridge for card
+  errors: cards do not each carry a Diagnose button. A card that shows a raw
+  message still logs only its fixed event, and the App log row Diagnose report
+  never copies the raw message. The one-step cost (open the title-bar **Help**
+  control or F1, then the **App log** button) is accepted; adding a button on
+  every card is a separate follow-up.
 - The crash banner uses a per-pid marker plus a raw log scan. A process killed
   before the clean signal leaves a running marker, so the next start offers a
   diagnosis. The clean signal is the last step before exit on every path,

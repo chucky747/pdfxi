@@ -14,6 +14,8 @@ docs = [
     "crates/pdfxi-app/src/shell/forms.rs",
     "crates/pdfxi-app/src/shell/print_dialog.rs",
     "crates/pdfxi-app/src/shell/export_card.rs",
+    "crates/pdfxi-document/src/session.rs",
+    "crates/pdfxi-document/tests/session.rs",
     "docs/evidence/forms/T-0508.md",
     "docs/evidence/ui/T-0508/light-rest-150.png",
     "docs/evidence/ui/T-0508/light-editing-150.png",
@@ -144,8 +146,12 @@ mask that denies filling, or a field with the read-only flag.
 write_export/export_document_to refuse PNG, JPEG and TIFF while text, Office and
 HTML export still run. An in-app clear regenerates
 the appearance, so apply_cached_text drops the stored-appearance risk and the
-clear-it-first instruction really lets print, export and flatten proceed. Fill &
-Sign panel close disarms a pending flatten confirmation. BUG-101 round 3: a
+clear-it-first instruction really lets print, export and flatten proceed; a
+cleared password saved and reopened carries no /AP at all because the library
+removes it (BUG-109), and the guard re-reads the live form when its cache is
+stale (the cache is keyed by a monotonic session revision id), so a reopened
+document stays clearable (BUG-111). Fill & Sign panel close disarms a pending
+flatten confirmation. BUG-101 round 3: a
 multi-select choice whose draft equals the displayed value is skipped by
 apply_form_edit and set_form_choice compares the whole display value, so Tab
 moves instead of trapping; a field active when the tab turns read-only releases

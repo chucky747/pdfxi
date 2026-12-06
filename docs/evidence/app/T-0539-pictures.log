@@ -1,0 +1,15 @@
+﻿cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.68s
+At line:1 char:283
++ ... IX='after'; cargo test -p pdfxi-app --features ui,pdfium --lib -- ui: ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.68s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running unittests src\lib.rs 
+(target\lanes\app9\debug\build\pdfxi-app/fc67c3cb6aa2a9d1\out\pdfxi_app-fc67c3cb6aa2a9d1.exe)
+
+running 1 test
+test ui::shell::shots::review_pictures ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1417 filtered out; finished in 12.54s
+

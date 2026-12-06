@@ -1,0 +1,9 @@
+   Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+error[E0425]: cannot find value `STORAGE_BAR_LAYOUT_ID` in this scope
+   --> crates\pdfxi-app\src\shell\side_panel.rs:196:44
+    |
+196 |             data.insert_temp(egui::Id::new(STORAGE_BAR_LAYOUT_ID), (rect, fill));
+    |                                            ^^^^^^^^^^^^^^^^^^^^^ not found in this scope
+
+For more information about this error, try `rustc --explain E0425`.
+error: could not compile `pdfxi-app` (lib test) due to 1 previous error

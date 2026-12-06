@@ -1,0 +1,32 @@
+﻿cargo :     Blocking waiting for file lock on package cache
+At line:1 char:137
++ ... =$env:TEMP; cargo test -p pdfxi-app --features ui,pdfium --lib -- ui: ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Blocking wa...n package cache:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 41s
+     Running unittests src\lib.rs 
+(target\lanes\app9\debug\build\pdfxi-app/fc67c3cb6aa2a9d1\out\pdfxi_app-fc67c3cb6aa2a9d1.exe)
+
+running 1 test
+test ui::shell::widgets::tests::chrome_icon_buttons_paint_the_shared_ring ... FAILED
+
+failures:
+
+---- ui::shell::widgets::tests::chrome_icon_buttons_paint_the_shared_ring stdout ----
+
+thread 'ui::shell::widgets::tests::chrome_icon_buttons_paint_the_shared_ring' (61968) panicked at crates\pdfxi-app\src\shell\widgets.rs:2104:17:
+assertion `left != right` failed: Light Zoom out: no shared focus ring was painted
+  left: #FF_FF_FF_FF
+ right: #FF_FF_FF_FF
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::shell::widgets::tests::chrome_icon_buttons_paint_the_shared_ring
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1417 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p pdfxi-app --lib`

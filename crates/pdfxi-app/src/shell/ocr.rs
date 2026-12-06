@@ -1033,6 +1033,10 @@ mod tests {
     #[test]
     #[cfg(windows)]
     fn the_sidecar_liveness_answer_comes_from_its_own_handle() {
+        // The injected-failure test is global; serialize the liveness probes.
+        let _guard = test_support::LIVE_SIDECAR_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         use std::process::{Command, Stdio};
         let (program, args) = test_support::stand_in_command();
         let child = Command::new(program)
@@ -1100,27 +1104,69 @@ mod tests {
             .expect("the OCR worker must spawn its sidecar");
         let _cleanup =
             test_support::StandInCleanup::new(spawned.child.clone(), Some(spawned.root.clone()));
-        let alive = test_support::child_is_alive(&spawned.child).unwrap_or_else(|error| {
-            panic!("the sidecar {} handle query failed: {error}", spawned.pid)
-        });
-        assert!(
-            alive,
-            "sidecar {} should be running before cancel",
-            spawned.pid
-        );
+        test_support::assert_sidecar_alive(&spawned.child, spawned.pid, "before cancel");
 
         cancel.store(true, Ordering::SeqCst);
         let result = handle.join().expect("the OCR worker did not panic");
         assert_eq!(result, Err(OcrError::Cancelled));
-        let alive = test_support::child_is_alive(&spawned.child).unwrap_or_else(|error| {
-            panic!("the sidecar {} handle query failed: {error}", spawned.pid)
-        });
-        assert!(!alive, "sidecar {} survived cancellation", spawned.pid);
+        test_support::assert_sidecar_dead(&spawned.child, spawned.pid, "after cancellation");
         assert!(
             !root.exists(),
             "the private work directory survived cancellation"
         );
         test_support::clear_sidecar();
+    }
+
+    /// BUG-096: a failed liveness query fails the check the OCR cancel tests
+    /// use, rather than looking like a dead sidecar.
+    #[test]
+    #[cfg(all(windows, feature = "pdfium"))]
+    #[should_panic(expected = "liveness query failed")]
+    fn a_failed_liveness_query_fails_the_cancel_check() {
+        // The injection is global, so serialize with the live-sidecar tests.
+        let _guard = test_support::LIVE_SIDECAR_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        use std::process::{Command, Stdio};
+        let (program, args) = test_support::stand_in_command();
+        let child = Command::new(program)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn the stand-in sidecar");
+        let child: test_support::SharedChild = Arc::new(std::sync::Mutex::new(child));
+        let _cleanup = test_support::StandInCleanup::new(Arc::clone(&child), None);
+        let _failure = test_support::LivenessFailureGuard::new();
+
+        // Exactly the helper the cancel tests call: an unqueryable handle must
+        // panic with the liveness message, not report the sidecar dead.
+        test_support::assert_sidecar_alive(&child, 0, "direct failed-query check");
+    }
+
+    /// BUG-096: the same failed query must also fail the dead-sidecar check.
+    #[test]
+    #[cfg(all(windows, feature = "pdfium"))]
+    #[should_panic(expected = "liveness query failed")]
+    fn a_failed_liveness_query_fails_the_dead_check() {
+        let _guard = test_support::LIVE_SIDECAR_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        use std::process::{Command, Stdio};
+        let (program, args) = test_support::stand_in_command();
+        let child = Command::new(program)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn the stand-in sidecar");
+        let child: test_support::SharedChild = Arc::new(std::sync::Mutex::new(child));
+        let _cleanup = test_support::StandInCleanup::new(Arc::clone(&child), None);
+        let _failure = test_support::LivenessFailureGuard::new();
+
+        test_support::assert_sidecar_dead(&child, 0, "direct failed-query dead check");
     }
 
     #[test]
@@ -1298,6 +1344,57 @@ pub(crate) mod test_support {
         )
     }
 
+    /// Set while a test forces every liveness query to fail.
+    #[cfg(feature = "pdfium")]
+    static LIVENESS_FAILURE: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+
+    /// Force liveness queries to fail until this guard is dropped.
+    ///
+    /// BUG-096: the cancel tests must fail loudly when the process handle
+    /// cannot be queried. This makes that branch reachable without breaking a
+    /// handle, and the guard restores normal answers even on a panic.
+    #[cfg(feature = "pdfium")]
+    pub(crate) struct LivenessFailureGuard;
+
+    #[cfg(feature = "pdfium")]
+    impl LivenessFailureGuard {
+        pub(crate) fn new() -> Self {
+            LIVENESS_FAILURE.store(true, std::sync::atomic::Ordering::SeqCst);
+            Self
+        }
+    }
+
+    #[cfg(feature = "pdfium")]
+    impl Drop for LivenessFailureGuard {
+        fn drop(&mut self) {
+            LIVENESS_FAILURE.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    /// Assert that the sidecar handle answers "running".
+    ///
+    /// A failed query is a test failure, never "dead" (BUG-089); the cancel
+    /// tests use this helper so an unqueryable handle cannot silently pass.
+    #[cfg(feature = "pdfium")]
+    pub(crate) fn assert_sidecar_alive(child: &SharedChild, pid: u32, context: &str) {
+        match child_is_alive(child) {
+            Ok(true) => {}
+            Ok(false) => panic!("sidecar {pid} exited unexpectedly ({context})"),
+            Err(error) => panic!("the sidecar {pid} liveness query failed ({context}): {error}"),
+        }
+    }
+
+    /// Assert that the sidecar handle answers "dead"; a failed query fails.
+    #[cfg(feature = "pdfium")]
+    pub(crate) fn assert_sidecar_dead(child: &SharedChild, pid: u32, context: &str) {
+        match child_is_alive(child) {
+            Ok(false) => {}
+            Ok(true) => panic!("sidecar {pid} survived ({context})"),
+            Err(error) => panic!("the sidecar {pid} liveness query failed ({context}): {error}"),
+        }
+    }
+
     /// Whether `child` is still running, read from its own process handle.
     ///
     /// `Ok(false)` is a real observation that the process exited. [`Err`] means
@@ -1306,6 +1403,11 @@ pub(crate) mod test_support {
     /// involved, so machine load cannot turn a live sidecar into a failure.
     #[cfg(feature = "pdfium")]
     pub(crate) fn child_is_alive(child: &SharedChild) -> std::io::Result<bool> {
+        if LIVENESS_FAILURE.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(std::io::Error::other(
+                "injected liveness query failure (BUG-096 test)",
+            ));
+        }
         let mut child = child.lock().unwrap_or_else(|error| error.into_inner());
         match child.try_wait() {
             Ok(Some(_)) => Ok(false),

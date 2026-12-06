@@ -1,0 +1,27 @@
+﻿
+running 1 test
+test ui::tests::a_finished_storage_scan_is_drained_once_more ... FAILED
+
+failures:
+
+---- ui::tests::a_finished_storage_scan_is_drained_once_more stdout ----
+
+thread 'ui::tests::a_finished_storage_scan_is_drained_once_more' (57200) panicked at crates\pdfxi-app\src\ui.rs:4001:9:
+assertion `left == right` failed: the send-then-exit total was lost
+  left: None
+ right: Some(4096)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::tests::a_finished_storage_scan_is_drained_once_more
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1419 filtered out; finished in 0.00s
+
+cargo : error: test failed, to rerun pass `-p pdfxi-app --lib`
+At line:13 char:324
++ ... =$env:TEMP; cargo test -q -p pdfxi-app --features ui,pdfium --lib --  ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (error: test fai...dfxi-app --lib`:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 

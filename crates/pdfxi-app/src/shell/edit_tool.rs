@@ -16,6 +16,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use pdfxi_core::{Dictionary, Document, Object};
+use pdfxi_document::DocumentSession;
 use pdfxi_edit::content_edit::{
     PageObject, TextAlign, add_image, add_text_box, delete_object, list_objects, move_object,
     replace_text_block_inline, resize_object, text_blocks,
@@ -184,6 +185,12 @@ impl Default for EditToolState {
 }
 
 impl EditToolState {
+    /// Open the Recognize text options for the T-0515 design-review picture.
+    #[cfg(test)]
+    pub(crate) fn open_ocr_panel_for_picture(&mut self) {
+        self.ocr_panel = true;
+    }
+
     /// Drop everything tied to the previous document.
     ///
     /// An edit selection names a page and an object of one document, a drag
@@ -1249,11 +1256,7 @@ impl PdfxiApp {
             return false;
         };
         self.edit.ocr_failed = false;
-        let identity = self
-            .sessions
-            .get(&id)
-            .map(|session| (session.revision_count(), session.bytes().len()))
-            .unwrap_or((0, 0));
+        let identity = self.sessions.get(&id).map(ocr_identity).unwrap_or((0, 0));
         self.edit.placing_text = false;
         self.edit.placing_image = None;
         self.edit.edit_text_armed = false;
@@ -1375,10 +1378,7 @@ impl PdfxiApp {
                 // on every arm that drops the job, including this success arm's
                 // early returns (not editable, apply/commit failure).
                 job.cancel();
-                let identity = self
-                    .sessions
-                    .get(&job.tab)
-                    .map(|session| (session.revision_count(), session.bytes().len()));
+                let identity = self.sessions.get(&job.tab).map(ocr_identity);
                 if identity != Some((job.expected_revision, job.expected_bytes)) {
                     job.cancel();
                     let message = "OCR discarded: the document changed while OCR was running";
@@ -1706,6 +1706,25 @@ fn selection_from(object: &PageObject, index: usize) -> EditSelection {
             ObjectKind::Image => "Image".to_owned(),
         },
     }
+}
+
+/// The OCR identity of a session: its monotonic revision id and byte length.
+///
+/// BUG-130: the first component used to be
+/// [`DocumentSession::revision_count`], the undo depth, which a whole-file
+/// rewrite resets to an older value. A rewrite that kept the byte length could
+/// then match the key an earlier job captured, and the stale OCR result was
+/// applied. [`DocumentSession::revision_id`] only grows, so it can never match
+/// an earlier document state again.
+///
+/// [`OcrJob`] stores the identity in two `usize` fields. On a 32-bit target the
+/// id saturates at `usize::MAX` after more than four billion revisions in one
+/// session; the byte length stays as a second guard.
+fn ocr_identity(session: &DocumentSession) -> (usize, usize) {
+    (
+        usize::try_from(session.revision_id()).unwrap_or(usize::MAX),
+        session.bytes().len(),
+    )
 }
 
 /// Whether `page` already has an editable text layer in its own `/Contents`.
@@ -4261,6 +4280,64 @@ mod tests {
     }
 
     #[test]
+    fn a_same_length_whole_file_rewrite_invalidates_the_ocr_result() {
+        // BUG-130: the job identity used the undo depth, which a whole-file
+        // rewrite resets, so a rewrite that keeps the byte length could match
+        // an older key and apply a stale OCR result.
+        reset_ocr();
+        super::super::ocr::test_support::set_completion(Ok(synthetic_recognized_page()));
+        let mut app = ocr_image_app("same-length-rewrite");
+        let id = app.state.active_tab_id().expect("an active tab");
+        // Normalize the session bytes through one rewrite: the next rewrite
+        // re-saves exactly the same document, so its length cannot change and
+        // only the revision identity distinguishes the two states.
+        app.sessions
+            .get_mut(&id)
+            .expect("a session")
+            .edit_full(|_| Ok(()))
+            .expect("normalizing whole-file rewrite");
+        let length = app.sessions.get(&id).expect("a session").bytes().len();
+        assert_eq!(
+            app.sessions.get(&id).expect("a session").revision_count(),
+            0,
+            "a rewrite resets the undo depth to the old cache key"
+        );
+
+        assert!(app.start_ocr_job(0, OcrMode::Editable, None, true));
+
+        app.sessions
+            .get_mut(&id)
+            .expect("a session")
+            .edit_full(|_| Ok(()))
+            .expect("same-length whole-file rewrite");
+        assert_eq!(
+            app.sessions.get(&id).expect("a session").bytes().len(),
+            length,
+            "the rewrite must keep the byte length for the old key to collide"
+        );
+        assert_eq!(
+            app.sessions.get(&id).expect("a session").revision_count(),
+            0,
+            "the undo depth is still the value captured when the job started"
+        );
+
+        app.poll_ocr();
+
+        assert!(app.edit.ocr_job.is_none(), "the completed job was consumed");
+        assert!(
+            app.status()
+                .contains("OCR discarded: the document changed while OCR was running"),
+            "a same-length rewrite must discard the stale OCR result: {}",
+            app.status()
+        );
+        let text = active_document(&app).page_text(0).expect("page text");
+        assert!(
+            !text.contains("Alpha") && !text.contains("Beta"),
+            "the stale OCR words were not applied: {text:?}"
+        );
+    }
+
+    #[test]
     fn ocr_progress_label_reports_rendering_then_recognizing() {
         reset_ocr();
         super::super::ocr::test_support::set_pending(true);
@@ -4534,17 +4611,7 @@ mod tests {
                 .expect("the OCR worker must spawn its sidecar before the window close");
             let _cleanup =
                 ocr_test::StandInCleanup::new(spawned.child.clone(), Some(spawned.root.clone()));
-            let alive = ocr_test::child_is_alive(&spawned.child).unwrap_or_else(|error| {
-                panic!(
-                    "the sidecar {} handle query failed before the window close: {error}",
-                    spawned.pid
-                )
-            });
-            assert!(
-                alive,
-                "sidecar {} should be running before the window close",
-                spawned.pid
-            );
+            ocr_test::assert_sidecar_alive(&spawned.child, spawned.pid, "before the window close");
             assert_eq!(
                 app.edit.ocr_job.as_ref().expect("a live job").phase(),
                 OcrPhase::Recognizing,
@@ -4559,13 +4626,7 @@ mod tests {
 
             assert!(app.edit.ocr_job.is_none(), "close dropped the job");
             assert!(!app.request_window_close && !app.request_platform_close);
-            let alive = ocr_test::child_is_alive(&spawned.child).unwrap_or_else(|error| {
-                panic!(
-                    "the sidecar {} handle query failed after the window close: {error}",
-                    spawned.pid
-                )
-            });
-            assert!(!alive, "sidecar {} survived the window close", spawned.pid);
+            ocr_test::assert_sidecar_dead(&spawned.child, spawned.pid, "after the window close");
             assert!(
                 !root.exists(),
                 "the private work directory survived the window close"
@@ -4681,16 +4742,10 @@ mod tests {
                 .expect("the OCR worker must spawn its sidecar before the clean OS close");
             let _cleanup =
                 ocr_test::StandInCleanup::new(spawned.child.clone(), Some(spawned.root.clone()));
-            let alive = ocr_test::child_is_alive(&spawned.child).unwrap_or_else(|error| {
-                panic!(
-                    "the sidecar {} handle query failed before the clean OS close: {error}",
-                    spawned.pid
-                )
-            });
-            assert!(
-                alive,
-                "sidecar {} should be running before the clean OS close",
-                spawned.pid
+            ocr_test::assert_sidecar_alive(
+                &spawned.child,
+                spawned.pid,
+                "before the clean OS close",
             );
 
             app.handle_close_request_with(&ctx, true);
@@ -4699,17 +4754,7 @@ mod tests {
                 app.edit.ocr_job.is_none(),
                 "the clean OS close dropped the live job"
             );
-            let alive = ocr_test::child_is_alive(&spawned.child).unwrap_or_else(|error| {
-                panic!(
-                    "the sidecar {} handle query failed after the clean OS close: {error}",
-                    spawned.pid
-                )
-            });
-            assert!(
-                !alive,
-                "sidecar {} survived the clean OS close",
-                spawned.pid
-            );
+            ocr_test::assert_sidecar_dead(&spawned.child, spawned.pid, "after the clean OS close");
             assert!(
                 !root.exists(),
                 "the private work directory survived the clean OS close"

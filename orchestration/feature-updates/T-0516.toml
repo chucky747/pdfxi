@@ -1,0 +1,71 @@
+# T-0516 - Test hygiene: BUG-096 OCR liveness, BUG-102 FDF folder,
+# BUG-104 export dir, BUG-106 app_log round trip
+#
+# No feature-row status change: this is test-hygiene work. The only production
+# change is the app_log ordering key (AppLogRecord::seq), which is invisible in
+# the UI and keeps old log lines readable. Status stays in_progress until the
+# reviewer accepts.
+
+task = "T-0516"
+lane = "qa"
+status = "in_progress"
+evidence = "docs/evidence/qa/T-0516.md"
+docs = [
+    "crates/pdfxi-app/src/app_log.rs",
+    "crates/pdfxi-app/src/shell/ocr.rs",
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "crates/pdfxi-app/src/shell/export_card.rs",
+    "crates/pdfxi-app/src/shell/forms.rs",
+    "crates/pdfxi-app/src/shell/diagnose.rs",
+    "crates/pdfxi-app/tests/ui_controls.rs",
+    "docs/evidence/qa/T-0516.md",
+    "docs/book/src/app-log.md",
+    "docs/decisions/0017-app-log.md",
+    "docs/evidence/ui/T-0243.md",
+]
+notes = """
+BUG-096: the OCR cancel tests had no test that a failed process-handle query
+fails them. ocr::test_support now has a test-only LivenessFailureGuard and
+assert_sidecar_alive/assert_sidecar_dead; the OCR cancel test and both close
+tests in edit_tool use the helpers, and a direct #[should_panic] test injects a
+failed query under LIVE_SIDECAR_LOCK. Red: 'test did not panic as expected'.
+Stress: 20/20 runs, 80/80 tests.
+
+BUG-102: removed the fixed target/lanes/app3/t0243b-out capture folder; the copy
+now happens only when PDFXI_FORMS_CAPTURE_DIR names a destination. The
+pdfxi-t0506 temp helper mixes tag + PID + nanoseconds + counter + stack address,
+proves absence and calls create_dir, retrying AlreadyExists; TempPath/TempDir
+Drop remove exactly their own trees. Red alone: a reused PID path already
+existed. Stress: 20/20 runs, 80/80 tests.
+
+BUG-104: export_dir is now an ExportDir Drop guard with the same unique-name
+scheme; all explicit per-test remove_dir_all calls are gone and the picture
+helper keeps its guard alive. Red alone: 'a fresh export directory must not
+inherit a stale destination'. Stress: 20/20 runs, 400/400 tests.
+
+BUG-106: AppLogRecord gained a monotonic seq (AtomicU64, JSON 'seq', old lines
+parse as 0); the reader sorts by (time desc, seq desc) and includes seq in the
+dedup key. Test dirs use the unique-name TempDir guard. Red: equal milliseconds
+came back second/third/first, and a stale folder added its record. Stress:
+20/20 runs, 380/380 tests. The book and ADR now document the `seq` field, the
+(time, seq) tie-break, and the per-process caveat: two processes can tie.
+
+Ripples: diagnose.rs synthetic AppLogRecord needed seq: 0; the ui_controls OCR
+module range check pinned the module end line and now finds the brace before
+test_support structurally (first run 45/46 then 46/46). Rotation byte cap
+raised 320 -> 480 because 'seq' lengthens each line.
+
+Gates: app lib serial 1314 passed (202.69 s, existing suite cost); parallel
+1314 passed with leftovers twice plus a final run; ui_controls 46; app_log
+privacy 5; pdfxi-forms 340+4+10; clippy ui and ui,pdfium exit 0; fmt exit 0.
+Claim released. No commit.
+
+Review round: the BUG-096 dead-check `#[should_panic]` test was added and all
+liveness probes are serialized on LIVE_SIDECAR_LOCK; the BUG-102 regression test
+uses TempPath plus a RemoveOnDrop legacy folder and leaves no growth (5 runs,
+0 entries); the evidence lists every fixed test target path and its race risk;
+docs/book/src/app-log.md, ADR 0017 and the T-0243 capture notes are updated.
+Re-gates: app lib serial 1315 passed, parallel 1315 passed, pdfxi-cli 12+1
+passed, app_log_privacy 5, ui_controls 46, clippy ui and ui,pdfium exit 0, fmt
+exit 0. Groups re-run 20x with 0 failures.
+"""

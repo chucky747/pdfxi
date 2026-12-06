@@ -332,6 +332,26 @@ impl ProtectOptions {
     }
 }
 
+// Test-only count of `zeroize_bytes` calls on the current thread.
+//
+// Safe Rust cannot read a freed allocation, so a test cannot observe the
+// overwritten bytes after a `Drop`. This counter lets a test prove that
+// dropping an options value really ran the zeroizing path: removing the
+// `Drop` impl then fails the test rather than silently passing. The counter is
+// thread-local so parallel tests cannot satisfy each other's assertions.
+#[cfg(test)]
+thread_local! {
+    static ZEROIZE_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The number of [`zeroize_bytes`] calls made on the current thread.
+///
+/// Test-only: see [`ZEROIZE_CALLS`].
+#[cfg(test)]
+pub(crate) fn zeroize_call_count() -> usize {
+    ZEROIZE_CALLS.with(std::cell::Cell::get)
+}
+
 /// Overwrite every byte of a password buffer, including spare capacity, with 0.
 ///
 /// `resize` to the current capacity writes the whole allocation in place and
@@ -352,7 +372,12 @@ fn overwrite_bytes(bytes: &mut Vec<u8>) -> usize {
 }
 
 /// Overwrite and clear a password buffer.
-fn zeroize_bytes(bytes: &mut Vec<u8>) {
+///
+/// Shared with [`crate::encryption_writer::EncryptOptions`] so both options
+/// types erase their password copies the same way.
+pub(crate) fn zeroize_bytes(bytes: &mut Vec<u8>) {
+    #[cfg(test)]
+    ZEROIZE_CALLS.with(|calls| calls.set(calls.get() + 1));
     if overwrite_bytes(bytes) > 0 {
         bytes.clear();
     }
@@ -778,6 +803,26 @@ mod tests {
         zeroize_bytes(&mut bytes);
         assert!(bytes.is_empty());
         assert_eq!(bytes.capacity(), capacity);
+    }
+
+    /// BUG-097: constructing and dropping a `ProtectOptions` must run the
+    /// zeroizing `Drop` for both password copies. Removing the `Drop` impl
+    /// leaves both copies untouched, so this test fails.
+    #[test]
+    fn dropping_protect_options_runs_the_zeroizing_drop() {
+        let before = zeroize_call_count();
+        {
+            let options = ProtectOptions::new(b"user-secret").with_owner_password(b"owner-secret");
+            assert_eq!(options.user_password.len(), "user-secret".len());
+            assert!(options.owner_password.is_some());
+            drop(options);
+        }
+        let after = zeroize_call_count();
+        assert!(
+            after >= before + 2,
+            "dropping ProtectOptions must zeroize the user and owner copies \
+             (calls before {before}, after {after})"
+        );
     }
 
     fn permission_names(permissions: ProtectPermissions) -> Vec<&'static str> {

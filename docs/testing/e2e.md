@@ -57,7 +57,7 @@ optional `timeout_ms`.
 | `assert_uia` | `pattern` | `min_hits`, `absent`, `type` - assert the UIA tree |
 | `assert_near_uia` | `anchor`, `names` | Assert controls beside an anchor |
 | `save_as` | `path` | Fill the native Save As dialog and verify the file exists |
-| `assert_clipboard` | optional `contains` | Read and restore the clipboard |
+| `assert_clipboard` | optional `contains` | Read and restore the clipboard text; a non-text or unreadable clipboard makes the pre-flight SKIP the journey |
 | `assert_file_text` | `file`, optional `contains` | Run the companion CLI text command |
 | `assert_no_hang` | none | Assert the viewer is running and not hung |
 | `shot` | optional `name` | Write a screenshot |

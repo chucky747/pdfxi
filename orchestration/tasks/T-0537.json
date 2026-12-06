@@ -1,0 +1,16 @@
+{
+  "id": "T-0537",
+  "lane": "docs",
+  "title": "Per-card Diagnose decision: record the decision and its rationale",
+  "priority": "P4",
+  "status": "in_progress",
+  "depends_on": [],
+  "owns": [
+    "docs/decisions/0019-diagnose-with-ai.md",
+    "docs/book/src/gui.md",
+    "docs/evidence/app/T-0537.md"
+  ],
+  "acceptance": "Card mxbk2rnw-rq-kd56dm: decide whether Protect, Export, Redact, Organize and Convert cards each get a Diagnose button via the shared error component. Conservative decision to record: no per-card button; failures land in the App log fixed event and its per-row Diagnose action, the banner and crash banner keep theirs, and ADR 0019 Decision 6 states the choice, the one-step cost, and why a second entry point per card is not added (one question per failure, the App log row keeps the record context, no duplicate error surfaces). Make sure gui.md matches the ADR exactly and the wording stays plain. Evidence: the exact doc diff and a link to the code symbols that carry the App log Diagnose action (app_log_window.rs rows) and the banner/crash banner buttons; no code change.",
+  "notes": "Written by the orchestrator. Decision-only card from the BUG-110 review.",
+  "evidence": "docs/evidence/app/T-0537.md"
+}

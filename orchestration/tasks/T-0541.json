@@ -1,0 +1,18 @@
+{
+  "id": "T-0541",
+  "lane": "app10",
+  "title": "BUG-111 Cleared-password follow-ups: stale limit text, undo/redo test, monotonic revision id, ink assertion",
+  "priority": "P4",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "crates/pdfxi-app/src/shell/forms.rs",
+    "crates/pdfxi-document/src/session.rs","crates/pdfxi-document/tests/session.rs",
+    "docs/evidence/forms/T-0508.md",
+    "orchestration/feature-updates/T-0508.toml",
+    "docs/evidence/app/T-0541.md"
+  ],
+  "acceptance": "Card mxab44ou-gh-8uub6g: (1) docs/evidence/forms/T-0508.md:410-414 and orchestration/feature-updates/T-0508.toml:145-147 still describe the old empty-/AP limit: correct them to the BUG-109 behaviour (the library removes /AP on an empty password value; the app guard re-reads when its cache is stale). (2) Add a password-specific undo/redo test: fill the password, clear it, undo -> print refuses again, redo -> print allowed. (3) forms.revision uses session.revision_count() (undo depth) and edit_full resets it to 0: use a monotonic revision id so a save after undo/new edit cannot reuse an old revision; test. (4) Add a PDFium ink/picture assertion that a cleared password widget still renders its field after save and reopen. Each fix fails first.",
+  "notes": "Written by the orchestrator. forms.rs was released by T-0536; session.rs is free.",
+  "evidence": "docs/evidence/app/T-0541.md"
+}

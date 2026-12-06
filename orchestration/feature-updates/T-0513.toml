@@ -1,0 +1,79 @@
+# T-0513 - BUG-074 toolbar/icons and BUG-076 side panel/title bar polish
+#
+# Chrome polish only: no docs/features.toml row changes.
+
+task = "T-0513"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/app/T-0513.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/design.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/shell/command_bar.rs",
+    "crates/pdfxi-app/src/shell/bottom_bar.rs",
+    "crates/pdfxi-app/src/shell/widgets.rs",
+    "crates/pdfxi-app/src/shell/title_bar.rs",
+    "crates/pdfxi-app/src/shell/side_panel.rs",
+    "crates/pdfxi-app/src/shell/rail.rs",
+    "crates/pdfxi-app/src/shell/capabilities.rs",
+    "crates/pdfxi-app/src/shell/bookmarks_panel.rs",
+    "crates/pdfxi-app/src/shell/shots.rs",
+    "crates/pdfxi-app/src/library.rs",
+    "crates/pdfxi-app/tests/ui_controls.rs",
+    "docs/evidence/app/T-0513.md",
+    "docs/evidence/ui/T-0513/",
+]
+notes = """
+BUG-074: the command bar keeps its full labels at a 1920-wide screen at 150%
+(1280 points), measured in the app's real `shell_panel_frame` (28 points of
+frame inset) and on an edited document where Undo and Redo are already in the
+row. The button font is 11.5 pt, the labelled button uses 24 points of
+horizontal padding (21 to the label plus 3 after), the bar's item gap is 5
+points, and `Request signature`/`AI Assistant` paint the shorter `Sign request`
+/`Assistant` while keeping their full AccessKit names. At 1.25 scale the same
+1280-point bar keeps its labels. Below the measured width it still collapses to
+32-point icon buttons with full names and tooltips.
+
+Every chrome command now has one unique glyph keyed by command across the
+command bar, bottom bar, rail, tool rows and side-panel actions: Actual size
+has a `1:1` glyph (not the fullscreen corners), Refresh has a reload arrow (not
+the Recent clock), rail Pages uses the page grid (not the layout toggle), and
+zoom uses the magnifier glyphs (not the Add page plus/minus). `metrics::GLYPH`
+is one 16-point box for the rail, tool panel and both toolbar layouts; Undo,
+Redo and the two rotations are measured by painted extent.
+
+Toolbar buttons (labelled and compact), rail items and title tabs paint the same
+2-point keyboard-focus ring as `shell_button`.
+
+BUG-076: one `SelectionStyle` token set is shared by `Palette` and
+`TitlePalette`, and the rail, page thumbnails and active tab all use it. The
+unread count is painted inside the bell button and its AccessKit name carries
+the same count: `Notifications, 0 unread` through `Notifications, 99 unread`,
+then `99+`. The title-bar buttons stay 26 points with equal gaps. Bookmark
+actions use one compact 2-column grid; the painted text is measured with at
+least 6 points of inset. The storage meter counts only `.pdf` files under the
+library folder and its subfolders (never non-PDF files or the shared folder;
+the Files panel lists only the top folder), and its bar has a fixed 10 GB
+scale: the painted line and both AccessKit names carry it
+(`Library storage, N used, bar up to 10.0 GB` and
+`Storage bar, N of 10.0 GB used`), and a library above 10 GB hides the fill
+instead of painting 100%. Unselected thumbnails use the neutral border.
+
+Tests added (red first, logs `T-0513-red-round3.log` and
+`T-0513-green-round3.log`): `every_chrome_command_has_one_unique_icon`,
+`every_toolbar_tool_has_a_label_at_1280`,
+`every_toolbar_tool_has_a_label_at_125_percent_scale`,
+`undo_and_redo_glyphs_are_large_enough`,
+`toolbar_buttons_paint_a_focus_ring`, `rail_item_paints_a_focus_ring`,
+`title_tab_paints_a_focus_ring`, `badge_text_keeps_counts_up_to_ninety_nine`,
+`unread_badge_names_its_count`, `storage_sum_counts_only_pdf_files`,
+`storage_counts_only_library_pdfs_and_not_the_shared_folder`,
+`bookmark_buttons_keep_a_six_point_text_inset` (painted geometry, not only the
+constant). All 16 after pictures were regenerated and checked by eye, including
+the edited bar at 1280 and 2x, a 12-count badge and the macOS title bar.
+
+Gates (round 3): app lib 1308/0/6 serial and parallel, ui_controls 46/0,
+app_log_privacy 5/0, clippy ui and ui,pdfium exit 0, fmt exit 0. Pictures: 8
+before and 16 after PNGs in docs/evidence/ui/T-0513/.
+"""

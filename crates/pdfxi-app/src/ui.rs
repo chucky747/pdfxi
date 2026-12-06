@@ -747,6 +747,10 @@ pub struct PdfxiApp {
     library_loaded: bool,
     /// Cached storage total for the meter.
     storage_bytes: u64,
+    /// One in-flight background storage scan; at most one worker exists.
+    storage_scan: Option<library::StorageScanJob>,
+    /// Whether the next frame should start a storage scan.
+    storage_scan_pending: bool,
     /// Whether the help window is open.
     help_open: bool,
     /// Task topic the open help window scrolls to and highlights.
@@ -1079,14 +1083,11 @@ impl PdfxiApp {
                 self.notifications.error.is_some(),
             ),
             (
-                "edit",
-                if self.edit.ocr_failed {
-                    FailureEvent::OcrFailed
-                } else {
-                    FailureEvent::EditFailed
-                },
-                self.edit.ocr_failed || self.edit.error.is_some(),
+                "edit-error",
+                FailureEvent::EditFailed,
+                self.edit.error.is_some(),
             ),
+            ("edit-ocr", FailureEvent::OcrFailed, self.edit.ocr_failed),
             (
                 "print",
                 FailureEvent::PrintFailed,
@@ -1342,6 +1343,10 @@ impl PdfxiApp {
         self.presentation_needs_fullscreen = true;
         self.presentation_model = None;
         self.tools_open = false;
+        // BUG-098: presentation mode returns before `frame_ui`, so the panel
+        // cannot consume a reveal set before or during this frame. Clear it at
+        // the start rather than letting it fire on a later panel open.
+        self.export_ui.reveal = false;
         self.find_open = false;
         self.close_help();
     }
@@ -1622,6 +1627,9 @@ impl PdfxiApp {
         // start reports a crash.
         self.finish_clean_window_close_after(|app| {
             let _joined = app.cancel_ocr_and_wait(Duration::from_secs(2));
+            // A clean platform close is accepted in the same frame and exits
+            // before `Drop` runs, so erase the typed secrets here too (BUG-097).
+            app.erase_typed_secrets_for_exit();
         });
     }
 
@@ -2365,7 +2373,7 @@ impl PdfxiApp {
     /// Hide the find bar (bound to Escape while it is open).
     ///
     /// Closing Find removes the canvas highlights and the result list. The
-    /// query text stays in [`Self::find_query`], so the next Ctrl+F re-runs it
+    /// query text stays in `find_query`, so the next Ctrl+F re-runs it
     /// against the active file.
     pub fn close_find(&mut self) {
         self.find_open = false;
@@ -2693,13 +2701,21 @@ impl PdfxiApp {
         // the state below, so the Protect card drawn later in this frame cannot
         // also act on the same press. The unsaved-changes prompt is drawn after
         // the card, and the password prompt is handled below.
-        self.protect.note_escape_claimed(
-            escape
-                && (self.find_open
-                    || self.assistant_chat.is_thinking()
-                    || self.password_prompt_open()
-                    || self.pending_close.is_some()),
-        );
+        // BUG-125: a focused form text editor now consumes Escape itself, like
+        // the checkbox/choice/radio widgets, so it is not part of this
+        // predicate: by the time the card runs the key is already gone and the
+        // card cannot close. The annotation thread popup and any egui popup
+        // (the bottom-bar More menu and the title-bar Settings menu are
+        // Popups) still read Escape without consuming it, so they are recorded
+        // here.
+        let escape_claimed = escape
+            && (self.find_open
+                || self.assistant_chat.is_thinking()
+                || self.password_prompt_open()
+                || self.pending_close.is_some()
+                || self.comments.popup_open
+                || egui::Popup::is_any_open(ctx));
+        self.protect.note_escape_claimed(escape_claimed);
         // Escape in the password prompt only cancels the prompt (BUG-065).
         if escape && !self.password_prompt_open() {
             if self.assistant_chat.is_thinking() {
@@ -2750,7 +2766,14 @@ fn copy_requested(events: &[egui::Event], ctrl_c: bool, text_focus: bool) -> boo
 fn request_platform_close(app: &PdfxiApp, ctx: &egui::Context, _frame: &eframe::Frame) {
     #[cfg(windows)]
     {
-        let _ = ctx;
+        // No later frame runs after `process::exit`, so clear egui's undo
+        // history now. The Protect card tracks its three field ids; the signing
+        // password field id is not tracked by the signing state, so dropping
+        // the frame's widget memory removes every `TextEditState` undoer,
+        // including that field's (BUG-097). The bound secrets were already
+        // erased by `resolve_window_close`.
+        app.protect.clear_undo_history_now(ctx);
+        ctx.memory_mut(|memory| *memory = egui::Memory::default());
         shell::diagnose::exit_after_clean_marker(app, || std::process::exit(0));
     }
     #[cfg(not(windows))]
@@ -3045,9 +3068,26 @@ impl PdfxiApp {
         }
         if self.request_platform_close {
             self.request_platform_close = false;
+            // Both the caption Close and the post-prompt close converge here;
+            // `request_platform_close` then calls `process::exit`, which runs no
+            // destructor. Erase the typed Protect and Sign secrets first
+            // (BUG-097).
+            self.erase_typed_secrets_for_exit();
             return true;
         }
         false
+    }
+
+    /// Erase typed secrets that the process-exit path would otherwise leak.
+    ///
+    /// `std::process::exit` runs no destructor, so the `Drop` implementations
+    /// that erase the Protect card's passwords and scrub the signing password
+    /// never run on that path. The close funnels call this immediately before
+    /// the exit (BUG-097). Erasure is best effort for the reasons documented on
+    /// [`ProtectUiState::erase_secrets`].
+    fn erase_typed_secrets_for_exit(&mut self) {
+        self.protect.erase_secrets();
+        shell::protect_card::scrub_secret(&mut self.signing.password);
     }
 }
 
@@ -3084,6 +3124,11 @@ impl PdfxiApp {
     #[cfg(test)]
     pub(crate) fn set_theme_for_picture(&mut self, theme: ThemePreference) {
         self.theme_preference = theme;
+        // Each picture is drawn in a fresh `egui::Context`; the cached applied
+        // theme belongs to the previous context, so force `design::apply` on
+        // the next frame. Without this, the second and later pictures in one
+        // run kept egui's default dark widget visuals.
+        self.applied_theme = None;
     }
 
     /// Show an open error for an offscreen review picture.
@@ -3097,6 +3142,9 @@ impl PdfxiApp {
         self.sync_diagnose_from_temp(ctx);
         self.window_resize_handles(ctx);
         self.handle_keyboard(ctx);
+        // BUG-115: the library storage walk runs on its own worker; this frame
+        // only applies a finished result or starts the requested scan.
+        self.poll_storage_scan(ctx);
         // T-0509 wiring: the preview is one per-frame question. Flush an Escape
         // handled by `handle_modal_keys`; the window is drawn after `shell_ui`
         // so its page-relative bounds are known (BUG-071).
@@ -3119,6 +3167,9 @@ impl PdfxiApp {
         }
         self.open_dialog_ui(ctx);
         self.shell_ui(ctx);
+        // BUG-113: a canvas click can also open a question; catch it before the
+        // frame ends so no popup survives the transition.
+        self.close_popups_on_modal_transition(ctx);
         // BUG-071: draw the preview after the panels, so `page_area` is the
         // central rect rather than the whole window.
         self.sync_diagnose_from_temp(ctx);
@@ -3337,19 +3388,16 @@ impl PdfxiApp {
         // BUG-071: every shell surface below the question is disabled, so a
         // screen reader cannot invoke a rail row or toolbar button that the
         // scrim already hides from the pointer.
-        let modal = self.modal_open();
-        if modal != self.previous_modal {
-            // A new question owns the frame. A title-bar or bottom-bar menu is
-            // an `Order::Foreground` popup above the Middle scrim, so close
-            // every open shell popup when the question arrives. Only a modal
-            // change closes them: a popup the question itself opens is drawn
-            // after this point and survives while the same question is open.
-            if modal.is_some() {
-                egui::Popup::close_all(ctx);
-            }
-            self.previous_modal = modal;
-        }
-        let question_open = modal.is_some();
+        // BUG-113: check before the shell draws for a keyboard-opened question,
+        // then again after each surface that can open one by a click. A
+        // title-bar or bottom-bar menu is an `Order::Foreground` popup above the
+        // Middle scrim, so it must close in the same frame the question arrives,
+        // not one frame later when the next shell pass starts.
+        self.close_popups_on_modal_transition(ctx);
+        // A question can also open while this shell pass draws; refresh the flag
+        // after each transition check so later surfaces stay disabled in the
+        // same frame (BUG-113).
+        let mut question_open = self.modal_open().is_some();
 
         egui::TopBottomPanel::top("shell_title")
             .exact_height(metrics::TITLE_BAR)
@@ -3360,6 +3408,8 @@ impl PdfxiApp {
                 shell::widgets::block_behind_question(ui, question_open);
                 self.title_bar_ui(ui, title_palette);
             });
+        self.close_popups_on_modal_transition(ctx);
+        question_open = self.modal_open().is_some();
 
         self.error_banner_ui(ctx, palette, question_open);
 
@@ -3370,6 +3420,10 @@ impl PdfxiApp {
                 shell::widgets::block_behind_question(ui, question_open);
                 self.document_bar_ui(ui, palette);
             });
+        // The toolbar Print button opens the print question here; close the
+        // bottom-bar menu before it is drawn later in this same frame.
+        self.close_popups_on_modal_transition(ctx);
+        question_open = self.modal_open().is_some();
 
         if self.find_open {
             egui::TopBottomPanel::top("shell_find")
@@ -3442,6 +3496,10 @@ impl PdfxiApp {
                     self.tools_panel_ui(ui, palette);
                 });
         }
+        // A rail, page-panel or tools-panel click can open a question too; close
+        // every popup before the status and bottom bars are drawn.
+        self.close_popups_on_modal_transition(ctx);
+        question_open = self.modal_open().is_some();
 
         if !self.status.is_empty() {
             // A real status line: every command writes its result here, so
@@ -3480,6 +3538,26 @@ impl PdfxiApp {
             });
     }
 
+    /// Close every open shell popup the moment a question starts owning the
+    /// frame.
+    ///
+    /// `shell_ui` calls this before the shell draws (a question opened by the
+    /// keyboard or a prior frame) and again after each surface that can open
+    /// one from a click. The repeated calls matter: a click is processed while
+    /// the shell is drawing, so a single check at the top would leave a
+    /// foreground popup alive for one more frame (BUG-113). Only a modal change
+    /// closes popups, so a popup the question itself opens survives while the
+    /// same question stays open.
+    fn close_popups_on_modal_transition(&mut self, ctx: &egui::Context) {
+        let modal = self.modal_open();
+        if modal != self.previous_modal {
+            if modal.is_some() {
+                egui::Popup::close_all(ctx);
+            }
+            self.previous_modal = modal;
+        }
+    }
+
     fn step_page(&mut self, delta: isize) {
         let Some(tab) = self.state.active_tab() else {
             self.status = "No document open".to_owned();
@@ -3497,6 +3575,11 @@ impl PdfxiApp {
     /// Show or hide the right tools panel and persist the choice.
     fn toggle_tools(&mut self) {
         self.tools_open = !self.tools_open;
+        // BUG-098: the closed panel cannot consume a reveal, so drop it here
+        // instead of letting it fire on the next open.
+        if !self.tools_open {
+            self.export_ui.reveal = false;
+        }
         self.persist_shell_preferences();
     }
 
@@ -3520,12 +3603,20 @@ impl PdfxiApp {
         }
     }
 
-    /// Read the library folder, recompute storage, and cache the listing.
+    /// Read the library folder and request a background storage total.
+    ///
+    /// The shallow PDF listing is cheap and stays synchronous. The recursive
+    /// storage walk used to run here on the UI thread (and at window start), so
+    /// a large library blocked the frame; [`Self::poll_storage_scan`] now starts
+    /// it on a worker and applies the result. Only the library folder is
+    /// measured; the shared folder is a different location (BUG-076 review).
     fn refresh_library(&mut self) {
         self.library_entries.clear();
-        self.storage_bytes = 0;
         let Some(root) = self.settings.library_root_or_default() else {
             self.library_loaded = true;
+            self.storage_bytes = 0;
+            self.storage_scan_pending = false;
+            self.storage_scan = None;
             return;
         };
         let _ = std::fs::create_dir_all(&root);
@@ -3533,12 +3624,48 @@ impl PdfxiApp {
             self.library_entries = entries;
         }
         self.library_loaded = true;
-        self.storage_bytes = library::storage_used(&root);
-        if let Some(shared) = &self.settings.shared_folder {
-            self.storage_bytes = self
-                .storage_bytes
-                .saturating_add(library::storage_used(shared));
+        self.storage_scan_pending = true;
+    }
+
+    /// Apply a finished storage scan, or start the requested one.
+    ///
+    /// At most one job is kept: while it runs, a later refresh leaves
+    /// [`Self::storage_scan_pending`] set and starts the next scan only after the
+    /// current worker reports or exits. The worker calls `request_repaint`, so
+    /// this never polls the filesystem.
+    fn poll_storage_scan(&mut self, ctx: &egui::Context) {
+        let current_root = self.settings.library_root_or_default();
+        if let Some(job) = self.storage_scan.take() {
+            let job_root = job.root().to_path_buf();
+            let finished = job.is_finished();
+            match drain_finished_scan(|| job.try_recv(), finished) {
+                Some(total) => {
+                    if current_root.as_deref() == Some(job_root.as_path()) {
+                        self.storage_bytes = total;
+                    }
+                }
+                None if !finished => self.storage_scan = Some(job),
+                None => {}
+            }
         }
+        if self.storage_scan.is_some() || !self.storage_scan_pending {
+            return;
+        }
+        self.storage_scan_pending = false;
+        let Some(root) = current_root else {
+            self.storage_bytes = 0;
+            return;
+        };
+        let notify_ctx = ctx.clone();
+        #[cfg(test)]
+        let scanner = storage_test_scanner(ctx);
+        #[cfg(not(test))]
+        let scanner = library::default_storage_scanner();
+        self.storage_scan = library::spawn_storage_scan(
+            root,
+            Box::new(move || notify_ctx.request_repaint()),
+            scanner,
+        );
     }
 
     /// Persist a new local display name.
@@ -3666,9 +3793,285 @@ impl PdfxiApp {
 #[cfg(all(test, feature = "ui", feature = "pdfium"))]
 mod widget_tests;
 
+/// The total a storage scan may still hold once its worker has exited.
+///
+/// `try_recv` is called once, and once more only when the worker has already
+/// finished and the first probe saw no message. A worker that sends its total
+/// and then exits can land the send between the two observations; without the
+/// second drain the job would be dropped with the total still queued.
+fn drain_finished_scan(
+    mut try_recv: impl FnMut() -> Result<u64, std::sync::mpsc::TryRecvError>,
+    finished: bool,
+) -> Option<u64> {
+    match try_recv() {
+        Ok(total) => Some(total),
+        Err(std::sync::mpsc::TryRecvError::Empty) if finished => try_recv().ok(),
+        Err(_) => None,
+    }
+}
+
+/// Test-only key of the injected storage scanner.
+#[cfg(test)]
+const STORAGE_TEST_HOOK_ID: &str = "pdfxi.library.storage-test-scanner";
+
+/// The storage scanner for this frame, honouring a test hook when present.
+#[cfg(test)]
+fn storage_test_scanner(ctx: &egui::Context) -> library::StorageScanner {
+    ctx.data(|data| data.get_temp::<library::StorageScanner>(egui::Id::new(STORAGE_TEST_HOOK_ID)))
+        .unwrap_or_else(library::default_storage_scanner)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn storage_counts_only_library_pdfs_and_not_the_shared_folder() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/tmp/storage-meter")
+            .join(format!(
+                "{}-{}",
+                std::process::id(),
+                COUNTER.fetch_add(1, Ordering::Relaxed)
+            ));
+        let library = root.join("library");
+        let shared = root.join("shared");
+        std::fs::create_dir_all(library.join("nested")).expect("create the library");
+        std::fs::create_dir_all(&shared).expect("create the shared folder");
+        std::fs::write(library.join("a.pdf"), vec![0u8; 100]).expect("write a.pdf");
+        std::fs::write(library.join("notes.txt"), vec![0u8; 50]).expect("write notes.txt");
+        std::fs::write(library.join("nested").join("b.pdf"), vec![0u8; 200]).expect("write b.pdf");
+        std::fs::write(shared.join("s.pdf"), vec![0u8; 500]).expect("write s.pdf");
+
+        let mut app = PdfxiApp::new();
+        app.settings.library_root = Some(library);
+        app.settings.shared_folder = Some(shared);
+        app.refresh_library();
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(800.0, 600.0))
+            .build_state(|ctx, app| app.frame_ui(ctx), app);
+        pump_storage_to(&mut harness, 300);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Step frames until the background storage scan reports `expected`.
+    fn pump_storage_to(harness: &mut egui_kittest::Harness<'_, PdfxiApp>, expected: u64) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while harness.state().storage_bytes != expected && std::time::Instant::now() < deadline {
+            harness.step();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(
+            harness.state().storage_bytes,
+            expected,
+            "the background storage scan did not report {expected} within 10 s"
+        );
+    }
+
+    /// A scratch library folder for the storage worker tests.
+    fn storage_scratch(tag: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/tmp/storage-worker")
+            .join(format!(
+                "{}-{}-{}",
+                std::process::id(),
+                COUNTER.fetch_add(1, Ordering::Relaxed),
+                tag
+            ));
+        std::fs::create_dir_all(&root).expect("create the storage scratch folder");
+        std::fs::write(root.join("a.pdf"), vec![0u8; 100]).expect("write a.pdf");
+        root
+    }
+
+    /// BUG-115: the recursive storage walk runs on a worker, not in the frame,
+    /// and a refresh requested while one scan is in flight starts at most one
+    /// more after it reports.
+    #[test]
+    fn storage_scan_runs_off_the_ui_thread_in_one_job() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::time::{Duration, Instant};
+
+        let root = storage_scratch("slow");
+        let mut app = PdfxiApp::new();
+        app.settings.library_root = Some(root.clone());
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(800.0, 600.0))
+            .build_state(|ctx, app| app.frame_ui(ctx), app);
+        // Warm the font atlas and shell so the timed frame measures the scan
+        // path, not first-frame setup.
+        harness.step();
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let active = Arc::new(AtomicUsize::new(0));
+        let max_active = Arc::new(AtomicUsize::new(0));
+        let worker_calls = Arc::clone(&calls);
+        let worker_active = Arc::clone(&active);
+        let worker_max = Arc::clone(&max_active);
+        let scanner: library::StorageScanner = Arc::new(move |_root, cancel| {
+            let running = worker_active.fetch_add(1, Ordering::SeqCst) + 1;
+            worker_max.fetch_max(running, Ordering::SeqCst);
+            worker_calls.fetch_add(1, Ordering::SeqCst);
+            for _ in 0..30 {
+                if cancel.load(Ordering::Relaxed) {
+                    worker_active.fetch_sub(1, Ordering::SeqCst);
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            worker_active.fetch_sub(1, Ordering::SeqCst);
+            Some(4096)
+        });
+        harness.ctx.data_mut(|data| {
+            data.insert_temp(egui::Id::new(STORAGE_TEST_HOOK_ID), scanner);
+        });
+
+        harness.state_mut().refresh_library();
+        let started = Instant::now();
+        harness.step();
+        let first_frame = started.elapsed();
+        assert!(
+            first_frame < Duration::from_millis(100),
+            "the storage scan blocked the UI frame for {first_frame:?}"
+        );
+        assert_eq!(harness.state().storage_bytes, 0, "no result yet");
+        assert!(
+            harness.state().storage_scan.is_some(),
+            "the slow scan must be in flight, not synchronous"
+        );
+        let worker_started = Instant::now() + Duration::from_millis(500);
+        while calls.load(Ordering::SeqCst) == 0 && Instant::now() < worker_started {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        // A refresh while the first scan runs must not start a second worker.
+        harness.state_mut().refresh_library();
+        harness.step();
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            1,
+            "only one storage worker may run at a time"
+        );
+
+        pump_storage_to(&mut harness, 4096);
+        pump_storage_to(&mut harness, 4096);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while harness.state().storage_scan.is_some() && Instant::now() < deadline {
+            harness.step();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            2,
+            "the queued refresh starts after the first result, with no worker lost"
+        );
+        assert_eq!(
+            max_active.load(Ordering::SeqCst),
+            1,
+            "two storage scans ran at the same time"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// BUG-115 review: a worker that sends its total and exits can do so
+    /// between the first `try_recv` and the finished check. The deterministic
+    /// probe makes the second drain observable: the message is invisible to
+    /// the first probe and visible to the second.
+    #[test]
+    fn a_finished_storage_scan_is_drained_once_more() {
+        use std::cell::Cell;
+
+        let probes = Cell::new(0);
+        let total = drain_finished_scan(
+            || {
+                probes.set(probes.get() + 1);
+                if probes.get() == 1 {
+                    Err(std::sync::mpsc::TryRecvError::Empty)
+                } else {
+                    Ok(4096)
+                }
+            },
+            true,
+        );
+        assert_eq!(total, Some(4096), "the send-then-exit total was lost");
+        assert_eq!(probes.get(), 2, "a finished scan must be probed twice");
+
+        // A running worker with no message yet is kept, not drained.
+        let probes = Cell::new(0);
+        let total = drain_finished_scan(
+            || {
+                probes.set(probes.get() + 1);
+                Err(std::sync::mpsc::TryRecvError::Empty)
+            },
+            false,
+        );
+        assert_eq!(total, None);
+        assert_eq!(probes.get(), 1, "a running scan is probed once");
+
+        // A first probe that already has the total needs no second call.
+        let probes = Cell::new(0);
+        let total = drain_finished_scan(
+            || {
+                probes.set(probes.get() + 1);
+                Ok(7)
+            },
+            true,
+        );
+        assert_eq!(total, Some(7));
+        assert_eq!(probes.get(), 1);
+    }
+
+    /// BUG-115: dropping the app (or replacing the job) cancels a running scan,
+    /// so a closed document window does not leave a recursive walk behind.
+    #[test]
+    fn storage_scan_cancels_when_the_app_is_dropped() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::{Duration, Instant};
+
+        let root = storage_scratch("cancel");
+        let mut app = PdfxiApp::new();
+        app.settings.library_root = Some(root.clone());
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(800.0, 600.0))
+            .build_state(|ctx, app| app.frame_ui(ctx), app);
+        harness.step();
+
+        let observed = Arc::new(AtomicBool::new(false));
+        let worker_observed = Arc::clone(&observed);
+        let scanner: library::StorageScanner = Arc::new(move |_root, cancel| {
+            for _ in 0..600 {
+                if cancel.load(Ordering::Relaxed) {
+                    worker_observed.store(true, Ordering::SeqCst);
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Some(7)
+        });
+        harness.ctx.data_mut(|data| {
+            data.insert_temp(egui::Id::new(STORAGE_TEST_HOOK_ID), scanner);
+        });
+        harness.state_mut().refresh_library();
+        harness.step();
+        assert!(harness.state().storage_scan.is_some(), "scan is in flight");
+
+        drop(harness);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !observed.load(Ordering::SeqCst) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(
+            observed.load(Ordering::SeqCst),
+            "dropping the app must cancel the storage worker"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     fn app_with_pages(pages: usize) -> PdfxiApp {
         let mut app = PdfxiApp::new();
@@ -4611,6 +5014,59 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// BUG-097: the caption Close command sets the platform-close flag. The
+    /// headless-reachable funnel just before `process::exit` must erase the
+    /// typed Protect and Sign secrets; unlike `Drop`, the exit runs none.
+    #[test]
+    fn the_platform_close_funnel_erases_typed_protect_and_sign_secrets() {
+        let mut app = PdfxiApp::new();
+        app.protect.user_password = "B097-user-sentinel".to_owned();
+        app.protect.owner_password = "B097-owner-sentinel".to_owned();
+        app.protect.remove_password = "B097-remove-sentinel".to_owned();
+        app.signing.password = "B097-pfx-sentinel".to_owned();
+
+        app.dispatch(AppCommand::Caption(CaptionAction::Close), None);
+        assert!(
+            app.request_platform_close,
+            "the caption Close requests a platform close"
+        );
+        assert!(app.resolve_window_close(), "the close is accepted");
+        assert!(app.protect.user_password.is_empty());
+        assert!(app.protect.owner_password.is_empty());
+        assert!(app.protect.remove_password.is_empty());
+        assert!(
+            app.signing.password.is_empty(),
+            "the signing container password is scrubbed before exit"
+        );
+        let rendered = format!("{:?}", app.protect);
+        assert!(!rendered.contains("B097"));
+    }
+
+    /// BUG-097: a clean platform close accepted in the same frame calls the
+    /// same erasure before eframe exits, so a drop is not required.
+    #[test]
+    fn a_clean_platform_close_erases_typed_secrets_before_exit() {
+        let mut app = PdfxiApp::new();
+        app.protect.user_password = "B097-user-sentinel".to_owned();
+        app.signing.password = "B097-pfx-sentinel".to_owned();
+        app.finish_clean_window_close();
+        assert!(app.protect.user_password.is_empty());
+        assert!(app.signing.password.is_empty());
+    }
+
+    /// BUG-097: the post-prompt close path sets `request_window_close`, which
+    /// folds into the platform funnel and erases the same secrets.
+    #[test]
+    fn the_post_prompt_close_funnel_erases_typed_protect_secrets() {
+        let mut app = PdfxiApp::new();
+        app.protect.user_password = "B097-user-sentinel".to_owned();
+        app.signing.password = "B097-pfx-sentinel".to_owned();
+        app.request_window_close = true;
+        assert!(app.resolve_window_close());
+        assert!(app.protect.user_password.is_empty());
+        assert!(app.signing.password.is_empty());
+    }
+
     #[test]
     fn drop_waits_for_ocr_before_writing_the_clean_marker() {
         let dir = std::env::temp_dir().join(format!(
@@ -4649,6 +5105,43 @@ mod tests {
         let text = std::fs::read_to_string(&marker).expect("the clean marker after Drop");
         assert!(text.contains("clean=true"), "the marker is cleanly stopped");
         assert!(text.contains("session="), "the marker is complete");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// BUG-110: a clean close already waits for the OCR worker and takes the
+    /// job. The `Drop` that follows must not wait for that same worker a second
+    /// time. The worker is held past the close's 2 s bound, so it is still live
+    /// when `finish_clean_window_close` returns; only taking the job makes the
+    /// following `Drop` immediate.
+    #[test]
+    fn drop_after_a_clean_close_does_not_wait_for_ocr_twice() {
+        let dir = std::env::temp_dir().join(format!(
+            "pdfxi-bug110-drop-once-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = PdfxiApp::new();
+        app.set_app_log_directory(dir.clone());
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        app.install_blocking_ocr_for_test(Duration::from_millis(2500), started_tx);
+
+        app.finish_clean_window_close();
+        // A second explicit wait would now find no owned job; the timing below
+        // proves `Drop` takes that same fast path instead of joining again.
+        let started = std::time::Instant::now();
+        drop(app);
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_millis(200),
+            "Drop waited for OCR a second time: {elapsed:?}"
+        );
+        started_rx
+            .try_recv()
+            .expect("the worker observed cancellation during the close");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -4697,5 +5190,87 @@ mod tests {
         assert!(text.contains("session="), "the marker is complete");
         app.flush_app_log();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// BUG-113: a question opened by a title/bar click must close an already
+    /// showing foreground popup in the same frame. The keyboard path is caught
+    /// before the shell draws; a click happens while the shell is drawing, so the
+    /// transition check must also run when the click has opened the question.
+    #[test]
+    fn a_bar_click_question_closes_the_open_popup_in_the_same_frame() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable;
+
+        let mut app = PdfxiApp::new();
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/realworld/microsoft-excel-2019-sample.pdf");
+        app.open_document(&path);
+        app.active_rail = crate::ui::shell::capabilities::RailItem::AiAssistant;
+        app.tools_open = true;
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(800.0, 400.0))
+            .with_pixels_per_point(1.0)
+            .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+        harness.state_mut().dispatch(AppCommand::ActualSize, None);
+        harness.run_steps(6);
+        assert!(
+            harness.state().modal_open().is_none(),
+            "precondition: no question is open"
+        );
+        let closed_count = harness.query_all_by_label("Zoom 100%").count();
+        harness.get_by_label("More view options").click();
+        harness.run_steps(3);
+        assert!(
+            harness.query_all_by_label("Zoom 100%").count() > closed_count,
+            "precondition: the More menu is showing"
+        );
+
+        harness.get_by_label("Print").click();
+        harness.run_steps(1);
+        assert_eq!(
+            harness.state().modal_open(),
+            Some(keyboard::ModalKind::PrintPanel),
+            "the toolbar Print click opened the print question"
+        );
+        assert_eq!(
+            harness.query_all_by_label("Zoom 100%").count(),
+            closed_count,
+            "the More menu stayed above the scrim in the frame the question opened"
+        );
+    }
+
+    /// BUG-113: `accessible_window_name` reports the window area as enabled on
+    /// purpose. The area carries the full name only; it is not a control, so a
+    /// disabled child (the thing that actually carries state) must not make the
+    /// window itself read as disabled. The card is drawn only when it is
+    /// interactive, and the shell is disabled separately.
+    #[test]
+    fn a_named_window_area_stays_enabled_while_a_child_control_is_disabled() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::{NodeT, Queryable};
+
+        let mut harness = Harness::new_ui(|ui| {
+            let response = egui::Window::new("Short")
+                .show(ui.ctx(), |ui| {
+                    let _ = ui.add_enabled(false, egui::Button::new("Disabled action"));
+                })
+                .map(|inner| inner.response);
+            if let Some(response) = response {
+                shell::widgets::accessible_window_name(&response, "Full window name");
+            }
+        });
+        harness.run_steps(2);
+        let window =
+            harness.get_by_role_and_label(egui::accesskit::Role::Window, "Full window name");
+        assert!(
+            !window.accesskit_node().is_disabled(),
+            "the window area is a name carrier, not a control"
+        );
+        let button =
+            harness.get_by_role_and_label(egui::accesskit::Role::Button, "Disabled action");
+        assert!(
+            button.accesskit_node().is_disabled(),
+            "the disabled child still reports its own state"
+        );
     }
 }

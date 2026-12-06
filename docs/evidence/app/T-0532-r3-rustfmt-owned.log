@@ -1,0 +1,37 @@
+Diff in \\?\D:\Documents\opencode-work\crates\pdfxi-app\src\shell\widgets.rs:1:
+ //! Shared shell widgets: panel frames, icon buttons, and caption chrome.
+ 
+[31m-use crate::design::{icon, metrics, ButtonKind, ButtonState, Icon, Palette, TitlePalette};
+[0m[32m+use crate::design::{ButtonKind, ButtonState, Icon, Palette, TitlePalette, icon, metrics};
+[0m use crate::settings::WindowControlStyle;
+ 
+ // T-0515: every button painted through `shell_button` during a test frame.
+Diff in \\?\D:\Documents\opencode-work\crates\pdfxi-app\src\shell\widgets.rs:920:
+ #[cfg(test)]
+ pub(crate) mod tests {
+     use super::*;
+[31m-    use crate::design::{apply, contrast_ratio, ButtonKind, Palette, ThemeMode};
+[0m[32m+    use crate::design::{ButtonKind, Palette, ThemeMode, apply, contrast_ratio};
+[0m     use std::cell::Cell;
+     use std::collections::HashMap;
+     use std::path::PathBuf;
+Diff in \\?\D:\Documents\opencode-work\crates\pdfxi-app\src\shell\widgets.rs:2002:
+     /// the badge paints, including the healthy zero state.
+     #[test]
+     fn unread_badge_names_its_count() {
+[31m-        use egui_kittest::kittest::Queryable;
+[0m         use egui_kittest::Harness;
+[32m+        use egui_kittest::kittest::Queryable;
+[0m         for unread in [0, 1, 9, 10, 99, 100] {
+             let mut harness = Harness::builder()
+                 .with_size(egui::vec2(120.0, 80.0))
+Diff in \\?\D:\Documents\opencode-work\crates\pdfxi-app\src\shell\widgets.rs:2028:
+     /// returned early for zero and skipped the tooltip entirely.
+     #[test]
+     fn zero_unread_bell_has_a_tooltip() {
+[31m-        use egui_kittest::kittest::Queryable;
+[0m         use egui_kittest::Harness;
+[32m+        use egui_kittest::kittest::Queryable;
+[0m         let mut harness = Harness::builder()
+             .with_size(egui::vec2(120.0, 80.0))
+             .build_ui(|ui| {

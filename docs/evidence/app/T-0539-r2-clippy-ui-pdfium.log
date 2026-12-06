@@ -1,0 +1,8 @@
+﻿cargo :     Checking pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+At line:1 char:299
++ ... STEXITCODE; cargo clippy -p pdfxi-app --all-targets --features ui,pdf ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Checking pd...ates\pdfxi-app):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.40s

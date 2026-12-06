@@ -1,0 +1,27 @@
+﻿T-0513 round 3 gate summary (lane=app, CARGO_TARGET_DIR=target/lanes/app, PDFIUM_PATH set, TEMP/TMP under target/tmp)
+
+cargo fmt --all --check
+  exit 0
+
+cargo clippy -p pdfxi-app --all-targets --features ui -- -D warnings
+  Finished dev profile; exit 0
+
+cargo clippy -p pdfxi-app --all-targets --features ui,pdfium -- -D warnings
+  Finished dev profile; exit 0
+
+cargo test -p pdfxi-app --features ui,pdfium --lib -- --test-threads=1
+  test result: ok. 1308 passed; 0 failed; 6 ignored; 0 measured; 0 filtered out; finished in 231.89s
+
+cargo test -p pdfxi-app --features ui,pdfium --lib
+  test result: ok. 1308 passed; 0 failed; 6 ignored; 0 measured; 0 filtered out; finished in 23.25s
+
+cargo test -p pdfxi-app --features ui,pdfium --test ui_controls
+  test result: ok. 46 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+
+cargo test -p pdfxi-app --features ui,pdfium --test app_log_privacy
+  test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+Pictures: 16 after PNGs regenerated (light/dark x chrome-400, chrome-800,
+chrome-1280, chrome-2x, chrome-edited-1280, chrome-edited-2x,
+chrome-unread-12, chrome-macos) and all opened.
+

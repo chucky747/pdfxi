@@ -1,7 +1,7 @@
 ---
 description: "Conversion and standards lane"
 mode: subagent
-model: opencode-go/hy4-flash-free
+model: opencode-go/subq-savant-1.4-free
 permissions:
   - action: edit
     resource: "*"

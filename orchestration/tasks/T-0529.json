@@ -1,0 +1,16 @@
+{
+  "id": "T-0529",
+  "lane": "app",
+  "title": "BUG-119 Export path extraction residual: verbatim mixed separators, non-ASCII casing, Users/home component",
+  "priority": "P4",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "crates/pdfxi-app/src/shell/export_card.rs",
+    "docs/evidence/app/T-0529.md",
+    "orchestration/feature-updates/T-0529.toml"
+  ],
+  "acceptance": "Card mxbgms8t-o9-endsv4: (1) short_export_path_with must never display a full path: when Path::file_name() is None or the last component contains a separator (verfied \\\\?\\C:/Users/Bob/report.pdf), fall back to the last normalized component or a neutral label; test with a mixed-separator verbatim path. (2) normalized_path lowercases ASCII only; document the non-ASCII case limit or use a Unicode case fold; test. (3) add a dedicated test for a folder whose last component is literally Users or home (behaviour safe today). (4) fix the T-0519.md sentence \"the red above proves the chosen folder was missing\" that conflates the two red runs. Each fix fails first.",
+  "notes": "Written by the orchestrator. export_card.rs was released by T-0525; T-0519's verified hunks must stay intact.",
+  "evidence": "docs/evidence/app/T-0529.md"
+}

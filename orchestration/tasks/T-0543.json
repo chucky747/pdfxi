@@ -1,0 +1,14 @@
+{
+  "id": "T-0543",
+  "lane": "release",
+  "title": "0.1.16 build, sign, install and desktop-shortcut check",
+  "priority": "P2",
+  "status": "in_progress",
+  "depends_on": [],
+  "owns": [
+    "docs/evidence/release/T-0543.md"
+  ],
+  "acceptance": "Card mx89q0md-1s-4r30pg: (1) confirm the workspace version is 0.1.16 (Cargo.toml [workspace.package], cargo metadata) after the integrator bump; (2) build and package with `$env:PDFXI_SIGN_THUMBPRINT='95A135FA8A63BFCDBE7AB9E874BA5D743A4783C3'; powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -TargetDir target\\integration` and paste the SIGNING/SIGNED lines with status=Valid; (3) install with `powershell ... scripts/install.ps1 -TargetDir target\\integration\\release -DesktopShortcut` and paste the SHORTCUT line; (4) verify the desktop shortcut target and arguments point at the new installed binary and record both paths and the shortcut mtime; (5) run scripts/verify-signatures.ps1 (Viewer/Cli) and paste Valid for both, plus the FileVersion/ProductVersion read from the installed binaries (0.1.16); (6) confirm the desktop shortcut exists and launches nothing during the check (no mouse input; human-tester owns the interactive check). Evidence docs/evidence/release/T-0543.md with all pasted output.",
+  "notes": "Written by the orchestrator. Build/sign/install only; no source edits, no mouse input. The owner-gated hands-on check stays a separate card.",
+  "evidence": "docs/evidence/release/T-0543.md"
+}

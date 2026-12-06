@@ -707,13 +707,27 @@ impl PdfxiApp {
                 ConnectionState::Disconnected => "Connect to OpenCode",
             };
             let enabled = !matches!(&state, ConnectionState::Checking);
-            if ui
-                .add_enabled(enabled, egui::Button::new(connect_label))
-                .clicked()
-            {
+            let connect = ui
+                .add_enabled_ui(enabled, |ui| {
+                    crate::ui::shell::widgets::shell_button(
+                        ui,
+                        palette,
+                        connect_label,
+                        crate::design::ButtonKind::Main,
+                    )
+                })
+                .inner;
+            if connect.clicked() {
                 self.dispatch(AppCommand::AssistantConnect, Some(ui.ctx()));
             }
-            if matches!(&state, ConnectionState::Connected(_)) && ui.button("Disconnect").clicked()
+            if matches!(&state, ConnectionState::Connected(_))
+                && crate::ui::shell::widgets::shell_button(
+                    ui,
+                    palette,
+                    "Disconnect",
+                    crate::design::ButtonKind::Normal,
+                )
+                .clicked()
             {
                 self.dispatch(AppCommand::AssistantDisconnect, Some(ui.ctx()));
             }
@@ -741,15 +755,18 @@ impl PdfxiApp {
                     .password(true)
                     .desired_width(f32::INFINITY),
             );
-            if ui.button("Pair and check").clicked() {
+            if crate::ui::shell::widgets::shell_button(
+                ui,
+                palette,
+                "Pair and check",
+                crate::design::ButtonKind::Normal,
+            )
+            .clicked()
+            {
                 self.dispatch(AppCommand::AssistantPair, Some(ui.ctx()));
             }
             if let Some(error) = self.assistant.pair_error() {
-                ui.label(
-                    egui::RichText::new(error)
-                        .size(10.0)
-                        .color(egui::Color32::from_rgb(200, 80, 70)),
-                );
+                ui.label(egui::RichText::new(error).size(10.0).color(palette.danger));
             }
             ui.label(
                 egui::RichText::new(
@@ -818,7 +835,7 @@ pub(crate) fn state_color(state: &ConnectionState, palette: Palette) -> egui::Co
     match state {
         ConnectionState::Connected(_) => palette.accent,
         ConnectionState::Incompatible { .. } | ConnectionState::Unreachable { .. } => {
-            egui::Color32::from_rgb(200, 80, 70)
+            palette.danger
         }
         ConnectionState::Disconnected | ConnectionState::Checking => palette.text_muted,
     }

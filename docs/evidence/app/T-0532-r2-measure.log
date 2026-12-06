@@ -1,0 +1,17 @@
+   Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 25.25s
+     Running unittests src\lib.rs (target\lanes\app5\debug\build\pdfxi-app/03c76265e6a545a0\out\pdfxi_app-03c76265e6a545a0.exe)
+
+running 1 test
+test ui::shell::widgets::tests::main_button_labels_clear_the_floor_in_real_frames ... Light idle: painted #E4_00_2B_FF ratio 4.845766527530225
+Light hover: painted #CD_00_27_FF ratio 5.792905527260204
+Light focus: painted #B6_00_22_FF ratio 6.971844557394593
+Light pressed: painted #B6_00_22_FF ratio 6.971844557394593
+Dark idle: painted #FF_4B_4B_FF ratio 5.673651389348581
+Dark hover: painted #FF_53_53_FF ratio 5.900398741089105
+Dark focus: painted #FF_5A_5A_FF ratio 6.121539417130247
+Dark pressed: painted #FF_5A_5A_FF ratio 6.121539417130247
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1152 filtered out; finished in 0.70s
+

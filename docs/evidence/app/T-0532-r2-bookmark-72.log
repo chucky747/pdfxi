@@ -1,0 +1,11 @@
+   Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 24.79s
+     Running unittests src\lib.rs (target\lanes\app5\debug\build\pdfxi-app/03c76265e6a545a0\out\pdfxi_app-03c76265e6a545a0.exe)
+
+running 1 test
+test ui::shell::widgets::tests::bookmark_sized_disabled_label_clears_the_text_floor ... Light: 72px bookmark label #5E_5E_5E_FF on #E0_E0_E0_FF is 4.911951362462738
+Dark: 72px bookmark label #9D_9D_9D_FF on #1A_1A_1A_FF is 6.41744987148729
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1152 filtered out; finished in 0.07s
+

@@ -1,0 +1,50 @@
+# T-0534 - BUG-124: app rustdoc gate, two broken intra-doc links
+#
+# Documentation-only fix. No behavior and no feature-parity rows change; the
+# rustdoc gate is the regression proof.
+
+task = "T-0534"
+lane = "app6"
+status = "fixed"
+evidence = "docs/evidence/app/T-0534.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/commands.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "docs/evidence/app/T-0534.md",
+    "orchestration/feature-updates/T-0534.toml",
+]
+notes = """
+feature_rows stays empty: BUG-124 repairs two intra-doc links that failed
+RUSTDOCFLAGS="-D warnings"; no parity surface changed.
+
+commands.rs wrote [`FailureEvent`] in shell::commands, a file that does not
+import the type. FailureEvent lives in the private app_log module and is public
+only through the crate-root re-export, so the link is now
+[`crate::FailureEvent`]. ui.rs linked [`Self::find_query`] from the public
+`close_find` docs, but the field is private; it is now plain `find_query`
+backticks. Prose is unchanged.
+
+Red: the scoped doc command failed with "unresolved link to `FailureEvent`"
+(commands.rs:587) and "public documentation for `close_find` links to private
+item `Self::find_query`" (ui.rs:2372). Green after: scoped command exits 0 and
+the workspace docs gate `RUSTDOCFLAGS="-D warnings" cargo doc --workspace
+--no-deps` exits 0 with all 16 workspace members documented (15 under crates/
+plus xtask); no other crate failed.
+
+Also green: clippy --features ui and ui,pdfium (exit 0), scoped `rustfmt
+--check --edition 2024 --config skip_children=true` on the two owned files
+(exit 0), lib tests --features ui,pdfium parallel 1394 passed / 0 failed / 6
+ignored in 73.13s and serial 1394 passed / 0 failed / 6 ignored in 325.67s.
+The workspace `cargo fmt --all --check` exited 0 when run, but is not
+reproducible while other lanes are unformatted; no fmt log is cited.
+
+Disk note: the first serial test attempt hit os error 112 with D: at 0 free
+after other lanes filled the volume. Only this lane's own incremental and doc
+directories were removed (1.5 GiB + 150 MiB); no other lane's target or files
+were deleted. The rerun with CARGO_INCREMENTAL=0 passed.
+
+ui.rs carries unrelated uncommitted app work in the shared tree; this task
+changed exactly one doc line there. No commit, no Kanban edits; the claim was
+released after the gates.
+"""

@@ -1,0 +1,1546 @@
+=== BUG-076 red: before the selection, badge, storage and bookmark fixes ===
+
+cargo :    Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+At line:1 char:272
++ ... ntent $log; cargo test -p pdfxi-app --features ui,pdfium --lib "desig ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling pd...ates\pdfxi-app):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+warning: unused import: `title_icon_button_badged`
+ --> crates\pdfxi-app\src\shell\title_bar.rs:5:24
+  |
+5 |     title_icon_button, title_icon_button_badged, traffic_light,
+  |                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `badge_center` is never used
+   --> crates\pdfxi-app\src\shell\widgets.rs:372:15
+    |
+372 | pub(crate) fn badge_center(rect: egui::Rect) -> egui::Pos2 {
+    |               ^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `badge_text` is never used
+   --> crates\pdfxi-app\src\shell\widgets.rs:378:15
+    |
+378 | pub(crate) fn badge_text(unread: usize) -> String {
+    |               ^^^^^^^^^^
+
+warning: function `title_icon_button_badged` is never used
+   --> crates\pdfxi-app\src\shell\widgets.rs:391:15
+    |
+391 | pub(crate) fn title_icon_button_badged(
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `pdfxi-app` (lib test) generated 4 warnings (run `cargo fix --lib -p pdfxi-app --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 25.94s
+     Running unittests src\lib.rs 
+(target\lanes\app\debug\build\pdfxi-app/7511e0b4c80b37a6\out\pdfxi_app-7511e0b4c80b37a6.exe)
+
+running 1 test
+test design::tests::rail_panel_and_tab_selection_share_one_style ... FAILED
+
+failures:
+
+---- design::tests::rail_panel_and_tab_selection_share_one_style stdout ----
+
+thread 'design::tests::rail_panel_and_tab_selection_share_one_style' (44104) panicked at crates\pdfxi-app\src\design.rs:1746:13:
+assertion `left == right` failed: Light: the rail/side panel and the title-bar tab disagree
+  left: SelectionStyle { fill: #FC_E8_E8_FF, border: #E4_00_2B_FF, text: #1A_1A_1A_FF }
+ right: SelectionStyle { fill: #FF_FF_FF_FF, border: #E0_E0_E0_FF, text: #1A_1A_1A_FF }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    design::tests::rail_panel_and_tab_selection_share_one_style
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1300 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+cargo : warning: unused import: `title_icon_button_badged`
+At line:1 char:500
++ ... TEXITCODE"; cargo test -p pdfxi-app --features ui,pdfium --lib "ui::s ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: unused..._button_badged`:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+ --> crates\pdfxi-app\src\shell\title_bar.rs:5:24
+  |
+5 |     title_icon_button, title_icon_button_badged, traffic_light,
+  |                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `badge_center` is never used
+   --> crates\pdfxi-app\src\shell\widgets.rs:372:15
+    |
+372 | pub(crate) fn badge_center(rect: egui::Rect) -> egui::Pos2 {
+    |               ^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `badge_text` is never used
+   --> crates\pdfxi-app\src\shell\widgets.rs:378:15
+    |
+378 | pub(crate) fn badge_text(unread: usize) -> String {
+    |               ^^^^^^^^^^
+
+warning: function `title_icon_button_badged` is never used
+   --> crates\pdfxi-app\src\shell\widgets.rs:391:15
+    |
+391 | pub(crate) fn title_icon_button_badged(
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `pdfxi-app` (lib test) generated 4 warnings (run `cargo fix --lib -p pdfxi-app --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.09s
+     Running unittests src\lib.rs 
+(target\lanes\app\debug\build\pdfxi-app/7511e0b4c80b37a6\out\pdfxi_app-7511e0b4c80b37a6.exe)
+
+running 1 test
+test ui::shell::title_bar::tests::unread_count_is_a_badge_on_the_bell_not_a_separate_label ... FAILED
+
+failures:
+
+---- ui::shell::title_bar::tests::unread_count_is_a_badge_on_the_bell_not_a_separate_label stdout ----
+
+thread 'ui::shell::title_bar::tests::unread_count_is_a_badge_on_the_bell_not_a_separate_label' (29856) panicked at crates\pdfxi-app\src\shell\title_bar.rs:1020:9:
+the unread number must be painted in the badge, not laid out as a node
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::shell::title_bar::tests::unread_count_is_a_badge_on_the_bell_not_a_separate_label
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1300 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+cargo : warning: unused import: `title_icon_button_badged`
+At line:1 char:754
++ ... TEXITCODE"; cargo test -p pdfxi-app --features ui,pdfium --lib "ui::s ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: unused..._button_badged`:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+ --> crates\pdfxi-app\src\shell\title_bar.rs:5:24
+  |
+5 |     title_icon_button, title_icon_button_badged, traffic_light,
+  |                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `badge_center` is never used
+   --> crates\pdfxi-app\src\shell\widgets.rs:372:15
+    |
+372 | pub(crate) fn badge_center(rect: egui::Rect) -> egui::Pos2 {
+    |               ^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `badge_text` is never used
+   --> crates\pdfxi-app\src\shell\widgets.rs:378:15
+    |
+378 | pub(crate) fn badge_text(unread: usize) -> String {
+    |               ^^^^^^^^^^
+
+warning: function `title_icon_button_badged` is never used
+   --> crates\pdfxi-app\src\shell\widgets.rs:391:15
+    |
+391 | pub(crate) fn title_icon_button_badged(
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `pdfxi-app` (lib test) generated 4 warnings (run `cargo fix --lib -p pdfxi-app --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.02s
+     Running unittests src\lib.rs 
+(target\lanes\app\debug\build\pdfxi-app/7511e0b4c80b37a6\out\pdfxi_app-7511e0b4c80b37a6.exe)
+
+running 1 test
+test ui::shell::title_bar::tests::title_bar_controls_are_evenly_spaced_with_an_unread_badge ... FAILED
+
+failures:
+
+---- ui::shell::title_bar::tests::title_bar_controls_are_evenly_spaced_with_an_unread_badge stdout ----
+
+thread 'ui::shell::title_bar::tests::title_bar_controls_are_evenly_spaced_with_an_unread_badge' (16868) panicked at crates\pdfxi-app\src\shell\title_bar.rs:1068:17:
+Windows: unequal title-bar gaps [8.0, 8.0, 22.0, 8.0]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::shell::title_bar::tests::title_bar_controls_are_evenly_spaced_with_an_unread_badge
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1300 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+cargo : warning: unused import: `title_icon_button_badged`
+At line:1 char:1009
++ ... TEXITCODE"; cargo test -p pdfxi-app --features ui,pdfium --lib "ui::s ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: unused..._button_badged`:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+ --> crates\pdfxi-app\src\shell\title_bar.rs:5:24
+  |
+5 |     title_icon_button, title_icon_button_badged, traffic_light,
+  |                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `badge_center` is never used
+   --> crates\pdfxi-app\src\shell\widgets.rs:372:15
+    |
+372 | pub(crate) fn badge_center(rect: egui::Rect) -> egui::Pos2 {
+    |               ^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `badge_text` is never used
+   --> crates\pdfxi-app\src\shell\widgets.rs:378:15
+    |
+378 | pub(crate) fn badge_text(unread: usize) -> String {
+    |               ^^^^^^^^^^
+
+warning: function `title_icon_button_badged` is never used
+   --> crates\pdfxi-app\src\shell\widgets.rs:391:15
+    |
+391 | pub(crate) fn title_icon_button_badged(
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `pdfxi-app` (lib test) generated 4 warnings (run `cargo fix --lib -p pdfxi-app --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.03s
+     Running unittests src\lib.rs 
+(target\lanes\app\debug\build\pdfxi-app/7511e0b4c80b37a6\out\pdfxi_app-7511e0b4c80b37a6.exe)
+
+running 1 test
+test ui::shell::side_panel::tests::storage_meter_names_what_it_measures ... FAILED
+
+failures:
+
+---- ui::shell::side_panel::tests::storage_meter_names_what_it_measures stdout ----
+
+thread 'ui::shell::side_panel::tests::storage_meter_names_what_it_measures' (59024) panicked at crates\pdfxi-app\src\shell\side_panel.rs:1082:17:
+No nodes found matching the query:
+By {
+    label: "Library storage",
+}
+
+On node:
+Node {
+    id: #13826925289788388,
+    role: Window,
+    focused: true,
+    hidden: false,
+    disabled: false,
+    children: [
+        Node {
+            id: #17770894839151094107,
+            role: GenericContainer,
+            focused: false,
+            hidden: false,
+            disabled: false,
+            children: [
+                Node {
+                    id: #10159079141963550603,
+                    role: GenericContainer,
+                    focused: false,
+                    hidden: false,
+                    disabled: false,
+                    children: [
+                        Node {
+                            id: #14511015364868678179,
+                            role: GenericContainer,
+                            focused: false,
+                            hidden: false,
+                            disabled: false,
+                            children: [
+                                Node {
+                                    id: #17803545097012908459,
+                                    role: Unknown,
+                                    label: "Window drag area",
+                                    focused: false,
+                                    hidden: false,
+                                    disabled: false,
+                                    children: [],
+                                },
+                                Node {
+                                    id: #13784215665078233336,
+                                    role: Button,
+                                    label: "Minimize",
+                                    focused: false,
+                                    hidden: false,
+                                    disabled: false,
+                                    children: [],
+                                },
+                                Node {
+                                    id: #1993476026555558118,
+                                    role: Button,
+                                    label: "Maximize",
+                                    focused: false,
+                                    hidden: false,
+                                    disabled: false,
+                                    children: [],
+                                },
+                                Node {
+                                    id: #10735225801926802573,
+                                    role: Button,
+                                    label: "Close",
+                                    focused: false,
+                                    hidden: false,
+                                    disabled: false,
+                                    children: [],
+                                },
+                                Node {
+                                    id: #9893013297813965500,
+                                    role: GenericContainer,
+                                    focused: false,
+                                    hidden: false,
+                                    disabled: false,
+                                    children: [
+                                        Node {
+                                            id: #2404599702456048862,
+                                            role: GenericContainer,
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [
+                                                Node {
+                                                    id: #9120015238540768660,
+                                                    role: Label,
+                                                    value: "PDFXI",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [
+                                                        Node {
+                                                            id: #13998269109480195669,
+                                                            role: TextRun,
+                                                            value: "PDFXI",
+                                                            focused: false,
+                                                            hidden: false,
+                                                            disabled: false,
+                                                            children: [],
+                                                        },
+                                                    ],
+                                                },
+                                                Node {
+                                                    id: #8239260134845812252,
+                                                    role: Unknown,
+                                                    label: "Tab strip",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [],
+                                                },
+                                                Node {
+                                                    id: #8186658303248572042,
+                                                    role: GenericContainer,
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [
+                                                        Node {
+                                                            id: #7208600408471312053,
+                                                            role: Button,
+                                                            label: "microsoft-excel-2019-sample.pdf",
+                                                            focused: false,
+                                                            hidden: false,
+                                                            disabled: false,
+                                                            children: [],
+                                                        },
+                                                        Node {
+                                                            id: #4992242894596614615,
+                                                            role: Button,
+                                                            label: "Close tab microsoft-excel-2019-sample.pdf",
+                                                            focused: false,
+                                                            hidden: false,
+                                                            disabled: false,
+                                                            children: [],
+                                                        },
+                                                    ],
+                                                },
+                                                Node {
+                                                    id: #11903029812180131503,
+                                                    role: Button,
+                                                    label: "New tab",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [],
+                                                },
+                                                Node {
+                                                    id: #1938930809583400517,
+                                                    role: GenericContainer,
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [
+                                                        Node {
+                                                            id: #610821146062904671,
+                                                            role: Button,
+                                                            label: "Local display name",
+                                                            focused: false,
+                                                            hidden: false,
+                                                            disabled: false,
+                                                            children: [],
+                                                        },
+                                                        Node {
+                                                            id: #3412546806665352260,
+                                                            role: Button,
+                                                            label: "Notifications",
+                                                            focused: false,
+                                                            hidden: false,
+                                                            disabled: false,
+                                                            children: [],
+                                                        },
+                                                        Node {
+                                                            id: #13404597233691232337,
+                                                            role: Label,
+                                                            value: "1",
+                                                            focused: false,
+                                                            hidden: false,
+                                                            disabled: false,
+                                                            children: [
+                                                                Node {
+                                                                    id: #3506411034762108896,
+                                                                    role: TextRun,
+                                                                    value: "1",
+                                                                    focused: false,
+                                                                    hidden: false,
+                                                                    disabled: false,
+                                                                    children: [],
+                                                                },
+                                                            ],
+                                                        },
+                                                        Node {
+                                                            id: #9907148314202912167,
+                                                            role: Button,
+                                                            label: "Help",
+                                                            focused: false,
+                                                            hidden: false,
+                                                            disabled: false,
+                                                            children: [],
+                                                        },
+                                                        Node {
+                                                            id: #10922835796923264701,
+                                                            role: Button,
+                                                            label: "Switch theme",
+                                                            focused: false,
+                                                            hidden: false,
+                                                            disabled: false,
+                                                            children: [],
+                                                        },
+                                                        Node {
+                                                            id: #2857161490225330079,
+                                                            role: Button,
+                                                            label: "Settings",
+                                                            focused: false,
+                                                            hidden: false,
+                                                            disabled: false,
+                                                            children: [],
+                                                        },
+                                                    ],
+                                                },
+                                            ],
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        },
+        Node {
+            id: #17926909519333100624,
+            role: GenericContainer,
+            focused: false,
+            hidden: false,
+            disabled: false,
+            children: [
+                Node {
+                    id: #13633843441614433758,
+                    role: GenericContainer,
+                    focused: false,
+                    hidden: false,
+                    disabled: false,
+                    children: [
+                        Node {
+                            id: #4494396742741155574,
+                            role: GenericContainer,
+                            focused: false,
+                            hidden: false,
+                            disabled: false,
+                            children: [
+                                Node {
+                                    id: #5810882300357103601,
+                                    role: GenericContainer,
+                                    focused: false,
+                                    hidden: false,
+                                    disabled: false,
+                                    children: [
+                                        Node {
+                                            id: #8886553379564833558,
+                                            role: Button,
+                                            label: "Open",
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [],
+                                        },
+                                        Node {
+                                            id: #16632075907684799722,
+                                            role: Button,
+                                            label: "Print",
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [],
+                                        },
+                                        Node {
+                                            id: #14222846216143923947,
+                                            role: GenericContainer,
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [
+                                                Node {
+                                                    id: #12194246249701030412,
+                                                    role: Button,
+                                                    label: "Rotate counter-clockwise",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [],
+                                                },
+                                                Node {
+                                                    id: #9175046112598208445,
+                                                    role: Button,
+                                                    label: "Rotate clockwise",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [],
+                                                },
+                                                Node {
+                                                    id: #12089156542959670845,
+                                                    role: Button,
+                                                    label: "Fit",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [],
+                                                },
+                                                Node {
+                                                    id: #16755764421387161682,
+                                                    role: Button,
+                                                    label: "Actual",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [],
+                                                },
+                                            ],
+                                        },
+                                        Node {
+                                            id: #7927490559576086814,
+                                            role: Button,
+                                            label: "Edit",
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [],
+                                        },
+                                        Node {
+                                            id: #14808713124704076095,
+                                            role: Button,
+                                            label: "Comment",
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [],
+                                        },
+                                        Node {
+                                            id: #7427278992196109362,
+                                            role: Button,
+                                            label: "Highlight",
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [],
+                                        },
+                                        Node {
+                                            id: #9937130895364586605,
+                                            role: Button,
+                                            label: "Request signature",
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [],
+                                        },
+                                        Node {
+                                            id: #13871667994278592790,
+                                            role: Button,
+                                            label: "Organize",
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [],
+                                        },
+                                        Node {
+                                            id: #2523053100208603218,
+                                            role: Button,
+                                            label: "Export",
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [],
+                                        },
+                                        Node {
+                                            id: #1387354847897268992,
+                                            role: Button,
+                                            label: "AI Assistant",
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [],
+                                        },
+                                        Node {
+                                            id: #11443683089261772491,
+                                            role: GenericContainer,
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [
+                                                Node {
+                                                    id: #4997620396723701661,
+                                                    role: Button,
+                                                    label: "Tools",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [],
+                                                },
+                                                Node {
+                                                    id: #4226610242867867628,
+                                                    role: Button,
+                                                    label: "Find",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [],
+                                                },
+                                                Node {
+                                                    id: #5696263335692497567,
+                                                    role: Button,
+                                                    label: "Zoom in",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [],
+                                                },
+                                                Node {
+                                                    id: #9008670818719192305,
+                                                    role: Button,
+                                                    label: "Zoom out",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [],
+                                                },
+                                            ],
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        },
+        Node {
+            id: #8977670100490809907,
+            role: Pane,
+            focused: false,
+            hidden: false,
+            disabled: false,
+            children: [
+                Node {
+                    id: #15728046879080196384,
+                    role: GenericContainer,
+                    focused: false,
+                    hidden: false,
+                    disabled: false,
+                    children: [
+                        Node {
+                            id: #7106201788493776877,
+                            role: GenericContainer,
+                            focused: false,
+                            hidden: false,
+                            disabled: false,
+                            children: [
+                                Node {
+                                    id: #10468663758409016331,
+                                    role: GenericContainer,
+                                    focused: false,
+                                    hidden: false,
+                                    disabled: false,
+                                    children: [
+                                        Node {
+                                            id: #2792489103313050747,
+                                            role: Button,
+                                            label: "Home",
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [],
+                                        },
+                                        Node {
+                                            id: #8365832972982265085,
+                                            role: Button,
+                                            label: "Files",
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [],
+                                        },
+                                        Node {
+                                            id: #12409104645973843432,
+                                            role: Button,
+                                            label: "Recent",
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [],
+                                        },
+                                        Node {
+                                            id: #5327796843287908278,
+                                            role: Button,
+                                            label: "Starred",
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [],
+                                        },
+                                        Node {
+                                            id: #16365451801545800726,
+                                            role: Button,
+                                            label: "Pages",
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [],
+                                        },
+                                        Node {
+                                            id: #12738844798584084065,
+                                            role: Button,
+                                            label: "Comments",
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [],
+                                        },
+                                        Node {
+                                            id: #16370732535571173706,
+                                            role: Button,
+                                            label: "AI Assistant",
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [],
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        },
+        Node {
+            id: #14491635236716477380,
+            role: Pane,
+            focused: false,
+            hidden: false,
+            disabled: false,
+            children: [
+                Node {
+                    id: #8054804122080929794,
+                    role: GenericContainer,
+                    focused: false,
+                    hidden: false,
+                    disabled: false,
+                    children: [
+                        Node {
+                            id: #7237405242359269020,
+                            role: GenericContainer,
+                            focused: false,
+                            hidden: false,
+                            disabled: false,
+                            children: [
+                                Node {
+                                    id: #5567343888958188697,
+                                    role: GenericContainer,
+                                    focused: false,
+                                    hidden: false,
+                                    disabled: false,
+                                    children: [
+                                        Node {
+                                            id: #8452421715871570873,
+                                            role: GenericContainer,
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [
+                                                Node {
+                                                    id: #16353311420146843667,
+                                                    role: Button,
+                                                    label: "Storage",
+                                                    value: "Library storage ┬╖ 0.0 MB used",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [
+                                                        Node {
+                                                            id: #6786509415986474392,
+                                                            role: TextRun,
+                                                            value: "Library storage ┬╖ 0.0 MB used",
+                                                            focused: false,
+                                                            hidden: false,
+                                                            disabled: false,
+                                                            children: [],
+                                                        },
+                                                    ],
+                                                },
+                                                Node {
+                                                    id: #14211846489416213977,
+                                                    role: Unknown,
+                                                    label: "Open storage folder",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [],
+                                                },
+                                            ],
+                                        },
+                                    ],
+                                },
+                                Node {
+                                    id: #14172593550103919976,
+                                    role: GenericContainer,
+                                    focused: false,
+                                    hidden: false,
+                                    disabled: false,
+                                    children: [
+                                        Node {
+                                            id: #7673517315529142359,
+                                            role: Label,
+                                            value: "Pages (2)",
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [
+                                                Node {
+                                                    id: #2858597345505183612,
+                                                    role: TextRun,
+                                                    value: "Pages (2)",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [],
+                                                },
+                                            ],
+                                        },
+                                        Node {
+                                            id: #10702356564160498720,
+                                            role: GenericContainer,
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [
+                                                Node {
+                                                    id: #2416231823688614382,
+                                                    role: Button,
+                                                    label: "Page options",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [],
+                                                },
+                                                Node {
+                                                    id: #11377709797526746611,
+                                                    role: Button,
+                                                    label: "Add page",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [],
+                                                },
+                                                Node {
+                                                    id: #10620627581029017720,
+                                                    role: Button,
+                                                    label: "Toggle page layout",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [],
+                                                },
+                                            ],
+                                        },
+                                    ],
+                                },
+                                Node {
+                                    id: #12751884257877491657,
+                                    role: GenericContainer,
+                                    focused: false,
+                                    hidden: false,
+                                    disabled: false,
+                                    children: [
+                                        Node {
+                                            id: #14990443271244478317,
+                                            role: GenericContainer,
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [
+                                                Node {
+                                                    id: #2739968076186122138,
+                                                    role: GenericContainer,
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [
+                                                        Node {
+                                                            id: #2181649881343665622,
+                                                            role: GenericContainer,
+                                                            focused: false,
+                                                            hidden: false,
+                                                            disabled: false,
+                                                            children: [
+                                                                Node {
+                                                                    id: #904008917652792524,
+                                                                    role: Button,
+                                                                    label: "Bookmarks",
+                                                                    focused: false,
+                                                                    hidden: false,
+                                                                    disabled: false,
+                                                                    children: [],
+                                                                },
+                                                                Node {
+                                                                    id: #381393058748109975,
+                                                                    role: GenericContainer,
+                                                                    focused: false,
+                                                                    hidden: false,
+                                                                    disabled: false,
+                                                                    children: [
+                                                                        Node {
+                                                                            id: #3347755695610476400,
+                                                                            role: GenericContainer,
+                                                                            focused: false,
+                                                                            hidden: false,
+                                                                            disabled: false,
+                                                                            children: [
+                                                                                Node {
+                                                                                    id: #10574162674529730709,
+                                                                                    role: GenericContainer,
+                                                                                    focused: false,
+                                                                                    hidden: false,
+                                                                                    disabled: false,
+                                                                                    children: [
+                                                                                        Node {
+                                                                                            id: #17946686749631481865,
+                                                                                            role: Label,
+                                                                                            value: "0 bookmarks",
+                                                                                            focused: false,
+                                                                                            hidden: false,
+                                                                                            disabled: false,
+                                                                                            children: [
+                                                                                                Node {
+                                                                                                    id: #17663830622001507767,
+                                                                                                    role: TextRun,
+                                                                                                    value: "0 bookmarks",
+                                                                                                    focused: false,
+                                                                                                    hidden: false,
+                                                                                                    disabled: false,
+                                                                                                    children: [],
+                                                                                                },
+                                                                                            ],
+                                                                                        },
+                                                                                        Node {
+                                                                                            id: #9260572359638779901,
+                                                                                            role: GenericContainer,
+                                                                                            focused: false,
+                                                                                            hidden: false,
+                                                                                            disabled: false,
+                                                                                            children: [
+                                                                                                Node {
+                                                                                                    id: #8392950579031216795,
+                                                                                                    role: GenericContainer,
+                                                                                                    focused: false,
+                                                                                                    hidden: false,
+                                                                                                    disabled: false,
+                                                                                                    children: [
+                                                                                                        Node {
+                                                                                                            id: #3366198390343169208,
+                                                                                                            role: GenericContainer,
+                                                                                                            focused: false,
+                                                                                                            hidden: false,
+                                                                                                            disabled: false,
+                                                                                                            children: [
+                                                                                                                Node {
+                                                                                                                    id: #15256132905408809712,
+                                                                                                                    role: GenericContainer,
+                                                                                                                    focused: false,
+                                                                                                                    hidden: false,
+                                                                                                                    disabled: false,
+                                                                                                                    children: [
+                                                                                                                        Node {
+                                                                                                                            id: #17701319239370073377,
+                                                                                                                            role: GenericContainer,
+                                                                                                                            focused: false,
+                                                                                                                            hidden: false,
+                                                                                                                            disabled: false,
+                                                                                                                            children: [
+                                                                                                                                Node {
+                                                                                                                                    id: #13568464998844958607,
+                                                                                                                                    role: Button,
+                                                                                                                                    label: "Add bookmark",
+                                                                                                                                    focused: false,
+                                                                                                                                    hidden: false,
+                                                                                                                                    disabled: false,
+                                                                                                                                    children: [],
+                                                                                                                                },
+                                                                                                                            ],
+                                                                                                                        },
+                                                                                                                    ],
+                                                                                                                },
+                                                                                                                Node {
+                                                                                                                    id: #5253962813381848907,
+                                                                                                                    role: GenericContainer,
+                                                                                                                    focused: false,
+                                                                                                                    hidden: false,
+                                                                                                                    disabled: false,
+                                                                                                                    children: [
+                                                                                                                        Node {
+                                                                                                                            id: #12858438860715066162,
+                                                                                                                            role: GenericContainer,
+                                                                                                                            focused: false,
+                                                                                                                            hidden: false,
+                                                                                                                            disabled: false,
+                                                                                                                            children: [
+                                                                                                                                Node {
+                                                                                                                                    id: #14885895422923897283,
+                                                                                                                                    role: Button,
+                                                                                                                                    label: "Rename",
+                                                                                                                                    focused: false,
+                                                                                                                                    hidden: false,
+                                                                                                                                    disabled: true,
+                                                                                                                                    children: [],
+                                                                                                                                },
+                                                                                                                            ],
+                                                                                                                        },
+                                                                                                                    ],
+                                                                                                                },
+                                                                                                                Node {
+                                                                                                                    id: #5654016720781420358,
+                                                                                                                    role: GenericContainer,
+                                                                                                                    focused: false,
+                                                                                                                    hidden: false,
+                                                                                                                    disabled: false,
+                                                                                                                    children: [
+                                                                                                                        Node {
+                                                                                                                            id: #17683652311999695121,
+                                                                                                                            role: GenericContainer,
+                                                                                                                            focused: false,
+                                                                                                                            hidden: false,
+                                                                                                                            disabled: false,
+                                                                                                                            children: [
+                                                                                                                                Node {
+                                                                                                                                    id: #11362179492484344404,
+                                                                                                                                    role: Button,
+                                                                                                                                    label: "Delete",
+                                                                                                                                    focused: false,
+                                                                                                                                    hidden: false,
+                                                                                                                                    disabled: true,
+                                                                                                                                    children: [],
+                                                                                                                                },
+                                                                                                                            ],
+                                                                                                                        },
+                                                                                                                    ],
+                                                                                                                },
+                                                                                                                Node {
+                                                                                                                    id: #11323946533891870012,
+                                                                                                                    role: GenericContainer,
+                                                                                                                    focused: false,
+                                                                                                                    hidden: false,
+                                                                                                                    disabled: false,
+                                                                                                                    children: [
+                                                                                                                        Node {
+                                                                                                                            id: #10120347109866370582,
+                                                                                                                            role: GenericContainer,
+                                                                                                                            focused: false,
+                                                                                                                            hidden: false,
+                                                                                                                            disabled: false,
+                                                                                                                            children: [
+                                                                                                                                Node {
+                                                                                                                                    id: #3021905176959539511,
+                                                                                                                                    role: Button,
+                                                                                                                                    label: "Move up",
+                                                                                                                                    focused: false,
+                                                                                                                                    hidden: false,
+                                                                                                                                    disabled: true,
+                                                                                                                                    children: [],
+                                                                                                                                },
+                                                                                                                            ],
+                                                                                                                        },
+                                                                                                                    ],
+                                                                                                                },
+                                                                                                                Node {
+                                                                                                                    id: #7251519637367344856,
+                                                                                                                    role: GenericContainer,
+                                                                                                                    focused: false,
+                                                                                                                    hidden: false,
+                                                                                                                    disabled: false,
+                                                                                                                    children: [
+                                                                                                                        Node {
+                                                                                                                            id: #8404085796678019180,
+                                                                                                                            role: GenericContainer,
+                                                                                                                            focused: false,
+                                                                                                                            hidden: false,
+                                                                                                                            disabled: false,
+                                                                                                                            children: [
+                                                                                                                                Node {
+                                                                                                                                    id: #6271335648915987865,
+                                                                                                                                    role: Button,
+                                                                                                                                    label: "Move down",
+                                                                                                                                    focused: false,
+                                                                                                                                    hidden: false,
+                                                                                                                                    disabled: true,
+                                                                                                                                    children: [],
+                                                                                                                                },
+                                                                                                                            ],
+                                                                                                                        },
+                                                                                                                    ],
+                                                                                                                },
+                                                                                                            ],
+                                                                                                        },
+                                                                                                    ],
+                                                                                                },
+                                                                                            ],
+                                                                                        },
+                                                                                    ],
+                                                                                },
+                                                                            ],
+                                                                        },
+                                                                    ],
+                                                                },
+                                                            ],
+                                                        },
+                                                    ],
+                                                },
+                                            ],
+                                        },
+                                    ],
+                                },
+                                Node {
+                                    id: #13788962875680451036,
+                                    role: Unknown,
+                                    focused: false,
+                                    hidden: false,
+                                    disabled: false,
+                                    children: [],
+                                },
+                                Node {
+                                    id: #14656459353118033128,
+                                    role: GenericContainer,
+                                    focused: false,
+                                    hidden: false,
+                                    disabled: false,
+                                    children: [
+                                        Node {
+                                            id: #14195466370887021365,
+                                            role: GenericContainer,
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [
+                                                Node {
+                                                    id: #16963549054697528317,
+                                                    role: Button,
+                                                    label: "Page 1",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [],
+                                                },
+                                                Node {
+                                                    id: #9488463052600348322,
+                                                    role: Label,
+                                                    value: "Page 1",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [
+                                                        Node {
+                                                            id: #12557891735432508812,
+                                                            role: TextRun,
+                                                            value: "Page 1",
+                                                            focused: false,
+                                                            hidden: false,
+                                                            disabled: false,
+                                                            children: [],
+                                                        },
+                                                    ],
+                                                },
+                                            ],
+                                        },
+                                        Node {
+                                            id: #9746369650986946947,
+                                            role: GenericContainer,
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [
+                                                Node {
+                                                    id: #16422012687952954533,
+                                                    role: Button,
+                                                    label: "Page 2",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [],
+                                                },
+                                                Node {
+                                                    id: #7763669969787854477,
+                                                    role: Label,
+                                                    value: "Page 2",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [],
+                                                },
+                                            ],
+                                        },
+                                    ],
+                                },
+                                Node {
+                                    id: #10300925648891403635,
+                                    role: Unknown,
+                                    focused: false,
+                                    hidden: false,
+                                    disabled: false,
+                                    children: [],
+                                },
+                                Node {
+                                    id: #1634353287791782658,
+                                    role: Unknown,
+                                    focused: false,
+                                    hidden: false,
+                                    disabled: false,
+                                    children: [],
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        },
+        Node {
+            id: #14245573670767689782,
+            role: GenericContainer,
+            focused: false,
+            hidden: false,
+            disabled: false,
+            children: [
+                Node {
+                    id: #5833741613042353145,
+                    role: GenericContainer,
+                    focused: false,
+                    hidden: false,
+                    disabled: false,
+                    children: [
+                        Node {
+                            id: #8405050708584467285,
+                            role: GenericContainer,
+                            focused: false,
+                            hidden: false,
+                            disabled: false,
+                            children: [
+                                Node {
+                                    id: #7472779436138651432,
+                                    role: GenericContainer,
+                                    focused: false,
+                                    hidden: false,
+                                    disabled: false,
+                                    children: [
+                                        Node {
+                                            id: #10001011184955298196,
+                                            role: Label,
+                                            value: "Opened microsoft-excel-2019-sample.pdf",
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [
+                                                Node {
+                                                    id: #16655867706045110916,
+                                                    role: TextRun,
+                                                    value: "Opened microsoft-excel-2019-sample.pdf",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [],
+                                                },
+                                            ],
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        },
+        Node {
+            id: #1461050418848005534,
+            role: GenericContainer,
+            focused: false,
+            hidden: false,
+            disabled: false,
+            children: [
+                Node {
+                    id: #10304550858931174137,
+                    role: GenericContainer,
+                    focused: false,
+                    hidden: false,
+                    disabled: false,
+                    children: [
+                        Node {
+                            id: #10941777194813401824,
+                            role: GenericContainer,
+                            focused: false,
+                            hidden: false,
+                            disabled: false,
+                            children: [
+                                Node {
+                                    id: #6440520003978225008,
+                                    role: GenericContainer,
+                                    focused: false,
+                                    hidden: false,
+                                    disabled: false,
+                                    children: [
+                                        Node {
+                                            id: #17853102351487225922,
+                                            role: Button,
+                                            label: "Previous page",
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [],
+                                        },
+                                        Node {
+                                            id: #14673514778924089937,
+                                            role: GenericContainer,
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [
+                                                Node {
+                                                    id: #3464680962220525043,
+                                                    role: TextInput,
+                                                    label: "Page number",
+                                                    value: "1",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [
+                                                        Node {
+                                                            id: #7309867364053981863,
+                                                            role: TextRun,
+                                                            value: "1",
+                                                            focused: false,
+                                                            hidden: false,
+                                                            disabled: false,
+                                                            children: [],
+                                                        },
+                                                    ],
+                                                },
+                                            ],
+                                        },
+                                        Node {
+                                            id: #8904113937735973120,
+                                            role: Label,
+                                            value: "of 2",
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [
+                                                Node {
+                                                    id: #12125551002178605309,
+                                                    role: TextRun,
+                                                    value: "of 2",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [],
+                                                },
+                                            ],
+                                        },
+                                        Node {
+                                            id: #9320680495769073498,
+                                            role: Button,
+                                            label: "Next page",
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [],
+                                        },
+                                        Node {
+                                            id: #5721281845838323715,
+                                            role: GenericContainer,
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [
+                                                Node {
+                                                    id: #2847495121942374403,
+                                                    role: GenericContainer,
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [
+                                                        Node {
+                                                            id: #18026935744167175195,
+                                                            role: ComboBox,
+                                                            label: "Zoom",
+                                                            value: "100%",
+                                                            focused: false,
+                                                            hidden: false,
+                                                            disabled: false,
+                                                            children: [],
+                                                        },
+                                                    ],
+                                                },
+                                            ],
+                                        },
+                                        Node {
+                                            id: #12711934326322831276,
+                                            role: Button,
+                                            label: "More view options",
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [],
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        },
+        Node {
+            id: #12274340460185043820,
+            role: GenericContainer,
+            focused: false,
+            hidden: false,
+            disabled: false,
+            children: [
+                Node {
+                    id: #3195092494388047668,
+                    role: GenericContainer,
+                    focused: false,
+                    hidden: false,
+                    disabled: false,
+                    children: [
+                        Node {
+                            id: #15843642206661685204,
+                            role: GenericContainer,
+                            focused: false,
+                            hidden: false,
+                            disabled: false,
+                            children: [
+                                Node {
+                                    id: #5013802072489895014,
+                                    role: GenericContainer,
+                                    focused: false,
+                                    hidden: false,
+                                    disabled: false,
+                                    children: [],
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        },
+    ],
+}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::shell::side_panel::tests::storage_meter_names_what_it_measures
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1300 filtered out; finished in 0.44s
+
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+cargo : warning: unused import: `title_icon_button_badged`
+At line:1 char:1244
++ ... TEXITCODE"; cargo test -p pdfxi-app --features ui,pdfium --lib "ui::s ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: unused..._button_badged`:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+ --> crates\pdfxi-app\src\shell\title_bar.rs:5:24
+  |
+5 |     title_icon_button, title_icon_button_badged, traffic_light,
+  |                        ^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `badge_center` is never used
+   --> crates\pdfxi-app\src\shell\widgets.rs:372:15
+    |
+372 | pub(crate) fn badge_center(rect: egui::Rect) -> egui::Pos2 {
+    |               ^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `badge_text` is never used
+   --> crates\pdfxi-app\src\shell\widgets.rs:378:15
+    |
+378 | pub(crate) fn badge_text(unread: usize) -> String {
+    |               ^^^^^^^^^^
+
+warning: function `title_icon_button_badged` is never used
+   --> crates\pdfxi-app\src\shell\widgets.rs:391:15
+    |
+391 | pub(crate) fn title_icon_button_badged(
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `pdfxi-app` (lib test) generated 4 warnings (run `cargo fix --lib -p pdfxi-app --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.09s
+     Running unittests src\lib.rs 
+(target\lanes\app\debug\build\pdfxi-app/7511e0b4c80b37a6\out\pdfxi_app-7511e0b4c80b37a6.exe)
+
+running 1 test
+test ui::shell::side_panel::tests::bookmark_actions_share_one_width_and_height ... FAILED
+
+failures:
+
+---- ui::shell::side_panel::tests::bookmark_actions_share_one_width_and_height stdout ----
+
+thread 'ui::shell::side_panel::tests::bookmark_actions_share_one_width_and_height' (63356) panicked at crates\pdfxi-app\src\shell\side_panel.rs:1102:13:
+Rename is not the same size as Add bookmark: [[207.9 395.0] - [281.9 427.0]] vs [[108.0 395.0] - [199.9 427.0]]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::shell::side_panel::tests::bookmark_actions_share_one_width_and_height
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1300 filtered out; finished in 0.12s
+
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+਍

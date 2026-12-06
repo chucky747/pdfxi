@@ -16,15 +16,20 @@
 //! other name is dropped**. Concretely, every character must be printable ASCII
 //! (`0x20..=0x7E`), the name must not contain a space, parenthesis, bracket,
 //! brace, comma, semicolon, quote or angle bracket (encoded or not), and it must
-//! not match the current account name by [`file_name_is_safe`]. A surviving file
-//! name is shown as-is and can itself contain a secret or account number chosen
-//! by whoever made the file (`password=…txt`, `acct-….pdf`); this surface never
-//! claims otherwise.
+//! not match the current account name by [`file_name_is_safe`]. A percent escape
+//! for a non-ASCII byte (for example `%E2%80%AE`) drops the name instead of
+//! showing the escape as text. A surviving file name is shown as-is and can
+//! itself contain a secret or account number chosen by whoever made the file
+//! (`password=…txt`, `acct-….pdf`); this surface never claims otherwise.
 //!
 //! The current account name is matched by Unicode lowercase plus a broad ASCII
 //! skeleton, not by a Latin-only accent table; a name shorter than two
 //! characters is ignored, and common-word names over-drop (`pdf` hides every
-//! `*.pdf` name). Over-dropping is accepted.
+//! `*.pdf` name). The skeleton includes a small Greek and Cyrillic
+//! transliteration, so `Αλέξανδρος` matches `Alexandros.pdf` and `Алексей`
+//! matches `Aleksei.pdf`; a whole-name English variant adds `Dmitry.pdf` for
+//! `Дмитрий`. Alternate romanizations (`Alexei`, `Dmitriy`) and other scripts,
+//! including Arabic, are documented residuals. Over-dropping is accepted.
 //!
 //! Privacy follows ADR 0017. The raw input is truncated to
 //! [`MAX_RAW_BYTES`] before any scan, and every scan is linear, so a hostile
@@ -318,6 +323,29 @@ fn percent_decode(text: &str) -> String {
     out
 }
 
+/// Whether a decoded token still contains a percent escape for a non-ASCII byte.
+///
+/// [`percent_decode`] only decodes ASCII bytes, so a multibyte sequence such as
+/// a UTF-8 bidi override (`%E2%80%AE`) stays as printable-looking text. A file
+/// name must never show that: a reader could decode it later, and it would hide
+/// a format character behind an escape. A `%HH` whose value is `0x80` or above
+/// therefore drops the whole name (BUG-107).
+fn has_non_ascii_percent_escape(token: &str) -> bool {
+    let chars: Vec<char> = token.chars().collect();
+    let mut index = 0;
+    while index + 2 < chars.len() {
+        if chars[index] == '%'
+            && let (Some(high), Some(low)) =
+                (chars[index + 1].to_digit(16), chars[index + 2].to_digit(16))
+            && ((high * 16 + low) as u8) >= 0x80
+        {
+            return true;
+        }
+        index += 1;
+    }
+    false
+}
+
 /// Extract operating-system/library codes by a single linear pass.
 fn extract_codes(text: &str) -> Vec<String> {
     let mut codes: Vec<String> = Vec::new();
@@ -411,19 +439,29 @@ fn is_word_char(character: char) -> bool {
 ///
 /// The caller checks the word boundary before `code`; this rejects
 /// `code 123456` (six digits) and `code 12345x` (a word continues), while
-/// `code 5`, `code 126.` and `code 5)` are accepted.
+/// `code 5`, `code 126.` and `code 5)` are accepted. A dot that starts a file
+/// extension (`code 5.pdf`) is not a delimiter: the digits are part of a file
+/// name or version, so no code is reported (BUG-107).
 fn code_digits_at(chars: &[char], start: usize) -> Option<(String, usize)> {
     let mut end = start;
     while end < chars.len() && chars[end].is_ascii_digit() {
         end += 1;
     }
     let length = end - start;
-    if !(1..=5).contains(&length)
-        || chars
-            .get(end)
-            .is_some_and(|character| is_word_char(*character))
-    {
+    if !(1..=5).contains(&length) {
         return None;
+    }
+    if let Some(next) = chars.get(end) {
+        if is_word_char(*next) {
+            return None;
+        }
+        if *next == '.'
+            && chars
+                .get(end + 1)
+                .is_some_and(|after| after.is_ascii_alphanumeric())
+        {
+            return None;
+        }
     }
     Some((chars[start..end].iter().collect(), end))
 }
@@ -478,6 +516,9 @@ fn extract_file_names(text: &str, names: &[String]) -> Vec<String> {
         }
         let decoded = percent_decode(token);
         let token = decoded.as_str();
+        if has_non_ascii_percent_escape(token) {
+            continue;
+        }
         if token.chars().count() > MAX_TOKEN_CHARS {
             continue;
         }
@@ -509,13 +550,14 @@ fn extract_file_names(text: &str, names: &[String]) -> Vec<String> {
 
 /// Whether a file name is plain printable ASCII.
 ///
-/// This is the allow-list that makes the rest safe by construction: only bytes
-/// `0x20..=0x7E` may appear. Any non-ASCII character (accent, Arabic, Greek, tag
-/// character, soft hyphen, format character, private use, unassigned) drops the
-/// whole name. Controls and DEL are outside the printable range and drop it too.
-/// The final `app_log::escape_controls` call remains a second guard.
+/// This is the shared allow-list ([`app_log::is_plain_ascii_file_name`]) that
+/// makes the rest safe by construction: only bytes `0x20..=0x7E` may appear.
+/// Any non-ASCII character (accent, Arabic, Greek, tag character, soft hyphen,
+/// format character, private use, unassigned) drops the whole name. Controls and
+/// DEL are outside the printable range and drop it too. The final
+/// `app_log::escape_controls` call remains a second guard.
 fn is_plain_ascii_file_name(name: &str) -> bool {
-    !name.is_empty() && name.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
+    app_log::is_plain_ascii_file_name(name)
 }
 
 /// Whether a name contains a shape the tokenizer treats as a separator.
@@ -542,7 +584,10 @@ fn contains_omitted_shape(name: &str) -> bool {
 ///    word of that name of at least 3 characters;
 /// 2. its ASCII skeleton (a broad Latin-1/Extended-A/B mapping, lowercase, only
 ///    `a-z0-9`) contains the user name's ASCII skeleton of at least 3
-///    characters.
+///    characters;
+/// 3. its ASCII skeleton contains a whole-name English variant of the user
+///    name when that differs from the direct skeleton (`Дмитрий` also matches
+///    `dmitry`).
 ///
 /// A one-character account name is not considered. Over-redaction is accepted:
 /// a user named `pdf` makes every `*.pdf` name disappear. Residual limits are
@@ -570,18 +615,45 @@ fn file_name_is_safe(name: &str, names: &[String]) -> bool {
             }
         }
         let user_skeleton = ascii_skeleton(user);
-        if user_skeleton.len() >= 3 && file_skeleton.contains(&user_skeleton) {
+        let english_skeleton = english_whole_name(user);
+        if (user_skeleton.len() >= 3 && file_skeleton.contains(&user_skeleton))
+            || english_skeleton
+                .is_some_and(|english| english.len() >= 3 && file_skeleton.contains(english))
+        {
             return false;
         }
     }
     true
 }
 
-/// A lowercase ASCII skeleton of a name, using a broad Latin mapping.
+/// The common English spelling of a whole account name whose direct skeleton
+/// differs from it.
 ///
-/// The table covers Latin-1 Supplement, Latin Extended-A/B, `ß`, `æ`, `œ`, `ø`,
-/// `ł`, `đ` and the comma-below letters. Unmapped non-ASCII characters are
-/// removed. It is deliberately generous: over-dropping a file name is safe.
+/// `Дмитрий` maps letter by letter to `dmitrii`, but the usual English form is
+/// `Dmitry`; matching both keeps the direct transliteration (`Dmitrii.pdf`) and
+/// closes the common spelling (`Dmitry.pdf`) for the same account name. The
+/// table is deliberately tiny and only widens the fail-safe drop. An absent
+/// name falls back to the direct skeleton alone.
+fn english_whole_name(name: &str) -> Option<&'static str> {
+    match name.trim().to_lowercase().as_str() {
+        "дмитрий" => Some("dmitry"),
+        _ => None,
+    }
+}
+
+/// A lowercase ASCII skeleton of a name, using a broad Latin mapping plus a
+/// small Greek and Cyrillic transliteration.
+///
+/// The Latin table covers Latin-1 Supplement, Latin Extended-A/B, `ß`, `æ`,
+/// `œ`, `ø`, `ł`, `đ` and the comma-below letters. Greek and Cyrillic letters
+/// are transliterated to their common Latin form, so an account name such as
+/// `Αλέξανδρος` matches a file named `Alexandros.pdf` and `Алексей` matches
+/// `Aleksei.pdf` (BUG-107). A whole-name English variant adds the common
+/// spelling where it differs (BUG-122), so `Дмитрий` also matches
+/// `Dmitry.pdf`; that exception lives in [`file_name_is_safe`]. Other scripts,
+/// including Arabic, are not transliterated and remain a documented residual
+/// limit. Unmapped characters, including a combining accent, are removed. The
+/// mapping is deliberately generous: over-dropping a file name is safe.
 fn ascii_skeleton(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for character in text.chars() {
@@ -595,6 +667,10 @@ fn ascii_skeleton(text: &str) -> String {
             other => {
                 if let Some(mapped) = latin_skeleton_char(other) {
                     out.push(mapped);
+                } else if let Some(mapped) = greek_transliteration(other) {
+                    out.push_str(mapped);
+                } else if let Some(mapped) = cyrillic_transliteration(other) {
+                    out.push_str(mapped);
                 }
             }
         }
@@ -630,6 +706,88 @@ fn latin_skeleton_char(character: char) -> Option<char> {
         'ŵ' => 'w',
         'ý' | 'ÿ' | 'ŷ' => 'y',
         'ź' | 'ż' | 'ž' => 'z',
+        _ => return None,
+    })
+}
+
+/// Transliterate one lowercase Greek letter to its common Latin skeleton.
+///
+/// Accented vowels and the final sigma are included. A combining accent is not
+/// a letter in this map: `ascii_skeleton` drops it as unmapped, so composed and
+/// decomposed names produce the same skeleton.
+fn greek_transliteration(character: char) -> Option<&'static str> {
+    Some(match character {
+        'α' | 'ά' => "a",
+        'β' => "b",
+        'γ' => "g",
+        'δ' => "d",
+        'ε' | 'έ' => "e",
+        'ζ' => "z",
+        'η' | 'ή' => "i",
+        'θ' => "th",
+        'ι' | 'ί' | 'ϊ' | 'ΐ' => "i",
+        'κ' => "k",
+        'λ' => "l",
+        'μ' => "m",
+        'ν' => "n",
+        'ξ' => "x",
+        'ο' | 'ό' => "o",
+        'π' => "p",
+        'ρ' => "r",
+        'σ' | 'ς' => "s",
+        'τ' => "t",
+        'υ' | 'ύ' | 'ϋ' | 'ΰ' => "y",
+        'φ' => "f",
+        'χ' => "ch",
+        'ψ' => "ps",
+        'ω' | 'ώ' => "o",
+        _ => return None,
+    })
+}
+
+/// Transliterate one lowercase Cyrillic letter to its common Latin skeleton.
+///
+/// The soft and hard signs produce nothing, and the Ukrainian/Belarusian
+/// letters are included. A combining accent is not a letter in this map:
+/// `ascii_skeleton` drops it as unmapped, so composed and decomposed names
+/// produce the same skeleton.
+fn cyrillic_transliteration(character: char) -> Option<&'static str> {
+    Some(match character {
+        'а' => "a",
+        'б' => "b",
+        'в' => "v",
+        'г' => "g",
+        'д' => "d",
+        'е' | 'ё' => "e",
+        'ж' => "zh",
+        'з' => "z",
+        'и' | 'й' => "i",
+        'к' => "k",
+        'л' => "l",
+        'м' => "m",
+        'н' => "n",
+        'о' => "o",
+        'п' => "p",
+        'р' => "r",
+        'с' => "s",
+        'т' => "t",
+        'у' => "u",
+        'ф' => "f",
+        'х' => "kh",
+        'ц' => "ts",
+        'ч' => "ch",
+        'ш' => "sh",
+        'щ' => "shch",
+        'ъ' | 'ь' => "",
+        'ы' => "y",
+        'э' => "e",
+        'ю' => "yu",
+        'я' => "ya",
+        'і' => "i",
+        'ї' => "yi",
+        'є' => "ye",
+        'ґ' => "g",
+        'ў' => "u",
         _ => return None,
     })
 }
@@ -1050,6 +1208,86 @@ mod tests {
     }
 
     #[test]
+    fn greek_and_cyrillic_account_names_drop_the_latin_transliteration() {
+        // BUG-107: a Greek or Cyrillic account name used to leave an ASCII
+        // transliteration (`Alexandros.pdf`) untouched because ascii_skeleton
+        // only mapped Latin letters. The small transliteration map now folds
+        // those scripts into the same skeleton, so the name is dropped. The map
+        // uses the direct letter mapping; alternate romanizations such as
+        // `Alexei` for `Алексей` remain a documented residual.
+        let cases: &[(&str, &str)] = &[
+            ("Αλέξανδρος", "C:\\x\\Alexandros.pdf failed"),
+            ("Αλέξανδρος", "C:\\x\\alexandros.pdf failed"),
+            ("Αλέξανδρος", "C:\\x\\ALEXANDROS.pdf failed"),
+            ("Алексей", "C:\\x\\Aleksei.pdf failed"),
+            ("Алексей", "C:\\x\\ALEKSEI.pdf failed"),
+            ("Иван", "C:\\x\\Ivan.pdf failed"),
+        ];
+        for (user, raw) in cases {
+            let error =
+                UserError::from_raw_with_names(ErrorKind::OpenFailed, raw, &[user.to_string()]);
+            assert!(
+                !error.details().contains("Files:"),
+                "user {user:?} must drop the transliterated file name in {raw:?}: {:?}",
+                error.details()
+            );
+            assert!(!error.copy_text().contains("Files:"));
+        }
+        // A Latin account name still does not drop an unrelated file name.
+        let unrelated = UserError::from_raw_with_names(
+            ErrorKind::OpenFailed,
+            "C:\\x\\Alexandros.pdf failed",
+            &["Bob".to_owned()],
+        );
+        assert!(
+            unrelated.details().contains("Files: Alexandros.pdf"),
+            "{:?}",
+            unrelated.details()
+        );
+    }
+
+    #[test]
+    fn dmitry_matches_the_whole_name_english_variant() {
+        // BUG-122: the letter-by-letter skeleton of `Дмитрий` is `dmitrii`,
+        // but the usual English spelling is `Dmitry`. A small whole-name
+        // variant matches it as well; the direct skeleton stays, so
+        // `Dmitrii.pdf` is still dropped.
+        for raw in [
+            "C:\\x\\Dmitry.pdf failed",
+            "C:\\x\\dmitry.pdf failed",
+            "C:\\x\\DMITRY.pdf failed",
+            "C:\\x\\Dmitrii.pdf failed",
+        ] {
+            let error =
+                UserError::from_raw_with_names(ErrorKind::OpenFailed, raw, &["Дмитрий".to_owned()]);
+            assert!(
+                !error.details().contains("Files:"),
+                "Дмитрий must drop {raw:?}: {:?}",
+                error.details()
+            );
+            assert!(!error.copy_text().contains("Files:"));
+        }
+        // A name ending in `ий` keeps its direct mapping: Даниил -> daniil.
+        let daniil = UserError::from_raw_with_names(
+            ErrorKind::OpenFailed,
+            "C:\\x\\Daniil.pdf failed",
+            &["Даниил".to_owned()],
+        );
+        assert!(!daniil.details().contains("Files:"));
+        // An unrelated name is still shown: the variant only widens the drop.
+        let unrelated = UserError::from_raw_with_names(
+            ErrorKind::OpenFailed,
+            "C:\\x\\Ivan.pdf failed",
+            &["Дмитрий".to_owned()],
+        );
+        assert!(
+            unrelated.details().contains("Files: Ivan.pdf"),
+            "{:?}",
+            unrelated.details()
+        );
+    }
+
+    #[test]
     fn control_and_format_characters_drop_the_file_name() {
         let cases = [
             "C:\\x\\evil\u{202e}txt.pdf failed",
@@ -1119,6 +1357,65 @@ mod tests {
                 error.details()
             );
         }
+    }
+
+    #[test]
+    fn non_ascii_percent_escapes_drop_the_file_name() {
+        // BUG-107: a literal `%E2%80%AE` used to survive as printable ASCII.
+        // Any percent escape for a non-ASCII byte is now dropped before the
+        // plain-ASCII allow-list, so a hidden RTL override cannot be shown as
+        // an escape either.
+        for raw in [
+            "C:\\x\\a%E2%80%AE.txt failed",
+            "C:\\x\\a%C3%A9.pdf failed",
+            "C:\\x\\a%F0%9F%91%8D.txt failed",
+        ] {
+            let error = UserError::from_raw_with_names(ErrorKind::OpenFailed, raw, &[]);
+            assert!(
+                !error.details().contains("Files:"),
+                "a non-ASCII percent escape must drop the name: {raw:?} -> {:?}",
+                error.details()
+            );
+            assert!(!error.copy_text().contains("Files:"));
+        }
+        // An ASCII escape that decodes to a harmless ASCII byte is unaffected.
+        let ascii =
+            UserError::from_raw_with_names(ErrorKind::OpenFailed, "C:\\x\\%41.pdf failed", &[]);
+        assert!(
+            ascii.details().contains("Files: A.pdf"),
+            "{:?}",
+            ascii.details()
+        );
+    }
+
+    #[test]
+    fn code_needs_a_delimiter_that_is_not_a_file_extension() {
+        // BUG-107: `code 5.pdf` used to produce a false `Codes: 5 (...)`
+        // line. The digits before a file extension are part of the name, not
+        // an operating-system code.
+        let error =
+            UserError::from_raw_with_names(ErrorKind::Unknown, "C:\\x\\code 5.pdf failed", &[]);
+        assert!(
+            !error.details().contains("Codes:"),
+            "a code before a file extension must be dropped: {:?}",
+            error.details()
+        );
+        assert!(!error.copy_text().contains("Codes:"));
+        assert!(
+            !error.details().contains("Files:"),
+            "a code before a file extension must not become a file name: {:?}",
+            error.details()
+        );
+        assert!(!error.copy_text().contains("Files:"));
+
+        // A sentence period and a closing bracket are still delimiters.
+        let kept = UserError::from_raw_with_names(ErrorKind::Unknown, "code 126. code 5)", &[]);
+        let details = kept.details();
+        assert!(
+            details.contains("126 (a required file or one of its dependencies is missing)"),
+            "{details:?}"
+        );
+        assert!(details.contains("5 (access was denied)"), "{details:?}");
     }
 
     #[test]

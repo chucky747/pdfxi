@@ -1,0 +1,43 @@
+﻿Title-bar uniqueness probes (final chrome set: fixed command-bar glyphs, feature tiles, rail, tools rows, bottom bar, side-panel actions including the alternate layout icon). Each control is temporarily given a glyph that chrome already uses.
+
+== ("title:bell", Icon::Bell) -> ("title:bell", Icon::Refresh) ==
+thread 'ui::shell::title_bar::tests::title_bar_icons_share_only_the_documented_plus_with_add_page' (43452) panicked at crates\pdfxi-app\src\shell\title_bar.rs:1287:9:
+assertion `left == right` failed: the title bar may share only the documented New tab / Add page plus
+  left: [("title:new-tab", "add-page", Plus), ("title:bell", "refresh-library", Refresh)]
+ right: [("title:new-tab", "add-page", Plus)]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 0.00s
+
+== ("title:help", Icon::Help) -> ("title:help", Icon::More) ==
+thread 'ui::shell::title_bar::tests::title_bar_icons_share_only_the_documented_plus_with_add_page' (62024) panicked at crates\pdfxi-app\src\shell\title_bar.rs:1287:9:
+assertion `left == right` failed: the title bar may share only the documented New tab / Add page plus
+  left: [("title:new-tab", "add-page", Plus), ("title:help", "page-menu", More)]
+ right: [("title:new-tab", "add-page", Plus)]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 0.00s
+
+== ("title:help", Icon::Help) -> ("title:help", Icon::Tools) ==
+thread 'ui::shell::title_bar::tests::title_bar_icons_share_only_the_documented_plus_with_add_page' (56504) panicked at crates\pdfxi-app\src\shell\title_bar.rs:1287:9:
+assertion `left == right` failed: the title bar may share only the documented New tab / Add page plus
+  left: [("title:new-tab", "add-page", Plus), ("title:help", "toggle-tools", Tools)]
+ right: [("title:new-tab", "add-page", Plus)]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 0.00s
+
+== ("title:theme-light", theme_glyph(ThemeMode::Light)) -> ("title:theme-light", Icon::Grid) ==
+thread 'ui::shell::title_bar::tests::title_bar_icons_share_only_the_documented_plus_with_add_page' (60392) panicked at crates\pdfxi-app\src\shell\title_bar.rs:1287:9:
+assertion `left == right` failed: the title bar may share only the documented New tab / Add page plus
+  left: [("title:new-tab", "add-page", Plus), ("title:theme-light", "toggle-grid", Grid)]
+ right: [("title:new-tab", "add-page", Plus)]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 0.00s
+
+== ("title:theme-dark", theme_glyph(ThemeMode::Dark)) -> ("title:theme-dark", Icon::Grid) ==
+thread 'ui::shell::title_bar::tests::title_bar_icons_share_only_the_documented_plus_with_add_page' (26964) panicked at crates\pdfxi-app\src\shell\title_bar.rs:1287:9:
+assertion `left == right` failed: the title bar may share only the documented New tab / Add page plus
+  left: [("title:new-tab", "add-page", Plus), ("title:theme-dark", "toggle-grid", Grid)]
+ right: [("title:new-tab", "add-page", Plus)]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 0.00s
+
+== ("title:settings", Icon::Gear) -> ("title:settings", Icon::Search) ==
+thread 'ui::shell::title_bar::tests::title_bar_icons_share_only_the_documented_plus_with_add_page' (27164) panicked at crates\pdfxi-app\src\shell\title_bar.rs:1287:9:
+assertion `left == right` failed: the title bar may share only the documented New tab / Add page plus
+  left: [("title:new-tab", "add-page", Plus), ("title:settings", "toggle-find", Search)]
+ right: [("title:new-tab", "add-page", Plus)]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 0.00s

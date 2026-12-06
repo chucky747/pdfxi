@@ -71,8 +71,6 @@ pub struct Palette {
     pub accent_soft: Color32,
     /// Border for soft accent surfaces.
     pub accent_border: Color32,
-    /// Success green for signature and check marks.
-    pub success: Color32,
     /// Page paper color (always near-white).
     pub paper: Color32,
     /// Shadow color under floating cards.
@@ -106,12 +104,13 @@ impl Palette {
             // hairline needs the extra margin to survive anti-aliasing (BUG-072).
             control_border: Color32::from_rgb(0x80, 0x80, 0x80),
             text: Color32::from_rgb(0x1a, 0x1a, 0x1a),
-            text_muted: Color32::from_rgb(0x6e, 0x6e, 0x6e),
+            // 4.69:1 on the hover surface and 4.88:1 on the selection fill in
+            // the light theme; the old #6e was 4.16/4.33 there (T-0515).
+            text_muted: Color32::from_rgb(0x66, 0x66, 0x66),
             accent: Color32::from_rgb(0xe4, 0x00, 0x2b),
             danger: Color32::from_rgb(0xb0, 0x00, 0x20),
             accent_soft: Color32::from_rgb(0xfc, 0xe8, 0xe8),
             accent_border: Color32::from_rgb(0xf5, 0xc2, 0xc7),
-            success: Color32::from_rgb(0x2e, 0x7d, 0x32),
             paper: Color32::from_rgb(0xff, 0xff, 0xff),
             shadow: Color32::from_black_alpha(24),
         }
@@ -137,7 +136,6 @@ impl Palette {
             danger: Color32::from_rgb(0xff, 0x6b, 0x6b),
             accent_soft: Color32::from_rgb(0x3a, 0x1f, 0x24),
             accent_border: Color32::from_rgb(0x5c, 0x2a, 0x30),
-            success: Color32::from_rgb(0x4c, 0xaf, 0x50),
             paper: Color32::from_rgb(0xfa, 0xfa, 0xfa),
             shadow: Color32::from_black_alpha(120),
         }
@@ -152,13 +150,85 @@ impl Palette {
         }
     }
 
+    /// The one selection treatment (BUG-076).
+    ///
+    /// The body palette and the title palette both return the same tokens, so
+    /// the rail, thumbnails and tabs cannot drift apart again.
+    #[must_use]
+    pub fn selection(&self) -> SelectionStyle {
+        SelectionStyle::for_mode(if self.is_dark() {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        })
+    }
+
+    /// Whether this palette is the dark theme.
+    ///
+    /// Derived from the canvas, which is the darkest body surface in each
+    /// theme and is never a near-white paper value.
+    #[must_use]
+    pub fn is_dark(&self) -> bool {
+        relative_luminance(self.canvas) < 0.2
+    }
+
+    /// Fill of a disabled control (BUG-103).
+    ///
+    /// The old disabled token reused [`Self::surface`], the same fill as an
+    /// enabled Normal button, so only the label hinted that a control was
+    /// inactive. This steps the surface down (lower luminance in both themes),
+    /// giving a second cue before the label is read.
+    #[must_use]
+    pub fn disabled_fill(&self) -> Color32 {
+        if self.is_dark() {
+            Color32::from_rgb(0x1a, 0x1a, 0x1a)
+        } else {
+            Color32::from_rgb(0xe0, 0xe0, 0xe0)
+        }
+    }
+
+    /// Border of a disabled control (BUG-103).
+    ///
+    /// It sits between [`Self::control_border`] and [`Self::disabled_fill`], so
+    /// the edge stays visible but reads fainter than the 3:1 edge of an active
+    /// control. Disabled controls are exempt from WCAG 1.4.11.
+    #[must_use]
+    pub fn disabled_border(&self) -> Color32 {
+        if self.is_dark() {
+            Color32::from_rgb(0x4e, 0x4e, 0x4e)
+        } else {
+            Color32::from_rgb(0xad, 0xad, 0xad)
+        }
+    }
+
+    /// Text of a disabled control (BUG-103 review, BUG-123 bookmark font).
+    ///
+    /// The dimmed disabled fill needs a darker label than the enabled muted
+    /// text: `#474747` on `#E0E0E0` is 7.03:1, while the old `#666666` was
+    /// 4.35:1 and its painted frame measured 3.59:1. Dark keeps `#A0A0A0` on
+    /// `#1A1A1A` at 6.66:1.
+    ///
+    /// The light token was `#4E4E4E` (6.30:1). That cleared the floor at the
+    /// default button font, whose glyphs paint a near-full-coverage pixel, but
+    /// the bookmark dock's 10.5 pt action font only reached `#646464` on
+    /// `#E0E0E0` = 4.48:1, a hair under 4.5. The token is now dark enough that
+    /// the smaller painted glyphs clear the floor too (BUG-123).
+    #[must_use]
+    pub fn disabled_text(&self) -> Color32 {
+        if self.is_dark() {
+            Color32::from_rgb(0xa0, 0xa0, 0xa0)
+        } else {
+            Color32::from_rgb(0x47, 0x47, 0x47)
+        }
+    }
+
     /// The colours of one button style, for every interaction state.
     #[must_use]
     pub fn button_style(&self, kind: ButtonKind) -> ButtonStyle {
         let disabled = ButtonState {
-            fill: self.surface,
-            text: self.text_muted,
-            border: self.control_border,
+            fill: self.disabled_fill(),
+            text: self.disabled_text(),
+            border: self.disabled_border(),
         };
         match kind {
             ButtonKind::Main => {
@@ -167,8 +237,8 @@ impl Palette {
                 // Either direction raises the contrast in hover and pressed.
                 let (hover, pressed) = if self.on_accent() == Color32::WHITE {
                     (
-                        self.accent.gamma_multiply(0.90),
-                        self.accent.gamma_multiply(0.80),
+                        scale_opaque(self.accent, 0.90),
+                        scale_opaque(self.accent, 0.80),
                     )
                 } else {
                     (
@@ -318,11 +388,29 @@ pub struct TitlePalette {
     pub accent: Color32,
     /// Soft accent for the avatar.
     pub accent_soft: Color32,
-    /// Saved-state green.
-    pub success: Color32,
 }
 
 impl TitlePalette {
+    /// Text color that reads best on the title-bar accent fill.
+    #[must_use]
+    pub fn on_accent(&self) -> Color32 {
+        if contrast_ratio(Color32::WHITE, self.accent) >= 4.5 {
+            Color32::WHITE
+        } else {
+            Color32::from_rgb(0x12, 0x12, 0x12)
+        }
+    }
+
+    /// The same selection treatment as the body palette (BUG-076).
+    #[must_use]
+    pub fn selection(&self) -> SelectionStyle {
+        SelectionStyle::for_mode(if self.background.r() < 0x40 {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        })
+    }
+
     /// Title-bar colors for a shell theme.
     #[must_use]
     pub fn for_mode(mode: ThemeMode) -> Self {
@@ -333,10 +421,9 @@ impl TitlePalette {
                 hover: Color32::from_rgb(0xe9, 0xe9, 0xe9),
                 border: Color32::from_rgb(0xe0, 0xe0, 0xe0),
                 text: Color32::from_rgb(0x1a, 0x1a, 0x1a),
-                text_muted: Color32::from_rgb(0x6e, 0x6e, 0x6e),
+                text_muted: Color32::from_rgb(0x66, 0x66, 0x66),
                 accent: Color32::from_rgb(0xe4, 0x00, 0x2b),
                 accent_soft: Color32::from_rgb(0xfc, 0xe8, 0xe8),
-                success: Color32::from_rgb(0x2e, 0x7d, 0x32),
             },
             ThemeMode::Dark => Self {
                 background: Color32::from_rgb(0x14, 0x16, 0x1a),
@@ -347,7 +434,43 @@ impl TitlePalette {
                 text_muted: Color32::from_rgb(0xa3, 0x9d, 0x96),
                 accent: Color32::from_rgb(0xf2, 0x55, 0x4a),
                 accent_soft: Color32::from_rgb(0x3a, 0x22, 0x21),
-                success: Color32::from_rgb(0x45, 0xc0, 0x7a),
+            },
+        }
+    }
+}
+
+/// The one selection treatment shared by the rail, the side panel and the
+/// title-bar tabs (BUG-076).
+///
+/// Before this token the rail used the soft accent fill, the thumbnail tile
+/// used a hard-coded blue, and an active tab used the plain surface. The page
+/// name beside a selected thumbnail was painted in the error red. A selected
+/// row is now the soft accent fill with an accent outline and the normal body
+/// text colour; red stays an accent, not an error signal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SelectionStyle {
+    /// Selected row or tile fill.
+    pub fill: Color32,
+    /// Selected row or tile outline.
+    pub border: Color32,
+    /// Selected row or tile label.
+    pub text: Color32,
+}
+
+impl SelectionStyle {
+    /// The selection tokens for a shell theme.
+    #[must_use]
+    pub fn for_mode(mode: ThemeMode) -> Self {
+        match mode {
+            ThemeMode::Light => Self {
+                fill: Color32::from_rgb(0xfc, 0xe8, 0xe8),
+                border: Color32::from_rgb(0xe4, 0x00, 0x2b),
+                text: Color32::from_rgb(0x1a, 0x1a, 0x1a),
+            },
+            ThemeMode::Dark => Self {
+                fill: Color32::from_rgb(0x3a, 0x1f, 0x24),
+                border: Color32::from_rgb(0xff, 0x4b, 0x4b),
+                text: Color32::from_rgb(0xf5, 0xf5, 0xf5),
             },
         }
     }
@@ -370,10 +493,6 @@ pub struct PaperPalette {
     pub rule: Color32,
     /// Highlight behind a marked phrase.
     pub highlight: Color32,
-    /// Success green on paper.
-    pub success: Color32,
-    /// Pale success background for badges.
-    pub success_bg: Color32,
     /// Accent red on paper.
     pub accent: Color32,
     /// Top of the cover gradient.
@@ -399,8 +518,6 @@ impl PaperPalette {
                 muted: Color32::from_rgb(0x6f, 0x68, 0x62),
                 rule: Color32::from_rgb(0xe4, 0xdd, 0xd6),
                 highlight: Color32::from_rgb(0xfb, 0xe3, 0xdf),
-                success: Color32::from_rgb(0x1f, 0x8a, 0x54),
-                success_bg: Color32::from_rgb(0xe6, 0xf4, 0xec),
                 accent: Color32::from_rgb(0xc8, 0x34, 0x2b),
                 cover_top: Color32::from_rgb(0xc9, 0x2f, 0x27),
                 cover_bottom: Color32::from_rgb(0xf0, 0x8a, 0x7c),
@@ -414,8 +531,6 @@ impl PaperPalette {
                 muted: Color32::from_rgb(0xa8, 0xa8, 0xa8),
                 rule: Color32::from_rgb(0x33, 0x33, 0x33),
                 highlight: Color32::from_rgb(0x4a, 0x20, 0x24),
-                success: Color32::from_rgb(0x66, 0xd6, 0x8a),
-                success_bg: Color32::from_rgb(0x1d, 0x3a, 0x28),
                 accent: Color32::from_rgb(0xff, 0x5c, 0x5c),
                 cover_top: Color32::from_rgb(0xb8, 0x24, 0x2a),
                 cover_bottom: Color32::from_rgb(0x5e, 0x12, 0x18),
@@ -448,6 +563,18 @@ pub fn contrast_ratio(first: Color32, second: Color32) -> f64 {
     let b = relative_luminance(second);
     let (lighter, darker) = if a >= b { (a, b) } else { (b, a) };
     (lighter + 0.05) / (darker + 0.05)
+}
+
+/// Multiply a colour's channels in gamma space and keep it opaque.
+///
+/// [`Color32::gamma_multiply`] scales alpha too, and `Color32` is
+/// premultiplied: a pressed accent at 0.8 painted as a translucent red over
+/// the panel, so the white label fell to 4.14:1 on the light frame while the
+/// premultiplied token read 7.08:1 (BUG-123 review). Scaling the channels only
+/// keeps the painted fill solid and the label's token contrast.
+fn scale_opaque(color: Color32, factor: f32) -> Color32 {
+    let scale = |channel: u8| (f32::from(channel) * factor + 0.5) as u8;
+    Color32::from_rgb(scale(color.r()), scale(color.g()), scale(color.b()))
 }
 
 /// Install the shell's fonts, spacing, rounding and visuals on the context.
@@ -536,14 +663,23 @@ pub fn apply(ctx: &egui::Context, mode: ThemeMode) {
 }
 
 /// Icon glyphs drawn with the painter (no icon font dependency).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// Every chrome action has its own glyph (BUG-074). The set is `Hash` so the
+/// command-bar tests can prove no two commands share an icon id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
     /// House outline.
     Home,
     /// Document outline.
     File,
+    /// Folder outline (the library, distinct from Open's document).
+    Folder,
+    /// Slider rows (document properties, distinct from the settings gear).
+    Properties,
     /// Clock outline.
     Recent,
+    /// Reload: a circular arrow with a gap and an arrowhead.
+    Refresh,
     /// Star outline.
     Star,
     /// Two-person outline.
@@ -602,14 +738,30 @@ pub enum Icon {
     FitPage,
     /// Full screen corners.
     Fullscreen,
+    /// Actual size: the literal `1:1` scale.
+    ActualSize,
     /// Presentation play triangle on a screen.
     Present,
     /// Check mark.
     Check,
-    /// Arrow left (undo/back).
+    /// Arrow left (back).
     ArrowLeft,
-    /// Arrow right (redo/forward).
+    /// Arrow right (forward).
     ArrowRight,
+    /// Curved undo arrow.
+    Undo,
+    /// Curved redo arrow.
+    Redo,
+    /// Circular arrow counter-clockwise.
+    RotateLeft,
+    /// Circular arrow clockwise.
+    RotateRight,
+    /// Toolbox (the tools-panel toggle, distinct from Organize).
+    Tools,
+    /// Form with a check mark (Fill & Sign).
+    Form,
+    /// Document with a blacked-out bar (redaction).
+    Redact,
     /// Close cross.
     Close,
     /// Minimize dash.
@@ -664,10 +816,66 @@ pub fn icon(painter: &egui::Painter, rect: Rect, glyph: Icon, color: Color32) {
             painter.add(egui::Shape::line(vec![p(-0.16, 0.02), p(0.16, 0.02)], thin));
             painter.add(egui::Shape::line(vec![p(-0.16, 0.14), p(0.10, 0.14)], thin));
         }
+        Icon::Folder => {
+            painter.add(egui::Shape::closed_line(
+                vec![
+                    p(-0.36, -0.22),
+                    p(-0.12, -0.22),
+                    p(-0.02, -0.10),
+                    p(0.34, -0.10),
+                    p(0.34, 0.28),
+                    p(-0.36, 0.28),
+                ],
+                stroke,
+            ));
+        }
+        Icon::Properties => {
+            for (index, (y, start, end)) in [
+                (-0.20, -0.30, 0.14),
+                (0.0, -0.08, 0.30),
+                (0.20, -0.24, 0.08),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                painter.add(egui::Shape::line(vec![p(start, y), p(end, y)], thin));
+                let knob = if index == 1 { start } else { end };
+                painter.circle_filled(p(knob, y), half * 0.10, color);
+            }
+        }
         Icon::Recent => {
             painter.circle_stroke(c, half * 0.62, stroke);
             painter.add(egui::Shape::line(vec![c, p(0.0, -0.28)], thin));
             painter.add(egui::Shape::line(vec![c, p(0.20, 0.10)], thin));
+        }
+        Icon::Refresh => {
+            // BUG-074 review: the Files panel used the Recent clock for
+            // Refresh, so two different commands shared one glyph. A reload
+            // arc with a clear gap and arrowhead is distinct from the clock
+            // and from the two rotate arrows.
+            let radius = half * 0.62;
+            let start = 0.22_f32;
+            let sweep = 1.55 * std::f32::consts::PI;
+            let point = |r: f32, angle: f32| pos2(c.x + angle.cos() * r, c.y + angle.sin() * r);
+            let mut points = Vec::with_capacity(23);
+            for step in 0..=22 {
+                let angle = start + sweep * step as f32 / 22.0;
+                points.push(point(radius, angle));
+            }
+            painter.add(egui::Shape::line(points, stroke));
+            let tip_angle = start + sweep;
+            let tip = point(radius * 1.28, tip_angle);
+            let back = point(radius * 0.62, tip_angle);
+            let tangent = (-tip_angle.sin(), tip_angle.cos());
+            let wing = 0.26 * half;
+            painter.add(egui::Shape::line(
+                vec![
+                    pos2(back.x + tangent.0 * wing, back.y + tangent.1 * wing),
+                    tip,
+                    pos2(back.x - tangent.0 * wing, back.y - tangent.1 * wing),
+                ],
+                stroke,
+            ));
         }
         Icon::Star => {
             let mut points = Vec::with_capacity(10);
@@ -714,7 +922,9 @@ pub fn icon(painter: &egui::Painter, rect: Rect, glyph: Icon, color: Color32) {
             let mut points = Vec::with_capacity(8);
             for index in 0..8 {
                 let angle = std::f32::consts::PI * 2.0 * index as f32 / 8.0;
-                let radius = if index % 2 == 0 { 0.42 } else { 0.12 };
+                // BUG-074: 0.38 matches the star's outer radius, so the AI
+                // Assistant tile no longer looks larger than the rest.
+                let radius = if index % 2 == 0 { 0.38 } else { 0.12 };
                 points.push(pos2(
                     c.x + angle.cos() * radius * s,
                     c.y + angle.sin() * radius * s,
@@ -981,6 +1191,18 @@ pub fn icon(painter: &egui::Painter, rect: Rect, glyph: Icon, color: Color32) {
                 ));
             }
         }
+        Icon::ActualSize => {
+            // BUG-074 review: Actual size used the Fullscreen corners, so it
+            // read as a fullscreen control beside the real one in the bottom
+            // bar. The literal ratio is unambiguous and unique.
+            painter.text(
+                c,
+                egui::Align2::CENTER_CENTER,
+                "1:1",
+                egui::FontId::proportional(s * 0.58),
+                color,
+            );
+        }
         Icon::Present => {
             let r = Rect::from_center_size(c, Vec2::splat(half * 1.40));
             painter.rect_stroke(r, 2.0, thin, egui::StrokeKind::Inside);
@@ -1013,6 +1235,126 @@ pub fn icon(painter: &egui::Painter, rect: Rect, glyph: Icon, color: Color32) {
                 stroke,
             ));
             painter.add(egui::Shape::line(vec![p(-0.34, 0.0), p(0.18, 0.0)], thin));
+        }
+        Icon::Undo => {
+            painter.add(egui::Shape::line(
+                vec![
+                    p(0.30, -0.24),
+                    p(0.02, -0.24),
+                    p(-0.22, -0.08),
+                    p(-0.10, 0.20),
+                    p(0.20, 0.30),
+                ],
+                thin,
+            ));
+            painter.add(egui::Shape::line(
+                vec![p(-0.06, -0.38), p(-0.30, -0.24), p(-0.06, -0.10)],
+                stroke,
+            ));
+        }
+        Icon::Redo => {
+            painter.add(egui::Shape::line(
+                vec![
+                    p(-0.30, -0.24),
+                    p(-0.02, -0.24),
+                    p(0.22, -0.08),
+                    p(0.10, 0.20),
+                    p(-0.20, 0.30),
+                ],
+                thin,
+            ));
+            painter.add(egui::Shape::line(
+                vec![p(0.06, -0.38), p(0.30, -0.24), p(0.06, -0.10)],
+                stroke,
+            ));
+        }
+        Icon::RotateLeft | Icon::RotateRight => {
+            // BUG-074 review: the old 0.60 radius and tiny two-point head read
+            // as a squiggle. A nearly full 0.72-radius arc and a wide V-head
+            // are legible at 16 points.
+            let direction = if glyph == Icon::RotateLeft { 1.0 } else { -1.0 };
+            let start = 0.40_f32;
+            let sweep = 1.72 * std::f32::consts::PI;
+            let radius = half * 0.72;
+            let point = |r: f32, angle: f32| pos2(c.x + angle.cos() * r, c.y + angle.sin() * r);
+            let mut points = Vec::with_capacity(25);
+            for step in 0..=24 {
+                let angle = start + direction * sweep * step as f32 / 24.0;
+                points.push(point(radius, angle));
+            }
+            painter.add(egui::Shape::line(points, stroke));
+            let tip_angle = start + direction * sweep;
+            let tip = point(radius * 1.18, tip_angle);
+            let back = point(radius * 0.66, tip_angle);
+            let tangent = (-tip_angle.sin() * direction, tip_angle.cos() * direction);
+            let wing = 0.30 * half;
+            painter.add(egui::Shape::line(
+                vec![
+                    pos2(back.x + tangent.0 * wing, back.y + tangent.1 * wing),
+                    tip,
+                    pos2(back.x - tangent.0 * wing, back.y - tangent.1 * wing),
+                ],
+                stroke,
+            ));
+        }
+        Icon::Tools => {
+            painter.rect_stroke(
+                Rect::from_center_size(p(0.0, 0.04), Vec2::new(half * 1.16, half * 0.66)),
+                2.0,
+                stroke,
+                egui::StrokeKind::Inside,
+            );
+            painter.add(egui::Shape::line(
+                vec![
+                    p(-0.18, -0.24),
+                    p(-0.18, -0.36),
+                    p(0.18, -0.36),
+                    p(0.18, -0.24),
+                ],
+                thin,
+            ));
+            painter.add(egui::Shape::line(
+                vec![p(-0.02, -0.12), p(-0.02, 0.22)],
+                thin,
+            ));
+        }
+        Icon::Form => {
+            painter.rect_stroke(
+                Rect::from_center_size(p(0.0, 0.0), Vec2::new(half * 1.18, half * 1.30)),
+                2.0,
+                stroke,
+                egui::StrokeKind::Inside,
+            );
+            painter.add(egui::Shape::line(
+                vec![p(-0.22, -0.18), p(0.20, -0.18)],
+                thin,
+            ));
+            painter.add(egui::Shape::line(
+                vec![p(-0.22, -0.02), p(0.08, -0.02)],
+                thin,
+            ));
+            painter.add(egui::Shape::line(
+                vec![p(0.02, 0.20), p(0.12, 0.30), p(0.30, 0.10)],
+                Stroke::new(2.0_f32, color),
+            ));
+        }
+        Icon::Redact => {
+            painter.rect_stroke(
+                Rect::from_center_size(c, Vec2::splat(half * 1.24)),
+                2.0,
+                thin,
+                egui::StrokeKind::Inside,
+            );
+            painter.add(egui::Shape::line(
+                vec![p(-0.18, -0.16), p(0.16, -0.16)],
+                thin,
+            ));
+            painter.rect_filled(
+                Rect::from_min_max(p(-0.24, 0.02), p(0.18, 0.18)),
+                0.0,
+                color,
+            );
+            painter.add(egui::Shape::line(vec![p(-0.18, 0.28), p(0.12, 0.28)], thin));
         }
         Icon::Close => {
             painter.add(egui::Shape::line(
@@ -1142,6 +1484,9 @@ pub fn icon(painter: &egui::Painter, rect: Rect, glyph: Icon, color: Color32) {
 pub mod metrics {
     /// Title bar height.
     pub const TITLE_BAR: f32 = 46.0;
+    /// One icon box for the rail, tool panel and both toolbar layouts
+    /// (BUG-074: the AI Assistant tile used to look larger than the rest).
+    pub const GLYPH: f32 = 16.0;
     /// Height of every text box, button and drop-down.
     pub const CONTROL: f32 = 32.0;
     /// Find bar: one control with room above and below.
@@ -1379,14 +1724,96 @@ mod tests {
                 ] {
                     let colors = style.state(state);
                     let ratio = contrast_ratio(colors.text, colors.fill);
+                    // Every state keeps the 4.5:1 label floor, including the
+                    // dimmed disabled fill (BUG-103 review).
                     assert!(
                         ratio >= 4.5,
                         "{mode:?} {kind:?} {state:?}: text {:?} on {:?} is {ratio}",
                         colors.text,
                         colors.fill
                     );
+                    // A translucent fill is composited over the panel, so the
+                    // painted label contrast differs from the token pair. The
+                    // 0.8 gamma-multiplied pressed fill made white 4.14:1 on
+                    // the light frame while its premultiplied token read 7.08
+                    // (BUG-123 review). Every button fill stays opaque.
+                    assert_eq!(
+                        colors.fill.a(),
+                        255,
+                        "{mode:?} {kind:?} {state:?}: the fill is translucent"
+                    );
                 }
             }
+        }
+    }
+
+    /// BUG-103: a disabled Normal button used the same fill and border as an
+    /// enabled one, so only the label hinted that it was inactive. The disabled
+    /// tokens now dim both the fill and the edge, and every kind shares them.
+    #[test]
+    fn disabled_buttons_have_a_second_cue_beyond_the_label() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let palette = Palette::for_mode(mode);
+            let normal = palette.button_style(ButtonKind::Normal);
+            assert_ne!(
+                normal.disabled.fill, normal.idle.fill,
+                "{mode:?}: a disabled Normal still has the enabled fill"
+            );
+            assert_ne!(
+                normal.disabled.border, normal.idle.border,
+                "{mode:?}: a disabled Normal still has the enabled border"
+            );
+            // "Dimmer" means lower luminance in both themes; a lighter or
+            // equally light fill would read as a raised, enabled control.
+            assert!(
+                relative_luminance(normal.disabled.fill) < relative_luminance(normal.idle.fill),
+                "{mode:?}: the disabled fill is not dimmer than the enabled fill"
+            );
+            let fill_cue = contrast_ratio(normal.disabled.fill, normal.idle.fill);
+            assert!(
+                fill_cue >= 1.15,
+                "{mode:?}: the disabled fill cue is only {fill_cue}"
+            );
+            // "Dimmer" for the edge means fainter against its own fill, not
+            // lower luminance: on the light theme the fainter edge is lighter.
+            let active_edge = contrast_ratio(normal.idle.border, normal.idle.fill);
+            let disabled_edge = contrast_ratio(normal.disabled.border, normal.disabled.fill);
+            assert!(
+                disabled_edge < active_edge,
+                "{mode:?}: the disabled edge is as strong as the active edge \
+                 ({disabled_edge} vs {active_edge})"
+            );
+            assert!(
+                disabled_edge <= 2.4,
+                "{mode:?}: the disabled edge is still an active-strength edge ({disabled_edge})"
+            );
+            // Every kind paints the same disabled tokens, so Main, Normal and
+            // Danger controls look equally inactive. The dimmed fill must not
+            // hide an unreadable label: keep the 4.5:1 floor.
+            for kind in [ButtonKind::Main, ButtonKind::Normal, ButtonKind::Danger] {
+                let disabled = palette.button_style(kind).disabled;
+                assert_eq!(disabled, normal.disabled, "{mode:?} {kind:?}");
+                let ratio = contrast_ratio(disabled.text, disabled.fill);
+                assert!(
+                    ratio >= 4.5,
+                    "{mode:?} {kind:?}: disabled label on the dimmed fill is {ratio}"
+                );
+            }
+        }
+    }
+
+    /// BUG-103: the focus/hover ring is painted in `palette.text`, including
+    /// where it meets the accent Main fill. Assert the 3:1 component floor on
+    /// both themes instead of only documenting the number.
+    #[test]
+    fn ring_text_clears_three_to_one_on_the_accent_fill() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let palette = Palette::for_mode(mode);
+            let ratio = contrast_ratio(palette.text, palette.accent);
+            assert!(
+                ratio >= 3.0,
+                "{mode:?}: the ring colour on the accent fill is {ratio}"
+            );
         }
     }
 
@@ -1486,6 +1913,38 @@ mod tests {
         }
     }
 
+    /// BUG-076: the rail, the side-panel tile and the active tab must use the
+    /// same selection tokens, and the label must stay readable on the fill.
+    #[test]
+    fn rail_panel_and_tab_selection_share_one_style() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let body = Palette::for_mode(mode).selection();
+            let title = TitlePalette::for_mode(mode).selection();
+            assert_eq!(
+                body, title,
+                "{mode:?}: the rail/side panel and the title-bar tab disagree"
+            );
+            let text = contrast_ratio(body.text, body.fill);
+            assert!(
+                text >= 7.0,
+                "{mode:?}: selection label {text} on the selection fill"
+            );
+            let border = contrast_ratio(body.border, body.fill);
+            assert!(
+                border >= 3.0,
+                "{mode:?}: selection outline {border} on the selection fill"
+            );
+            // The old page label used the error red. The body text token is not
+            // the accent or the danger red, so a selection does not read as an
+            // error.
+            assert_ne!(
+                body.text, body.border,
+                "{mode:?}: label must not be the accent"
+            );
+            assert_ne!(body.text, body.fill, "{mode:?}: label must not vanish");
+        }
+    }
+
     #[test]
     fn title_bar_text_is_readable_on_the_dark_bar() {
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
@@ -1497,6 +1956,31 @@ mod tests {
             );
             assert!(contrast_ratio(palette.text_muted, palette.background) >= 4.5);
             assert!(contrast_ratio(palette.accent, palette.background) >= 3.0);
+        }
+    }
+
+    /// T-0515: secondary text is painted on every shell surface, not only the
+    /// panel. A 4.5:1 requirement on the panel alone left the light theme's
+    /// muted metadata at 4.16 on the hover surface and 4.33 on the selection
+    /// fill.
+    #[test]
+    fn secondary_text_clears_4_5_on_every_shell_surface() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let palette = Palette::for_mode(mode);
+            for (name, surface) in [
+                ("panel", palette.panel),
+                ("surface", palette.surface),
+                ("surface_hover", palette.surface_hover),
+                ("canvas", palette.canvas),
+                ("selection", palette.accent_soft),
+                ("app_bg", palette.app_bg),
+            ] {
+                let muted = contrast_ratio(palette.text_muted, surface);
+                assert!(
+                    muted >= 4.5,
+                    "{mode:?}: secondary text on {name} is {muted}"
+                );
+            }
         }
     }
 }

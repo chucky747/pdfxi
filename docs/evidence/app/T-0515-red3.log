@@ -1,0 +1,17 @@
+﻿===== page_tile_stays_on_ordinary_screens_at_800x400 =====
+test ui::shell::side_panel::tests::page_tile_stays_on_ordinary_screens_at_800x400 ... FAILED
+thread 'ui::shell::side_panel::tests::page_tile_stays_on_ordinary_screens_at_800x400' panicked at crates\pdfxi-app\src\shell\side_panel.rs:1477:17:
+800x400 (light), tools: page 1 [[134.0 149.0] - [230.0 273.0]] is clipped by the page viewport [[92.0 160.0] - [272.0 256.0]]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1337 filtered out; finished in 0.08s
+
+===== primary_and_danger_actions_paint_their_kind =====
+test ui::shell::shots::primary_and_danger_actions_paint_their_kind ... FAILED
+thread 'ui::shell::shots::primary_and_danger_actions_paint_their_kind' (61540) panicked at crates\pdfxi-app\src\shell\shots.rs:914:17:
+assertion `left == right` failed: unsaved (Light): Save was built as Normal
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1337 filtered out; finished in 22.50s
+
+===== the_forms_panel_buttons_use_the_shared_button_kinds =====
+test ui::shell::forms::integration_tests::the_forms_panel_buttons_use_the_shared_button_kinds ... FAILED
+thread 'ui::shell::forms::integration_tests::the_forms_panel_buttons_use_the_shared_button_kinds' (56952) panicked at crates\pdfxi-app\src\shell\forms.rs:6136:13:
+assertion `left == right` failed: Flatten… must use the Danger fill
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1337 filtered out; finished in 0.03s

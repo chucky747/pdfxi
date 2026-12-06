@@ -1,0 +1,11 @@
+﻿cargo :     Blocking waiting for file lock on package cache
+At line:1 char:137
++ ... =$env:TEMP; cargo test -p pdfxi-app --features ui,pdfium --lib --no-r ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Blocking wa...n package cache:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 39s
+  Executable unittests src\lib.rs 
+(target\lanes\app9\debug\build\pdfxi-app/fc67c3cb6aa2a9d1\out\pdfxi_app-fc67c3cb6aa2a9d1.exe)

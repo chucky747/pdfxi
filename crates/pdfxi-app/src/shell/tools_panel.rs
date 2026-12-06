@@ -51,6 +51,12 @@ impl PdfxiApp {
     /// Draw the tools panel. Rows appear only when their capability is enabled
     /// and, for document-dependent tools, when the document supports them.
     pub(crate) fn tools_panel_ui(&mut self, ui: &mut egui::Ui, palette: Palette) {
+        // BUG-098: the panel is the only consumer of the one-shot reveal. A
+        // request is meaningful only for a panel that is drawing the open card;
+        // drop a stale one so it cannot fire on a later open.
+        if !self.tools_open || !self.export_ui.open {
+            self.export_ui.reveal = false;
+        }
         #[cfg(test)]
         let panel_rect = ui.max_rect();
 
@@ -613,6 +619,17 @@ mod tests {
         harness.run_steps(3);
 
         let metrics = rows_metrics(&harness);
+        // BUG-098: the picker can be inside the viewport while the card's top
+        // (its "Export" heading) is still above the fold. The reveal must bring
+        // the card's top back, not only the picker.
+        let card = harness
+            .get_by_role_and_label(egui::accesskit::Role::Label, "Export")
+            .rect();
+        assert!(
+            card.top() >= metrics.viewport.top() - 1.0 && card.top() <= metrics.viewport.bottom(),
+            "Export must reveal the open card's top: {card:?} vs {:?}",
+            metrics.viewport
+        );
         let combo = export_combo_rect(&harness);
         assert!(
             metrics.viewport.contains_rect(combo),
@@ -677,6 +694,95 @@ mod tests {
         assert!(
             (after.top() - left.top()).abs() <= 0.5,
             "the reveal must not fight the wheel: {left:?} -> {after:?}"
+        );
+    }
+
+    /// BUG-098: a reveal queued before presentation starts must not fire on the
+    /// first panel open after the presentation. `apply_launch_presentation`
+    /// hides the panel and returns before `frame_ui`, so it must drop the
+    /// request itself.
+    #[test]
+    fn a_pending_reveal_is_cleared_when_presentation_starts() {
+        use crate::ui::AppCommand;
+
+        let mut app = app_with_tools();
+        app.export_ui.open = true;
+        let mut harness = harness_at(egui::vec2(800.0, 600.0), app);
+        let metrics = rows_metrics(&harness);
+        scroll_to_top(&mut harness, metrics.viewport);
+        let before = export_combo_rect(&harness);
+        assert!(
+            !metrics.viewport.contains_rect(before),
+            "the picker must start below the fold: {before:?} vs {:?}",
+            metrics.viewport
+        );
+
+        // Queue a reveal, then start presentation before the panel can draw.
+        let ctx = harness.ctx.clone();
+        harness.state_mut().dispatch(AppCommand::Export, Some(&ctx));
+        assert!(
+            harness.state().export_ui.reveal,
+            "the command queues a reveal"
+        );
+        harness.state_mut().apply_launch_presentation(true);
+        assert!(
+            !harness.state().export_ui.reveal,
+            "starting presentation must clear the pending reveal"
+        );
+
+        harness.state_mut().exit_presentation(&ctx);
+        // Presentation leaves the panel closed; open it again and draw.
+        harness.state_mut().tools_open = true;
+        harness.run_steps(3);
+
+        let metrics = rows_metrics(&harness);
+        let after = export_combo_rect(&harness);
+        assert!(
+            !metrics.viewport.contains_rect(after),
+            "no reveal may fire on the first panel open after presentation: {after:?} vs {:?}",
+            metrics.viewport
+        );
+    }
+
+    /// BUG-098: a reveal queued just before the Tools panel closes must not fire
+    /// on the next open. `toggle_tools` clears it at the close.
+    #[test]
+    fn a_pending_reveal_is_cleared_when_the_tools_panel_closes() {
+        use crate::ui::AppCommand;
+
+        let mut app = app_with_tools();
+        app.export_ui.open = true;
+        let mut harness = harness_at(egui::vec2(800.0, 600.0), app);
+        let metrics = rows_metrics(&harness);
+        scroll_to_top(&mut harness, metrics.viewport);
+        let before = export_combo_rect(&harness);
+        assert!(
+            !metrics.viewport.contains_rect(before),
+            "the picker must start below the fold: {before:?} vs {:?}",
+            metrics.viewport
+        );
+
+        let ctx = harness.ctx.clone();
+        harness.state_mut().dispatch(AppCommand::Export, Some(&ctx));
+        assert!(
+            harness.state().export_ui.reveal,
+            "the command queues a reveal"
+        );
+        harness.state_mut().toggle_tools();
+        assert!(!harness.state().tools_open, "the panel closes");
+        assert!(
+            !harness.state().export_ui.reveal,
+            "closing the panel must clear the pending reveal"
+        );
+
+        harness.state_mut().toggle_tools();
+        harness.run_steps(3);
+        let metrics = rows_metrics(&harness);
+        let after = export_combo_rect(&harness);
+        assert!(
+            !metrics.viewport.contains_rect(after),
+            "no reveal may fire on the next open after a close: {after:?} vs {:?}",
+            metrics.viewport
         );
     }
 

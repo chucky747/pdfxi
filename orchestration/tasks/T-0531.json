@@ -1,0 +1,19 @@
+{
+  "id": "T-0531",
+  "lane": "qa",
+  "title": "T-0525 round 2: sampler breadth wording and one-bookmark scrollbar comment",
+  "priority": "P4",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "crates/pdfxi-app/src/shell/side_panel.rs","crates/pdfxi-app/src/shell/shots.rs",
+    "docs/evidence/app/T-0515.md",
+    "docs/evidence/app/T-0517.md",
+    "docs/evidence/qa/T-0525.md",
+    "orchestration/feature-updates/T-0525.toml",
+    "docs/evidence/qa/T-0531.md"
+  ],
+  "acceptance": "BUG-117 item 4: docs/evidence/app/T-0515.md:19-20 and :200-203 claim the sampler paints every named call site except Flatten, but shots.rs:792-877 samples only 13; either narrow the sentence to the real list (naming the unsampled Normal actions: Protect Cancel/Open copy, Sign others, App log others, File changed Cancel, Assistant Disconnect/Pair) or extend the sampler with tests. BUG-120: side_panel.rs:1748-1749 doc comment still says a single bookmark must not force a dock scrollbar, contradicted by T-0525.md:137-141 (one-bookmark chrome is 233 pt; the 220 dock is scrollable) and not asserted by the test: remove the clause or assert the real overflow. Each change is verified (a sampler extension needs a red/green).",
+  "notes": "Written by the orchestrator. Replaces a re-claim of T-0525 so export_card.rs stays with T-0529.",
+  "evidence": "docs/evidence/qa/T-0531.md"
+}

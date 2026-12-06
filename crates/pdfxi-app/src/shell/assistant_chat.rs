@@ -45,6 +45,14 @@ use super::capabilities::Capability;
 /// Hard cap on a prompt typed into the ask box, in characters.
 const MAX_QUESTION_CHARS: usize = 4_000;
 
+/// Colour of an assistant turn error in the message list.
+///
+/// T-0515: the old hard-coded red (200, 80, 70) was 4.48:1 on the light panel.
+/// The palette danger token clears 4.5:1 on every shell surface in both themes.
+fn assistant_error_color(palette: &Palette) -> egui::Color32 {
+    palette.danger
+}
+
 /// A page citation parsed from an answer.
 ///
 /// Pages are one-based, exactly as the model wrote them, so the UI never has to
@@ -528,7 +536,14 @@ impl PdfxiApp {
             .color(palette.text_muted),
         );
         ui.add_space(6.0);
-        if ui.button("Connect to OpenCode").clicked() {
+        if crate::ui::shell::widgets::shell_button(
+            ui,
+            palette,
+            "Connect to OpenCode",
+            crate::design::ButtonKind::Main,
+        )
+        .clicked()
+        {
             self.dispatch(AppCommand::AssistantConnect, Some(ui.ctx()));
         }
         if let Some(endpoint) = self.assistant.last_endpoint() {
@@ -710,7 +725,7 @@ impl PdfxiApp {
                         ui.label(
                             egui::RichText::new(error)
                                 .size(10.0)
-                                .color(egui::Color32::from_rgb(200, 80, 70)),
+                                .color(assistant_error_color(&palette)),
                         );
                     }
                 });
@@ -838,6 +853,22 @@ impl PdfxiApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// T-0515: an assistant error uses the danger token, which clears 4.5:1 on
+    /// the panel; the old hard-coded (200, 80, 70) did not.
+    #[test]
+    fn assistant_error_text_uses_the_danger_token() {
+        for mode in [
+            crate::design::ThemeMode::Light,
+            crate::design::ThemeMode::Dark,
+        ] {
+            let palette = Palette::for_mode(mode);
+            let color = assistant_error_color(&palette);
+            assert_eq!(color, palette.danger, "{mode:?}");
+            let ratio = crate::design::contrast_ratio(color, palette.panel);
+            assert!(ratio >= 4.5, "{mode:?}: assistant error is {ratio}");
+        }
+    }
 
     fn pages_of(text: &str) -> Vec<u32> {
         parse_citations(text)

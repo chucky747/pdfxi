@@ -152,6 +152,19 @@ impl EncryptOptions {
     }
 }
 
+impl Drop for EncryptOptions {
+    /// Best-effort overwrite of the password copies this type owns.
+    ///
+    /// [`EncryptOptions::new`] clones both passwords into `Vec<u8>`. Dropping
+    /// those copies without overwriting them would leave the plaintext in freed
+    /// memory, so the shared `crate::protect::zeroize_bytes` helper fills the
+    /// whole allocation, including spare capacity, with zeros first.
+    fn drop(&mut self) {
+        crate::protect::zeroize_bytes(&mut self.user_password);
+        crate::protect::zeroize_bytes(&mut self.owner_password);
+    }
+}
+
 /// A typed, side-effect-free report describing an encrypting save.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EncryptionReport {
@@ -1170,6 +1183,29 @@ mod tests {
         EncryptOptions::new(method, b"user-secret", b"owner-secret", Permission::ALL)
             .expect("valid options")
             .with_id_seed(b"pdfxi-fixed-seed".to_vec())
+    }
+
+    /// BUG-097: dropping `EncryptOptions` must zeroise both password copies.
+    /// Without the `Drop` impl the counter does not move and this fails.
+    #[test]
+    fn dropping_encrypt_options_zeroizes_both_password_copies() {
+        let before = crate::protect::zeroize_call_count();
+        {
+            let options = EncryptOptions::new(
+                EncryptionMethod::Aes256,
+                b"user-secret",
+                b"owner-secret",
+                Permission::ALL,
+            )
+            .expect("valid AES-256 options");
+            drop(options);
+        }
+        let after = crate::protect::zeroize_call_count();
+        assert!(
+            after >= before + 2,
+            "dropping EncryptOptions must zeroize the user and owner copies \
+             (calls before {before}, after {after})"
+        );
     }
 
     fn open(bytes: &[u8], password: &[u8]) -> (Document, DecryptionReport) {

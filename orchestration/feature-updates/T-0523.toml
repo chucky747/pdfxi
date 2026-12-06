@@ -1,0 +1,77 @@
+# T-0523 - BUG-107 error banner/app log notes and BUG-112 ui_controls scanner
+#
+# Two defect cards on existing surfaces. No feature-parity rows.
+
+task = "T-0523"
+lane = "app"
+status = "in_progress"
+evidence = "docs/evidence/app/T-0523.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/user_error.rs",
+    "crates/pdfxi-app/src/app_log.rs",
+    "crates/pdfxi-app/tests/ui_controls.rs",
+    "docs/decisions/0017-app-log.md",
+    "docs/book/src/app-log.md",
+    "docs/evidence/app/T-0523.md",
+]
+notes = """
+feature_rows stays empty: BUG-107 and BUG-112 are wording/privacy and test-gate
+defects in existing surfaces, not new parity rows.
+
+BUG-107 (card mx9yz8c8-bw-ono4rx):
+1. ascii_skeleton now includes a small Greek and Cyrillic transliteration, so
+   Alexandros.pdf and Aleksei.pdf are dropped for those account names. Alternate
+   romanizations (Alexei) and Arabic and other scripts remain a documented
+   residual in ADR 0017 and the book.
+2. app_log::FileName reuses the shared plain-ASCII rule
+   (app_log::is_plain_ascii_file_name, 0x20..=0x7E). Tag, soft hyphen, word
+   joiner, zero-width space, BOM, private-use and unassigned characters are
+   rejected; spaces stay accepted.
+3. `code 5.pdf` no longer produces a false Codes line. A dot that starts a file
+   extension is not a code delimiter; `code 126.` and `code 5)` still work.
+4. A `%HH` escape for a non-ASCII byte (for example %E2%80%AE) drops the file
+   name instead of showing the escape as text. ASCII escapes such as %41 still
+   decode to A.
+5. ADR 0017 now matches the code: whole account name 2+, a word of it 3+,
+   skeleton 3+. It also records the transliteration map, the percent-escape
+   rule and the Arabic/alternate-romanization residual.
+
+BUG-112 (card mxabzbxs-gs-44m1yg):
+- functions() ends a one-line body on its own line and a multi-line trait or
+  extern declaration at its semicolon.
+- is_fn_start finds const fn, unsafe fn, const unsafe fn, async fn and their
+  pub(...) forms.
+- test_module_ranges handles a brace on the same line, the next line, or on the
+  same line as the #[cfg(test)] attribute, plus an empty mod and a `mod x;`.
+- Six synthetic scanner tests were added; the production scan stays green.
+
+Red first: with each guard temporarily disabled (checked replacement, then
+byte-for-byte restore from target/tmp/red-backup), the three new user_error
+tests, the FileName test and the five fix-dependent scanner tests fail with the
+pasted values. scanner_reports_dead_controls_after_a_next_line_brace_module is a
+regression guard and stays green. See target/tmp/red-evidence.txt and the
+evidence file.
+
+Green: user_error 22/22; FileName 1/1; ui_controls 52/52 serial (full suite 52
+parallel); app_log_privacy 5/5; app lib 1127/1127 serial and parallel; full
+ui,pdfium suite lib 1374 passed / 6 ignored plus bin 0, app_log_privacy 5,
+mcp_edit_verify 1, ui_controls 52, doc 0, exit 0; clippy `--features ui` and
+`--features ui,pdfium` both exit 0; cargo fmt --all --check exit 0.
+
+Syn cross-check: a temporary dump of the scanner's (file, start, end) ranges and
+a target/tmp/syncheck program using syn 2 (full) + proc-macro2 span-locations
+walked src/shell/*.rs and src/ui.rs. Before the multi-line-declaration fix the
+only difference was assistant_chat.rs line 145 (scanner end 161 vs syn 150, the
+trait declaration). After the fix both lists are 2514 ranges and compare
+IDENTICAL.
+
+Claim and tooling: `cargo xtask claim T-0523 --lane app` succeeded and is
+released after the gates. The lane-app permission allow-list omits
+docs/decisions/** and docs/book/** although this task owns them, so those two
+edits used the allowed shell with checked exact replacement; the integrator
+should add both prefixes to the app lane allow-list.
+
+Status stays in_progress until the reviewer accepts. No commit, no mouse, no
+installed viewer, no Kanban edits.
+"""

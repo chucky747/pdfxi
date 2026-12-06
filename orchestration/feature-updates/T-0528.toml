@@ -1,0 +1,48 @@
+# T-0528 - BUG-114 clipboard restore notes, e2e retry and evidence wording
+#
+# No feature-row status change: scripts and docs only.
+
+task = "T-0528"
+lane = "qa"
+status = "fixed"
+evidence = "docs/evidence/qa/T-0528.md"
+docs = [
+    "scripts/e2e.ps1",
+    "scripts/ui-smoke.ps1",
+    "docs/testing/e2e.md",
+    "docs/evidence/qa/T-0514.md",
+    "docs/evidence/qa/T-0528.md",
+]
+notes = """
+Closes the six non-blocking BUG-063 round-2 findings.
+
+docs/testing/e2e.md: the assert_clipboard row now says the pre-flight SKIPs a
+journey on a non-text or unreadable clipboard.
+
+scripts/e2e.ps1: Restore-E2eClipboardText is bounded (5 x 200 ms by default)
+and throws instead of being swallowed. Restore-JourneyClipboard is the finally
+path: it restores, then Write-Warning plus a journey-log line and
+clipboard_restore='failed: ...' on the result. Write-Reports lists those under
+'Clipboard restore warnings (harness, not a product failure)'; the journey
+status still reflects the product. -ClipboardSelfTestOnly now has 12 checks:
+retry then success, an exhausted retry that throws, and the visible warning.
+
+scripts/ui-smoke.ps1: the drag and the 'Selected N characters' assertion now
+run before the clipboard snapshot/sentinel round trip, so a clipboard SKIP only
+skips Ctrl+C and the clipboard read. Ctrl+C is not run on a non-text clipboard
+because it would overwrite it. The round trip reports BodySkipped; the reporter
+logs 'CLIPBOARD assertion=skipped; snapshot restored (N formats)' instead of
+'restore=all formats', and the body's output is re-emitted so a body SKIP stays
+visible. -ClipboardSelfTest now has 23 checks.
+
+docs/evidence/qa/T-0514.md line 76 now calls 150,167,158,253 the WinForms
+BinaryFormatter serializedObjectID, not the binary header. The 2026-12-05 inbox
+note predates the final stream-backed revision (13:49:49 vs 13:51:15); that is
+recorded in T-0528.md and the note itself is left untouched.
+
+No crates/ change, no network, no GUI and no real clipboard access. Gates:
+PARSE OK scripts/e2e.ps1 tokens=11686, PARSE OK scripts/ui-smoke.ps1 tokens=8738,
+e2e-selftest -ViewerFree 4 checks exit 0, e2e -SelfCheckOnly exit 0,
+ui-smoke -SelfTest exit 2 (forced skip), ui-smoke -ClipboardSelfTest 23/23,
+e2e -ClipboardSelfTestOnly 12/12.
+"""

@@ -1,0 +1,98 @@
+﻿cargo :     Blocking waiting for file lock on package cache
+At line:1 char:137
++ ... =$env:TEMP; cargo test -p pdfxi-app --features ui,pdfium --lib -- ui: ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Blocking wa...n package cache:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 39.76s
+     Running unittests src\lib.rs 
+(target\lanes\app9\debug\build\pdfxi-app/fc67c3cb6aa2a9d1\out\pdfxi_app-fc67c3cb6aa2a9d1.exe)
+
+running 1 test
+test ui::shell::widgets::tests::zero_unread_bell_has_a_tooltip ... FAILED
+
+failures:
+
+---- ui::shell::widgets::tests::zero_unread_bell_has_a_tooltip stdout ----
+
+thread 'ui::shell::widgets::tests::zero_unread_bell_has_a_tooltip' (55404) panicked at crates\pdfxi-app\src\shell\widgets.rs:2046:17:
+No nodes found matching the query:
+By {
+    label: "No unread notifications",
+}
+
+On node:
+Node {
+    id: #13826925289788388,
+    role: Window,
+    focused: true,
+    hidden: false,
+    disabled: false,
+    children: [
+        Node {
+            id: #12274340460185043820,
+            role: GenericContainer,
+            focused: false,
+            hidden: false,
+            disabled: false,
+            children: [
+                Node {
+                    id: #3195092494388047668,
+                    role: GenericContainer,
+                    focused: false,
+                    hidden: false,
+                    disabled: false,
+                    children: [
+                        Node {
+                            id: #15843642206661685204,
+                            role: GenericContainer,
+                            focused: false,
+                            hidden: false,
+                            disabled: false,
+                            children: [
+                                Node {
+                                    id: #5013802072489895014,
+                                    role: GenericContainer,
+                                    focused: false,
+                                    hidden: false,
+                                    disabled: false,
+                                    children: [
+                                        Node {
+                                            id: #2823821943651401992,
+                                            role: GenericContainer,
+                                            focused: false,
+                                            hidden: false,
+                                            disabled: false,
+                                            children: [
+                                                Node {
+                                                    id: #9385257166924833462,
+                                                    role: Button,
+                                                    label: "Notifications, 0 unread",
+                                                    focused: false,
+                                                    hidden: false,
+                                                    disabled: false,
+                                                    children: [],
+                                                },
+                                            ],
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        },
+    ],
+}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::shell::widgets::tests::zero_unread_bell_has_a_tooltip
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1417 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p pdfxi-app --lib`

@@ -1,0 +1,56 @@
+# T-0530 - BUG-122 transliteration residue, rustdoc wording, code 5.pdf Files
+#
+# One defect card on an existing surface. No feature-parity rows.
+
+task = "T-0530"
+lane = "app3"
+status = "in_progress"
+evidence = "docs/evidence/app/T-0530.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/user_error.rs",
+    "docs/decisions/0017-app-log.md",
+    "docs/book/src/app-log.md",
+    "docs/evidence/app/T-0530.md",
+]
+notes = """
+feature_rows stays empty: BUG-122 is wording, a fail-safe match gap and a missing
+assertion in the existing error-banner surface, not a new parity row.
+
+1. Дмитрий maps directly to dmitrii, so Dmitry.pdf survived. file_name_is_safe
+   now also compares a tiny whole-name English variant (english_whole_name:
+   Дмитрий -> dmitry). The checks are independent: the direct transliteration
+   drops Dmitrii.pdf and the variant additionally drops Dmitry.pdf. Даниил ->
+   daniil and unrelated names are unchanged. The lookup is literal, so a
+   decomposed Дми + combining acute + трий does not get the variant while the
+   direct skeleton still drops Dmitrii.pdf. Dmitri, Dmitriy and Dmitrij remain
+   alternate-romanization residuals in ADR 0017 and the book.
+2. ascii_skeleton rustdoc now says Алексей matches Aleksei.pdf (was Alexei),
+   and the Greek/Cyrillic transliteration comments now say ascii_skeleton drops
+   a combining accent as unmapped rather than claiming the caller removes it.
+3. The code 5.pdf test now also asserts no Files line in details and copy text,
+   beside the existing no-Codes assertion; code 126. and code 5) still produce
+   their explained codes.
+
+Red first: dmitry_matches_the_whole_name_english_variant failed 1/23 with
+"Files: Dmitry.pdf" before the variant; green 23/23 after. The Files assertion
+is a guard that passed from its first run (a bare 5.pdf token is not path-like).
+
+Round 2 was docs only. The first re-claim was blocked because T-0527 then owned
+docs/book/src/app-log.md (blocker orchestration/blockers/T-0530.md); after it
+released, the four sentences were rewritten to separate the direct
+transliteration (Dmitrii.pdf) from the whole-name variant (Dmitry.pdf), Dmitri
+and Dmitrij joined the residual examples, and both docs now record the literal
+lookup/decomposed-name residual.
+
+Green (round 2): user_error 23/23; file_name 10/10; a_file_name 2/2; ui_controls
+54/54; app_log_privacy 5/5; clippy ui exit 0; clippy ui,pdfium all-targets is
+blocked by another lane's comments.rs:3508 dead test method (T-0535) but
+--lib is exit 0; rustfmt exit 0; old-claim grep 0. Round 1 full no-pdfium lib:
+serial 1138 passed / 5 ignored with two foreign protect_card tests skipped;
+parallel 1143 passed / 1 foreign keyboard test failed; both reproduce with
+user_error.rs restored to HEAD.
+
+Status stays in_progress until the reviewer accepts. No commit, no mouse, no
+installed viewer, no Kanban edits.
+"""

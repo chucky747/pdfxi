@@ -1,0 +1,131 @@
+# T-0515 - second design pass: light theme, small windows, 100% and 200% scale
+#
+# Shell design polish only: no docs/features.toml row changes.
+
+task = "T-0515"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/app/T-0515.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/design.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/shell/shots.rs",
+    "crates/pdfxi-app/src/shell/widgets.rs",
+    "crates/pdfxi-app/src/shell/command_bar.rs",
+    "crates/pdfxi-app/src/shell/bottom_bar.rs",
+    "crates/pdfxi-app/src/shell/title_bar.rs",
+    "crates/pdfxi-app/src/shell/side_panel.rs",
+    "crates/pdfxi-app/src/shell/bookmarks_panel.rs",
+    "crates/pdfxi-app/src/shell/empty_state.rs",
+    "crates/pdfxi-app/src/shell/dialogs.rs",
+    "crates/pdfxi-app/src/shell/export_card.rs",
+    "crates/pdfxi-app/src/shell/protect_card.rs",
+    "crates/pdfxi-app/src/shell/signing.rs",
+    "crates/pdfxi-app/src/shell/signature_place.rs",
+    "crates/pdfxi-app/src/shell/app_log_window.rs",
+    "crates/pdfxi-app/src/shell/assistant_chat.rs",
+    "crates/pdfxi-app/src/shell/assistant_connect.rs",
+    "crates/pdfxi-app/src/shell/comments.rs",
+    "crates/pdfxi-app/src/shell/forms.rs",
+    "docs/evidence/app/T-0515.md",
+    "docs/evidence/app/T-0515-red.log",
+    "docs/evidence/app/T-0515-red-focus.log",
+    "docs/evidence/app/T-0515-red2.log",
+    "docs/evidence/app/T-0515-red3.log",
+    "docs/evidence/app/T-0515-lib-serial.log",
+    "docs/evidence/app/T-0515-lib-parallel.log",
+    "docs/evidence/app/T-0515-ui-controls.log",
+    "docs/evidence/app/T-0515-app-log-privacy.log",
+    "docs/evidence/app/T-0515-clippy-ui.log",
+    "docs/evidence/app/T-0515-clippy-ui-pdfium.log",
+    "docs/evidence/ui/T-0515/",
+    "orchestration/feature-updates/T-0515.toml",
+]
+notes = """
+T-0515 pictures every screen and surface that the first design pass did not
+cover, in both themes at 800x400, 800x600 and 1280x800 at 1.0 pixels per point
+plus 1280x800 at 2.0: 31 screens x 2 themes x 4 configurations = 248 PNGs in
+docs/evidence/ui/T-0515/. The harness rebuilds the app for every configuration
+and resets the cached applied theme, so one-shot state (the Export reveal,
+scroll offsets) and egui's default dark widgets cannot leak from an earlier
+frame.
+
+Fixed defects of medium or higher severity, each with a red-first test or a
+measured assertion:
+
+- The empty Home at 800x400 cut "or drop a file here" and hid "Ctrl+O" below
+  the window. The adaptive top space and
+  `empty_home_guidance_fits_the_minimum_window` cover it.
+- Light secondary text was 4.16:1 on the hover surface, 4.33:1 on the selection
+  fill and 4.47:1 on the canvas; `text_muted` is now #666666 (4.69/4.88/5.04),
+  and `secondary_text_clears_4_5_on_every_shell_surface` checks every shell
+  surface, not only the panel. The unused `Palette.success`,
+  `TitlePalette.success` and `PaperPalette.success`/`success_bg` fields were
+  removed; no shell code read them, so the earlier saved-state-green claim was
+  withdrawn rather than kept.
+- An active labelled tool painted 4.12:1 accent text on the soft selection
+  fill. The icon keeps the accent, the label uses body text; test
+  `active_tool_labels_clear_4_5_on_the_selection_fill`.
+- The 24-point target is now complete: `shell_icon_button`,
+  `title_icon_button` and `traffic_light` clamp their hit size, the command-bar
+  zoom icons, the bottom-bar zoom/full-screen/Present icons, the tab close
+  square and the macOS traffic lights are 24 points, and the panel rows use
+  `shell_small_button`/`shell_row_label`. The tab close X itself paints at 15
+  points inside the 24-point square. Tests
+  `icon_buttons_clamp_to_the_24_point_target`,
+  `zoom_icons_meet_the_24_point_target`,
+  `status_icon_buttons_meet_the_24_point_target`,
+  `title_bar_close_targets_meet_the_24_point_target`,
+  `compact_actions_meet_the_24_point_target` and
+  `panel_icon_actions_meet_the_24_point_target`.
+- Panel icon and compact row controls took keyboard focus invisibly; they now
+  paint the shared 2-point focus ring, covered by
+  `compact_panel_controls_paint_a_focus_ring` (red first: "no focus ring was
+  painted").
+- Primary/destructive buttons are consistent at every reviewed call site:
+  Protect, Sign, Place signature, Export, App log, Unsaved changes (Save
+  Main, Discard Danger, Cancel Normal), File changed, Fill & Sign
+  `Flatten…` (Danger), the password "Open", and the AI Assistant connect card.
+  `primary_and_danger_actions_paint_their_kind` records the runtime kind and
+  samples the rendered fill for the card/dialog call sites;
+  `the_forms_panel_buttons_use_the_shared_button_kinds` samples Flatten, Apply,
+  Reset and the exports in the Fill & Sign panel. The assistant error text uses
+  `palette.danger`; `assistant_error_text_uses_the_danger_token`.
+- The App log footer is two explicit rows and its Clear confirmation replaces
+  the footer while armed. The File changed body reserve is 104, so both cards
+  keep their page placement at 800x400.
+- Document properties measured a ~38-point label column and wrapped "PDF
+  version", "Subject" and "Creator" mid-word. The grid now measures its longest
+  label, caps that column at 45% of the card and ellipsizes labels and values,
+  so a long value or a localized label cannot starve the other column.
+  `document_properties_labels_do_not_wrap_mid_word` runs at 800x600, 1280x800
+  and 2x in both themes.
+- With Find or the error banner open at 800x400/800x600 the Pages/Bookmarks dock
+  collapsed and the thumbnail tiles painted over the "Bookmarks" header. Only
+  those transient overlays may take the panel and skip the page list. On an
+  ordinary screen (Tools, Settings, App log, Export) the page tile scales to
+  the remaining height (`thumbnail_scale`) and stays scrollable, so the page
+  image and "Page 1" label remain; the bookmark dock takes the rest and scrolls
+  its rows. `page_tile_stays_on_ordinary_screens_at_800x400` and
+  `pages_dock_stays_visible_with_find_or_banner_at_the_minimum_window` (which
+  also wheels to a bookmark row).
+
+Low-severity items left for follow-up cards (not created here): disabled icons
+are darkened rather than muted (BUG-103); decorative hairlines are 1.32:1
+(interactive borders are 3.53:1 light / 3.83:1 dark and pass); Convert at
+800x400 needs a scroll to reach its body controls; the Export card is below the
+Tools viewport until its one-shot reveal, which now proves the Export button
+itself is visible; Document properties ellipsizes a label or value that exceeds
+its capped column. Checkboxes keep an 18-point box glyph but their interactive
+rect is the global 32-point `interact_size`; document form widgets are PDF
+content, not chrome.
+
+No regression of T-0512 card placement/scrim/accessible names or T-0513 chrome,
+icons, labels and selection tokens: the full app suite passes, including
+`every_card_opens_inside_the_page`, `every_card_right_edge_fits_the_page` and
+`primary_actions_stay_visible_inside_the_page`.
+
+forms.rs also contains pre-existing hunks from other lanes; this task only
+changed its Flatten button to `shell_button(..., ButtonKind::Danger)`.
+"""

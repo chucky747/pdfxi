@@ -1,0 +1,119 @@
+# T-0520 - BUG-103: disabled button cue, shared Main ring, evidence fixes.
+#
+# A presentation/evidence task on existing surfaces. No parity row changes.
+
+task = "T-0520"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/app/T-0520.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/design.rs",
+    "crates/pdfxi-app/src/shell/widgets.rs",
+    "crates/pdfxi-app/src/shell/bookmarks_panel.rs",
+    "docs/evidence/app/T-0520.md",
+    "docs/evidence/app/T-0504.md",
+    "docs/evidence/ui/T-0520/after-light-buttons.png",
+    "docs/evidence/ui/T-0520/after-dark-buttons.png",
+    "docs/evidence/ui/T-0520/after-light-checkboxes.png",
+    "docs/evidence/ui/T-0520/after-dark-checkboxes.png",
+    "docs/evidence/ui/T-0520/after-light-bookmarks.png",
+    "docs/evidence/ui/T-0520/after-dark-bookmarks.png",
+    "docs/evidence/ui/T-0520/after-light-primary-enabled.png",
+    "docs/evidence/ui/T-0520/after-light-primary-disabled.png",
+    "docs/evidence/ui/T-0520/after-dark-primary-enabled.png",
+    "docs/evidence/ui/T-0520/after-dark-primary-disabled.png",
+    "docs/evidence/ui/T-0520/after-light-ring-focus-1.5x.png",
+    "docs/evidence/ui/T-0520/after-light-ring-hover-1.5x.png",
+    "docs/evidence/ui/T-0520/after-dark-ring-focus-1.5x.png",
+    "docs/evidence/ui/T-0520/after-dark-ring-hover-1.5x.png",
+    "docs/evidence/ui/T-0520/after-light-ring-focus-2.0x.png",
+    "docs/evidence/ui/T-0520/after-light-ring-hover-2.0x.png",
+    "docs/evidence/ui/T-0520/after-dark-ring-focus-2.0x.png",
+    "docs/evidence/ui/T-0520/after-dark-ring-hover-2.0x.png",
+]
+notes = """
+feature_rows stays empty: BUG-103 is a state-cue and geometry defect in the
+existing shared buttons, not a new parity surface.
+
+Disabled controls: Palette::disabled_fill()/disabled_border()/disabled_text()
+are new tokens (light #E0E0E0 fill, #ADADAD edge, #474747 text; dark #1A1A1A
+fill, #4E4E4E edge, #A0A0A0 text). The old disabled token reused surface +
+control_border + text_muted, byte-identical to an enabled Normal button, so only
+the label hinted at the state. The fill is now dimmer in both themes (1.18:1
+light, 1.15:1 dark against the enabled surface) and the edge is fainter against
+its own fill (1.70:1 light, 2.09:1 dark; active edges are 3.53:1 / 3.83:1).
+Disabled labels keep the 4.5:1 floor: #474747 on #E0E0E0 = 7.03:1, #A0A0A0 on
+#1A1A1A = 6.66:1. T-0532 darkened the light token from #4E4E4E (6.30:1) because
+the bookmark dock's 10.5 pt action font paints a darkest pixel of only #646464
+= 4.48:1; it now measures #5E5E5E = 4.91:1 in the same frame. The review's first
+pass had #666666 (4.35:1 token, 3.59-3.70:1 painted) and a 3.0 floor; both are
+reverted.
+
+The bookmark dock's five fixed-size actions (Add/Rename/Delete/Move up/Move
+down) paint through the new shell_button_sized(), so the disabled
+Rename/Delete/Move use the same tokens instead of egui's opacity-only wash.
+T-0520.json owns shell/bookmarks_panel.rs (the orchestrator added it), so this
+is in scope. The Protect card already used shell_button for all its actions, so
+it inherits the same disabled cue with no call-site edit. shell_button_sized is
+not in the no-dead-controls CONTROL_PATTERNS/FUNCTION_ALLOWLIST; that is
+follow-up BUG-121, not fixed here.
+
+Main path and ring: primary_button is now a deferred widget that calls the same
+shell_button_impl as shell_button(Main). It gains the 2 pt body-colour
+hover/focus ring, the shared disabled tokens, and the same accessible name. The
+outside stroke starts at expand(1.5) measured from the response rect so its
+outer edge reaches 3.5 points past that rect; the painted fill sits inside it,
+so the visible gap is about 0.5 pt, not 1.5. The test measures the real painted
+reach (outermost non-panel pixel) on a lone focused button, then asserts
+first.bottom() + reach < second.top() at the 4-point and 6-point item spacing
+used by the Protect card and the bookmark grid, plus panel at +4.5 in the
+6-point gap. It failed at 4.25 points with the old reach restored. Ring contrast
+is 17.4:1 / 15.3:1 on the panel and 3.59:1 / 3.03:1 on the accent fill;
+ring_text_clears_three_to_one_on_the_accent_fill asserts the 3:1 floor, and
+primary_button_focus_and_hover_share_the_ring_but_not_the_fill compares focus,
+hover and idle (same ring, hover fill differs from idle, focus paints the active
+visual so its fill equals the pressed fill and differs from idle; the focus and
+hover frames differ in the fill while sharing the ring).
+
+T-0532 made the light hover/pressed fills opaque. gamma_multiply scaled alpha,
+so the painted focus #E93355 measured 4.14:1 for white while the premultiplied
+token read 7.08:1. scale_opaque keeps alpha 255; the painted light hover is
+#CD0027 (5.79:1) and pressed/focus #B60022 (6.97:1); dark focus/pressed #FF5A5A
+is 6.12:1.
+
+Evidence corrections in docs/evidence/app/T-0504.md: T-0504 owned design.rs,
+widgets.rs and the three call-site files (convert_card, organize_card,
+redact_card); print_dialog.rs was edited outside the claim while T-0502 held it,
+so "four files" is now "three". The real-frame disabled sample is #747474 on
+#F2F2F2 = 4.17:1 with a >=3.0 assertion (not 4.55); the ring on the accent fill
+is 3.59:1 (not 3.7); the before-*-buttons.png files are labelled pre-fix code
+captures because PDFXI_SHOTS_LEGACY reproduces only the pressed label and
+checkbox edge, not the old disabled accent wash; the Green clippy block records
+the 2026-12-06 revalidation. cargo fmt --all --check exits 0 on the revision
+tree; both clippy runs are green. The T-0504 clippy-block and scanner paragraphs
+are marked historical (T-0510 closed the scanner gap; shell_button_sized is
+BUG-121).
+
+Tests: design/widgets/bookmarks targeted red-first failures are in the evidence.
+The pre-revision delivery count was 46 (not 64); this revision adds two tests to
+that filter, so it is 48 at T-0520 delivery; T-0532 adds the bookmark-specific
+painted assertion, making 49. New tests:
+disabled_buttons_have_a_second_cue_beyond_the_label,
+primary_button_paints_the_shared_main_ring,
+primary_button_disabled_uses_the_shared_disabled_tokens,
+primary_button_ring_fits_four_and_six_point_item_spacing,
+sized_shell_buttons_use_the_shared_disabled_tokens,
+bookmark_actions_use_the_shared_shell_button, bookmark_actions_picture,
+primary_button_ring_pictures, ring_text_clears_three_to_one_on_the_accent_fill,
+primary_button_focus_and_hover_share_the_ring_but_not_the_fill.
+
+The 18 pictures are in docs/evidence/ui/T-0520/. T-0520.json's owns list now
+reads docs/evidence/ui/T-0520/; the orchestrator updated it after the claim
+(earlier it named docs/evidence/ui/T-0504/). The task JSON is not lane-editable
+and no T-0504 picture was changed.
+
+T-0504.md's clippy-block and "scanner does not list shell_button(" paragraphs
+are marked historical; T-0510 closed the scanner gap, and shell_button_sized is
+BUG-121.
+"""

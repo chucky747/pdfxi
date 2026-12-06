@@ -9,6 +9,10 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::thread::JoinHandle;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -261,33 +265,198 @@ pub fn is_pdf_path(path: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"))
 }
 
-/// Sum file sizes under `root`, bounded in depth and skipping symlinks.
+/// Most filesystem entries one storage scan will visit.
+///
+/// The walk is depth-bounded; this budget also bounds a very wide tree, so a
+/// hostile or enormous library cannot keep the background scan alive forever.
+pub const MAX_STORAGE_ENTRIES: usize = 200_000;
+
+/// Whether `metadata` describes a symlink or a Windows reparse point.
+///
+/// A directory junction is a reparse point that `FileType::is_symlink` does not
+/// report on every Rust release. Following one can leave the library folder and
+/// double-count the same PDF, so a scan never follows either kind.
+fn is_link_or_reparse(metadata: &fs::Metadata) -> bool {
+    if metadata.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // FILE_ATTRIBUTE_REPARSE_POINT. `FileType::is_symlink` already reports
+        // the directory junction on this toolchain; this explicit check keeps
+        // the edge covered if a future release changes that classification.
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Sum the sizes of the PDF files under `root`, stopping when `cancel` is set.
+///
+/// The meter is recursive: it counts `.pdf` files in subfolders, while the
+/// Files list is the shallow, top-folder-only listing. Non-PDF files and the
+/// shared folder are not included (BUG-076 review). The walk is depth-bounded
+/// to 16 levels and [`MAX_STORAGE_ENTRIES`] entries; a cancelled scan reports
+/// `None` instead of a stale total.
 #[must_use]
-pub fn storage_used(root: &Path) -> u64 {
-    fn walk(directory: &Path, depth: usize, total: &mut u64) {
-        if depth > 16 {
-            return;
+pub fn storage_used_cancellable(root: &Path, cancel: &AtomicBool) -> Option<u64> {
+    storage_used_with_budget(root, cancel, MAX_STORAGE_ENTRIES)
+}
+
+/// [`storage_used_cancellable`] with an explicit entry budget, so a test can
+/// prove the limit returns a partial total instead of walking forever.
+fn storage_used_with_budget(root: &Path, cancel: &AtomicBool, budget: usize) -> Option<u64> {
+    let mut total = 0;
+    let mut budget = budget;
+    let completed = walk_storage(root, 0, &mut total, &mut budget, cancel);
+    (completed && !cancel.load(Ordering::Relaxed)).then_some(total)
+}
+
+/// One bounded directory walk; `false` means the scan was cancelled.
+fn walk_storage(
+    directory: &Path,
+    depth: usize,
+    total: &mut u64,
+    budget: &mut usize,
+    cancel: &AtomicBool,
+) -> bool {
+    if depth > 16 {
+        return true;
+    }
+    let Ok(entries) = fs::read_dir(directory) else {
+        return true;
+    };
+    for entry in entries.flatten() {
+        if cancel.load(Ordering::Relaxed) {
+            return false;
         }
-        let Ok(entries) = fs::read_dir(directory) else {
-            return;
+        if *budget == 0 {
+            // Bounded: return the partial total rather than walking a
+            // hostile tree without limit.
+            return true;
+        }
+        *budget -= 1;
+        let Ok(metadata) = fs::symlink_metadata(entry.path()) else {
+            continue;
         };
-        for entry in entries.flatten() {
-            let Ok(metadata) = fs::symlink_metadata(entry.path()) else {
-                continue;
-            };
-            if metadata.file_type().is_symlink() {
-                continue;
+        if is_link_or_reparse(&metadata) {
+            continue;
+        }
+        if metadata.is_dir() {
+            if !walk_storage(&entry.path(), depth + 1, total, budget, cancel) {
+                return false;
             }
-            if metadata.is_dir() {
-                walk(&entry.path(), depth + 1, total);
-            } else if metadata.is_file() {
-                *total = total.saturating_add(metadata.len());
-            }
+        } else if metadata.is_file() && is_pdf_path(&entry.path()) {
+            *total = total.saturating_add(metadata.len());
         }
     }
-    let mut total = 0;
-    walk(root, 0, &mut total);
-    total
+    true
+}
+
+/// Sum the sizes of the PDF files under `root`, bounded and skipping links.
+///
+/// A synchronous convenience wrapper around [`storage_used_cancellable`] for
+/// tests and headless callers. The viewer starts the scan on a worker through
+/// [`spawn_storage_scan`] so a large library never blocks a frame.
+#[must_use]
+pub fn storage_used(root: &Path) -> u64 {
+    static NEVER_CANCEL: AtomicBool = AtomicBool::new(false);
+    storage_used_cancellable(root, &NEVER_CANCEL).unwrap_or(0)
+}
+
+/// A function that measures one library folder, honouring a cancel flag.
+///
+/// The viewer injects a slow scanner in tests; production uses
+/// [`default_storage_scanner`].
+pub type StorageScanner = Arc<dyn Fn(&Path, &AtomicBool) -> Option<u64> + Send + Sync>;
+
+/// The production scanner: the bounded recursive PDF walk.
+#[must_use]
+pub fn default_storage_scanner() -> StorageScanner {
+    Arc::new(storage_used_cancellable)
+}
+
+/// One in-flight background storage scan.
+///
+/// Dropping the job sets the cancel flag; the worker checks it between entries.
+pub struct StorageScanJob {
+    /// Folder this scan measures.
+    root: PathBuf,
+    /// Result channel from the worker.
+    receiver: Receiver<u64>,
+    /// Cooperative stop flag.
+    cancel: Arc<AtomicBool>,
+    /// The worker, kept so the caller can tell a cancelled job from a running
+    /// one.
+    handle: Option<JoinHandle<()>>,
+}
+
+impl StorageScanJob {
+    /// The folder this scan measures.
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Take a finished result without blocking.
+    pub fn try_recv(&self) -> Result<u64, TryRecvError> {
+        self.receiver.try_recv()
+    }
+
+    /// Whether the worker thread has exited.
+    #[must_use]
+    pub fn is_finished(&self) -> bool {
+        self.handle
+            .as_ref()
+            .is_some_and(std::thread::JoinHandle::is_finished)
+    }
+}
+
+impl Drop for StorageScanJob {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Start one background storage scan and wake the UI when it reports.
+///
+/// `notify` is called after the worker sends a result or observes a
+/// cancellation, so the shell can `request_repaint` instead of polling. At most
+/// one job exists at a time because the caller keeps it until it reports or its
+/// thread exits.
+pub fn spawn_storage_scan(
+    root: PathBuf,
+    notify: Box<dyn Fn() + Send>,
+    scanner: StorageScanner,
+) -> Option<StorageScanJob> {
+    let (sender, receiver) = mpsc::channel();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let worker_cancel = Arc::clone(&cancel);
+    let job_root = root.clone();
+    let spawned = std::thread::Builder::new()
+        .name("pdfxi-library-storage".to_owned())
+        .spawn(move || {
+            let total = scanner(&root, &worker_cancel);
+            if !worker_cancel.load(Ordering::Relaxed)
+                && let Some(total) = total
+            {
+                let _ = sender.send(total);
+            }
+            notify();
+        });
+    match spawned {
+        Ok(handle) => Some(StorageScanJob {
+            root: job_root,
+            receiver,
+            cancel,
+            handle: Some(handle),
+        }),
+        Err(_) => None,
+    }
 }
 
 /// Format a byte count as MB or GB for the storage meter.
@@ -436,14 +605,182 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// BUG-076 review: the meter promised the size of the PDFs, so non-PDF
+    /// files must not be counted. It also walks subfolders.
     #[test]
-    fn storage_sum_adds_file_sizes() {
+    fn storage_sum_counts_only_pdf_files() {
         let dir = temp_dir("storage");
         fs::write(dir.join("a.pdf"), vec![0u8; 100]).expect("write a");
         fs::write(dir.join("b.pdf"), vec![0u8; 200]).expect("write b");
         fs::write(dir.join("notes.txt"), vec![0u8; 50]).expect("write notes");
-        assert_eq!(storage_used(&dir), 350);
+        let nested = dir.join("nested");
+        fs::create_dir_all(&nested).expect("create nested");
+        fs::write(nested.join("c.pdf"), vec![0u8; 300]).expect("write c");
+        fs::write(nested.join("image.png"), vec![0u8; 70]).expect("write png");
+        assert_eq!(storage_used(&dir), 600);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// BUG-115: an uppercase `.PDF` is a PDF in both the shallow Files listing
+    /// and the recursive storage total. The extension check is ASCII
+    /// case-insensitive, so this pins that it stays that way.
+    #[test]
+    fn storage_and_listing_accept_an_uppercase_pdf_extension() {
+        let dir = temp_dir("uppercase");
+        fs::write(dir.join("REPORT.PDF"), vec![0u8; 11]).expect("write uppercase PDF");
+        fs::write(dir.join("Notes.Pdf"), vec![0u8; 22]).expect("write mixed-case PDF");
+        fs::write(dir.join("readme.txt"), vec![0u8; 100]).expect("write text");
+        assert_eq!(storage_used(&dir), 33);
+
+        let titles: Vec<String> = list_pdfs(&dir)
+            .expect("list the library")
+            .into_iter()
+            .map(|entry| entry.title)
+            .collect();
+        assert_eq!(titles.len(), 2, "both PDF spellings are listed: {titles:?}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// BUG-115: a directory junction (or symlink) can point outside the library.
+    /// The walk must not follow it, or it would count the same PDF twice and
+    /// expose files the library folder does not contain.
+    #[test]
+    fn storage_does_not_follow_a_link_or_junction_out_of_the_library() {
+        let dir = temp_dir("links");
+        let outside = temp_dir("links-outside");
+        fs::write(dir.join("inside.pdf"), vec![0u8; 100]).expect("write inside PDF");
+        fs::write(outside.join("outside.pdf"), vec![0u8; 200]).expect("write outside PDF");
+
+        #[cfg(windows)]
+        {
+            let status = std::process::Command::new("cmd")
+                .arg("/C")
+                .arg("mklink")
+                .arg("/J")
+                .arg(dir.join("junction"))
+                .arg(&outside)
+                .status()
+                .expect("run mklink");
+            assert!(status.success(), "create the directory junction");
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, dir.join("link")).expect("create the symlink");
+        #[cfg(not(any(windows, unix)))]
+        return;
+
+        assert_eq!(
+            storage_used(&dir),
+            100,
+            "only the PDF inside the library counts"
+        );
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&outside);
+    }
+
+    /// BUG-115 review: the entry budget and the depth limit are bounds, not
+    /// hangs. Both return the partial total they measured, and the bounded walk
+    /// returns promptly. The viewer runs this walk on the storage worker
+    /// (`ui::tests::storage_scan_runs_off_the_ui_thread_in_one_job` proves the
+    /// frame never blocks on it).
+    #[test]
+    fn storage_walk_is_bounded_by_its_entry_budget_and_depth() {
+        use std::time::{Duration, Instant};
+
+        // Entry budget: five 10-byte PDFs, a budget of three entries.
+        let dir = temp_dir("budget");
+        for index in 0..5 {
+            fs::write(dir.join(format!("{index}.pdf")), vec![0u8; 10]).expect("write a PDF");
+        }
+        let cancel = AtomicBool::new(false);
+        let started = Instant::now();
+        let partial = storage_used_with_budget(&dir, &cancel, 3);
+        let elapsed = started.elapsed();
+        assert_eq!(partial, Some(30), "three of five files fit the budget");
+        assert!(
+            partial.unwrap() < storage_used(&dir),
+            "the budget must stop before the full total"
+        );
+        assert!(
+            elapsed < Duration::from_secs(1),
+            "the bounded walk took {elapsed:?}"
+        );
+
+        // Depth: a PDF at depth 16 is counted; one below the limit is not.
+        let deep = temp_dir("budget-depth");
+        fs::write(deep.join("shallow.pdf"), vec![0u8; 7]).expect("write shallow");
+        let mut cursor = deep.clone();
+        for level in 0..18 {
+            cursor = cursor.join(format!("d{level}"));
+            fs::create_dir_all(&cursor).expect("create a level");
+            if level == 15 {
+                fs::write(cursor.join("edge.pdf"), vec![0u8; 5]).expect("write at depth 16");
+            }
+        }
+        fs::write(cursor.join("deep.pdf"), vec![0u8; 9]).expect("write below the depth limit");
+        assert_eq!(
+            storage_used(&deep),
+            7 + 5,
+            "the depth-16 folder counts and the deeper one is skipped"
+        );
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&deep);
+    }
+
+    /// BUG-115: a cancelled scan reports nothing instead of a partial total.
+    #[test]
+    fn storage_scan_reports_nothing_when_cancelled() {
+        let cancel = AtomicBool::new(true);
+        assert_eq!(
+            storage_used_cancellable(Path::new("."), &cancel),
+            None,
+            "a cancelled walk must not claim a total"
+        );
+    }
+
+    /// BUG-115: dropping a job asks its worker to stop and still wakes the UI.
+    #[test]
+    fn storage_job_cancels_and_notifies_when_dropped() {
+        use std::sync::atomic::AtomicUsize;
+        use std::time::{Duration, Instant};
+
+        let observed = Arc::new(AtomicBool::new(false));
+        let notified = Arc::new(AtomicUsize::new(0));
+        let worker_observed = Arc::clone(&observed);
+        let scanner: StorageScanner = Arc::new(move |_root, cancel| {
+            for _ in 0..400 {
+                if cancel.load(Ordering::Relaxed) {
+                    worker_observed.store(true, Ordering::SeqCst);
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Some(7)
+        });
+        let worker_notified = Arc::clone(&notified);
+        let job = spawn_storage_scan(
+            PathBuf::from("."),
+            Box::new(move || {
+                worker_notified.fetch_add(1, Ordering::SeqCst);
+            }),
+            scanner,
+        )
+        .expect("spawn the storage worker");
+        drop(job);
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while (!observed.load(Ordering::SeqCst) || notified.load(Ordering::SeqCst) == 0)
+            && Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(
+            observed.load(Ordering::SeqCst),
+            "the worker must observe the drop's cancel flag"
+        );
+        assert!(
+            notified.load(Ordering::SeqCst) >= 1,
+            "the worker must wake the UI even when it was cancelled"
+        );
     }
 
     #[test]

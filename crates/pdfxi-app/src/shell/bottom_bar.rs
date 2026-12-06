@@ -17,6 +17,15 @@ const ROOM_FOR_COUNT: f32 = 280.0;
 /// Space kept free above the More menu, including its own frame.
 const MENU_MARGIN: f32 = 40.0;
 
+/// Icons the bottom bar paints, shared with the chrome icon-uniqueness test so
+/// a duplicate cannot hide behind a literal.
+pub(crate) const ICON_PREVIOUS_PAGE: Icon = Icon::ChevronLeft;
+pub(crate) const ICON_NEXT_PAGE: Icon = Icon::ChevronRight;
+pub(crate) const ICON_ZOOM_OUT: Icon = Icon::ZoomOut;
+pub(crate) const ICON_ZOOM_IN: Icon = Icon::ZoomIn;
+pub(crate) const ICON_FULLSCREEN: Icon = Icon::Fullscreen;
+pub(crate) const ICON_PRESENT: Icon = Icon::Present;
+
 impl PdfxiApp {
     /// Draw the one-line status message reported by the last action.
     pub(crate) fn status_line_ui(&mut self, ui: &mut egui::Ui, palette: Palette) {
@@ -142,7 +151,7 @@ impl PdfxiApp {
 
         ui.horizontal_centered(|ui| {
             let room = ui.available_width();
-            if shell_icon_button(ui, palette, Icon::ChevronLeft, 24.0, "Previous page")
+            if shell_icon_button(ui, palette, ICON_PREVIOUS_PAGE, 24.0, "Previous page")
                 .on_hover_text("Previous page")
                 .clicked()
             {
@@ -176,7 +185,7 @@ impl PdfxiApp {
                 ui.add_space(6.0);
             }
 
-            if shell_icon_button(ui, palette, Icon::ChevronRight, 24.0, "Next page")
+            if shell_icon_button(ui, palette, ICON_NEXT_PAGE, 24.0, "Next page")
                 .on_hover_text("Next page")
                 .clicked()
             {
@@ -214,19 +223,19 @@ impl PdfxiApp {
             }
 
             if room >= ROOM_FOR_ICONS {
-                if shell_icon_button(ui, palette, Icon::Minus, 22.0, "Zoom out")
+                if shell_icon_button(ui, palette, ICON_ZOOM_OUT, 24.0, "Zoom out")
                     .on_hover_text("Zoom out")
                     .clicked()
                 {
                     self.dispatch(AppCommand::ZoomOut, Some(ui.ctx()));
                 }
-                if shell_icon_button(ui, palette, Icon::Plus, 22.0, "Zoom in")
+                if shell_icon_button(ui, palette, ICON_ZOOM_IN, 24.0, "Zoom in")
                     .on_hover_text("Zoom in")
                     .clicked()
                 {
                     self.dispatch(AppCommand::ZoomIn, Some(ui.ctx()));
                 }
-                if shell_icon_button(ui, palette, Icon::Fullscreen, 22.0, "Full screen")
+                if shell_icon_button(ui, palette, ICON_FULLSCREEN, 24.0, "Full screen")
                     .on_hover_text(if fullscreen {
                         "Exit full screen"
                     } else {
@@ -236,7 +245,7 @@ impl PdfxiApp {
                 {
                     self.dispatch(AppCommand::ToggleFullscreen, Some(ui.ctx()));
                 }
-                if shell_icon_button(ui, palette, Icon::Present, 22.0, "Present")
+                if shell_icon_button(ui, palette, ICON_PRESENT, 24.0, "Present")
                     .on_hover_text("Present full screen (Esc to exit)")
                     .clicked()
                 {
@@ -458,6 +467,43 @@ mod tests {
             );
             assert!((rect.center().y - page.center().y).abs() <= 1.0, "{name}");
         }
+    }
+
+    /// T-0515: the zoom, full-screen and Present icon buttons are 24-point
+    /// targets on the real bottom bar.
+    #[test]
+    fn status_icon_buttons_meet_the_24_point_target() {
+        let mut harness = bar_only(2);
+        harness.run_steps(3);
+        let scale = harness.ctx.pixels_per_point();
+        for name in ["Zoom out", "Zoom in", "Full screen", "Present"] {
+            let rect = harness.get_by_label(name).rect();
+            assert!(
+                rect.width() / scale >= 23.5 && rect.height() / scale >= 23.5,
+                "{name} target is {rect:?}"
+            );
+        }
+    }
+
+    /// BUG-115 review: the real bottom-bar zoom button reaches the shared focus
+    /// ring, not only the widget test's copy of it. The ring recorder lives in
+    /// the widgets test module and is read on this test's own thread.
+    #[test]
+    fn the_real_bottom_bar_icons_paint_the_shared_ring() {
+        use crate::ui::shell::widgets::tests::{focus_rings, reset_focus_rings};
+        let mut harness = bar_only(2);
+        harness.run_steps(3);
+        reset_focus_rings();
+        harness.get_by_label("Zoom out").focus();
+        harness.run_steps(3);
+        let scale = harness.ctx.pixels_per_point();
+        let node = harness.get_by_label("Zoom out").rect();
+        let center = egui::pos2(node.center().x / scale, node.center().y / scale);
+        let rings = focus_rings();
+        assert!(
+            rings.iter().any(|ring| ring.contains(center)),
+            "the real Zoom out button painted no shared ring; rings {rings:?}, center {center:?}"
+        );
     }
 
     /// Open the More menu, choose `item`, and prove the menu closed.

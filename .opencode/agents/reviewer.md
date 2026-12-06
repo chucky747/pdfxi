@@ -1,7 +1,7 @@
 ---
 description: "Read-only correctness and evidence reviewer"
 mode: subagent
-model: opencode-go/hy4-flash-free
+model: opencode-go/deepseek-v4.1-flash
 permissions:
   - action: edit
     resource: "*"

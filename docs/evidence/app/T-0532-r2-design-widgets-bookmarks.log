@@ -1,0 +1,58 @@
+   Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 31.02s
+     Running unittests src\lib.rs (target\lanes\app5\debug\build\pdfxi-app/03c76265e6a545a0\out\pdfxi_app-03c76265e6a545a0.exe)
+
+running 50 tests
+test design::tests::button_styles_have_distinct_fills ... ok
+test design::tests::button_styles_keep_text_readable_in_every_state ... ok
+test design::tests::collapsing_rules_keep_a_usable_canvas ... ok
+test design::tests::control_edges_are_visible_in_both_themes ... ok
+test design::tests::dark_theme_text_is_readable_on_every_surface ... ok
+test design::tests::disabled_buttons_have_a_second_cue_beyond_the_label ... ok
+test design::tests::layout_regions_are_ordered_and_do_not_overlap ... ok
+test design::tests::layout_survives_degenerate_window_sizes ... ok
+test design::tests::light_theme_text_is_readable_on_every_surface ... ok
+test design::tests::main_and_danger_are_colour_coded ... ok
+test design::tests::paper_ink_stays_readable_in_both_themes ... ok
+test design::tests::pressed_or_hovered_button_keeps_the_normal_text_colour ... ok
+test design::tests::rail_panel_and_tab_selection_share_one_style ... ok
+test design::tests::ring_text_clears_three_to_one_on_the_accent_fill ... ok
+test design::tests::secondary_text_clears_4_5_on_every_shell_surface ... ok
+test design::tests::title_bar_text_is_readable_on_the_dark_bar ... ok
+test ui::shell::bookmarks_panel::tests::a_rejected_edit_keeps_the_previous_outline_and_reports_it ... ok
+test ui::shell::bookmarks_panel::tests::bookmark_actions_picture ... ok
+test ui::shell::bookmarks_panel::tests::bookmark_actions_use_the_shared_shell_button ... ok
+test ui::shell::bookmarks_panel::tests::document_properties_labels_do_not_wrap_mid_word ... ok
+test ui::shell::bookmarks_panel::tests::excel_document_gains_an_outline_that_persists ... ok
+test ui::shell::bookmarks_panel::tests::powerpoint_outline_loads_add_rename_move_persist_then_delete ... ok
+test ui::shell::bookmarks_panel::tests::properties_show_real_info_and_not_set_for_absent_values ... ok
+test ui::shell::widgets::tests::a_main_button_can_take_keyboard_focus ... ok
+test ui::shell::widgets::tests::active_tool_labels_clear_4_5_on_the_selection_fill ... ok
+test ui::shell::widgets::tests::badge_text_keeps_counts_up_to_ninety_nine ... ok
+test ui::shell::widgets::tests::bookmark_sized_disabled_label_clears_the_text_floor ... ok
+test ui::shell::widgets::tests::button_style_pictures ... ok
+test ui::shell::widgets::tests::compact_actions_meet_the_24_point_target ... ok
+test ui::shell::widgets::tests::compact_panel_controls_paint_a_focus_ring ... ok
+test ui::shell::widgets::tests::danger_text_has_a_contrast_margin_on_both_surfaces ... ok
+test ui::shell::widgets::tests::disabled_buttons_paint_neutral_tokens_in_a_real_frame ... ok
+test ui::shell::widgets::tests::icon_buttons_clamp_to_the_24_point_target ... ok
+test ui::shell::widgets::tests::labelled_and_compact_toolbar_icons_share_one_size ... ok
+test ui::shell::widgets::tests::main_button_focus_ring_is_visible_in_a_real_frame ... ok
+test ui::shell::widgets::tests::main_button_hover_ring_is_visible_in_a_real_frame ... ok
+test ui::shell::widgets::tests::main_button_labels_clear_the_floor_in_real_frames ... ok
+test ui::shell::widgets::tests::primary_button_disabled_uses_the_shared_disabled_tokens ... ok
+test ui::shell::widgets::tests::primary_button_focus_and_hover_share_the_ring_but_not_the_fill ... ok
+test ui::shell::widgets::tests::primary_button_paints_the_shared_main_ring ... ok
+test ui::shell::widgets::tests::primary_button_ring_fits_four_and_six_point_item_spacing ... ok
+test ui::shell::widgets::tests::primary_button_ring_pictures ... ok
+test ui::shell::widgets::tests::rotation_glyphs_are_as_large_as_their_siblings ... ok
+test ui::shell::widgets::tests::shell_button_keeps_its_accessible_name ... ok
+test ui::shell::widgets::tests::sized_shell_buttons_use_the_shared_disabled_tokens ... ok
+test ui::shell::widgets::tests::sparkle_matches_the_standard_glyph_extent ... ok
+test ui::shell::widgets::tests::the_scrim_is_visible_and_theme_aware ... ok
+test ui::shell::widgets::tests::toolbar_buttons_paint_a_focus_ring ... ok
+test ui::shell::widgets::tests::undo_and_redo_glyphs_are_large_enough ... ok
+test ui::shell::widgets::tests::unread_badge_names_its_count ... ok
+
+test result: ok. 50 passed; 0 failed; 0 ignored; 0 measured; 1103 filtered out; finished in 5.50s
+

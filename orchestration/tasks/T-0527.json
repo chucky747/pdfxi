@@ -1,0 +1,18 @@
+{
+  "id": "T-0527",
+  "lane": "app",
+  "title": "BUG-118 App log clear notes: queued status, failed-clear re-read, cause messages, cleared_at marker",
+  "priority": "P4",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "crates/pdfxi-app/src/shell/app_log_window.rs",
+    "crates/pdfxi-app/src/app_log.rs","crates/pdfxi-app/src/shell/keyboard.rs",
+    "docs/book/src/app-log.md",
+    "docs/evidence/app/T-0527.md",
+    "orchestration/feature-updates/T-0527.toml"
+  ],
+  "acceptance": "Card mxbg7src-mx-y0hhi6 (BUG-118): (1) say 'App log clear requested' until the empty re-read (no optimistic 'cleared' on Queued); (2) re-read on a failed worker clear so remaining rows show; (3) distinct plain sentences for Disabled and Failed vs Busy; (4) a cleared_at marker so new records during the retry are not reported as a timeout; (5) report a worker failure observed after the window closes (status line or next open). Each fix fails first. Blocked until T-0525 releases app_log.rs.",
+  "notes": "Written by the orchestrator. Split out of T-0526 so BUG-121 can proceed while T-0525 holds app_log.rs.",
+  "evidence": "docs/evidence/app/T-0527.md"
+}

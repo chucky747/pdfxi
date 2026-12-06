@@ -1,0 +1,65 @@
+    Blocking waiting for file lock on package cache
+   Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+   Compiling pdfxi-render v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-render)
+   Compiling pdfxi-convert v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-convert)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 25.55s
+     Running tests\ui_controls.rs (target\lanes\app5\debug\build\pdfxi-app/edbc8c057665e531\out\ui_controls-edbc8c057665e531.exe)
+
+running 54 tests
+test a_full_path_typed_into_open_never_reaches_the_banner_or_its_details ... ok
+test add_page_and_page_menu_commands_act_on_a_real_document ... ok
+test allowlisted_commands_have_a_reason ... ok
+test bookmark_sized_actions_are_in_scope_of_the_gate ... ok
+test cancel_ocr_command_reports_a_no_op_when_no_job_is_running ... ok
+test command_labels_are_stable_unique_and_non_empty ... ok
+test convert_to_pdf_opens_the_card_without_a_document ... ok
+test dispatched_annotation_commands_act ... ok
+test dispatched_app_log_commands_act ... ok
+test dispatched_capability_commands_report_unavailable ... ok
+test dispatched_find_commands_act ... ok
+test dispatched_form_commands_act ... ok
+test dispatched_navigation_and_view_commands_act ... ok
+test dispatched_round_b_form_commands_act ... ok
+test dispatched_shell_and_settings_commands_act ... ok
+test dispatched_split_presentation_and_markup_commands_act ... ok
+test dispatched_tab_commands_act ... ok
+test document_properties_tool_row_appears_with_a_document_and_opens_the_window ... ok
+test edit_document_command_activates_the_edit_tool ... ok
+test every_app_command_is_proven_or_allowlisted ... ok
+test export_command_opens_the_card_with_a_document_and_explains_without_one ... ok
+test functions_end_a_multiline_declaration_at_its_semicolon ... ok
+test functions_end_a_one_line_body_on_its_own_line ... ok
+test is_fn_start_recognises_const_and_unsafe_functions ... ok
+test organize_and_combine_commands_open_their_cards ... ok
+test place_signature_tool_row_appears_with_a_document_and_opens_the_card ... ok
+test protect_command_opens_the_card_with_a_document_and_explains_without_one ... ok
+test real_ocr_test_module_range_covers_the_whole_module ... ok
+test redact_command_opens_the_card_with_a_document_and_explains_without_one ... ok
+test repository_shell_has_no_dead_controls ... ok
+test request_signature_tool_row_appears_with_a_document_and_opens_the_window ... ok
+test save_note_draft_commits_and_cancels_the_public_draft ... ok
+test save_writes_a_temp_copy_and_clears_dirty ... ok
+test scanner_accepts_a_deferred_tab_action ... ok
+test scanner_accepts_a_dispatched_button ... ok
+test scanner_accepts_a_dispatched_shell_button ... ok
+test scanner_accepts_an_allowlisted_text_field ... ok
+test scanner_flags_a_dead_button ... ok
+test scanner_flags_a_dead_control_in_a_const_or_unsafe_fn ... ok
+test scanner_flags_a_dead_custom_click_target ... ok
+test scanner_flags_a_dead_primary_button ... ok
+test scanner_flags_a_dead_shell_button ... ok
+test scanner_flags_a_dead_shell_button_sized ... ok
+test scanner_reports_dead_controls_after_a_cfg_test_module ... ok
+test scanner_reports_dead_controls_after_a_next_line_brace_module ... ok
+test scanner_scans_modules_behind_other_cfg_predicates ... ok
+test scanner_skips_only_cfg_test_and_all_test_modules ... ok
+test set_display_name_and_document_title_act ... ok
+test source_guard_reports_a_missing_variant ... ok
+test source_variants_are_all_covered ... ok
+test test_module_ranges_handle_a_brace_on_the_same_or_next_line ... ok
+test toggle_notifications_opens_the_window_and_an_empty_store_says_so ... ok
+test undo_redo_and_help_commands_act ... ok
+test viewport_commands_reach_the_egui_context ... ok
+
+test result: ok. 54 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.80s
+

@@ -1,0 +1,17 @@
+{
+  "id": "T-0542",
+  "lane": "app11",
+  "title": "BUG-130 OCR cache key: use the monotonic revision id",
+  "priority": "P4",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "docs/evidence/app/T-0542.md",
+    "docs/evidence/app/T-0542-*.log",
+    "orchestration/feature-updates/T-0542.toml"
+  ],
+  "acceptance": "Card mxbw3tqi-zi-zo2zga: edit_tool.rs:1261 and :1387 keyed the OCR result cache on (revision_count(), bytes.len()); edit_full resets revision_count to 0, so a same-length rewrite could collide and return stale OCR. Switch to the monotonic revision_id (or another monotonic token) and add a test that a same-length rewrite invalidates the OCR cache (red first: the old key returns the cached result). Keep the OCR-discard logging and the poll_ocr docs intact.",
+  "notes": "Written by the orchestrator. edit_tool.rs was free; BUG-111 (T-0541) is in review.",
+  "evidence": "docs/evidence/app/T-0542.md"
+}

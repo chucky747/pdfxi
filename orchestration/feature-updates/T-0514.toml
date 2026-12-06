@@ -1,0 +1,55 @@
+# T-0514 - BUG-063 UI smoke restores the clipboard exactly
+#
+# No feature-row status change: this is test-harness hardening, not a product
+# feature. Status stays in_progress until the reviewer accepts.
+
+task = "T-0514"
+lane = "qa"
+status = "in_progress"
+evidence = "docs/evidence/qa/T-0514.md"
+docs = [
+    "scripts/ui-smoke.ps1",
+    "scripts/e2e.ps1",
+    "docs/evidence/qa/T-0514.md",
+]
+notes = """
+Review follow-up on the stream-backed-format blocker and the medium/low
+findings.
+
+ui-smoke.ps1: stream-backed HGLOBAL formats (DIB, PNG, Locale, custom) stay
+Kind='Stream' and are restored as a positioned MemoryStream, which WinForms
+writes as raw bytes. A byte[] is never used for those formats. The fake provider
+now mirrors the real contract: GetData returns a MemoryStream for stream-backed
+formats, and SetDataObject BinaryFormatter-serialises a byte[] so the old
+corruption is exposed instead of hidden. A test-only helper calls the COM
+IDataObject.GetData with TYMED_HGLOBAL on an in-memory DataObject: a custom
+byte[] writes 48 bytes with the BinaryFormatter header instead of the raw 4,
+a DIB byte[] writes 60 instead of 16, and MemoryStream values write the exact
+raw bytes; a Bitmap under DeviceIndependentBitmap throws NotSupportedException.
+
+Restore now retries up to 5 times at 200 ms and throws
+'clipboard could not be restored' after the bound. The run entry catches it,
+and Write-PdfxiClipboardResult emits a visible FAIL that raises the smoke
+failure counter, so the exit is 1, not a log-only failure. The group entry is a
+single function, Invoke-PdfxiClipboardSentinelRoundTrip, used by the run and
+called by the self-test with a fake provider (PASS, midway throw, pre-flight
+skip, two transient failures then success, exhausted retries).
+
+e2e.ps1: New-E2eClipboardProvider is the boundary for the pre-flight, save,
+restore and assert_clipboard step. A locked clipboard returns
+clipboard_unreadable and the journey SKIPs; it is not a FAIL. Restore uses
+Restore-E2eClipboardText: empty/null calls Clear and never SetText(''), a text
+value calls SetText. Documented limit: the text value is restored, not the exact
+UnicodeText/Text/OEMText/Locale alias set.
+
+Harnesses (no real mouse, no system clipboard):
+- scripts/ui-smoke.ps1 -ClipboardSelfTest -> CLIPBOARD SELFTEST OK: 21 checks.
+- scripts/e2e.ps1 -ClipboardSelfTestOnly -> CLIPBOARD PRECHECK SELFTEST OK: 9
+  checks.
+
+Gates: parser SyntaxError check passes for ui-smoke.ps1, e2e.ps1 and
+capture-ui.ps1; cargo fmt --all --check exits 0; ui-smoke -SelfTest exits 2 with
+the expected forced skip; e2e -SelfCheckOnly passes. No PowerShell lint is
+configured in the repository and PSScriptAnalyzer is not installed. No git
+writes were performed by this lane.
+"""

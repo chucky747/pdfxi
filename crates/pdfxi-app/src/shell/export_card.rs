@@ -14,6 +14,14 @@
 //! [`PdfxiApp::export_to_path`] is the testable path: it never opens a file
 //! dialog and it writes every part the converter returns. The file picker is
 //! confined to [`PdfxiApp::choose_export_path`].
+//!
+//! The last-export line shows a file name and its immediate folder, never a
+//! whole path. The profile-root comparison folds ASCII case only (see
+//! `normalized_path`): a relocated home whose account name differs from the
+//! profile root only in a non-ASCII letter is not recognised as the same
+//! folder, so its final component may still show. That limit is deliberate and
+//! matches `shell::empty_state`; Windows does not treat every Unicode pair as
+//! the same name, and a wide fold here could hide a genuinely different folder.
 
 use std::path::{Path, PathBuf};
 
@@ -137,14 +145,149 @@ fn export_failure(summary: &str, detail: &str) -> String {
 ///
 /// `C:\Users\someone\Documents\Quarterly reports\2026\report.pdf` becomes
 /// `report.pdf in 2026`, which fits the 180-point panel content box (BUG-090).
+///
+/// A file saved directly in the person's profile root would otherwise read
+/// `report.pdf in someone`, which repeats the account name the rest of the
+/// card hides (BUG-098), so that folder is dropped.
 fn short_export_path(path: &Path) -> String {
-    let file = path.file_name().map_or_else(
-        || path.display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    );
-    match path.parent().and_then(Path::file_name) {
-        Some(folder) => format!("{file} in {}", folder.to_string_lossy()),
-        None => file,
+    short_export_path_with(path, profile_root().as_deref())
+}
+
+/// [`short_export_path`] with an explicit profile root, for tests.
+fn short_export_path_with(path: &Path, profile_root: Option<&Path>) -> String {
+    let file = display_file_name(path);
+    let Some(parent) = path.parent() else {
+        return file;
+    };
+    let Some(folder) = parent.file_name() else {
+        return file;
+    };
+    if profile_root.is_some_and(|root| same_path(parent, root)) || is_personal_home_folder(parent) {
+        // The folder is the account name (this account or another account's
+        // home under a conventional `Users`/`Profiles`/`home` root).
+        return file;
+    }
+    format!("{file} in {}", folder.to_string_lossy())
+}
+
+/// The file name shown by [`short_export_path`], never a whole path.
+///
+/// `Path::file_name` is `None` for a path Rust parses as a single verbatim
+/// prefix. Windows keeps `\\?\C:` from being a verbatim disk when a forward
+/// slash follows it, so `\\?\C:/Users/Bob/report.pdf` is one component and
+/// `Path::display` would leak the whole path (BUG-119). Fall back to the last
+/// component of [`normalized_path`] and, when that is empty, contains a
+/// separator, or contains a colon, use a neutral label.
+fn display_file_name(path: &Path) -> String {
+    path.file_name()
+        .and_then(|name| usable_component(&name.to_string_lossy()))
+        .or_else(|| last_normalized_component(path))
+        .unwrap_or_else(|| "the chosen file".to_owned())
+}
+
+/// `component` when it is a single path component worth showing.
+///
+/// A separator means the text is still a path. A colon is a drive or
+/// NTFS-stream marker and cannot occur in a Windows file name, so
+/// `\\?\C:report.pdf` (one verbatim component) must not surface as
+/// `c:report.pdf`; neither form may reach the card.
+fn usable_component(component: &str) -> Option<String> {
+    if component.is_empty() || component.contains(['/', '\\', ':']) {
+        return None;
+    }
+    Some(component.to_owned())
+}
+
+/// The final component of [`normalized_path`]'s text, when it is usable.
+///
+/// This is the fallback for a path whose components `Path` cannot split, and it
+/// sees the same prefix strip and separator normalisation as `same_path`.
+fn last_normalized_component(path: &Path) -> Option<String> {
+    let normalized = normalized_path(path);
+    let trimmed = normalized.trim_end_matches('\\');
+    usable_component(trimmed.rsplit('\\').next()?)
+}
+
+/// The current account's profile root, when the platform provides one.
+fn profile_root() -> Option<PathBuf> {
+    ["USERPROFILE", "HOME"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(PathBuf::from)
+        .find(|path| !path.as_os_str().is_empty())
+}
+
+/// Whether two paths name the same place.
+///
+/// This mirrors `shell::empty_state`'s profile-root rule: drop the Windows
+/// verbatim prefix (`\\?\` or `\\?\UNC\`), ignore a trailing separator and
+/// compare case-insensitively. Separator style is also normalised.
+fn same_path(left: &Path, right: &Path) -> bool {
+    normalized_path(left) == normalized_path(right)
+}
+
+/// Compare text without the Windows verbatim prefix, a trailing separator, or
+/// case (Windows only).
+///
+/// Only ASCII letters are folded, via `to_ascii_lowercase`. This matches
+/// `shell::empty_state` and is deliberate: Windows' case-insensitive name
+/// comparison is not a full Unicode fold, so folding every code point here
+/// could match two folders Windows keeps apart. A relocated profile whose path
+/// differs from the root only in a non-ASCII letter is therefore not matched;
+/// `normalized_path_compares_ascii_case_but_not_non_ascii_case` pins the limit.
+fn normalized_path(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    let stripped = if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        rest.to_owned()
+    } else {
+        text.into_owned()
+    };
+    let normalized = stripped.replace('/', "\\");
+    let trimmed = normalized.trim_end_matches('\\');
+    #[cfg(windows)]
+    {
+        trimmed.to_ascii_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        trimmed.to_owned()
+    }
+}
+
+/// Whether `path` is another account's home under a conventional home folder.
+///
+/// Windows uses `Users` (or a relocated `Profiles` root); Unix uses `home`
+/// (macOS uses `Users`). A folder literally named like an account elsewhere
+/// (`D:\Bob`) is not guessed: only conventional home locations are neutralised,
+/// the same narrow policy as the Home surface in `shell::empty_state`.
+fn is_personal_home_folder(path: &Path) -> bool {
+    path.parent().and_then(Path::file_name).is_some_and(|name| {
+        let name = name.to_string_lossy();
+        name.eq_ignore_ascii_case("Users")
+            || name.eq_ignore_ascii_case("home")
+            || name.eq_ignore_ascii_case("Profiles")
+    })
+}
+
+/// The folder a failed export names, as a quoted final component.
+///
+/// Only the final component is shown, never the whole directory. The profile
+/// root and another account's conventional home are the account name and become
+/// `the chosen folder`.
+fn failed_folder_label(parent: &Path) -> String {
+    failed_folder_label_with(parent, profile_root().as_deref())
+}
+
+/// [`failed_folder_label`] with an explicit profile root, for tests.
+fn failed_folder_label_with(parent: &Path, profile_root: Option<&Path>) -> String {
+    let is_profile = profile_root.is_some_and(|root| same_path(parent, root));
+    match parent.file_name() {
+        Some(name) if !is_profile && !is_personal_home_folder(parent) => {
+            format!("\"{}\"", name.to_string_lossy())
+        }
+        _ => "the chosen folder".to_owned(),
     }
 }
 
@@ -232,9 +375,10 @@ pub(crate) struct ExportUiState {
     ///
     /// The card is drawn inside the Tools panel's scroll area, so at a short
     /// window it can start below the fold. [`PdfxiApp::handle_export_command`]
-    /// sets this on every Export command, including when the card was already
-    /// open; the Tools panel owns the scroll viewport and consumes the request
-    /// exactly once (BUG-081, BUG-092).
+    /// sets this on every drawable Export command, including when the card was
+    /// already open; the Tools panel owns the scroll viewport and consumes the
+    /// request exactly once (BUG-081, BUG-092). A command issued in presentation
+    /// mode queues nothing, because that frame never reaches the panel (BUG-098).
     pub(crate) reveal: bool,
 }
 
@@ -263,6 +407,16 @@ impl PdfxiApp {
     pub(crate) fn handle_export_command(&mut self) {
         if self.state.active_tab_id().is_none() {
             self.status = "Open a document to export".to_owned();
+            return;
+        }
+        // BUG-098: presentation mode returns from `update` before `frame_ui`, so
+        // a reveal queued here would never be consumed and would fire on the
+        // next panel open. The panel is hidden while presenting, so clear any
+        // pending request and do not queue a new one.
+        if self.presentation {
+            self.export_ui.reveal = false;
+            self.tools_open = false;
+            self.status = "Exit presentation to export".to_owned();
             return;
         }
         self.export_ui.open = true;
@@ -385,11 +539,13 @@ impl PdfxiApp {
             }
         }
         let mut export = false;
-        if ui
-            .add_enabled(
-                document_open && self.export_ui.format.to_format().is_implemented(),
-                egui::Button::new("Export"),
-            )
+        let can_export = document_open && self.export_ui.format.to_format().is_implemented();
+        let export_button = ui
+            .add_enabled_ui(can_export, |ui| {
+                super::widgets::shell_button(ui, palette, "Export", crate::design::ButtonKind::Main)
+            })
+            .inner;
+        if export_button
             .on_disabled_hover_text("Open a document and choose an implemented format")
             .clicked()
         {
@@ -425,8 +581,7 @@ impl PdfxiApp {
                     .wrap(),
                 )
                 .on_hover_text(full.clone());
-                if ui
-                    .small_button("Copy path")
+                if super::widgets::shell_small_button(ui, "Copy path")
                     .on_hover_text("Copy the full path to the clipboard")
                     .clicked()
                 {
@@ -568,10 +723,16 @@ impl PdfxiApp {
             .filter(|parent| !parent.as_os_str().is_empty())
         {
             std::fs::create_dir_all(parent).map_err(|error| {
+                // BUG-098: pass only the final folder component. Sending the
+                // whole directory to an error sanitizer let a path with a space
+                // be cut to a tail such as `Bob Smith\Documents`.
+                let folder = failed_folder_label(parent);
                 export_failure(
-                    "Export failed: PDFXI could not create the folder. Check the path and that \
-                     you may save there.",
-                    &format!("Could not create {}: {error}", parent.display()),
+                    &format!(
+                        "Export failed: PDFXI could not create {folder}. Check the path and that \
+                         you may save there."
+                    ),
+                    &format!("Could not create {folder}: {error}"),
                 )
             })?;
         }
@@ -640,7 +801,7 @@ impl PdfxiApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::atomic::{AtomicU64, Ordering};
 
     use crate::ui::AppCommand;
     use egui_kittest::Harness;
@@ -651,14 +812,131 @@ mod tests {
             .join("../../fixtures/realworld/microsoft-excel-2019-sample.pdf")
     }
 
-    fn export_dir(tag: &str) -> PathBuf {
-        static COUNTER: AtomicU32 = AtomicU32::new(0);
-        let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target/tmp/export-card")
-            .join(format!("{}-{tag}-{unique}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("create the export directory");
-        dir
+    /// A per-call export directory that removes exactly itself on drop.
+    ///
+    /// BUG-104: the name used to be `<pid>-<tag>-<counter>`, so a later process
+    /// with a reused PID adopted the previous run's folder and a stale
+    /// `document.txt` made `create_dir` panic with `AlreadyExists`. The name
+    /// now mixes the PID, the wall clock in nanoseconds, a per-process counter
+    /// and a stack address. `create_dir` (not `create_dir_all`) runs only after
+    /// proving the path is absent; an `AlreadyExists` race tries the next name.
+    struct ExportDir {
+        path: PathBuf,
+    }
+
+    impl ExportDir {
+        fn path(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    impl std::ops::Deref for ExportDir {
+        type Target = Path;
+
+        fn deref(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    impl Drop for ExportDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    #[test]
+    fn export_dir_names_are_unique_per_call() {
+        let first = export_dir("unique");
+        let second = export_dir("unique");
+        assert_ne!(
+            first.path(),
+            second.path(),
+            "two calls must never share one directory"
+        );
+        assert!(first.path().is_dir() && second.path().is_dir());
+        assert_eq!(
+            std::fs::read_dir(first.path()).expect("first dir").count(),
+            0,
+            "a fresh export directory starts empty"
+        );
+    }
+
+    fn export_dir(tag: &str) -> ExportDir {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/export-card");
+        std::fs::create_dir_all(&root).expect("create the export temp root");
+        for _ in 0..64 {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_nanos());
+            let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let marker = 0u8;
+            let address = std::ptr::addr_of!(marker) as usize as u64;
+            let dir = root.join(format!(
+                "{}-{tag}-{nanos:x}-{unique:x}-{:x}",
+                std::process::id(),
+                address.rotate_left(17) ^ u64::from(std::process::id())
+            ));
+            if dir.exists() {
+                continue;
+            }
+            match std::fs::create_dir(&dir) {
+                Ok(()) => return ExportDir { path: dir },
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("create the export directory: {error}"),
+            }
+        }
+        panic!("could not create a fresh export directory");
+    }
+
+    /// BUG-104/BUG-116: a directory from a previous process whose PID was
+    /// reused must never become this call's export directory. The old name was
+    /// only `<pid>-<tag>-<counter>`; a stale `document.txt` inside it made
+    /// `a_failed_export...` create a directory that already existed.
+    #[test]
+    fn export_dir_does_not_reuse_a_stale_pid_folder() {
+        struct RemoveOnDrop(PathBuf);
+
+        impl Drop for RemoveOnDrop {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/export-card");
+        std::fs::create_dir_all(&root).expect("create the export temp root");
+        let legacy = root.join(format!("{}-reuse-0", std::process::id()));
+        let _ = std::fs::remove_dir_all(&legacy);
+        std::fs::create_dir_all(&legacy).expect("create the stale legacy folder");
+        std::fs::create_dir(legacy.join("document.txt")).expect("stale destination directory");
+        let _legacy_cleanup = RemoveOnDrop(legacy);
+
+        let dir = export_dir("reuse");
+        assert!(
+            !dir.join("document.txt").exists(),
+            "a fresh export directory must not inherit a stale destination"
+        );
+
+        // The old helper produced `<pid>-reuse-<counter>`, so it adopted the
+        // stale folder only when the shared counter happened to be 0 (run
+        // alone). Assert the name shape instead of that coincidence: the fresh
+        // name must add the wall clock, a counter and a per-process component,
+        // which keeps this red under the old scheme at any counter value.
+        let name = dir
+            .path()
+            .file_name()
+            .and_then(|name| name.to_str())
+            .expect("the export directory has a UTF-8 name");
+        let prefix = format!("{}-reuse-", std::process::id());
+        assert!(
+            name.starts_with(&prefix),
+            "the export directory must keep its tag: {name}"
+        );
+        let suffix = &name[prefix.len()..];
+        assert!(
+            suffix.split('-').count() >= 3,
+            "a fresh export name must add nanos, a counter and a per-process component, got {name}"
+        );
     }
 
     fn app_with_excel() -> PdfxiApp {
@@ -746,7 +1024,6 @@ mod tests {
                     assert!(starts_with(&bytes, b"{\\rtf"), "RTF header");
                 }
             }
-            let _ = std::fs::remove_dir_all(&dir);
         }
     }
 
@@ -779,7 +1056,6 @@ mod tests {
             "status reports the page count: {}",
             app.status()
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -801,7 +1077,6 @@ mod tests {
             !chosen.is_file(),
             "multi-part output does not use the chosen path"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The screen rect of a harness built with [`Harness::builder().with_size`].
@@ -907,7 +1182,6 @@ mod tests {
             !saved.tools_open,
             "the saved shell.toml still says the panel was closed"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// BUG-073: the picker asked for 190 points inside a 206-point panel whose
@@ -1077,7 +1351,6 @@ mod tests {
             "the status line is plain too: {}",
             app.status()
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// BUG-090: the last-export line shows only the file name and its folder,
@@ -1128,6 +1401,345 @@ mod tests {
             copied.as_deref(),
             Some(FULL),
             "Copy path must put the full path on the clipboard"
+        );
+    }
+
+    /// BUG-098: a create-folder failure must name only the folder the person
+    /// chose, never a path. Before the fix the message did not name the chosen
+    /// folder at all; the original card also reported that the older
+    /// sanitizer path could cut a directory at its first space. This test pins
+    /// the current behavior: the final component is shown, the full path is not.
+    #[test]
+    fn a_create_folder_failure_names_only_the_chosen_folder() {
+        let dir = export_dir("create-folder");
+        // A file where the folder should go makes `create_dir_all` fail.
+        let blocker = dir.join("blocker");
+        std::fs::write(&blocker, b"not a folder").expect("create the blocking file");
+        let chosen = blocker.join("Quarterly reports").join("document.txt");
+
+        let mut app = app_with_excel();
+        app.export_ui.format = ExportChoice::Text;
+        let error = app
+            .export_to_path(&chosen)
+            .expect_err("a file cannot contain a folder");
+
+        assert!(
+            error.contains("could not create \"Quarterly reports\""),
+            "the failure must name the quoted folder the person chose: {error}"
+        );
+        assert!(
+            !error.contains("folder the chosen folder")
+                && !error.contains("the folder \"Quarterly"),
+            "the template must not stack a label onto its own noun: {error}"
+        );
+        for leaked in ["C:\\", "D:\\", "blocker", "target\\tmp"] {
+            assert!(
+                !error.contains(leaked),
+                "{leaked:?} must not appear in the folder failure: {error}"
+            );
+        }
+        assert!(
+            !error.contains("Quarterly reports\\document.txt")
+                && !error.contains("Quarterly reports\\\\document.txt"),
+            "the failure must not show a path: {error}"
+        );
+    }
+
+    /// BUG-098: a file saved directly in the profile root would read
+    /// `report.pdf in <name>`, repeating the account name. The immediate folder
+    /// is hidden when it is that root or another account's conventional home;
+    /// a real folder still shows. The Windows verbatim forms must match too.
+    #[test]
+    fn the_last_export_line_hides_a_profile_root_folder_only() {
+        let root = Path::new("C:\\Users\\Bob Smith");
+        assert_eq!(
+            short_export_path_with(Path::new("C:\\Users\\Bob Smith\\report.pdf"), Some(root)),
+            "report.pdf",
+            "the profile root folder is the account name and must be hidden"
+        );
+        assert_eq!(
+            short_export_path_with(
+                Path::new("C:\\Users\\Bob Smith\\Documents\\report.pdf"),
+                Some(root),
+            ),
+            "report.pdf in Documents",
+            "a real folder below the profile root must still show"
+        );
+        assert_eq!(
+            short_export_path_with(
+                Path::new("c:/users/bob smith/report.pdf"),
+                Some(Path::new("C:\\Users\\Bob Smith")),
+            ),
+            "report.pdf",
+            "the comparison ignores case and separator style"
+        );
+        assert_eq!(
+            short_export_path_with(
+                Path::new("\\\\?\\C:\\Users\\Bob Smith\\report.pdf"),
+                Some(root),
+            ),
+            "report.pdf",
+            "the Windows verbatim prefix must be ignored"
+        );
+        assert_eq!(
+            short_export_path_with(
+                Path::new("\\\\?\\UNC\\server\\share\\report.pdf"),
+                Some(Path::new("\\\\server\\share")),
+            ),
+            "report.pdf",
+            "the Windows verbatim UNC prefix must be ignored"
+        );
+        assert_eq!(
+            short_export_path_with(
+                Path::new("\\\\?\\D:\\Bob\\report.pdf"),
+                Some(Path::new("D:\\Bob")),
+            ),
+            "report.pdf",
+            "a verbatim drive path must match its normal form"
+        );
+        assert_eq!(
+            short_export_path_with(
+                Path::new("\\\\?\\UNC\\server\\share\\Bob\\report.pdf"),
+                Some(Path::new("\\\\server\\share\\Bob")),
+            ),
+            "report.pdf",
+            "a verbatim UNC path must match its normal form"
+        );
+        assert_eq!(
+            short_export_path_with(Path::new("D:\\Users\\bob\\report.pdf"), Some(root)),
+            "report.pdf",
+            "another account's home under Users must be neutralised"
+        );
+        assert_eq!(
+            short_export_path_with(Path::new("D:\\Users\\bob\\work\\report.pdf"), Some(root)),
+            "report.pdf in work",
+            "a real folder below another account's home still shows"
+        );
+        assert_eq!(
+            short_export_path_with(Path::new("D:\\Bob\\report.pdf"), Some(root)),
+            "report.pdf in Bob",
+            "an unrelated folder named like an account is not guessed (narrow policy)"
+        );
+        // Without a known root only conventional home locations are hidden.
+        assert_eq!(
+            short_export_path_with(Path::new("C:\\Users\\Bob Smith\\report.pdf"), None),
+            "report.pdf"
+        );
+        assert_eq!(
+            short_export_path_with(Path::new("D:\\Documents\\report.pdf"), None),
+            "report.pdf in Documents"
+        );
+    }
+
+    /// BUG-098: the create-folder label is the final component, quoted, and a
+    /// profile root (or another account's home) becomes `the chosen folder`.
+    #[test]
+    fn a_failed_folder_label_names_the_folder_or_neutralises_a_home() {
+        let root = Path::new("C:\\Users\\Bob Smith");
+        assert_eq!(
+            failed_folder_label_with(
+                Path::new("C:\\Users\\Bob Smith\\Documents\\Quarterly reports"),
+                Some(root),
+            ),
+            "\"Quarterly reports\"",
+            "a real folder is named, quoted"
+        );
+        assert_eq!(
+            failed_folder_label_with(Path::new("C:\\Users\\Bob Smith"), Some(root)),
+            "the chosen folder",
+            "the profile root is the account name"
+        );
+        assert_eq!(
+            failed_folder_label_with(Path::new("\\\\?\\C:\\Users\\Bob Smith"), Some(root)),
+            "the chosen folder",
+            "the verbatim profile root is the same place"
+        );
+        assert_eq!(
+            failed_folder_label_with(Path::new("\\\\?\\D:\\Bob"), Some(Path::new("D:\\Bob"))),
+            "the chosen folder",
+            "a verbatim drive path must match its normal form"
+        );
+        assert_eq!(
+            failed_folder_label_with(
+                Path::new("\\\\?\\UNC\\server\\share\\Bob"),
+                Some(Path::new("\\\\server\\share\\Bob")),
+            ),
+            "the chosen folder",
+            "a verbatim UNC path must match its normal form"
+        );
+        assert_eq!(
+            failed_folder_label_with(Path::new("D:\\Users\\bob"), Some(root)),
+            "the chosen folder",
+            "another account's home is neutralised"
+        );
+        assert_eq!(
+            failed_folder_label_with(Path::new("D:\\Bob"), Some(root)),
+            "\"Bob\"",
+            "an unrelated folder named like an account is not guessed (narrow policy)"
+        );
+    }
+
+    /// BUG-119: Rust parses `\\?\C:/Users/Bob/report.pdf` as one verbatim
+    /// prefix (the forward slash after `C:` stops `\\?\C:` from being a verbatim
+    /// disk), so `Path::file_name` is `None`. The pre-fix fallback drew
+    /// `path.display()` and the card leaked the whole path. The display name
+    /// must be the last component of the normalised text.
+    #[test]
+    #[cfg(windows)]
+    fn a_mixed_separator_verbatim_path_does_not_show_the_full_path() {
+        let mixed = Path::new(r"\\?\C:/Users/Bob/report.pdf");
+        assert!(
+            mixed.file_name().is_none(),
+            "the mixed-separator verbatim path is one prefix component"
+        );
+        let shown = short_export_path_with(mixed, Some(Path::new(r"C:\Users\Bob")));
+        assert_eq!(shown, "report.pdf", "only the file name may show");
+        for leaked in ["C:", "Users", "Bob", "/", "\\"] {
+            assert!(
+                !shown.contains(leaked),
+                "{leaked:?} must not appear in the shortened path: {shown}"
+            );
+        }
+        // A bare verbatim root has no file name at all and gets a neutral label.
+        assert_eq!(
+            short_export_path_with(Path::new(r"\\?\C:"), None),
+            "the chosen file"
+        );
+        assert_eq!(
+            short_export_path_with(Path::new(r"\\?\C:/"), None),
+            "the chosen file"
+        );
+        // Review follow-up: `\\?\C:report.pdf` is also one verbatim component,
+        // so the old drive-only guard let its text through as `c:report.pdf`.
+        // A colon cannot occur in a Windows file name, so any component that
+        // still has one is refused.
+        assert_eq!(
+            short_export_path_with(Path::new(r"\\?\C:report.pdf"), None),
+            "the chosen file",
+            "a drive-relative verbatim component with a colon must be neutral"
+        );
+    }
+
+    /// BUG-119: `normalized_path` folds ASCII case only, like
+    /// `shell::empty_state`. This pins the documented limit: the Windows home
+    /// matching stays ASCII-insensitive, while a relocated profile whose account
+    /// name differs only in a non-ASCII letter is not recognised.
+    #[test]
+    #[cfg(windows)]
+    fn normalized_path_compares_ascii_case_but_not_non_ascii_case() {
+        assert!(same_path(
+            Path::new(r"C:\Users\Bob"),
+            Path::new(r"c:\users\bob")
+        ));
+        assert!(
+            !same_path(Path::new(r"C:\Users\Üser"), Path::new(r"C:\Users\üser")),
+            "ASCII-only folding leaves the non-ASCII letters distinct"
+        );
+        assert_eq!(
+            short_export_path_with(
+                Path::new(r"D:\People\Üser\report.pdf"),
+                Some(Path::new(r"D:\People\üser")),
+            ),
+            "report.pdf in Üser",
+            "the documented limit: a non-ASCII case difference is not folded"
+        );
+    }
+
+    /// BUG-119: a folder whose own final component is literally `Users` or
+    /// `home` is an ordinary folder, not a home container. The home rule looks
+    /// at the component *above* the folder, so the folder name stays visible
+    /// and carries no account name.
+    #[test]
+    fn a_folder_named_users_or_home_is_shown_and_not_treated_as_a_home_container() {
+        for folder in ["Users", "home"] {
+            let path = PathBuf::from(r"D:\Data").join(folder).join("report.pdf");
+            assert_eq!(
+                short_export_path_with(&path, None),
+                format!("report.pdf in {folder}"),
+                "a folder literally named {folder:?} is safe to show"
+            );
+            let parent = Path::new(r"D:\Data").join(folder);
+            assert_eq!(
+                failed_folder_label_with(&parent, None),
+                format!("\"{folder}\""),
+                "the create-folder label names the ordinary folder {folder:?}"
+            );
+        }
+    }
+
+    /// BUG-098: presentation mode returns from `update` before `frame_ui`, so a
+    /// reveal queued by an Export dispatch there is never consumed and fires on
+    /// the next panel open. The dispatch must not queue that reveal.
+    #[test]
+    fn export_while_presenting_does_not_leave_a_reveal_for_a_later_panel_open() {
+        let mut app = app_with_excel();
+        app.export_ui.open = true;
+        // Presentation mode hides the Tools panel and the shell draws only the
+        // slide; nothing can consume the reveal in this frame.
+        app.apply_launch_presentation(true);
+        assert!(app.is_presenting());
+        assert!(!app.tools_open);
+
+        app.dispatch(AppCommand::Export, None);
+        assert!(
+            !app.export_ui.reveal,
+            "a dispatch that frame_ui cannot draw must not queue a reveal"
+        );
+        assert!(
+            !app.tools_open,
+            "presentation mode keeps the Tools panel hidden"
+        );
+
+        // Leaving presentation and opening the panel later must not act on a
+        // request that was never drawn.
+        app.apply_launch_presentation(false);
+        app.tools_open = true;
+        assert!(
+            !app.export_ui.reveal,
+            "the next panel open must not replay a reveal from presentation"
+        );
+    }
+
+    /// BUG-098: the JPEG quality number box is a drag control, but a keyboard
+    /// user must also be able to type a value. Focusing the box and typing then
+    /// pressing Enter sets the quality.
+    #[test]
+    #[cfg(feature = "pdfium")]
+    fn the_jpeg_quality_box_accepts_typed_keyboard_entry() {
+        let mut app = app_with_excel();
+        app.tools_open = true;
+        app.dispatch(AppCommand::Export, None);
+        app.export_ui.format = ExportChoice::Jpeg;
+        app.export_ui.jpeg_quality = 90;
+
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1280.0, 800.0))
+            .build_state(|ctx, app| app.frame_ui(ctx), app);
+        harness.run_steps(3);
+
+        harness
+            .get_by_role(egui::accesskit::Role::SpinButton)
+            .focus();
+        harness.run_steps(2);
+        assert!(
+            harness
+                .get_by_role(egui::accesskit::Role::SpinButton)
+                .accesskit_node()
+                .is_focused(),
+            "the JPEG quality box must take keyboard focus"
+        );
+
+        harness
+            .get_by_role(egui::accesskit::Role::SpinButton)
+            .type_text("35");
+        harness.run();
+        harness.key_press(egui::Key::Enter);
+        harness.run_steps(2);
+
+        assert_eq!(
+            harness.state().export_ui.jpeg_quality,
+            35,
+            "typing 35 and pressing Enter must set the JPEG quality"
         );
     }
 
@@ -1199,6 +1811,43 @@ mod tests {
     /// scroll viewport, not merely somewhere on screen. The panel's own metrics
     /// are private to `tools_panel.rs`; the card records its rect and the clip
     /// rect it was drawn inside, which is the same viewport.
+    /// T-0515: the reveal must show the card's primary Export action, not only
+    /// its top edge. Before this test the card top and picker were inside the
+    /// viewport while the Export button was cut by the panel bottom.
+    #[test]
+    fn opening_export_reveals_the_export_button_inside_the_viewport() {
+        for size in [
+            egui::vec2(1280.0, 800.0),
+            egui::vec2(800.0, 600.0),
+            egui::vec2(800.0, 400.0),
+        ] {
+            let mut app = app_with_excel();
+            app.tools_open = false;
+            app.dispatch(AppCommand::Export, None);
+
+            let mut harness = Harness::builder()
+                .with_size(size)
+                .build_state(|ctx, app| app.frame_ui(ctx), app);
+            harness.run_steps(3);
+
+            let metrics = card_metrics(&harness);
+            let export = harness
+                .query_all_by_role_and_label(egui::accesskit::Role::Button, "Export")
+                .map(|node| node.rect())
+                .max_by(|a, b| a.top().total_cmp(&b.top()))
+                .expect("the Export button is drawn");
+            let export = egui::Rect::from_min_max(
+                export.min / harness.ctx.pixels_per_point(),
+                export.max / harness.ctx.pixels_per_point(),
+            );
+            assert!(
+                metrics.clip.contains_rect(export),
+                "{size:?}: the Export button {export:?} must be inside the panel viewport {:?}",
+                metrics.clip
+            );
+        }
+    }
+
     #[test]
     fn opening_export_reveals_the_card_inside_the_scroll_viewport() {
         for size in [egui::vec2(1280.0, 800.0), egui::vec2(800.0, 600.0)] {
@@ -1812,16 +2461,43 @@ mod tests {
 
         /// Make a failed export produce a long path in its message: a
         /// directory sits where the file should go, so the write fails.
-        fn fail_export_with_long_path(app: &mut PdfxiApp) -> PathBuf {
-            let root = super::export_dir("pictures")
-                .join("Quarterly reports")
-                .join("2026");
+        ///
+        /// BUG-126: return the private guard itself. The old `PathBuf` return
+        /// pointed at a folder the guard had already deleted, so the caller
+        /// received a dead path. Keeping the guard alive keeps the long path
+        /// valid until the caller drops it.
+        fn fail_export_with_long_path(app: &mut PdfxiApp) -> super::ExportDir {
+            let guard = super::export_dir("pictures");
+            let root = guard.path().join("Quarterly reports").join("2026");
             std::fs::create_dir_all(&root).expect("picture export folder");
             let target = root.join("consolidated-financial-statements.txt");
             std::fs::create_dir(&target).expect("directory at the destination");
             app.export_ui.format = ExportChoice::Text;
             let _ = app.export_to_path(&target);
-            root
+            guard
+        }
+
+        /// BUG-126: the failed-export path the caller receives must not already
+        /// be deleted by the guard that created it.
+        #[test]
+        fn failed_export_path_stays_alive_while_its_guard_does() {
+            let mut app = app_with_excel();
+            let guard = fail_export_with_long_path(&mut app);
+            let root = guard.path().join("Quarterly reports").join("2026");
+            assert!(
+                root.is_dir(),
+                "the returned long path must still exist for the caller: {}",
+                root.display()
+            );
+            assert!(
+                root.join("consolidated-financial-statements.txt").is_dir(),
+                "the failed destination must still be in place"
+            );
+            drop(guard);
+            assert!(
+                !root.exists(),
+                "the long path must not be reported after its guard drops"
+            );
         }
 
         /// BUG-090 before/after pictures: the JPEG quality row and a failed
@@ -1846,7 +2522,7 @@ mod tests {
                         app.tools_open = true;
                         app.export_ui.open = true;
                         app.export_ui.last_path = Some(PathBuf::from(LONG_LAST_PATH));
-                        let failed_root = fail_export_with_long_path(&mut app);
+                        let _failed_root = fail_export_with_long_path(&mut app);
                         app.export_ui.format = ExportChoice::Jpeg;
                         app.set_theme_for_picture(theme);
                         let frame = draw(&mut app, vec2(width, height), scale, false, true);
@@ -1854,7 +2530,6 @@ mod tests {
                             &dir.join(format!("{name}-{width}x{height}-{scale_name}.bmp")),
                             &frame,
                         );
-                        let _ = std::fs::remove_dir_all(&failed_root);
                     }
                 }
             }

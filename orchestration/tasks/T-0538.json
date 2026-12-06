@@ -1,0 +1,17 @@
+{
+  "id": "T-0538",
+  "lane": "docs2",
+  "title": "BUG-128 Evidence hygiene batch: stale lines, missing log citation, crate count, fragment statuses",
+  "priority": "P4",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "docs/evidence/app/T-0524.md",
+    "docs/evidence/app/T-0534.md",
+    "orchestration/feature-updates/T-0534.toml",
+    "docs/evidence/qa/T-0528.md"
+  ],
+  "acceptance": "Card mxbnyoa2-ww-21460s: (1) T-0524.md:202-205 line reference 311 -> 313 (the em dash moved when the Diagnose paragraph grew); (2) T-0534.md:149 cites target/lanes/app6/t0534-fmt.log which does not exist: replace with a truthful reference (the rustfmt command and exit 0 on the two owned files) and say the workspace cargo fmt run is not reproducible while other lanes are unformatted; correct the 17-crate count to 16 (the workspace members); (3) docs/evidence/qa/T-0528.md:124 says 'after this task's added pre-flight check' but the 13th check is T-0533's: reword; (4) orchestration/feature-updates/T-0534.toml status in_progress -> fixed, and record the real gates; (5) the memory-note claim is not edited (curated inbox) but the evidence must not repeat the 'schema is uniform' overstatement: say the clipboard-result shape is uniform while pointer/OCR skips still omit the key. Exact-number checks: grep the workspace member count and the T-0524 line positions before writing.",
+  "notes": "Written by the orchestrator. Docs only; no code.",
+  "evidence": "docs/evidence/app/T-0538.md"
+}

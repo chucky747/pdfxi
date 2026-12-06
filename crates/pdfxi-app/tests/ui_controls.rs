@@ -2352,6 +2352,7 @@ const CONTROL_PATTERNS: &[&str] = &[
     ".checkbox(",
     "add(Button",
     "shell_button(",
+    "shell_button_sized(",
     "primary_button(",
     "shell_tool_button(",
     "shell_icon_button(",
@@ -2462,6 +2463,14 @@ const FUNCTION_ALLOWLIST: &[(&str, &str)] = &[
         "control factory: wraps shell_button to add the full AccessKit name for a short painted label; returns egui::Response and the caller dispatches the action",
     ),
     (
+        "shell_button_sized",
+        "control factory: wraps shell_button with a caller-chosen rectangle for grid rows; returns egui::Response and the caller dispatches the action",
+    ),
+    (
+        "title_icon_button_badged",
+        "control factory: wraps title_icon_button to paint the unread badge inside the bell button; returns egui::Response and title_bar_ui dispatches ToggleNotifications",
+    ),
+    (
         "primary_button",
         "control factory: returns egui::Button; the caller adds it and dispatches the action",
     ),
@@ -2501,16 +2510,30 @@ fn is_fn_start(line: &str) -> bool {
     if trimmed.starts_with("//") {
         return false;
     }
-    let prefixes = [
-        "fn ",
-        "pub fn ",
-        "pub(crate) fn ",
-        "pub(super) fn ",
-        "async fn ",
-        "pub async fn ",
-        "pub(crate) async fn ",
-    ];
-    prefixes.iter().any(|prefix| trimmed.starts_with(prefix))
+    // Strip visibility and any `const`/`unsafe`/`async` qualifiers, so
+    // `const fn`, `unsafe fn`, `async fn` and their combinations are found
+    // (BUG-112). Function names are still taken from the first `fn ` later.
+    let mut rest = trimmed;
+    if let Some(after) = rest.strip_prefix("pub(") {
+        match after.find(')') {
+            Some(close) => rest = after[close + 1..].trim_start(),
+            None => return false,
+        }
+    } else if let Some(after) = rest.strip_prefix("pub ") {
+        rest = after.trim_start();
+    }
+    loop {
+        let before = rest;
+        for qualifier in ["async ", "const ", "unsafe ", "default "] {
+            if let Some(after) = rest.strip_prefix(qualifier) {
+                rest = after.trim_start();
+            }
+        }
+        if rest == before {
+            break;
+        }
+    }
+    rest.starts_with("fn ")
 }
 
 /// Lexing state for [`brace_deltas`].
@@ -2709,20 +2732,41 @@ fn char_literal_end(source: &str, start: usize) -> Option<usize> {
     }
 }
 
-/// Whether a line's attribute is exactly `#[cfg(test)]` or
+/// The predicate and the text after `]` of a leading `#[cfg(...)]` attribute.
+///
+/// The attribute may share its line with the item (`#[cfg(test)] mod tests {`),
+/// so the parser finds the matching `)` instead of requiring the line to end
+/// with `)]` (BUG-112).
+fn cfg_attribute(line: &str) -> Option<(&str, &str)> {
+    let rest = line.trim_start().strip_prefix("#[cfg(")?;
+    let mut depth = 1i32;
+    for (index, character) in rest.char_indices() {
+        match character {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    let predicate = &rest[..index];
+                    let after = rest[index + 1..].trim_start().strip_prefix(']')?;
+                    return Some((predicate, after));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Whether a line's leading attribute is exactly `#[cfg(test)]` or
 /// `#[cfg(all(test, ...))]`.
 ///
 /// `any(...)`, `not(...)`, and feature names that merely contain "test" are not
 /// test-only modules: they can ship, so their controls must still be scanned.
 fn is_test_cfg(line: &str) -> bool {
-    let trimmed = line.trim();
-    let Some(inner) = trimmed
-        .strip_prefix("#[cfg(")
-        .and_then(|rest| rest.strip_suffix(")]"))
-    else {
+    let Some((predicate, _)) = cfg_attribute(line) else {
         return false;
     };
-    let predicate = inner.trim();
+    let predicate = predicate.trim();
     if predicate == "test" {
         return true;
     }
@@ -2778,6 +2822,18 @@ fn test_module_ranges(source: &str) -> Vec<(usize, usize)> {
     while index < lines.len() {
         let trimmed = lines[index].trim_start();
         if is_test_cfg(trimmed) {
+            // The `mod` may share the attribute's line (BUG-112).
+            let after = cfg_attribute(trimmed)
+                .map(|(_, after)| after.trim_start())
+                .unwrap_or_default();
+            if starts_mod(after)
+                && let Some(end) = module_end(&lines, &deltas, index, after)
+            {
+                ranges.push((index, end));
+                index = end + 1;
+                pending = false;
+                continue;
+            }
             pending = true;
             index += 1;
             continue;
@@ -2791,23 +2847,11 @@ fn test_module_ranges(source: &str) -> Vec<(usize, usize)> {
                 index += 1;
                 continue;
             }
-            let opens_module = (trimmed.starts_with("mod ")
-                || trimmed.starts_with("pub mod ")
-                || trimmed.starts_with("pub(crate) mod "))
-                && trimmed.contains('{');
-            if opens_module {
-                let start = index;
-                let mut depth = 0i32;
-                let mut cursor = index;
-                while cursor < lines.len() {
-                    depth += deltas.get(cursor).copied().unwrap_or_default();
-                    if depth <= 0 {
-                        break;
-                    }
-                    cursor += 1;
-                }
-                ranges.push((start, cursor));
-                index = cursor + 1;
+            if starts_mod(trimmed)
+                && let Some(end) = module_end(&lines, &deltas, index, trimmed)
+            {
+                ranges.push((index, end));
+                index = end + 1;
                 pending = false;
                 continue;
             }
@@ -2816,6 +2860,50 @@ fn test_module_ranges(source: &str) -> Vec<(usize, usize)> {
         index += 1;
     }
     ranges
+}
+
+/// Whether a line starts a module declaration, with or without visibility.
+fn starts_mod(trimmed: &str) -> bool {
+    let mut rest = trimmed;
+    if let Some(after) = rest.strip_prefix("pub(") {
+        match after.find(')') {
+            Some(close) => rest = after[close + 1..].trim_start(),
+            None => return false,
+        }
+    } else if let Some(after) = rest.strip_prefix("pub ") {
+        rest = after.trim_start();
+    }
+    rest.starts_with("mod ")
+}
+
+/// The last line of the module that starts at `start`.
+///
+/// The opening brace may be on the `mod` line or the next one, and an empty
+/// body may open and close on the same line (BUG-112). Returns `None` when no
+/// body is found, so the caller keeps scanning rather than guessing.
+fn module_end(lines: &[&str], deltas: &[i32], start: usize, mod_line: &str) -> Option<usize> {
+    if mod_line.trim_end().ends_with(';') {
+        // `mod tests;` includes another file; that file is not in this source.
+        return Some(start);
+    }
+    if mod_line.contains('{') && deltas.get(start).copied().unwrap_or_default() <= 0 {
+        // `mod tests {}` opens and closes on the same line.
+        return Some(start);
+    }
+    let mut depth = 0i32;
+    let mut opened = false;
+    let mut cursor = start;
+    while cursor < lines.len() {
+        depth += deltas.get(cursor).copied().unwrap_or_default();
+        if depth > 0 {
+            opened = true;
+        }
+        if opened && depth <= 0 {
+            return Some(cursor);
+        }
+        cursor += 1;
+    }
+    None
 }
 
 fn functions(source: &str) -> Vec<Function> {
@@ -2830,23 +2918,38 @@ fn functions(source: &str) -> Vec<Function> {
         }
         let start = index;
         let name = function_name(lines[index]).unwrap_or_default();
-        let mut depth = 0i32;
-        let mut started = false;
-        let mut end = index;
-        let mut cursor = index;
-        while cursor < lines.len() {
-            if cursor > start && !started && is_fn_start(lines[cursor]) {
-                break;
+        let start_depth = deltas.get(start).copied().unwrap_or_default();
+        let start_has_brace = lines[start].contains('{');
+        let start_is_declaration = lines[start].trim_end().ends_with(';');
+        let mut end = start;
+        if start_is_declaration || (start_has_brace && start_depth <= 0) {
+            // A trait declaration (`fn f();`) or a body that opens and closes on
+            // its own line: its range is exactly that line. Without this, a
+            // one-line body swallowed the following doc comments and attributes
+            // until the next `fn` (BUG-112).
+        } else {
+            let mut depth = start_depth;
+            let mut started = start_depth > 0;
+            let mut cursor = start;
+            while cursor + 1 < lines.len() {
+                cursor += 1;
+                if !started && is_fn_start(lines[cursor]) {
+                    break;
+                }
+                depth += deltas.get(cursor).copied().unwrap_or_default();
+                if depth > 0 {
+                    started = true;
+                }
+                end = cursor;
+                if started && depth <= 0 {
+                    break;
+                }
+                if !started && lines[cursor].trim_end().ends_with(';') {
+                    // A multi-line trait or `extern` declaration has no body;
+                    // it ends at its semicolon, not at the next `fn`.
+                    break;
+                }
             }
-            depth += deltas.get(cursor).copied().unwrap_or_default();
-            if depth > 0 {
-                started = true;
-            }
-            end = cursor;
-            if started && depth <= 0 {
-                break;
-            }
-            cursor += 1;
         }
         found.push(Function { name, start, end });
         index = end + 1;
@@ -2922,6 +3025,181 @@ fn scan_source(source: &str, file: &str) -> Vec<Finding> {
 }
 
 #[test]
+fn functions_end_a_one_line_body_on_its_own_line() {
+    // BUG-112: `functions()` used to treat a one-line body as unstarted and
+    // extend its range over the following doc comments and attributes until
+    // the next `fn`. A control in the next function was still reported, but
+    // the range was wrong; a control in a skipped test module could be
+    // misattributed.
+    let source = "\
+impl X {
+    fn one_line() {}
+    /// A doc comment.
+    #[inline]
+    fn next(ui: &mut egui::Ui, palette: Palette) {
+        let _ = shell_button(ui, palette, \"Dead\", ButtonKind::Normal);
+    }
+}
+";
+    let found = functions(source);
+    let one_line = found
+        .iter()
+        .find(|function| function.name == "one_line")
+        .expect("the one-line function is found");
+    assert_eq!(one_line.start, 1, "start line is 1-based in the source");
+    assert_eq!(
+        one_line.end, 1,
+        "a one-line body must not swallow the next doc comment or attribute"
+    );
+    let next = found
+        .iter()
+        .find(|function| function.name == "next")
+        .expect("the following function is found");
+    assert_eq!(next.start, 4);
+    let findings = scan_source(source, "one-line.rs");
+    assert_eq!(findings.len(), 1, "findings: {findings:?}");
+    assert_eq!(findings[0].line, 6);
+}
+
+#[test]
+fn functions_end_a_multiline_declaration_at_its_semicolon() {
+    // BUG-112: a trait or `extern` declaration has no body, so a multi-line
+    // signature used to run to the next `fn` instead of its own semicolon.
+    let source = "\
+trait T {
+    fn run(
+        &self,
+        value: u8,
+    ) -> u8;
+    fn after() {}
+}
+";
+    let found = functions(source);
+    let run = found
+        .iter()
+        .find(|function| function.name == "run")
+        .expect("the declaration is found");
+    assert_eq!(run.start, 1);
+    assert_eq!(
+        run.end, 4,
+        "the declaration ends at the semicolon line, not the next fn"
+    );
+    let after = found
+        .iter()
+        .find(|function| function.name == "after")
+        .expect("the following function is found");
+    assert_eq!(after.start, 5);
+    assert_eq!(after.end, 5);
+}
+
+#[test]
+fn is_fn_start_recognises_const_and_unsafe_functions() {
+    // BUG-112: the scanner missed `const fn` and `unsafe fn`, so a control in
+    // one was attributed to the previous function.
+    for line in [
+        "const fn build() -> u8 { 1 }",
+        "pub const fn build() -> u8 { 1 }",
+        "pub(crate) const fn build() -> u8 { 1 }",
+        "unsafe fn read(ptr: *const u8) {}",
+        "pub unsafe fn read(ptr: *const u8) {}",
+        "const unsafe fn read() {}",
+        "pub(crate) const unsafe fn read() {}",
+        "async fn load() {}",
+        "pub(crate) async fn load() {}",
+        "pub(super) fn helper() {}",
+    ] {
+        assert!(is_fn_start(line), "{line:?} must be a fn start");
+    }
+    for line in [
+        "    // fn comment",
+        "let x = fn_name();",
+        "fnord();",
+        "struct FnItem;",
+    ] {
+        assert!(!is_fn_start(line), "{line:?} must not be a fn start");
+    }
+}
+
+#[test]
+fn scanner_flags_a_dead_control_in_a_const_or_unsafe_fn() {
+    for header in [
+        "const fn dead",
+        "unsafe fn dead",
+        "pub(crate) const unsafe fn dead",
+    ] {
+        let snippet = format!(
+            "impl X {{\n    {header}(ui: &mut egui::Ui, palette: Palette) {{\n        let _ = shell_button(ui, palette, \"Dead\", ButtonKind::Normal);\n    }}\n}}\n"
+        );
+        let findings = scan_source(&snippet, "dead.rs");
+        assert_eq!(findings.len(), 1, "{header}: {findings:?}");
+        assert_eq!(findings[0].kind, "shell_button(", "{header}");
+        assert_eq!(findings[0].line, 3, "{header}");
+    }
+}
+
+#[test]
+fn test_module_ranges_handle_a_brace_on_the_same_or_next_line() {
+    // BUG-112: the range finder required `mod ... {` on the line after the
+    // attribute. A brace on the next line left a test-only control in the
+    // production scan.
+    let layouts = [
+        (
+            "brace on the same line",
+            1,
+            "#[cfg(test)]\nmod tests {\n    fn picture() {}\n}\n",
+        ),
+        (
+            "brace on the next line",
+            1,
+            "#[cfg(test)]\nmod tests\n{\n    fn picture() {}\n}\n",
+        ),
+        (
+            "attribute and mod on the same line",
+            0,
+            "#[cfg(test)] mod tests {\n    fn picture() {}\n}\n",
+        ),
+        ("empty same line", 1, "#[cfg(test)]\nmod tests {}\n"),
+    ];
+    for (label, expected_start, module) in layouts {
+        let ranges = test_module_ranges(module);
+        assert!(!ranges.is_empty(), "{label}: {ranges:?}");
+        assert_eq!(
+            ranges[0].0, expected_start,
+            "{label}: the range must start at the mod line, not the attribute: {ranges:?}"
+        );
+        assert!(
+            ranges[0].1 >= ranges[0].0,
+            "{label}: a range must not be inverted: {ranges:?}"
+        );
+        let snippet = if label == "empty same line" {
+            module.to_owned()
+        } else {
+            module.replace(
+                "fn picture() {}",
+                "fn picture(ui: &mut egui::Ui, palette: Palette) {\n        let _ = shell_button(ui, palette, \"Save\", ButtonKind::Main);\n    }",
+            )
+        };
+        let findings = scan_source(&snippet, "test-module.rs");
+        assert!(
+            findings.is_empty(),
+            "{label}: a cfg(test) module control must be skipped: {findings:?}"
+        );
+    }
+}
+
+#[test]
+fn scanner_reports_dead_controls_after_a_next_line_brace_module() {
+    let module = "#[cfg(test)]\nmod tests\n{\n    fn picture() {}\n}\n";
+    let snippet = format!(
+        "{module}\nfn dead(ui: &mut egui::Ui, palette: Palette) {{\n    let _ = shell_button(ui, palette, \"Dead\", ButtonKind::Normal);\n}}\n"
+    );
+    let findings = scan_source(&snippet, "after.rs");
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(findings[0].kind, "shell_button(");
+    assert_eq!(findings[0].line, 8);
+}
+
+#[test]
 fn scanner_flags_a_dead_button() {
     let snippet = "\
 impl X {
@@ -2970,6 +3248,45 @@ impl X {
     assert_eq!(findings.len(), 1, "findings: {findings:?}");
     assert_eq!(findings[0].kind, "shell_button(");
     assert_eq!(findings[0].line, 3);
+}
+
+#[test]
+fn scanner_flags_a_dead_shell_button_sized() {
+    // BUG-121: `shell_button_sized` is `shell_button` with a caller-chosen
+    // rectangle; the scanner only knew `shell_button(`, so the five bookmark
+    // actions painted through the sized wrapper were never checked. The
+    // response is discarded, so without the pattern the line is invisible to
+    // the scanner (no `.clicked()` fallback either).
+    let snippet = "\
+impl X {
+    fn dead(&mut self, ui: &mut egui::Ui, palette: Palette) {
+        let _ = shell_button_sized(ui, palette, \"Do nothing\", ButtonKind::Normal, egui::vec2(80.0, 32.0));
+    }
+}
+";
+    let findings = scan_source(snippet, "dead.rs");
+    assert_eq!(findings.len(), 1, "findings: {findings:?}");
+    assert_eq!(findings[0].kind, "shell_button_sized(");
+    assert_eq!(findings[0].line, 3);
+}
+
+/// BUG-121: the bookmark dock's five actions go through `shell_button_sized`;
+/// the production scan now covers them, and the module still dispatches.
+#[test]
+fn bookmark_sized_actions_are_in_scope_of_the_gate() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/shell/bookmarks_panel.rs");
+    let source = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
+    let call_sites = source.matches("shell_button_sized(").count();
+    assert_eq!(
+        call_sites, 5,
+        "the gate is pinned to the five bookmark dock actions"
+    );
+    let findings = scan_source(&source, "bookmarks_panel.rs");
+    assert!(
+        findings.is_empty(),
+        "the bookmark actions must stay in the production scan with dispatch: {findings:?}"
+    );
 }
 
 #[test]
@@ -3117,8 +3434,26 @@ fn real_ocr_test_module_range_covers_the_whole_module() {
         .copied()
         .find(|(start, _)| lines[*start].trim() == "mod tests {")
         .unwrap_or_else(|| panic!("no `mod tests` range in {}: {ranges:?}", path.display()));
-    assert_eq!(start, 926, "mod tests starts on line 927");
-    assert_eq!(end, 1192, "mod tests ends on line 1193");
+    assert_eq!(
+        lines[start].trim(),
+        "mod tests {",
+        "the range must start at the test module"
+    );
+    // Pin the span structurally instead of to line numbers: any lane may add a
+    // test above this one, and a fixed end line made the hygiene gate fail for
+    // unrelated additions.
+    let support = lines
+        .iter()
+        .position(|line| line.trim_start().starts_with("pub(crate) mod test_support"))
+        .expect("the test support module follows the test module");
+    let last_brace = (0..support)
+        .rev()
+        .find(|index| lines[*index].trim() == "}")
+        .expect("the test module ends with a brace");
+    assert_eq!(
+        end, last_brace,
+        "the range must end at the module brace before test_support"
+    );
     assert_eq!(lines[end].trim(), "}", "range must end at the module brace");
     assert!(
         lines[start..=end].iter().any(|line| line.contains("r#\"{")),

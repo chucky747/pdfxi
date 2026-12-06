@@ -1,0 +1,10 @@
+﻿cargo :    Compiling xtask v0.1.15 (D:\Documents\opencode-work\xtask)
+At line:1 char:61
++ ... ; $env:CARGO_INCREMENTAL='0'; cargo xtask release T-0539 2>&1 | Out-F ...
++                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling xt...ode-work\xtask):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.20s
+     Running `target\lanes\app9\debug\xtask.exe release T-0539`
+RELEASED T-0539

@@ -1,0 +1,72 @@
+# T-0522 - BUG-097 Protect secrets: password copies, Escape claimants, exit erase
+#
+# Round-3 corrections after reviewer CHANGES REQUESTED. No docs/features.toml
+# row changes: the Protect PDF card and the exit erase are shell behaviour; the
+# security changes are the writer options' Drop and a test counter, not a new
+# feature row.
+
+task = "T-0522"
+lane = "security"
+status = "verified"
+evidence = "docs/evidence/security/T-0522.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-security/src/protect.rs",
+    "crates/pdfxi-security/src/encryption_writer.rs",
+    "crates/pdfxi-app/src/shell/protect_card.rs",
+    "crates/pdfxi-app/src/shell/forms.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "docs/evidence/security/T-0522.md",
+    "orchestration/blockers/T-0522.md",
+]
+notes = """
+BUG-097 (round-3 corrections). The previous form-editor test was synthetic and
+the evidence overstated it; that is corrected here.
+
+1. EncryptOptions (the writer's options built from ProtectOptions) has the same
+   best-effort Drop as ProtectOptions and shares zeroize_bytes. A thread-local
+   test counter proves the zeroizing path runs on drop, because safe Rust cannot
+   read freed memory (both crates forbid unsafe).
+2. dropping_protect_options_runs_the_zeroizing_drop constructs and drops a real
+   ProtectOptions; removing its Drop leaves the counter at zero and fails it.
+3. Every in-card close path (Escape, another document card, Cancel, window X)
+   calls ctx.request_repaint(), so the deferred egui undo clear runs even when
+   the app would otherwise go idle. A fresh-context callback test isolates the
+   pure-state another-card close.
+4. The caption Close and the post-prompt close both funnel through
+   resolve_window_close -> request_platform_close. resolve_window_close erases
+   the Protect typed passwords and scrubs the signing container password;
+   request_platform_close clears the tracked Protect undo history and resets
+   egui memory (removing the signing field's untracked undoer) before the
+   Windows process::exit. finish_clean_window_close erases too. Sentinel tests
+   drive the headless resolve path.
+5. Escape precedence is now precise for the form editor. ui.rs records when the
+   broad form predicate is the only claimant; protect_card_ui confirms after the
+   page widgets draw that the field exists in the model, the tab is editable,
+   and forms.active was cleared by the editor's own Escape handler. The real
+   fixture test (fixtures/realworld/pdfxi-forms-selfmade.pdf) cancels the draft
+   and keeps the password; the read-only focused-field test proves Protect still
+   closes (the over-claim regression). Comments popup, type-ahead popups and the
+   bottom/title popups keep their existing claims; the annotation test now draws
+   the real thread window via AppCommand::AddNote.
+   The preferred forms.rs consume_key/editor_drawn change is in
+   orchestration/blockers/T-0522.md because T-0524 holds forms.rs.
+6. Integrator: T-0522 claimed only after T-0524 released (the earlier overlap is
+   in the blocker); ui.rs received one targeted note_escape_claimed split.
+   T-0499.json already lists ui.rs and protect.rs; ui_controls.rs around
+   2417-2418 still carries the stale protect_card_ui allowlist reason.
+
+Honesty: best effort as before. Freed reallocation blocks, cipher internals and
+OS swap/crash dumps remain outside reach; the signing undoer is removed by
+dropping the whole frame memory at exit because its id is not tracked. The form
+claim still depends on forms.active clearing until T-0524 lands consume_key or
+an editor_drawn flag.
+
+Gates: pdfxi-security 397 lib + 9 + 1 + 8; RUSTDOCFLAGS=-D warnings cargo doc -p
+pdfxi-security --no-deps exit 0; app lib serial and parallel 1384 passed/6
+ignored; protect filter 53 passed/1 ignored; edit_tool 56; ui_controls 54;
+app_log_privacy 5; clippy security, ui and ui+pdfium exit 0; rustfmt on every
+changed file exit 0; cargo fmt --all --check exit 0.
+Files changed this round: protect_card.rs, ui.rs (one hunk), encryption_writer.rs,
+evidence/fragment/blocker. forms.rs was not edited (T-0524). No commit.
+"""

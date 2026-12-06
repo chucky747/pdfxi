@@ -1,0 +1,12 @@
+﻿Real call-site ring tests with paint_focus_ring removed from shell_icon_button.
+
+== paint_focus_ring removed from shell_icon_button ==
+test ui::shell::bottom_bar::tests::the_real_bottom_bar_icons_paint_the_shared_ring ... FAILED
+test ui::shell::side_panel::tests::the_real_panel_icon_actions_paint_the_shared_ring ... FAILED
+test ui::shell::widgets::tests::chrome_icon_buttons_paint_the_shared_ring ... FAILED
+thread 'ui::shell::bottom_bar::tests::the_real_bottom_bar_icons_paint_the_shared_ring' (57532) panicked at crates\pdfxi-app\src\shell\bottom_bar.rs:503:9:
+the real Zoom out button painted no shared ring; rings [], center [274.2 22.0]
+thread 'ui::shell::side_panel::tests::the_real_panel_icon_actions_paint_the_shared_ring' (62416) panicked at crates\pdfxi-app\src\shell\side_panel.rs:1452:9:
+the real Refresh button painted no shared ring; rings [], center [260.0 130.0]
+thread 'ui::shell::widgets::tests::chrome_icon_buttons_paint_the_shared_ring' (62192) panicked at crates\pdfxi-app\src\shell\widgets.rs:2148:17:
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 1421 filtered out; finished in 0.04s

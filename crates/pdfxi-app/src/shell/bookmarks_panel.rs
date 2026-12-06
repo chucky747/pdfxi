@@ -26,10 +26,15 @@ use pdfxi_edit::navigation::{
 };
 
 use crate::TabId;
-use crate::design::Palette;
+use crate::design::{ButtonKind, Palette};
 use crate::ui::{AppCommand, PdfxiApp};
 
 use super::capabilities::Capability;
+use super::widgets::{accessible_name, shell_button_sized};
+
+/// Horizontal text inset inside the bookmark buttons (BUG-076 review: the
+/// painted label was touching the border at 2 points).
+pub(crate) const BOOKMARK_TEXT_INSET: f32 = 8.0;
 
 /// State of the Bookmarks section in the Pages panel.
 #[derive(Default)]
@@ -201,52 +206,112 @@ impl PdfxiApp {
                     };
                     ui.label(egui::RichText::new(count_label).color(palette.text_muted));
                     ui.add_space(4.0);
-                    ui.horizontal_wrapped(|ui| {
-                        // Narrow panel: less padding keeps the pairs
-                        // "Rename, Delete" and "Move up, Move down" on one
-                        // row each, so nothing is cut off below.
-                        ui.spacing_mut().button_padding.x = 7.0;
-                        ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                        let add_button = ui
-                            .add_enabled(writable, egui::Button::new("Add bookmark"))
-                            .on_hover_text("Add a bookmark at the current page");
-                        reveal_on_focus(&add_button);
-                        if add_button.clicked() {
-                            add = true;
-                        }
-                        let rename_button = ui.add_enabled(
-                            writable && selected.is_some(),
-                            egui::Button::new("Rename"),
-                        );
-                        reveal_on_focus(&rename_button);
-                        if rename_button.clicked() {
-                            begin_rename = true;
-                        }
-                        let delete_button = ui.add_enabled(
-                            writable && selected.is_some(),
-                            egui::Button::new("Delete"),
-                        );
-                        reveal_on_focus(&delete_button);
-                        if delete_button.clicked() {
-                            delete = true;
-                        }
-                        let can_move_up =
-                            writable && selected_row.as_ref().is_some_and(|row| row.index > 0);
-                        let up_button = ui.add_enabled(can_move_up, egui::Button::new("Move up"));
-                        reveal_on_focus(&up_button);
-                        if up_button.clicked() {
-                            move_up = true;
-                        }
-                        let can_move_down = writable
-                            && selected_row
-                                .as_ref()
-                                .is_some_and(|row| row.index + 1 < row.siblings);
-                        let down_button =
-                            ui.add_enabled(can_move_down, egui::Button::new("Move down"));
-                        reveal_on_focus(&down_button);
-                        if down_button.clicked() {
-                            move_down = true;
-                        }
+                    // BUG-076: the five actions used to wrap at their natural
+                    // widths into uneven rows. Two equal grid columns and one
+                    // compact button font give every button the same size, and
+                    // the three rows still fit the dock's roomy height.
+                    let spacing = ui.spacing().item_spacing.x;
+                    let button_width = ((ui.available_width() - spacing - 8.0) / 2.0)
+                        .max(64.0)
+                        .floor();
+                    ui.scope(|ui| {
+                        ui.style_mut()
+                            .text_styles
+                            .insert(egui::TextStyle::Button, egui::FontId::proportional(10.5));
+                        ui.spacing_mut().button_padding = egui::vec2(BOOKMARK_TEXT_INSET, 7.0);
+                        egui::Grid::new("bookmark_actions")
+                            .num_columns(2)
+                            .spacing(egui::vec2(spacing, 6.0))
+                            .show(ui, |ui| {
+                                let add_button = ui
+                                    .add_enabled_ui(writable, |ui| {
+                                        shell_button_sized(
+                                            ui,
+                                            palette,
+                                            "Add",
+                                            ButtonKind::Normal,
+                                            egui::vec2(button_width, 32.0),
+                                        )
+                                    })
+                                    .inner
+                                    .on_hover_text("Add a bookmark at the current page");
+                                // The painted label is short so the 8-point
+                                // inset fits two columns; keep the full name.
+                                accessible_name(&add_button, "Add bookmark");
+                                reveal_on_focus(&add_button);
+                                if add_button.clicked() {
+                                    add = true;
+                                }
+                                let rename_button = ui
+                                    .add_enabled_ui(writable && selected.is_some(), |ui| {
+                                        shell_button_sized(
+                                            ui,
+                                            palette,
+                                            "Rename",
+                                            ButtonKind::Normal,
+                                            egui::vec2(button_width, 32.0),
+                                        )
+                                    })
+                                    .inner;
+                                reveal_on_focus(&rename_button);
+                                if rename_button.clicked() {
+                                    begin_rename = true;
+                                }
+                                ui.end_row();
+                                let delete_button = ui
+                                    .add_enabled_ui(writable && selected.is_some(), |ui| {
+                                        shell_button_sized(
+                                            ui,
+                                            palette,
+                                            "Delete",
+                                            ButtonKind::Normal,
+                                            egui::vec2(button_width, 32.0),
+                                        )
+                                    })
+                                    .inner;
+                                reveal_on_focus(&delete_button);
+                                if delete_button.clicked() {
+                                    delete = true;
+                                }
+                                let can_move_up = writable
+                                    && selected_row.as_ref().is_some_and(|row| row.index > 0);
+                                let up_button = ui
+                                    .add_enabled_ui(can_move_up, |ui| {
+                                        shell_button_sized(
+                                            ui,
+                                            palette,
+                                            "Move up",
+                                            ButtonKind::Normal,
+                                            egui::vec2(button_width, 32.0),
+                                        )
+                                    })
+                                    .inner;
+                                reveal_on_focus(&up_button);
+                                if up_button.clicked() {
+                                    move_up = true;
+                                }
+                                ui.end_row();
+                                let can_move_down = writable
+                                    && selected_row
+                                        .as_ref()
+                                        .is_some_and(|row| row.index + 1 < row.siblings);
+                                let down_button = ui
+                                    .add_enabled_ui(can_move_down, |ui| {
+                                        shell_button_sized(
+                                            ui,
+                                            palette,
+                                            "Move down",
+                                            ButtonKind::Normal,
+                                            egui::vec2(button_width, 32.0),
+                                        )
+                                    })
+                                    .inner;
+                                reveal_on_focus(&down_button);
+                                if down_button.clicked() {
+                                    move_down = true;
+                                }
+                                ui.end_row();
+                            });
                     });
                     ui.add_space(4.0);
 
@@ -423,13 +488,43 @@ impl PdfxiApp {
                         ui.add(egui::Label::new(value.as_str()).wrap());
                     }
                 } else {
+                    // T-0515: the label column used to collapse to ~38 points
+                    // and wrap "PDF version", "Subject" and "Creator" in the
+                    // middle of a word. Measure the longest label, cap it at
+                    // 45% of the card so a long localized label cannot starve
+                    // the value column, and ellipsize both cells instead of
+                    // wrapping.
+                    let font = egui::TextStyle::Body.resolve(ui.style());
+                    let label_cap = (ui.available_width() * 0.45).max(60.0);
+                    let label_width = view
+                        .rows
+                        .iter()
+                        .map(|(label, _)| {
+                            ui.fonts_mut(|fonts| {
+                                fonts
+                                    .layout_no_wrap(
+                                        (*label).to_owned(),
+                                        font.clone(),
+                                        egui::Color32::PLACEHOLDER,
+                                    )
+                                    .size()
+                                    .x
+                            })
+                        })
+                        .fold(0.0_f32, f32::max)
+                        .min(label_cap)
+                        + 4.0;
                     egui::Grid::new("document_properties_grid")
                         .num_columns(2)
                         .spacing([14.0, 4.0])
+                        .min_col_width(label_width)
                         .show(ui, |ui| {
                             for (label, value) in &view.rows {
-                                ui.label(egui::RichText::new(*label).strong());
-                                ui.label(value);
+                                ui.add(
+                                    egui::Label::new(egui::RichText::new(*label).strong())
+                                        .truncate(),
+                                );
+                                ui.add(egui::Label::new(value).truncate());
                                 ui.end_row();
                             }
                         });
@@ -770,6 +865,8 @@ fn properties_rows(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
     use std::path::PathBuf;
 
     fn fixture(name: &str) -> PathBuf {
@@ -966,5 +1063,119 @@ mod tests {
         assert!(!value("PDF version").is_empty());
         assert_eq!(value("Encrypted"), "No");
         let _ = std::fs::remove_file(&path);
+    }
+
+    /// BUG-103: Rename and Delete are disabled when no bookmark is selected.
+    /// They must use the shared shell button so their disabled cue matches the
+    /// Protect card and the rest of the shell, not egui's opacity-only look.
+    #[test]
+    fn bookmark_actions_use_the_shared_shell_button() {
+        use crate::design::{ButtonKind, ThemeMode};
+        use crate::ui::shell::widgets::{painted_buttons, reset_painted_buttons};
+        let palette = Palette::for_mode(ThemeMode::Light);
+        let mut app = open_fixture("powerpoint-slides.pdf");
+        app.bookmarks.selected = None;
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(360.0, 520.0))
+            .build_state(
+                |ctx, app| {
+                    reset_painted_buttons();
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        app.bookmarks_section_ui(ui, palette);
+                    });
+                },
+                app,
+            );
+        harness.run_steps(2);
+        let painted = painted_buttons();
+        for label in ["Rename", "Delete"] {
+            let entry = painted
+                .iter()
+                .find(|button| button.label == label)
+                .unwrap_or_else(|| {
+                    panic!(
+                        "{label} was not painted as a shell button; labels were {:?}",
+                        painted
+                            .iter()
+                            .map(|button| button.label.as_str())
+                            .collect::<Vec<_>>()
+                    )
+                });
+            assert_eq!(entry.kind, ButtonKind::Normal, "{label} kind");
+            assert!(
+                !entry.enabled,
+                "{label} should be disabled with no selection"
+            );
+        }
+    }
+
+    /// BUG-103: picture the disabled Rename/Delete actions in both themes. The
+    /// enabled Normal controls use the surface; the disabled ones must use the
+    /// dimmer shared cue.
+    #[test]
+    fn bookmark_actions_picture() {
+        use crate::design::ThemeMode;
+        use crate::ui::shell::widgets::tests::{draw_scene, write_bmp};
+        let Some(dir) = std::env::var_os("PDFXI_SHOTS")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+        else {
+            return;
+        };
+        std::fs::create_dir_all(&dir).expect("picture folder");
+        let prefix = std::env::var("PDFXI_SHOTS_PREFIX").unwrap_or_else(|_| "after".to_owned());
+        for (theme, name) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
+            let palette = Palette::for_mode(theme);
+            let mut app = open_fixture("powerpoint-slides.pdf");
+            app.bookmarks.selected = None;
+            let mut draw = |ui: &mut egui::Ui, _target: &std::cell::Cell<Option<egui::Rect>>| {
+                app.bookmarks_section_ui(ui, palette);
+            };
+            let (frame, _) = draw_scene(theme, egui::vec2(360.0, 340.0), None, false, 2, &mut draw);
+            write_bmp(&dir.join(format!("{prefix}-{name}-bookmarks.bmp")), &frame);
+        }
+    }
+
+    /// T-0515: every label in the properties grid stays on one line. The old
+    /// grid collapsed the label column to about 38 points, so "PDF version",
+    /// "Subject" and "Creator" wrapped mid-word at every size and scale.
+    #[test]
+    fn document_properties_labels_do_not_wrap_mid_word() {
+        use crate::settings::ThemePreference;
+        for (theme, theme_name) in [
+            (ThemePreference::Light, "light"),
+            (ThemePreference::Dark, "dark"),
+        ] {
+            for (width, height, scale) in [
+                (800.0_f32, 600.0_f32, 1.0_f32),
+                (1280.0, 800.0, 1.0),
+                (1280.0, 800.0, 2.0),
+            ] {
+                let mut app = open_fixture("microsoft-excel-2019-sample.pdf");
+                app.set_theme_for_picture(theme);
+                app.open_document_properties();
+                let mut harness = Harness::builder()
+                    .with_size(egui::vec2(width, height))
+                    .with_pixels_per_point(scale)
+                    .build_state(|ctx, app| app.frame_ui(ctx), app);
+                harness.run_steps(4);
+                let pixels_per_point = harness.ctx.pixels_per_point();
+                for label in [
+                    "PDF version",
+                    "Subject",
+                    "Creator",
+                    "Creation date",
+                    "Modification date",
+                ] {
+                    let rect = harness.get_by_label(label).rect();
+                    let points_tall = rect.height() / pixels_per_point;
+                    assert!(
+                        points_tall <= 22.0,
+                        "{theme_name} {width}x{height} at {scale}x: {label} is {points_tall} \
+                         points tall, so it wrapped"
+                    );
+                }
+            }
+        }
     }
 }

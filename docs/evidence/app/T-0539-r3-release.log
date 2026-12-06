@@ -1,0 +1,9 @@
+﻿cargo :     Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.33s
+At line:1 char:61
++ ... ; $env:CARGO_INCREMENTAL='0'; cargo xtask release T-0539 2>&1 | Out-F ...
++                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `d...get(s) in 0.33s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running `target\lanes\app9\debug\xtask.exe release T-0539`
+RELEASED T-0539

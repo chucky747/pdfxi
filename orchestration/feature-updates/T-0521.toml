@@ -1,0 +1,57 @@
+# T-0521 - BUG-108: Home recent check and profile lookup off the UI thread
+#
+# A backlog/performance bug fix on the existing Home surface. No new
+# feature-parity row.
+
+task = "T-0521"
+lane = "app"
+status = "verified"
+evidence = "docs/evidence/app/T-0521.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/empty_state.rs",
+    "docs/evidence/app/T-0505.md",
+    "docs/evidence/app/T-0521.md",
+]
+notes = '''
+feature_rows stays empty: this is a correctness/performance fix on the existing
+Home surface, not a new parity row.
+
+1. The 2 s / list-change refresh of the missing-file flags and the profile-root
+   resolution (env lookup + canonicalize) moved from the frame path to a named
+   worker thread ("pdfxi-home-recents"). The frame paints the last-known flags,
+   mapped by path; the worker sends a HomeSnapshot through an mpsc channel and
+   calls Context::request_repaint, so the next frame applies it. The cache keeps
+   at most one job: a stale list-change/close job is cancelled (cooperative
+   AtomicBool checked between paths) and the next refresh waits for it to exit.
+   Dropping the cache (viewer close) cancels the job. A slow fake checker
+   (sleeps 150 ms per path) proves the first frame returns in bounded time and
+   the missing flag arrives on a later frame; leaving Home cancels before the
+   next path, and a recent-list change (document change) cancels the stale job
+   and starts its replacement only after the old worker exits.
+2. The cache lives in the egui context data under one id, i.e. per app, not in a
+   thread_local. Two Home surfaces in one app share it; two apps on one test
+   thread no longer overwrite each other and re-stat alternately. A test runs
+   two harnesses alternately for 50 frames and asserts neither checker runs
+   again.
+3. The neutral-folder rule now also treats /home/<name> and C:\Profiles\<name>
+   (and D:\home\<name>) as a personal home folder, like Users, unless it is the
+   current profile root (Documents). A deeper folder keeps its own name. The
+   rule is a documented label heuristic: a folder with the same name that is not
+   a home folder also shows the neutral "Files" label, which is safer than
+   risking an account name on Home.
+4. docs/evidence/app/T-0505.md round-4 wording is corrected: the frame does no
+   per-row filesystem work and the refresh is off-thread (T-0521), instead of
+   the earlier thread-local synchronous-cache description.
+
+Red: before the worker, the slow checker blocked the first frame for 151 ms, the
+20-row frame test found the checks on the UI thread, and the two-app test
+re-stat 100 extra rows (102 vs 2). Green: the 30-test Home suite passes, 10/10
+default-parallel runs for --features ui and 10/10 for --features ui,pdfium, the
+ui_controls (52) and app_log_privacy (5) suites pass, both clippy feature sets
+pass, and the owned file is rustfmt-clean. The full parallel lib run had one
+failure in T-0517's protect_card test; the final serial run with that module and
+the other red in-progress modules skipped passed 1262/0.
+
+No commit.
+'''

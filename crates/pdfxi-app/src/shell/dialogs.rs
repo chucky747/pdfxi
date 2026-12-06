@@ -1,8 +1,8 @@
 //! Open dialog, dismissible error banner, and open-error window.
 
 use super::session::SecretText;
-use super::widgets::{primary_button, text_box};
-use crate::design::{Palette, metrics};
+use super::widgets::{shell_button, shell_button_named, text_box};
+use crate::design::{ButtonKind, Palette, metrics};
 use crate::ui::{AppCommand, CloseChoice, PdfxiApp};
 use pdfxi_document::SessionError;
 
@@ -166,7 +166,7 @@ impl PdfxiApp {
                 let row = egui::vec2(ui.available_width(), metrics::CONTROL);
                 let right = egui::Layout::right_to_left(egui::Align::Center);
                 ui.allocate_ui_with_layout(row, right, |ui| {
-                    let open = ui.add(primary_button(palette, "Open"));
+                    let open = shell_button(ui, palette, "Open", ButtonKind::Main);
                     focus_ids.push(open.id);
                     // The toolbar and Home also have an "Open".
                     open.widget_info(|| {
@@ -175,7 +175,7 @@ impl PdfxiApp {
                     if open.clicked() {
                         submit = Some(prompt.input.clone());
                     }
-                    let cancel_button = ui.button("Cancel");
+                    let cancel_button = shell_button(ui, palette, "Cancel", ButtonKind::Normal);
                     focus_ids.push(cancel_button.id);
                     if cancel_button.clicked() {
                         cancel = true;
@@ -226,6 +226,7 @@ impl PdfxiApp {
         let Some(pending) = self.pending_close.take() else {
             return;
         };
+        let palette = Palette::for_mode(self.theme);
         let mut choice = None;
         let mut focus_ids: Vec<egui::Id> = Vec::new();
         let page = super::widgets::page_card_area(ctx);
@@ -246,7 +247,7 @@ impl PdfxiApp {
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                 ui.label(format!("\"{}\" has unsaved changes.", pending.title));
                 ui.horizontal_wrapped(|ui| {
-                    let save = ui.button("Save");
+                    let save = shell_button(ui, palette, "Save", ButtonKind::Main);
                     focus_ids.push(save.id);
                     if self.take_modal_focus_request(
                         ctx,
@@ -257,12 +258,12 @@ impl PdfxiApp {
                     if save.clicked() {
                         choice = Some(CloseChoice::Save);
                     }
-                    let discard = ui.button("Discard");
+                    let discard = shell_button(ui, palette, "Discard", ButtonKind::Danger);
                     focus_ids.push(discard.id);
                     if discard.clicked() {
                         choice = Some(CloseChoice::Discard);
                     }
-                    let cancel = ui.button("Cancel");
+                    let cancel = shell_button(ui, palette, "Cancel", ButtonKind::Normal);
                     focus_ids.push(cancel.id);
                     if cancel.clicked() {
                         choice = Some(CloseChoice::Cancel);
@@ -302,10 +303,11 @@ impl PdfxiApp {
         let Some(conflict) = self.save_conflict.take() else {
             return;
         };
+        let palette = Palette::for_mode(self.theme);
         let mut choice = None;
         let mut focus_ids: Vec<egui::Id> = Vec::new();
         let page = super::widgets::page_card_area(ctx);
-        let body_height = super::widgets::card_body_height(page, 90.0);
+        let body_height = super::widgets::card_body_height(page, 104.0);
         let narrow = page.width() < 240.0;
         let window = egui::Window::new(if narrow {
             "File changed"
@@ -335,10 +337,11 @@ impl PdfxiApp {
             ui.separator();
             let narrow = page.width() < 240.0;
             ui.horizontal_wrapped(|ui| {
-                let save_as = ui.button(if narrow { "Save As" } else { "Save As..." });
-                if narrow {
-                    super::widgets::accessible_name(&save_as, "Save As...");
-                }
+                let save_as = if narrow {
+                    shell_button_named(ui, palette, "Save As", "Save As...", ButtonKind::Main)
+                } else {
+                    shell_button(ui, palette, "Save As...", ButtonKind::Main)
+                };
                 focus_ids.push(save_as.id);
                 if self
                     .take_modal_focus_request(ctx, super::super::keyboard::ModalKind::SaveConflict)
@@ -348,15 +351,16 @@ impl PdfxiApp {
                 if save_as.clicked() {
                     choice = Some(AppCommand::SaveAs);
                 }
-                let overwrite = ui.button(if narrow { "Replace" } else { "Overwrite" });
-                if narrow {
-                    super::widgets::accessible_name(&overwrite, "Overwrite");
-                }
+                let overwrite = if narrow {
+                    shell_button_named(ui, palette, "Replace", "Overwrite", ButtonKind::Danger)
+                } else {
+                    shell_button(ui, palette, "Overwrite", ButtonKind::Danger)
+                };
                 focus_ids.push(overwrite.id);
                 if overwrite.clicked() {
                     choice = Some(AppCommand::OverwriteDocument);
                 }
-                let cancel = ui.button("Cancel");
+                let cancel = shell_button(ui, palette, "Cancel", ButtonKind::Normal);
                 focus_ids.push(cancel.id);
                 if cancel.clicked() {
                     choice = Some(AppCommand::DismissSaveConflict);

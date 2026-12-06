@@ -1,0 +1,19 @@
+{
+  "id": "T-0528",
+  "lane": "qa",
+  "title": "BUG-114 Clipboard restore notes: e2e docs, restore retry, evidence wording",
+  "priority": "P4",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "scripts/e2e.ps1",
+    "scripts/ui-smoke.ps1",
+    "docs/testing/e2e.md",
+    "docs/evidence/qa/T-0514.md",
+    "docs/evidence/qa/T-0528.md",
+    "orchestration/feature-updates/T-0528.toml"
+  ],
+  "acceptance": "Card mxarzry0-ib-ujp392 (BUG-114): (1) docs/testing/e2e.md:60 says assert_clipboard reads and restores the clipboard; say the preflight can SKIP; (2) scripts/e2e.ps1 ~1355-1357 swallows a failed restore: bounded retry with a visible warning like ui-smoke; (3) docs/evidence/qa/T-0514.md:76 calls 150,167,158,253 the BinaryFormatter header; it is the WinForms serializedObjectID; (4) a clipboard SKIP skips the whole selection group: consider skipping only the clipboard assertion; (5) Write-PdfxiClipboardResult logs restore=all formats on a body skip; (6) the memory note predates the stream fix. Each scripted change has evidence (a run or a negative probe); docs changes are exact.",
+  "notes": "Written by the orchestrator. Scripts/docs only; do not touch crates/.",
+  "evidence": "docs/evidence/qa/T-0528.md"
+}

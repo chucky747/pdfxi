@@ -1,0 +1,16 @@
+{
+  "id": "T-0540",
+  "lane": "docs3",
+  "title": "BUG-129 T-0525 fragment/line-reference polish",
+  "priority": "P4",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "orchestration/feature-updates/T-0525.toml",
+    "docs/evidence/qa/T-0525.md",
+    "docs/evidence/qa/T-0540.md"
+  ],
+  "acceptance": "Card mxbpv39p-y7-twh96q: (1) T-0525.toml:43-47 says the fixed target/lanes/app/t0242-capture path is gone, but the stale test still creates that folder and writes commented-stale-<pid>-<nanos>.pdf into it; reword to say the producer no longer writes commented.pdf there and the stale test writes the scoped stale name (the signature/redaction paragraphs are already correct). (2) T-0525.md:256 cites comments.rs:3497 for temp_dir; it is at 3527. Verify both current line positions first.",
+  "notes": "Written by the orchestrator.",
+  "evidence": "docs/evidence/qa/T-0540.md"
+}

@@ -6,16 +6,19 @@ use crate::{MAX_ZOOM, MIN_ZOOM};
 
 use super::capabilities::{FeatureButton, command_bar_features};
 use super::widgets::{
-    shell_compact_tool_button, shell_icon_button, shell_tool_button, shell_tool_button_width,
+    accessible_name, shell_compact_tool_button, shell_icon_button, shell_tool_button,
+    shell_tool_button_width,
 };
 
 /// Gap before the page/zoom group, in UI points.
 const GROUP_GAP: f32 = 8.0;
-/// Size of the two page-rotation icon buttons in the labelled bar.
-const ROTATE_ICON: f32 = 30.0;
 /// Size of the two zoom icon buttons in both modes.
-const ZOOM_ICON: f32 = 22.0;
-/// Size of the icon-only tool buttons in compact mode.
+///
+/// T-0515: 24 points, the same minimum target as every other chrome icon. The
+/// labelled bar still fits at 1280 points (`every_toolbar_tool_has_a_label_at_1280`).
+const ZOOM_ICON: f32 = 24.0;
+/// Size of the icon-only tool buttons in compact mode (test expectation).
+#[cfg(test)]
 const COMPACT_ICON: f32 = 32.0;
 
 /// The four horizontal runs the bar paints, in paint order.
@@ -43,12 +46,15 @@ enum BarItem {
     Tool {
         group: BarGroup,
         glyph: Icon,
+        /// Painted label. Short enough to fit a 1280-point bar.
+        painted: &'static str,
+        /// Full AccessKit name; may be longer than the painted label.
         label: &'static str,
         hover_text: Option<&'static str>,
         command: AppCommand,
         active: bool,
     },
-    /// A fixed-size icon button (rotation and zoom).
+    /// A fixed-size icon button (zoom).
     Icon {
         group: BarGroup,
         glyph: Icon,
@@ -87,6 +93,7 @@ fn bar_items(
     items.push(BarItem::Tool {
         group: BarGroup::Primary,
         glyph: Icon::File,
+        painted: "Open",
         label: "Open",
         hover_text: None,
         command: AppCommand::OpenDialog,
@@ -95,6 +102,7 @@ fn bar_items(
     items.push(BarItem::Tool {
         group: BarGroup::Primary,
         glyph: Icon::Print,
+        painted: "Print",
         label: "Print",
         hover_text: Some("Print (Ctrl+P)"),
         command: AppCommand::Print,
@@ -103,7 +111,8 @@ fn bar_items(
     if can_undo {
         items.push(BarItem::Tool {
             group: BarGroup::Primary,
-            glyph: Icon::ArrowLeft,
+            glyph: Icon::Undo,
+            painted: "Undo",
             label: "Undo",
             hover_text: Some("Undo (Ctrl+Z)"),
             command: AppCommand::Undo,
@@ -113,7 +122,8 @@ fn bar_items(
     if can_redo {
         items.push(BarItem::Tool {
             group: BarGroup::Primary,
-            glyph: Icon::ArrowRight,
+            glyph: Icon::Redo,
+            painted: "Redo",
             label: "Redo",
             hover_text: Some("Redo (Ctrl+Y)"),
             command: AppCommand::Redo,
@@ -121,32 +131,34 @@ fn bar_items(
         });
     }
     items.push(BarItem::Gap(GROUP_GAP));
-    for (glyph, label, command) in [
+    for (glyph, painted, label, command) in [
         (
-            Icon::ArrowLeft,
+            Icon::RotateLeft,
+            "Rotate left",
             "Rotate counter-clockwise",
             AppCommand::RotateCounterclockwise,
         ),
         (
-            Icon::ArrowRight,
+            Icon::RotateRight,
+            "Rotate right",
             "Rotate clockwise",
             AppCommand::RotateClockwise,
         ),
     ] {
-        items.push(BarItem::Icon {
+        items.push(BarItem::Tool {
             group: BarGroup::Page,
             glyph,
+            painted,
             label,
-            hover_text: label,
+            hover_text: Some(label),
             command,
-            size: ROTATE_ICON,
-            compact_size: COMPACT_ICON,
-            enabled: true,
+            active: false,
         });
     }
     items.push(BarItem::Tool {
         group: BarGroup::Page,
         glyph: Icon::FitPage,
+        painted: "Fit",
         label: "Fit",
         hover_text: Some("Fit the page in the window"),
         command: AppCommand::FitPage,
@@ -154,7 +166,8 @@ fn bar_items(
     });
     items.push(BarItem::Tool {
         group: BarGroup::Page,
-        glyph: Icon::Fullscreen,
+        glyph: Icon::ActualSize,
+        painted: "Actual",
         label: "Actual",
         hover_text: Some("Actual size"),
         command: AppCommand::ActualSize,
@@ -164,6 +177,7 @@ fn bar_items(
         items.push(BarItem::Tool {
             group: BarGroup::Features,
             glyph: feature.icon,
+            painted: feature.painted,
             label: feature.label,
             hover_text: feature.hover_text,
             command: feature.command.clone(),
@@ -172,7 +186,8 @@ fn bar_items(
     }
     items.push(BarItem::Tool {
         group: BarGroup::Right,
-        glyph: Icon::Organize,
+        glyph: Icon::Tools,
+        painted: "Tools",
         label: "Tools",
         hover_text: Some("Show or hide the tools panel"),
         command: AppCommand::ToggleTools,
@@ -181,6 +196,7 @@ fn bar_items(
     items.push(BarItem::Tool {
         group: BarGroup::Right,
         glyph: Icon::Search,
+        painted: "Find",
         label: "Find",
         hover_text: None,
         command: AppCommand::ToggleFind,
@@ -191,7 +207,7 @@ fn bar_items(
     // Find, Tools.
     items.push(BarItem::Icon {
         group: BarGroup::Right,
-        glyph: Icon::Plus,
+        glyph: Icon::ZoomIn,
         label: "Zoom in",
         hover_text: "Zoom in",
         command: AppCommand::ZoomIn,
@@ -201,7 +217,7 @@ fn bar_items(
     });
     items.push(BarItem::Icon {
         group: BarGroup::Right,
-        glyph: Icon::Minus,
+        glyph: Icon::ZoomOut,
         label: "Zoom out",
         hover_text: "Zoom out",
         command: AppCommand::ZoomOut,
@@ -232,8 +248,8 @@ fn labelled_bar_width(ui: &egui::Ui, items: &[BarItem]) -> f32 {
     for item in items {
         match item {
             BarItem::Gap(amount) => width += amount,
-            BarItem::Tool { label, .. } => {
-                width += shell_tool_button_width(ui, label);
+            BarItem::Tool { painted, .. } => {
+                width += shell_tool_button_width(ui, painted);
                 widgets += 1;
             }
             BarItem::Icon { size, .. } => {
@@ -274,6 +290,11 @@ impl PdfxiApp {
             self.tools_open,
             self.find_open,
         );
+        // A 5-point gap keeps the labelled bar inside a 1920-wide screen at
+        // 150% (1280 points) even after the first edit adds Undo and Redo
+        // (BUG-074 review). The panel frame itself spends 28 points, so the
+        // available width is 1252.
+        ui.spacing_mut().item_spacing.x = 5.0;
         let compact = labelled_bar_width(ui, &items) > ui.available_width();
 
         // One painter for every item. A labelled button keeps its current
@@ -289,6 +310,7 @@ impl PdfxiApp {
             BarItem::Gap(amount) => ui.add_space(*amount),
             BarItem::Tool {
                 glyph,
+                painted,
                 label,
                 hover_text,
                 command,
@@ -298,7 +320,11 @@ impl PdfxiApp {
                 let response = if compact {
                     shell_compact_tool_button(ui, palette, *glyph, label, *active)
                 } else {
-                    shell_tool_button(ui, palette, *glyph, label, *active)
+                    let response = shell_tool_button(ui, palette, *glyph, painted, *active);
+                    if painted != label {
+                        accessible_name(&response, label);
+                    }
+                    response
                 };
                 let response = if compact {
                     match hover_text {
@@ -402,6 +428,7 @@ mod tests {
     use super::*;
 
     use crate::Zoom;
+    use crate::ui::shell::capabilities::{Capabilities, RailItem};
     use egui_kittest::Harness;
     use egui_kittest::kittest::{NodeT, Queryable};
 
@@ -599,8 +626,9 @@ mod tests {
             );
             for (label, rect) in [("Zoom out", zoom_out), ("Zoom in", zoom_in)] {
                 assert!(
-                    (rect.width() - 22.0).abs() < 0.5 && (rect.height() - 22.0).abs() < 0.5,
-                    "{label} must be a 22 pt icon button at {width}: {rect:?}"
+                    (rect.width() - ZOOM_ICON).abs() < 0.5
+                        && (rect.height() - ZOOM_ICON).abs() < 0.5,
+                    "{label} must be a {ZOOM_ICON} pt icon button at {width}: {rect:?}"
                 );
             }
         }
@@ -627,26 +655,113 @@ mod tests {
         "Tools",
     ];
 
+    /// The same bar after the first edit, when Undo and Redo join the row.
+    const EDITED_BAR_BUTTONS: [&str; 19] = [
+        "Open",
+        "Print",
+        "Undo",
+        "Redo",
+        "Rotate counter-clockwise",
+        "Rotate clockwise",
+        "Fit",
+        "Actual",
+        "Edit",
+        "Comment",
+        "Highlight",
+        "Request signature",
+        "Organize",
+        "Export",
+        "AI Assistant",
+        "Zoom out",
+        "Zoom in",
+        "Find",
+        "Tools",
+    ];
+
+    fn fixture_app() -> PdfxiApp {
+        let mut app = PdfxiApp::new();
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/realworld/microsoft-excel-2019-sample.pdf");
+        let outcome = app.open_document(&path);
+        assert!(
+            matches!(outcome, crate::OpenOutcome::Opened { .. }),
+            "the fixture must open: {outcome:?}"
+        );
+        app
+    }
+
+    /// An edited document: two revisions then one undo leaves both Undo and
+    /// Redo enabled, which is the state the review measured.
+    fn edited_app() -> PdfxiApp {
+        let mut app = fixture_app();
+        app.set_active_document_title("Edited once")
+            .expect("the first edit");
+        app.set_active_document_title("Edited twice")
+            .expect("the second edit");
+        app.undo_document().expect("undo the second edit");
+        assert!(app.can_undo(), "the first edit is still undoable");
+        assert!(app.can_redo(), "the second edit is redoable");
+        app
+    }
+
     /// Render the real bar in a harness and collect each accessible button's
-    /// painted rect. The central panel fills the harness window, so the window
-    /// rect is the bar rect.
-    fn bar_rects(width: f32, height: f32) -> Vec<(&'static str, egui::Rect)> {
+    /// painted rect.
+    ///
+    /// The frame is the app's own `shell_panel_frame(…, 14)` (28 points of
+    /// horizontal inset), not `CentralPanel::default`, so the measured width
+    /// is the width the app really has (BUG-074 review).
+    fn bar_rects_with(
+        app: PdfxiApp,
+        width: f32,
+        height: f32,
+        pixels_per_point: f32,
+        labels: &[&'static str],
+    ) -> Vec<(&'static str, egui::Rect)> {
         let mut harness = Harness::builder()
             .with_size(egui::vec2(width, height))
+            .with_pixels_per_point(pixels_per_point)
             .build_state(
                 |ctx, app| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
-                        let palette = Palette::for_mode(app.theme);
-                        app.document_bar_ui(ui, palette);
-                    });
+                    let palette = Palette::for_mode(app.theme);
+                    egui::CentralPanel::default()
+                        .frame(crate::ui::shell::widgets::shell_panel_frame(palette, 14))
+                        .show(ctx, |ui| {
+                            app.document_bar_ui(ui, palette);
+                        });
                 },
-                app_with_zoom(1.0),
+                app,
             );
         harness.run();
-        BAR_BUTTONS
+        labels
             .iter()
             .map(|label| (*label, harness.get_by_label(label).rect()))
             .collect()
+    }
+
+    fn bar_rects(width: f32, height: f32) -> Vec<(&'static str, egui::Rect)> {
+        bar_rects_with(app_with_zoom(1.0), width, height, 1.0, &BAR_BUTTONS)
+    }
+
+    /// T-0515: both zoom icon buttons are 24-point targets at the widest bar.
+    #[test]
+    fn zoom_icons_meet_the_24_point_target() {
+        let rects = bar_rects_with(
+            app_with_zoom(1.0),
+            1280.0,
+            48.0,
+            1.0,
+            &["Zoom in", "Zoom out"],
+        );
+        for (label, rect) in rects {
+            assert!(
+                rect.width() >= 23.5 && rect.height() >= 23.5,
+                "{label} target is {rect:?}"
+            );
+        }
+    }
+
+    fn edited_bar_rects(width: f32, height: f32) -> Vec<(&'static str, egui::Rect)> {
+        bar_rects_with(edited_app(), width, height, 1.0, &EDITED_BAR_BUTTONS)
     }
 
     /// All buttons visible, inside the bar and clear of each other.
@@ -685,12 +800,196 @@ mod tests {
         assert_no_overlap(1066.0, 48.0, &rects);
     }
 
+    /// BUG-074 review: distinct icons across every chrome surface, keyed by
+    /// the command each control dispatches (rail destinations that mirror a
+    /// feature use that feature's key). This is the full list of painted icon
+    /// uses: command bar, bottom bar, rail, tools rows and side-panel actions.
+    #[test]
+    fn every_chrome_command_has_one_unique_icon() {
+        use crate::ui::shell::capabilities::{rail_items, tool_rows};
+        use std::collections::HashMap;
+
+        let mut uses: Vec<(String, Icon)> = Vec::new();
+        let features = command_bar_features(Capabilities::available());
+        for item in bar_items(&features, true, true, true, true, false, false) {
+            match item {
+                BarItem::Tool { glyph, command, .. } | BarItem::Icon { glyph, command, .. } => {
+                    uses.push((command.label().to_owned(), glyph))
+                }
+                BarItem::Gap(_) => {}
+            }
+        }
+        for item in rail_items(Capabilities::available()) {
+            let key = match item {
+                // The rail entry is the same feature as the command-bar tile.
+                RailItem::Comments => "comment".to_owned(),
+                RailItem::AiAssistant => "ai-assistant".to_owned(),
+                other => format!("rail:{}", other.label()),
+            };
+            uses.push((key, item.icon()));
+        }
+        for row in tool_rows() {
+            uses.push((row.command.label().to_owned(), row.icon));
+        }
+        for (key, icon) in [
+            (
+                AppCommand::PreviousPage.label(),
+                crate::ui::shell::bottom_bar::ICON_PREVIOUS_PAGE,
+            ),
+            (
+                AppCommand::NextPage.label(),
+                crate::ui::shell::bottom_bar::ICON_NEXT_PAGE,
+            ),
+            (
+                AppCommand::ZoomOut.label(),
+                crate::ui::shell::bottom_bar::ICON_ZOOM_OUT,
+            ),
+            (
+                AppCommand::ZoomIn.label(),
+                crate::ui::shell::bottom_bar::ICON_ZOOM_IN,
+            ),
+            (
+                AppCommand::ToggleFullscreen.label(),
+                crate::ui::shell::bottom_bar::ICON_FULLSCREEN,
+            ),
+            (
+                AppCommand::StartPresentation.label(),
+                crate::ui::shell::bottom_bar::ICON_PRESENT,
+            ),
+            // Side-panel actions.
+            (
+                AppCommand::RefreshLibrary.label(),
+                crate::ui::shell::side_panel::ICON_REFRESH,
+            ),
+            (
+                AppCommand::PageMenu.label(),
+                crate::ui::shell::side_panel::ICON_PAGE_MENU,
+            ),
+            (
+                AppCommand::AddPage.label(),
+                crate::ui::shell::side_panel::ICON_ADD_PAGE,
+            ),
+            (
+                AppCommand::ToggleGrid.label(),
+                crate::ui::shell::side_panel::ICON_TOGGLE_GRID,
+            ),
+        ] {
+            uses.push((key.to_owned(), icon));
+        }
+
+        let mut by_icon: HashMap<Icon, String> = HashMap::new();
+        let mut by_command: HashMap<String, Icon> = HashMap::new();
+        for (key, icon) in uses {
+            if let Some(previous) = by_icon.insert(icon, key.clone()) {
+                assert_eq!(
+                    previous, key,
+                    "commands {previous:?} and {key:?} share icon {icon:?}"
+                );
+            }
+            if let Some(previous) = by_command.insert(key.clone(), icon) {
+                assert_eq!(
+                    previous, icon,
+                    "command {key:?} uses two icons: {previous:?} and {icon:?}"
+                );
+            }
+        }
+    }
+
+    /// BUG-074: every toolbar command has its own glyph. The icon-only and
+    /// labelled layouts share this list, so a duplicate is caught before it can
+    /// appear in either tooltip.
+    #[test]
+    fn toolbar_commands_have_distinct_icon_ids() {
+        let features = command_bar_features(Capabilities::available());
+        let items = bar_items(&features, true, true, true, true, false, false);
+        let mut glyphs = std::collections::HashMap::new();
+        let mut painted = 0usize;
+        for item in &items {
+            let (glyph, label) = match item {
+                BarItem::Tool { glyph, label, .. } | BarItem::Icon { glyph, label, .. } => {
+                    (*glyph, *label)
+                }
+                BarItem::Gap(_) => continue,
+            };
+            painted += 1;
+            if let Some(previous) = glyphs.insert(glyph, label) {
+                panic!(
+                    "toolbar commands {previous:?} and {label:?} share icon {glyph:?}; \
+                     every command needs a distinct icon id"
+                );
+            }
+        }
+        assert_eq!(
+            glyphs.len(),
+            painted,
+            "the distinct-icon map must cover every painted command"
+        );
+    }
+
+    /// BUG-074 review: every tool command (the zoom pair is the conventional
+    /// icon control) paints its label at 1280 points on an edited document,
+    /// where Undo and Redo are already in the row. The panel frame spends 28
+    /// points, so this is the real 1252-point bar.
+    #[test]
+    fn every_toolbar_tool_has_a_label_at_1280() {
+        let rects = edited_bar_rects(1280.0, 56.0);
+        assert_eq!(
+            rects.len(),
+            EDITED_BAR_BUTTONS.len(),
+            "every edited-document control must be reachable"
+        );
+        assert_no_overlap(1280.0, 56.0, &rects);
+        for (label, rect) in &rects {
+            if *label == "Zoom out" || *label == "Zoom in" {
+                continue;
+            }
+            assert!(
+                rect.width() > 32.5,
+                "{label} must paint its label at 1280 with Undo/Redo, got {rect:?}"
+            );
+        }
+    }
+
+    /// The same guarantee at a 1.25 display scale, which the earlier tests did
+    /// not cover. Font metrics round differently at 1.25, so the row must still
+    /// fit after the first edit.
+    #[test]
+    fn every_toolbar_tool_has_a_label_at_125_percent_scale() {
+        let rects = bar_rects_with(edited_app(), 1280.0, 56.0, 1.25, &EDITED_BAR_BUTTONS);
+        for (label, rect) in &rects {
+            if *label == "Zoom out" || *label == "Zoom in" {
+                continue;
+            }
+            assert!(
+                rect.width() > 32.5,
+                "{label} must paint its label at 1280 points at 1.25x, got {rect:?}"
+            );
+        }
+    }
+
+    /// BUG-074: at a 1920-wide screen at 150% (1280 points) the labels fit.
+    /// The old 40-point button padding plus the wider font pushed the bar into
+    /// compact mode even though there was room.
+    #[test]
+    fn command_bar_keeps_full_labels_at_1280() {
+        let rects = bar_rects(1280.0, 48.0);
+        assert_no_overlap(1280.0, 48.0, &rects);
+        for label in ["Open", "Print", "Edit", "Request signature", "Tools"] {
+            let (_, rect) = rects
+                .iter()
+                .find(|(name, _)| *name == label)
+                .unwrap_or_else(|| panic!("missing {label} button"));
+            assert!(
+                rect.width() > 32.5,
+                "{label} must keep its label at 1280, not collapse to a 32 pt icon: {rect:?}"
+            );
+        }
+    }
+
     /// The labelled bar is still the default when the window is wide enough.
     ///
-    /// BUG-013 lengthened the signing button to `Request signature`, which needs
-    /// about 70 more UI points than the old `Sign` label, so the labelled
-    /// layout now starts around 1300 UI points. 1440 UI points is a real
-    /// 1920x1200 window at 1.5x DPI with room to spare.
+    /// 1440 UI points is a real 1920x1200 window at 1.5x DPI with room to
+    /// spare.
     #[test]
     fn command_bar_keeps_full_labels_when_they_fit() {
         let rects = bar_rects(1440.0, 48.0);
@@ -709,7 +1008,7 @@ mod tests {
 
     /// Collapsing labels must not cost an action or its accessible name: every
     /// command is still queryable by its full label, and the tool buttons are
-    /// 32 pt icons while the zoom pair stays 22 pt.
+    /// 32 pt icons while the zoom pair stays 24 pt.
     #[test]
     fn command_bar_preserves_accessible_names_in_compact_mode() {
         let mut harness = Harness::builder()
@@ -752,8 +1051,8 @@ mod tests {
         for label in ["Zoom out", "Zoom in"] {
             let rect = harness.get_by_label(label).rect();
             assert!(
-                (rect.width() - 22.0).abs() < 0.5 && (rect.height() - 22.0).abs() < 0.5,
-                "{label} must stay a 22 pt icon at 1066: {rect:?}"
+                (rect.width() - ZOOM_ICON).abs() < 0.5 && (rect.height() - ZOOM_ICON).abs() < 0.5,
+                "{label} must stay a {ZOOM_ICON} pt icon at 1066: {rect:?}"
             );
         }
     }
@@ -879,8 +1178,8 @@ mod tests {
         for (label, rect) in &narrow {
             if *label == "Zoom out" || *label == "Zoom in" {
                 assert!(
-                    (rect.width() - 22.0).abs() < 0.5,
-                    "{label} must stay a 22 pt icon at 1066: {rect:?}"
+                    (rect.width() - ZOOM_ICON).abs() < 0.5,
+                    "{label} must stay a {ZOOM_ICON} pt icon at 1066: {rect:?}"
                 );
             } else {
                 assert!(

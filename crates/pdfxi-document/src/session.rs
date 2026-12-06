@@ -60,6 +60,7 @@ pub struct DocumentSession {
     redo: Vec<Revision>,
     lineage_reset: bool,
     dropped_oldest: bool,
+    revision_id: u64,
 }
 
 impl fmt::Debug for DocumentSession {
@@ -178,6 +179,7 @@ impl DocumentSession {
             redo: Vec::new(),
             lineage_reset: false,
             dropped_oldest: false,
+            revision_id: 0,
         })
     }
 
@@ -208,6 +210,18 @@ impl DocumentSession {
     /// Return the number of revisions currently available for undo.
     pub fn revision_count(&self) -> usize {
         self.undo.len()
+    }
+
+    /// Return a monotonic identity for the current document state.
+    ///
+    /// Unlike [`DocumentSession::revision_count`], which is the undo depth and
+    /// therefore falls after an undo or a whole-file rewrite, this id only ever
+    /// grows. Every successful [`DocumentSession::edit`],
+    /// [`DocumentSession::sign`], [`DocumentSession::edit_full`],
+    /// [`DocumentSession::undo`] and [`DocumentSession::redo`] moves it
+    /// forward, so a cache keyed by it can never match an older state again.
+    pub fn revision_id(&self) -> u64 {
+        self.revision_id
     }
 
     /// Return `true` when an incremental revision can be undone.
@@ -299,6 +313,7 @@ impl DocumentSession {
             after,
         });
         self.redo.clear();
+        self.revision_id += 1;
         Ok(value)
     }
 
@@ -379,6 +394,7 @@ impl DocumentSession {
             after,
         });
         self.redo.clear();
+        self.revision_id += 1;
         Ok(report)
     }
 
@@ -417,6 +433,7 @@ impl DocumentSession {
         self.undo.clear();
         self.redo.clear();
         self.lineage_reset = true;
+        self.revision_id += 1;
         Ok(())
     }
 
@@ -453,6 +470,7 @@ impl DocumentSession {
                 self.document = document;
                 self.current_digest = revision.before;
                 self.redo.push(revision);
+                self.revision_id += 1;
                 Ok(())
             }
             Err(error) => {
@@ -485,6 +503,7 @@ impl DocumentSession {
                 self.document = document;
                 self.current_digest = revision.after;
                 self.push_revision(revision);
+                self.revision_id += 1;
                 Ok(())
             }
             Err(error) => {
@@ -621,6 +640,11 @@ impl<'a> DocumentSnapshot<'a> {
     /// Return the number of revisions available for undo.
     pub fn revision_count(&self) -> usize {
         self.session.revision_count()
+    }
+
+    /// Return the monotonic revision identity of the session state.
+    pub fn revision_id(&self) -> u64 {
+        self.session.revision_id()
     }
 
     /// Return `true` when an incremental revision can be undone.

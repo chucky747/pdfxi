@@ -1,0 +1,24 @@
+﻿===== secondary_text_clears_4_5_on_every_shell_surface =====
+test design::tests::secondary_text_clears_4_5_on_every_shell_surface ... FAILED
+Light: secondary text on surface_hover is 4.161447937478849
+test result: FAILED. 0 passed; 1 failed
+
+===== active_tool_labels_clear_4_5_on_the_selection_fill =====
+test ui::shell::widgets::tests::active_tool_labels_clear_4_5_on_the_selection_fill ... FAILED
+Light: active tool label on the selection fill is 4.118203187731561
+test result: FAILED. 0 passed; 1 failed
+
+===== compact_actions_meet_the_24_point_target =====
+test ui::shell::widgets::tests::compact_actions_meet_the_24_point_target ... FAILED
+Reveal target is 18 points tall
+test result: FAILED. 0 passed; 1 failed
+
+===== panel_icon_actions_meet_the_24_point_target =====
+test ui::shell::side_panel::tests::panel_icon_actions_meet_the_24_point_target ... FAILED
+Page options is only 22 points tall
+test result: FAILED. 0 passed; 1 failed
+
+===== empty_home_guidance_fits_the_minimum_window =====
+test ui::shell::empty_state::tests::empty_home_guidance_fits_the_minimum_window ... FAILED
+Light: Ctrl+O ends at 433 below the 400-point window
+test result: FAILED. 0 passed; 1 failed

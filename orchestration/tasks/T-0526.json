@@ -1,0 +1,16 @@
+{
+  "id": "T-0526",
+  "lane": "app",
+  "title": "BUG-121 ui_controls gate does not scan shell_button_sized(",
+  "priority": "P4",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "crates/pdfxi-app/tests/ui_controls.rs",
+    "docs/evidence/app/T-0526.md",
+    "orchestration/feature-updates/T-0526.toml"
+  ],
+  "acceptance": "Card mxbi40f7-p3-x8b8yg: ui_controls scans shell_button_sized( with a factory allowlist entry and a dead-fixture test; the five bookmark actions in bookmarks_panel.rs are then covered (read-only there). Fails first. BUG-118 moved to T-0527 because T-0525 holds app_log.rs.",
+  "notes": "Written by the orchestrator. Split from the earlier BUG-118/BUG-121 pair to unblock the claim.",
+  "evidence": "docs/evidence/app/T-0526.md"
+}

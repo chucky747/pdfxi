@@ -1,7 +1,7 @@
 ---
 description: "Testkit fixtures corpus fuzz benchmarks lane"
 mode: subagent
-model: opencode-go/hy4-flash-free
+model: opencode-go/subq-savant-1.4-free
 permissions:
   - action: edit
     resource: "*"

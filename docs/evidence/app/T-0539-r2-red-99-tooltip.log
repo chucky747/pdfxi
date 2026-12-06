@@ -1,0 +1,6 @@
+﻿The 99+ tooltip test with the raw count in the tooltip.
+
+== tooltip uses the raw count for 100 ==
+test ui::shell::widgets::tests::over_99_bell_tooltip_says_99_plus ... FAILED
+thread 'ui::shell::widgets::tests::over_99_bell_tooltip_says_99_plus' (58856) panicked at crates\pdfxi-app\src\shell\widgets.rs:2083:17:
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 0.01s

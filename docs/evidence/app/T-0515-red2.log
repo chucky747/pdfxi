@@ -1,0 +1,48 @@
+===== icon_buttons_clamp_to_the_24_point_target =====
+test ui::shell::widgets::tests::icon_buttons_clamp_to_the_24_point_target ... FAILED
+thread 'ui::shell::widgets::tests::icon_buttons_clamp_to_the_24_point_target' (48780) panicked at crates\pdfxi-app\src\shell\widgets.rs:1401:13:
+Tiny icon target is 16x16 points
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1336 filtered out; finished in 0.00s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+===== zoom_icons_meet_the_24_point_target =====
+test ui::shell::command_bar::tests::zoom_icons_meet_the_24_point_target ... FAILED
+thread 'ui::shell::command_bar::tests::zoom_icons_meet_the_24_point_target' (40436) panicked at crates\pdfxi-app\src\shell\command_bar.rs:751:13:
+Zoom in target is [[1137.3 13.0] - [1159.3 35.0]]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1336 filtered out; finished in 0.03s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+===== status_icon_buttons_meet_the_24_point_target =====
+test ui::shell::bottom_bar::tests::status_icon_buttons_meet_the_24_point_target ... FAILED
+thread 'ui::shell::bottom_bar::tests::status_icon_buttons_meet_the_24_point_target' (12652) panicked at crates\pdfxi-app\src\shell\bottom_bar.rs:481:13:
+Zoom out target is [[262.2 11.0] - [284.2 33.0]]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1336 filtered out; finished in 0.01s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+===== title_bar_close_targets_meet_the_24_point_target =====
+test ui::shell::title_bar::tests::title_bar_close_targets_meet_the_24_point_target ... FAILED
+thread 'ui::shell::title_bar::tests::title_bar_close_targets_meet_the_24_point_target' (63260) panicked at crates\pdfxi-app\src\shell\title_bar.rs:1114:9:
+the tab close target is [[283.0 15.0] - [299.0 31.0]]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1336 filtered out; finished in 0.01s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+===== document_properties_labels_do_not_wrap_mid_word =====
+test ui::shell::bookmarks_panel::tests::document_properties_labels_do_not_wrap_mid_word ... FAILED
+thread 'ui::shell::bookmarks_panel::tests::document_properties_labels_do_not_wrap_mid_word' (49636) panicked at crates\pdfxi-app\src\shell\bookmarks_panel.rs:1071:21:
+light 800x600 at 1x: PDF version is 90 points tall, so it wrapped
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1336 filtered out; finished in 0.12s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+===== pages_dock_stays_visible_with_find_or_banner_at_the_minimum_window =====
+test ui::shell::side_panel::tests::pages_dock_stays_visible_with_find_or_banner_at_the_minimum_window ... FAILED
+thread 'ui::shell::side_panel::tests::pages_dock_stays_visible_with_find_or_banner_at_the_minimum_window' (24520) panicked at crates\pdfxi-app\src\shell\side_panel.rs:1370:25:
+800x400 (light), find: Add bookmark [[108.0 385.0] - [182.0 417.0]] never became reachable inside [[91.5 303.5] - [272.5 368.5]] after 400 wheel steps
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1336 filtered out; finished in 9.60s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+===== primary_and_danger_actions_paint_their_kind =====
+test ui::shell::shots::primary_and_danger_actions_paint_their_kind ... FAILED
+thread 'ui::shell::shots::primary_and_danger_actions_paint_their_kind' (45868) panicked at crates\pdfxi-app\src\shell\shots.rs:892:17:
+assertion `left == right` failed: export (Light): Export was built as Normal
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1336 filtered out; finished in 37.74s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+===== assistant_error_text_uses_the_danger_token =====
+test ui::shell::assistant_chat::tests::assistant_error_text_uses_the_danger_token ... FAILED
+thread 'ui::shell::assistant_chat::tests::assistant_error_text_uses_the_danger_token' (49848) panicked at crates\pdfxi-app\src\shell\assistant_chat.rs:864:13:
+assertion `left == right` failed: Light
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1336 filtered out; finished in 0.00s
+error: test failed, to rerun pass `-p pdfxi-app --lib`

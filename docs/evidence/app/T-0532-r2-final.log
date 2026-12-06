@@ -1,0 +1,12 @@
+   Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 26.73s
+     Running unittests src\lib.rs (target\lanes\app5\debug\build\pdfxi-app/03c76265e6a545a0\out\pdfxi_app-03c76265e6a545a0.exe)
+
+running 4 tests
+test design::tests::button_styles_keep_text_readable_in_every_state ... ok
+test ui::shell::widgets::tests::bookmark_sized_disabled_label_clears_the_text_floor ... ok
+test ui::shell::widgets::tests::main_button_labels_clear_the_floor_in_real_frames ... ok
+test ui::shell::widgets::tests::primary_button_focus_and_hover_share_the_ring_but_not_the_fill ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1151 filtered out; finished in 1.32s
+

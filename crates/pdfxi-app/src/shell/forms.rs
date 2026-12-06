@@ -32,7 +32,7 @@ pub(crate) struct FormsUiState {
     /// Cached model for the active tab, keyed by [`Self::revision`].
     pub(crate) model: Option<AcroFormModel>,
     /// Session revision the cached model was read at.
-    pub(crate) revision: Option<usize>,
+    pub(crate) revision: Option<u64>,
     /// Tab the cached model belongs to.
     pub(crate) tab: Option<crate::TabId>,
     /// Whether the Fill & Sign panel window is open.
@@ -572,7 +572,7 @@ impl PdfxiApp {
         let session = self.sessions.get(&id)?;
         let read_only = self.form_edit_blocker().is_some();
         let fresh =
-            self.forms.tab == Some(id) && self.forms.revision == Some(session.revision_count());
+            self.forms.tab == Some(id) && self.forms.revision == Some(session.revision_id());
         if fresh && let Some(model) = self.forms.model.as_ref() {
             return password_refusal(Some(model), read_only);
         }
@@ -666,16 +666,10 @@ impl PdfxiApp {
     /// The panel banner: a read error first, then the XFA/JavaScript notice.
     ///
     /// Callers that need to tell them apart use the typed state inside the
-    /// shell; the central app log reads only [`Self::forms_error`].
+    /// shell.
     #[must_use]
     pub fn forms_banner(&self) -> Option<&str> {
         self.forms.error.as_deref().or(self.forms.notice.as_deref())
-    }
-
-    /// The blocking read error, when the form could not be read.
-    #[must_use]
-    pub fn forms_error(&self) -> Option<&str> {
-        self.forms.error.as_deref()
     }
 
     /// The last actionable hint from a Fill & Sign action.
@@ -808,7 +802,9 @@ impl PdfxiApp {
             self.forms.tab = Some(id);
             return;
         };
-        let revision = session.revision_count();
+        // BUG-111: key the cache by the monotonic revision id, not the undo
+        // depth, which falls after undo and resets to zero after `edit_full`.
+        let revision = session.revision_id();
         if self.forms.revision == Some(revision) && self.forms.model.is_some() {
             return;
         }
@@ -1883,7 +1879,7 @@ impl PdfxiApp {
                     } else {
                         "Flatten…"
                     };
-                    if ui.button(flatten_label).clicked() {
+                    if shell_button(ui, palette, flatten_label, ButtonKind::Danger).clicked() {
                         if self.forms_flatten_confirm() {
                             self.dispatch(AppCommand::FlattenForm, Some(ui.ctx()));
                         } else {
@@ -2297,16 +2293,22 @@ impl PdfxiApp {
                 // than panic in the viewer.
                 return;
             };
-            // BUG-101: Escape cancels the draft through a real key event even
-            // when the backend does not surrender the text-edit focus first.
-            if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+            // BUG-101/BUG-125: Escape cancels the draft through a real key
+            // event even when the backend does not surrender the text-edit
+            // focus first. Consume it here, like the checkbox/choice/radio
+            // widgets, so a Protect card drawn later in the frame cannot also
+            // act on the same press. The key is consumed only when this editor
+            // actually draws; a read-only or off-screen field leaves it for
+            // Protect to close with.
+            if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
                 self.forms.clear_focus();
                 self.forms.flush_finished_editor_history(ui.ctx());
                 return;
             }
             if response.lost_focus() {
                 self.forms.editor_id = Some(id);
-                if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+                if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+                {
                     self.forms.clear_focus();
                     self.forms.flush_finished_editor_history(ui.ctx());
                     return;
@@ -3345,8 +3347,22 @@ mod integration_tests {
             .join("../../fixtures/realworld/pdfxi-forms-selfmade.pdf")
     }
 
-    fn output_dir() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/lanes/app3/t0243b-out")
+    /// Copy a capture artifact only when a capture run asks for a folder.
+    ///
+    /// The old fixed lane folder (`target/lanes/app3/t0243b-out`) was written
+    /// by parallel test processes and could race (BUG-102). Captures are an
+    /// operator artifact, never an assertion, so the destination comes from
+    /// `PDFXI_FORMS_CAPTURE_DIR`; tests never share a default folder.
+    fn copy_capture(source: &std::path::Path, name: &str) {
+        let Some(dir) = std::env::var_os("PDFXI_FORMS_CAPTURE_DIR")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+        else {
+            return;
+        };
+        if std::fs::create_dir_all(&dir).is_ok() {
+            let _ = std::fs::copy(source, dir.join(name));
+        }
     }
 
     fn open_forms() -> PdfxiApp {
@@ -3521,13 +3537,10 @@ mod integration_tests {
         app.save_active_as(target.path())
             .expect("save the filled form");
         assert!(!app.state().active_tab().is_some_and(|tab| tab.is_dirty()));
-        // The capture script opens this name; it is the same saved bytes. A
-        // parallel run writes it best-effort, so a sharing race cannot fail the
-        // test (the assertions use the private copy above).
-        let capture_dir = output_dir();
-        if std::fs::create_dir_all(&capture_dir).is_ok() {
-            let _ = std::fs::copy(target.path(), capture_dir.join("filled-form.pdf"));
-        }
+        // The capture script opens this name; it is the same saved bytes. The
+        // copy is opt-in and best-effort, so no parallel run shares a folder
+        // (the assertions use the private copy above).
+        copy_capture(target.path(), "filled-form.pdf");
 
         // A fresh app and a fresh session read the values back from the file.
         let mut viewer = PdfxiApp::new();
@@ -3861,10 +3874,7 @@ mod integration_tests {
         let target = TempPath::new("radio", "pdf");
         app.save_active_as(target.path())
             .expect("save the radio form");
-        let capture_dir = output_dir();
-        if std::fs::create_dir_all(&capture_dir).is_ok() {
-            let _ = std::fs::copy(target.path(), capture_dir.join("capture-form.pdf"));
-        }
+        copy_capture(target.path(), "capture-form.pdf");
         let mut viewer = PdfxiApp::new();
         assert!(matches!(
             viewer.open_document(target.path()),
@@ -4175,17 +4185,84 @@ mod integration_tests {
     // while the resting overlay leaves the PDF's own appearance visible.
     // -----------------------------------------------------------------------
 
+    /// A per-process address component that changes between runs even when the
+    /// OS reuses a PID.
+    fn random_component() -> u64 {
+        let marker = 0u8;
+        let address = std::ptr::addr_of!(marker) as usize as u64;
+        address.rotate_left(17) ^ u64::from(std::process::id())
+    }
+
+    /// One new private directory for this call.
+    ///
+    /// The name mixes the tag, the PID, the wall clock in nanoseconds, a
+    /// per-process counter and a stack address, so a reused PID cannot land in
+    /// a previous run's folder (BUG-102). `create_dir` runs only after proving
+    /// the path is absent; an `AlreadyExists` race tries the next name.
+    fn unique_directory(tag: &str) -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let root = std::env::temp_dir().join("pdfxi-t0506");
+        std::fs::create_dir_all(&root).expect("create the T-0506 temp root");
+        for _ in 0..64 {
+            let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_nanos());
+            let dir = root.join(format!(
+                "{tag}-{}-{n:x}-{nanos:x}-{:x}",
+                std::process::id(),
+                random_component()
+            ));
+            if dir.exists() {
+                continue;
+            }
+            match std::fs::create_dir(&dir) {
+                Ok(()) => return dir,
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("create the T-0506 temp directory: {error}"),
+            }
+        }
+        panic!("could not create a fresh T-0506 temporary directory");
+    }
+
     /// A unique path for one test call, so tests in one process may run in
     /// parallel without writing the same file.
     fn unique_temp(name: &str, extension: &str) -> PathBuf {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        unique_directory(name).join(format!("{name}.{extension}"))
+    }
+
+    /// BUG-102: the old path was `<temp>/pdfxi-t0506/<pid>-<counter>`, so a
+    /// later process with a reused PID started inside the previous run's
+    /// folder and found its files already there. A fresh call must produce a
+    /// path that does not exist yet, even when the legacy name is occupied.
+    #[test]
+    fn unique_temp_does_not_reuse_a_stale_pid_folder() {
+        struct RemoveOnDrop(PathBuf);
+
+        impl Drop for RemoveOnDrop {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+
         let root = std::env::temp_dir().join("pdfxi-t0506");
-        // One private directory per call, so a Drop guard can remove its own
-        // directory without racing another test's write in a shared folder.
-        let dir = root.join(format!("{}-{n}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("create the T-0506 temp directory");
-        dir.join(format!("{name}.{extension}"))
+        std::fs::create_dir_all(&root).expect("create the T-0506 temp root");
+        let legacy_dir = root.join(format!("{}-0", std::process::id()));
+        let _ = std::fs::remove_dir_all(&legacy_dir);
+        std::fs::create_dir_all(&legacy_dir).expect("create the stale legacy folder");
+        std::fs::write(legacy_dir.join("export.xfdf"), "stale").expect("stale XFDF");
+        // Both the created legacy folder and the path the helper hands back are
+        // removed even when an assertion panics, so a red run leaves no growth.
+        let _legacy_cleanup = RemoveOnDrop(legacy_dir);
+        let guard = TempPath::new("export", "xfdf");
+
+        // Run alone the legacy counter is 0, so the old helper reuses the
+        // folder and this path already exists.
+        assert!(
+            !guard.path().exists(),
+            "a fresh temporary path must not inherit a previous run's file: {}",
+            guard.path().display()
+        );
     }
 
     /// A temporary file that is deleted when it goes out of scope.
@@ -4230,9 +4307,9 @@ mod integration_tests {
 
     impl TempDir {
         fn new(name: &str) -> Self {
-            let path = unique_temp(name, "dir");
-            std::fs::create_dir_all(&path).expect("create the per-test directory");
-            Self { path }
+            Self {
+                path: unique_directory(name),
+            }
         }
 
         fn path(&self) -> &std::path::Path {
@@ -4475,6 +4552,89 @@ mod integration_tests {
                 crate::OpenOutcome::Opened { .. }
             ),
             "the password fixture must open"
+        );
+        app
+    }
+
+    /// A password field whose widget carries a border and background.
+    ///
+    /// PDFium only draws a widget without an `/AP` through its `/MK` border and
+    /// background, so this fixture proves that removing the empty appearance
+    /// (BUG-109) does not make the field vanish from the raster.
+    fn bordered_password_fixture() -> TempPath {
+        let path = TempPath::new("bordered-password", "pdf");
+        write_pdf(
+            path.path(),
+            &[
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>".to_owned(),
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] \
+                 /Resources << >> /Contents 4 0 R /Annots [6 0 R] >>"
+                    .to_owned(),
+                "<< /Length 0 >>\nstream\n\nendstream".to_owned(),
+                "<< /Fields [6 0 R] /DA (/Helv 10 Tf 0 g) /NeedAppearances true >>".to_owned(),
+                format!(
+                    "<< /Type /Annot /Subtype /Widget /FT /Tx /T (secret-field) \
+                     /Ff 8192 /V ({PASSWORD_VALUE}) /Rect [20 80 140 100] /F 4 /P 3 0 R \
+                     /MK << /BC [0 0 0] /BG [1 1 1] >> /BS << /W 1 /S /S >> >>"
+                ),
+            ],
+        );
+        path
+    }
+
+    fn open_bordered_password_forms() -> PdfxiApp {
+        let path = bordered_password_fixture();
+        let mut app = PdfxiApp::new();
+        assert!(
+            matches!(
+                app.open_document(path.path()),
+                crate::OpenOutcome::Opened { .. }
+            ),
+            "the bordered password fixture must open"
+        );
+        app
+    }
+
+    /// The bordered widget with a fresh empty `/AP`, the pre-BUG-109 state.
+    ///
+    /// PDFium composites the `/MK` border even with an empty `/AP`, so this
+    /// control draws just like the cleared widget. The `!has_appearance`
+    /// assertion on the reopened widget is what proves the `/AP` was removed.
+    fn bordered_password_with_empty_ap_fixture() -> TempPath {
+        let path = TempPath::new("bordered-password-empty-ap", "pdf");
+        write_pdf(
+            path.path(),
+            &[
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>".to_owned(),
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] \
+                 /Resources << >> /Contents 4 0 R /Annots [6 0 R] >>"
+                    .to_owned(),
+                "<< /Length 0 >>\nstream\n\nendstream".to_owned(),
+                "<< /Fields [6 0 R] /DA (/Helv 10 Tf 0 g) /NeedAppearances true >>".to_owned(),
+                "<< /Type /Annot /Subtype /Widget /FT /Tx /T (secret-field) \
+                 /Ff 8192 /V () /Rect [20 80 140 100] /F 4 /P 3 0 R \
+                 /MK << /BC [0 0 0] /BG [1 1 1] >> /BS << /W 1 /S /S >> \
+                 /AP << /N 7 0 R >> >>"
+                    .to_owned(),
+                "<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 120 20] \
+                 /Resources << >> /Length 0 >>\nstream\n\nendstream"
+                    .to_owned(),
+            ],
+        );
+        path
+    }
+
+    fn open_bordered_password_with_empty_ap() -> PdfxiApp {
+        let path = bordered_password_with_empty_ap_fixture();
+        let mut app = PdfxiApp::new();
+        assert!(
+            matches!(
+                app.open_document(path.path()),
+                crate::OpenOutcome::Opened { .. }
+            ),
+            "the empty-/AP control fixture must open"
         );
         app
     }
@@ -6052,6 +6212,7 @@ mod integration_tests {
         for (label, kind) in [
             ("Apply", crate::design::ButtonKind::Main),
             ("Reset", crate::design::ButtonKind::Normal),
+            ("Flatten…", crate::design::ButtonKind::Danger),
             ("Export XFDF", crate::design::ButtonKind::Normal),
             ("Export FDF", crate::design::ButtonKind::Normal),
         ] {
@@ -6833,6 +6994,53 @@ mod integration_tests {
     }
 
     #[test]
+    fn undoing_a_password_clear_refuses_print_again_and_redo_allows_it() {
+        // BUG-111: the session undo stack holds the password `/V`, so undoing a
+        // clear restores the value and the print gate must refuse again; redo
+        // returns to the cleared state and print is allowed.
+        let mut app = open_password_forms();
+        app.set_form_text("secret-field", "");
+        assert_eq!(raw_value(&app, "secret-field"), "");
+        app.open_print_panel();
+        assert!(
+            app.print_ui.panel_open(),
+            "print must open after the clear: {:?}",
+            app.print_ui.error()
+        );
+
+        // Close the panel so the guard runs again instead of staying open.
+        app.reset_print_panel_for_document_change();
+        app.dispatch(AppCommand::Undo, None);
+        assert_eq!(
+            raw_value(&app, "secret-field"),
+            PASSWORD_VALUE,
+            "undo restores the stored password value"
+        );
+        app.open_print_panel();
+        assert!(
+            !app.print_ui.panel_open(),
+            "print must refuse again after undo restores the password"
+        );
+        assert!(
+            app.print_ui
+                .error()
+                .unwrap_or_default()
+                .contains("password"),
+            "print refusal: {:?}",
+            app.print_ui.error()
+        );
+
+        app.dispatch(AppCommand::Redo, None);
+        assert_eq!(raw_value(&app, "secret-field"), "");
+        app.open_print_panel();
+        assert!(
+            app.print_ui.panel_open(),
+            "print must be allowed again after redo returns to the cleared value: {:?}",
+            app.print_ui.error()
+        );
+    }
+
+    #[test]
     fn clearing_a_field_without_a_regenerated_appearance_still_refuses_raster_renders() {
         // BUG-100 round 4: `set_text` skips empty-rect widgets, so their old
         // clear /AP survives a clear and the guard must keep refusing.
@@ -6944,6 +7152,57 @@ mod integration_tests {
     }
 
     #[test]
+    fn a_cleared_password_widget_still_renders_after_save_and_reopen() {
+        // BUG-109/BUG-111: the library removes the empty /AP on a clear. The
+        // widget must still be drawn by PDFium after save and reopen, so the
+        // field does not vanish from the page, and the raster must carry no
+        // password glyphs.
+        let mut app = open_bordered_password_forms();
+        app.set_form_text("secret-field", "");
+        let target = TempPath::new("cleared-password-ink", "pdf");
+        app.save_active_as(target.path())
+            .expect("save the cleared password form");
+
+        let mut viewer = PdfxiApp::new();
+        assert!(matches!(
+            viewer.open_document(target.path()),
+            crate::OpenOutcome::Opened { .. }
+        ));
+        let widget = viewer
+            .forms_model()
+            .and_then(|model| model.field("secret-field"))
+            .and_then(|field| field.widgets.first())
+            .cloned()
+            .expect("the reopened password widget is present");
+        assert!(
+            !widget.has_appearance,
+            "the reopened widget must not carry an /AP"
+        );
+
+        let raster = render_saved_page(&viewer, 2.0);
+        let ink = ink_in_pdf_rect(&raster, widget.rect, 2.0, 120.0);
+        assert!(
+            ink > 0,
+            "the cleared password widget must still render its field; found {ink} ink pixels"
+        );
+        assert!(
+            !pdfium_page_text(&viewer, 0).contains(PASSWORD_VALUE),
+            "the reopened render must not carry the cleared password"
+        );
+
+        // Control: the same bordered widget that never had a value. Clearing
+        // must leave the field looking exactly like it, not like a vanished or
+        // half-painted widget.
+        let control = open_bordered_password_with_empty_ap();
+        let control_raster = render_saved_page(&control, 2.0);
+        let control_ink = ink_in_pdf_rect(&control_raster, widget.rect, 2.0, 120.0);
+        assert_eq!(
+            ink, control_ink,
+            "the cleared widget must render like a never-filled one"
+        );
+    }
+
+    #[test]
     fn flatten_rereads_the_form_instead_of_trusting_the_cache() {
         let mut app = open_empty_password_forms();
         let id = app.state().active_tab_id().expect("the fixture has a tab");
@@ -6975,6 +7234,57 @@ mod integration_tests {
         assert!(
             !pdfium_page_text(&app, 0).contains(PASSWORD_VALUE),
             "the refused flatten must not write the password into the page"
+        );
+    }
+
+    #[test]
+    fn a_whole_file_rewrite_does_not_reuse_the_cached_form_model() {
+        // BUG-111: revision_count() is the undo depth, so an edit_full rewrite
+        // resets it to the value the cache was read at when the document
+        // opened. A cache keyed by it would keep the pre-rewrite model and let
+        // the password guard pass on a document that now holds a password.
+        let mut app = open_empty_password_forms();
+        let id = app.state().active_tab_id().expect("the fixture has a tab");
+        assert_eq!(
+            app.forms.revision,
+            Some(0),
+            "the fixture opened at the first revision"
+        );
+
+        app.sessions
+            .get_mut(&id)
+            .expect("the fixture session exists")
+            .edit_full(|document| {
+                pdfxi_forms::set_text(document, "empty-secret", PASSWORD_VALUE)
+                    .expect("set the password in the rewrite");
+                Ok(())
+            })
+            .expect("whole-file rewrite");
+        app.refresh_forms();
+
+        assert_eq!(
+            app.sessions[&id].revision_count(),
+            0,
+            "a rewrite resets the undo depth to the old cache key"
+        );
+        assert_eq!(
+            raw_value(&app, "empty-secret"),
+            PASSWORD_VALUE,
+            "the cache must be re-read after the rewrite"
+        );
+        app.open_print_panel();
+        assert!(
+            !app.print_ui.panel_open(),
+            "a rewrite must invalidate the cached form model: {:?}",
+            app.print_ui.error()
+        );
+        assert!(
+            app.print_ui
+                .error()
+                .unwrap_or_default()
+                .contains("password"),
+            "print refusal: {:?}",
+            app.print_ui.error()
         );
     }
 

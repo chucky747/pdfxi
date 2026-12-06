@@ -6,7 +6,14 @@
 # password-protected files unlock, page rotation keeps bookmarks, a dirty
 # window close prompts, a deep page tree does not crash, form fields load and
 # accept a UI Automation SetValue, and a real drag-select + Ctrl+C reaches the
-# clipboard. It generates the protected, rotated, deep and selection fixtures
+# clipboard. The selection group snapshots every clipboard format before it
+# writes the sentinel and restores the whole snapshot in a finally, retrying
+# transient clipboard-busy failures. Stream-backed HGLOBAL formats (DIB, PNG,
+# custom) are restored as MemoryStreams because that is the only shape WinForms
+# writes as raw bytes. If a format cannot be copied faithfully the clipboard
+# half reports SKIP before touching the clipboard; the drag and selection-count
+# assertions still run because they do not write it. It generates the protected, rotated, deep
+# and selection fixtures
 # with the installed CLI and uses the bundled PDFium checker as an independent
 # reader. It writes screenshots and a log under -OutDir and exits non-zero on
 # the first failed group. Exit codes: 0 PASS, 1 failed assertion, 2 SKIPPED
@@ -16,6 +23,14 @@
 #   powershell -NoProfile -File scripts/ui-smoke.ps1 `
 #     -Exe "$env:LOCALAPPDATA\Programs\PDFXI\pdfxi-ui.exe"
 #   powershell -NoProfile -File scripts/ui-smoke.ps1 -SelfTest
+#   powershell -NoProfile -File scripts/ui-smoke.ps1 -ClipboardSelfTest
+#
+# -ClipboardSelfTest is a viewer-free check of the clipboard save/restore. It
+# uses an in-memory fake provider and an in-memory DataObject read through COM
+# IDataObject.GetData (TYMED_HGLOBAL): it proves byte[] stream formats corrupt,
+# MemoryStream restores the raw bytes, the old text-only save loses pictures and
+# file lists, retries work, and a midway failure still restores. It never
+# touches the real clipboard.
 #
 # -SelfTest is a viewer-free check of the chord-abort -> SKIP -> exit 2 path.
 # The viewer needs pdfium.dll copied beside it (source:
@@ -30,7 +45,8 @@ param(
     [string]$OutDir = '',
     [Parameter(ParameterSetName = 'Run')][string]$PdfiumPath = '',
     [Parameter(ParameterSetName = 'Run')][int]$WaitMs = 3500,
-    [Parameter(Mandatory = $true, ParameterSetName = 'SelfTest')][switch]$SelfTest
+    [Parameter(Mandatory = $true, ParameterSetName = 'SelfTest')][switch]$SelfTest,
+    [Parameter(Mandatory = $true, ParameterSetName = 'ClipboardSelfTest')][switch]$ClipboardSelfTest
 )
 
 $ErrorActionPreference = 'Stop'
@@ -87,6 +103,671 @@ function Complete-Smoke {
     exit 0
 }
 
+# --- clipboard provider -----------------------------------------------------
+# Every clipboard read/write goes through one function table so the viewer-free
+# self-test can substitute a fake. The real table uses System.Windows.Forms;
+# the fake keeps an ordered format->value map in memory and never touches the
+# user's clipboard. A snapshot copies every present format, not just text.
+
+function New-PdfxiRealClipboardProvider {
+    Add-Type -AssemblyName System.Windows.Forms
+    @{
+        Name = 'real'
+        GetFormats = {
+            $object = [System.Windows.Forms.Clipboard]::GetDataObject()
+            if ($null -eq $object) { return @() }
+            return @($object.GetFormats($false))
+        }
+        GetData = {
+            param([string]$Format)
+            $object = [System.Windows.Forms.Clipboard]::GetDataObject()
+            if ($null -eq $object) { return $null }
+            # The comma keeps a byte[]/string[] as one value; without it the
+            # pipeline would unroll it into an object[].
+            return ,$object.GetData($Format, $false)
+        }
+        SetDataObject = {
+            param($DataObject)
+            [System.Windows.Forms.Clipboard]::SetDataObject($DataObject, $true)
+        }
+        GetText = {
+            if ([System.Windows.Forms.Clipboard]::ContainsText()) {
+                return [System.Windows.Forms.Clipboard]::GetText()
+            }
+            return ''
+        }
+        SetText = {
+            param([string]$Text)
+            [System.Windows.Forms.Clipboard]::SetText($Text)
+        }
+        Clear = {
+            [System.Windows.Forms.Clipboard]::Clear()
+        }
+    }
+}
+
+function New-PdfxiClipboardStream {
+    # A positioned MemoryStream is what WinForms writes as raw HGLOBAL bytes.
+    param([byte[]]$Bytes)
+    $stream = New-Object System.IO.MemoryStream
+    if ($null -ne $Bytes -and $Bytes.Length -gt 0) { $stream.Write($Bytes, 0, $Bytes.Length) }
+    $stream.Position = 0
+    return $stream
+}
+
+function Read-PdfxiStreamBytes {
+    param([System.IO.Stream]$Stream)
+    if ($Stream -is [System.IO.MemoryStream] -and $Stream.CanSeek) {
+        $position = $Stream.Position
+        $Stream.Position = 0
+        try { return ,$Stream.ToArray() } finally { $Stream.Position = $position }
+    }
+    $memory = New-Object System.IO.MemoryStream
+    $Stream.CopyTo($memory)
+    return ,$memory.ToArray()
+}
+
+function New-PdfxiBinaryFormatterBytes {
+    # WinForms writes a byte[] HGLOBAL by BinaryFormatter-serialising it. A real
+    # consumer sees the serialized blob, never the raw bytes. The fake uses the
+    # same formatter so a byte[] restore is exposed as corruption.
+    param([byte[]]$Bytes)
+    $formatter = New-Object System.Runtime.Serialization.Formatters.Binary.BinaryFormatter
+    $memory = New-Object System.IO.MemoryStream
+    try {
+        $formatter.Serialize($memory, $Bytes)
+        return ,$memory.ToArray()
+    } finally { $memory.Dispose() }
+}
+function New-PdfxiFakeClipboardProvider {
+    # Same surface as the real provider. State is an ordered dictionary of
+    # format -> value as an external consumer would see it; Writes records every
+    # mutation; Stats counts SetDataObject calls and injected failures.
+    param(
+        [hashtable]$Initial = @{},
+        [int]$FailSetDataObjectTimes = 0
+    )
+    $state = [ordered]@{}
+    foreach ($key in $Initial.Keys) { $state[$key] = $Initial[$key] }
+    $writes = New-Object System.Collections.Generic.List[string]
+    $stats = @{ SetDataObjectCalls = 0; RemainingFailures = $FailSetDataObjectTimes }
+    @{
+        Name = 'fake'
+        State = $state
+        Writes = $writes
+        Stats = $stats
+        GetFormats = { @($state.Keys) }.GetNewClosure()
+        GetData = {
+            param([string]$Format)
+            if ($state.Contains($Format)) {
+                $value = $state[$Format]
+                if ($value -is [System.IO.MemoryStream]) {
+                    return (New-PdfxiClipboardStream -Bytes $value.ToArray())
+                }
+                return ,$value
+            }
+            return $null
+        }.GetNewClosure()
+        SetDataObject = {
+            param($DataObject)
+            $stats.SetDataObjectCalls++
+            if ($stats.RemainingFailures -gt 0) {
+                $stats.RemainingFailures--
+                throw (New-Object System.IO.IOException('simulated clipboard busy'))
+            }
+            $state.Clear()
+            foreach ($format in @($DataObject.GetFormats($false))) {
+                $value = $DataObject.GetData($format, $false)
+                if ($value -is [byte[]]) {
+                    # BinaryFormatter-serialised, matching the real HGLOBAL.
+                    $state[$format] = New-PdfxiBinaryFormatterBytes -Bytes $value
+                } elseif ($value -is [System.IO.Stream]) {
+                    $state[$format] = New-PdfxiClipboardStream -Bytes (Read-PdfxiStreamBytes -Stream $value)
+                } elseif ($value -is [System.Drawing.Bitmap]) {
+                    $state[$format] = [System.Drawing.Bitmap]$value.Clone()
+                } else {
+                    $state[$format] = $value
+                }
+            }
+            $writes.Add('SetDataObject')
+        }.GetNewClosure()
+        GetText = {
+            foreach ($name in @('UnicodeText', 'Text')) {
+                if ($state.Contains($name) -and $null -ne $state[$name]) { return [string]$state[$name] }
+            }
+            return ''
+        }.GetNewClosure()
+        SetText = {
+            param([string]$Text)
+            $state.Clear()
+            $state['UnicodeText'] = $Text
+            $writes.Add('SetText')
+        }.GetNewClosure()
+        Clear = {
+            $state.Clear()
+            $writes.Add('Clear')
+        }.GetNewClosure()
+    }
+}
+
+function Copy-PdfxiClipboardValue {
+    # Return a detached copy so later clipboard changes cannot mutate a saved
+    # snapshot. Stream-backed HGLOBAL formats (DIB, PNG, Locale, custom) stay
+    # Kind='Stream' and are restored as a MemoryStream: WinForms writes raw
+    # bytes only for a Stream, while a byte[] is BinaryFormatter-serialised.
+    param($Value)
+    if ($null -eq $Value) { return @{ Supported = $false; Kind = 'Null'; Value = $null } }
+    if ($Value -is [string]) { return @{ Supported = $true; Kind = 'Text'; Value = [string]$Value } }
+    if ($Value -is [string[]]) { return @{ Supported = $true; Kind = 'StringArray'; Value = [string[]]$Value.Clone() } }
+    if ($Value -is [byte[]]) { return @{ Supported = $true; Kind = 'Stream'; Value = [byte[]]$Value.Clone() } }
+    if ($Value -is [System.IO.MemoryStream]) { return @{ Supported = $true; Kind = 'Stream'; Value = $Value.ToArray() } }
+    if ($Value -is [System.IO.Stream]) {
+        $memory = New-Object System.IO.MemoryStream
+        $Value.CopyTo($memory)
+        return @{ Supported = $true; Kind = 'Stream'; Value = $memory.ToArray() }
+    }
+    if ($Value -is [System.Drawing.Bitmap]) {
+        return @{ Supported = $true; Kind = 'Bitmap'; Value = [System.Drawing.Bitmap]$Value.Clone() }
+    }
+    # Other Image types (for example Metafile) would be rasterized by a Bitmap
+    # copy, so they are not restorable exactly: the caller must SKIP instead.
+    return @{ Supported = $false; Kind = 'Unsupported'; Value = $null }
+}
+
+function Get-PdfxiClipboardSnapshot {
+    # Capture every format before any write. Skip is true only when the read or
+    # a format copy fails; the selection group then reports SKIP and never
+    # calls SetText, SetDataObject or Clear.
+    param([Parameter(Mandatory = $true)]$Provider)
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+    $snapshot = [pscustomobject]@{
+        Skip = $false
+        Reason = ''
+        Empty = $false
+        Entries = @()
+    }
+    try {
+        $formats = @(& $Provider.GetFormats)
+    } catch {
+        $snapshot.Skip = $true
+        $snapshot.Reason = "clipboard_unreadable: $($_.Exception.Message)"
+        return $snapshot
+    }
+    if (-not $formats.Count) {
+        $snapshot.Empty = $true
+        return $snapshot
+    }
+    $entries = New-Object System.Collections.Generic.List[object]
+    foreach ($format in $formats) {
+        try {
+            $value = & $Provider.GetData $format
+        } catch {
+            $snapshot.Skip = $true
+            $snapshot.Reason = "clipboard_format_unreadable: $format ($($_.Exception.Message))"
+            return $snapshot
+        }
+        $copy = Copy-PdfxiClipboardValue -Value $value
+        if (-not $copy.Supported) {
+            $snapshot.Skip = $true
+            $snapshot.Reason = "clipboard_format_unsupported: $format"
+            return $snapshot
+        }
+        $entries.Add([pscustomobject]@{
+            Format = [string]$format
+            Kind = $copy.Kind
+            Value = $copy.Value
+        })
+    }
+    $snapshot.Entries = $entries.ToArray()
+    return $snapshot
+}
+
+function Restore-PdfxiClipboardSnapshot {
+    # Put the saved formats back. Streams are rebuilt as MemoryStream copies so
+    # WinForms writes the raw HGLOBAL bytes instead of a BinaryFormatter blob.
+    # Retry transient clipboard-busy failures; the caller reports the final one
+    # as a visible FAIL and keeps a non-zero smoke exit.
+    param(
+        [Parameter(Mandatory = $true)]$Provider,
+        [Parameter(Mandatory = $true)]$Snapshot,
+        [int]$Retries = 5,
+        [int]$DelayMs = 200
+    )
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+    if ($Snapshot.Skip) { return $false }
+    if ($Retries -lt 1) { $Retries = 1 }
+    $lastError = $null
+    for ($attempt = 1; $attempt -le $Retries; $attempt++) {
+        try {
+            if ($Snapshot.Empty) {
+                & $Provider.Clear
+            } else {
+                $dataObject = New-Object System.Windows.Forms.DataObject
+                foreach ($entry in $Snapshot.Entries) {
+                    $value = $entry.Value
+                    switch ($entry.Kind) {
+                        'Stream' { $value = New-PdfxiClipboardStream -Bytes $entry.Value }
+                        'StringArray' { $value = [string[]]$entry.Value.Clone() }
+                        'Bitmap' { $value = [System.Drawing.Bitmap]$entry.Value.Clone() }
+                    }
+                    $dataObject.SetData($entry.Format, $false, $value)
+                }
+                & $Provider.SetDataObject $dataObject
+            }
+            return $true
+        } catch {
+            $lastError = $_
+            if ($attempt -lt $Retries) { Start-Sleep -Milliseconds $DelayMs }
+        }
+    }
+    throw "clipboard could not be restored after $Retries attempt(s): $($lastError.Exception.Message)"
+}
+
+function Get-PdfxiClipboardText {
+    param([Parameter(Mandatory = $true)]$Provider)
+    return [string](& $Provider.GetText)
+}
+
+function Set-PdfxiClipboardText {
+    param(
+        [Parameter(Mandatory = $true)]$Provider,
+        [Parameter(Mandatory = $true)][string]$Text
+    )
+    & $Provider.SetText $Text
+}
+
+function New-PdfxiTestBitmap {
+    param([int]$Width = 3, [int]$Height = 2)
+    Add-Type -AssemblyName System.Drawing
+    $bitmap = New-Object System.Drawing.Bitmap $Width, $Height
+    $bitmap.SetPixel(0, 0, [System.Drawing.Color]::FromArgb(255, 10, 20, 30))
+    $bitmap.SetPixel(($Width - 1), ($Height - 1), [System.Drawing.Color]::FromArgb(255, 200, 210, 220))
+    return $bitmap
+}
+
+function Copy-PdfxiClipboardState {
+    param([System.Collections.Specialized.OrderedDictionary]$State)
+    $copy = [ordered]@{}
+    foreach ($key in $State.Keys) {
+        $value = $State[$key]
+        if ($value -is [byte[]]) { $copy[$key] = [byte[]]$value.Clone() }
+        elseif ($value -is [System.IO.Stream]) { $copy[$key] = New-PdfxiClipboardStream -Bytes (Read-PdfxiStreamBytes -Stream $value) }
+        elseif ($value -is [string[]]) { $copy[$key] = [string[]]$value.Clone() }
+        elseif ($value -is [System.Drawing.Bitmap]) { $copy[$key] = [System.Drawing.Bitmap]$value.Clone() }
+        else { $copy[$key] = $value }
+    }
+    return $copy
+}
+
+function Test-PdfxiClipboardValueEqual {
+    param($Left, $Right)
+    if ($Left -is [System.IO.Stream] -or $Right -is [System.IO.Stream]) {
+        if (-not ($Left -is [System.IO.Stream]) -or -not ($Right -is [System.IO.Stream])) { return $false }
+        $leftBytes = Read-PdfxiStreamBytes -Stream $Left
+        $rightBytes = Read-PdfxiStreamBytes -Stream $Right
+        if ($leftBytes.Length -ne $rightBytes.Length) { return $false }
+        for ($i = 0; $i -lt $leftBytes.Length; $i++) { if ($leftBytes[$i] -ne $rightBytes[$i]) { return $false } }
+        return $true
+    }
+    if ($Left -is [byte[]] -or $Right -is [byte[]]) {
+        if (-not ($Left -is [byte[]]) -or -not ($Right -is [byte[]])) { return $false }
+        if ($Left.Length -ne $Right.Length) { return $false }
+        for ($i = 0; $i -lt $Left.Length; $i++) { if ($Left[$i] -ne $Right[$i]) { return $false } }
+        return $true
+    }
+    if ($Left -is [string[]] -or $Right -is [string[]]) {
+        if (-not ($Left -is [string[]]) -or -not ($Right -is [string[]])) { return $false }
+        if ($Left.Count -ne $Right.Count) { return $false }
+        for ($i = 0; $i -lt $Left.Count; $i++) { if ($Left[$i] -ne $Right[$i]) { return $false } }
+        return $true
+    }
+    if ($Left -is [System.Drawing.Bitmap] -or $Right -is [System.Drawing.Bitmap]) {
+        if (-not ($Left -is [System.Drawing.Bitmap]) -or -not ($Right -is [System.Drawing.Bitmap])) { return $false }
+        if ($Left.Width -ne $Right.Width -or $Left.Height -ne $Right.Height) { return $false }
+        for ($x = 0; $x -lt $Left.Width; $x++) {
+            for ($y = 0; $y -lt $Left.Height; $y++) {
+                if ($Left.GetPixel($x, $y).ToArgb() -ne $Right.GetPixel($x, $y).ToArgb()) { return $false }
+            }
+        }
+        return $true
+    }
+    return ([string]$Left -eq [string]$Right)
+}
+
+function Test-PdfxiClipboardStateEqual {
+    param($Left, $Right)
+    $leftKeys = @($Left.Keys | Sort-Object)
+    $rightKeys = @($Right.Keys | Sort-Object)
+    if (($leftKeys -join '|') -ne ($rightKeys -join '|')) { return $false }
+    foreach ($key in $leftKeys) {
+        if (-not (Test-PdfxiClipboardValueEqual -Left ($Left[$key]) -Right ($Right[$key]))) { return $false }
+    }
+    return $true
+}
+
+function Invoke-PdfxiLegacyClipboardCycle {
+    # The exact pre-T-0514 algorithm: save GetText, write the sentinel, read the
+    # sentinel, then SetText/clear. Kept only as the red control for the
+    # harness; the live smoke path no longer uses it.
+    param($Provider, [string]$Sentinel)
+    $saved = $null
+    try { $saved = & $Provider.GetText } catch { $saved = $null }
+    & $Provider.SetText $Sentinel
+    $read = & $Provider.GetText
+    if ([string]::IsNullOrEmpty($saved)) { & $Provider.Clear }
+    else { & $Provider.SetText $saved }
+    return $read
+}
+
+
+function Invoke-PdfxiClipboardSentinelRoundTrip {
+    # The one clipboard group entry the run uses. It snapshots every format,
+    # writes the sentinel, invokes the body, and restores in finally with a
+    # bounded retry. The body receives the provider so the self-test can call
+    # this exact function with a fake.
+    param(
+        [Parameter(Mandatory = $true)]$Provider,
+        [Parameter(Mandatory = $true)][scriptblock]$Body,
+        [string]$Sentinel = 'PDFXI UI smoke clipboard sentinel',
+        [int]$RestoreRetries = 5,
+        [int]$RestoreDelayMs = 200
+    )
+    $snapshot = Get-PdfxiClipboardSnapshot -Provider $Provider
+    if ($snapshot.Skip) {
+        return [pscustomobject]@{
+            Status = 'SKIP'
+            Reason = $snapshot.Reason
+            Restored = $true
+            BodyError = $null
+            RestoreError = $null
+            BodySkipped = $false
+            Snapshot = $snapshot
+        }
+    }
+    $bodyError = $null
+    $restoreError = $null
+    $bodySkipped = $false
+    $skipsBefore = $script:Skips
+    try {
+        Set-PdfxiClipboardText -Provider $Provider -Text $Sentinel
+        & $Body $Provider
+    } catch {
+        $bodyError = $_
+    } finally {
+        # The body reports its own host limits with Write-SmokeSkip (a focus
+        # denial is not a product failure). Remember that so the reporter does
+        # not log a full clipboard assertion on a skipped body.
+        $bodySkipped = ($script:Skips -gt $skipsBefore)
+        try {
+            [void](Restore-PdfxiClipboardSnapshot -Provider $Provider -Snapshot $snapshot `
+                -Retries $RestoreRetries -DelayMs $RestoreDelayMs)
+        } catch {
+            $restoreError = $_
+        }
+    }
+    $status = if ($restoreError) { 'FAIL' } elseif ($bodyError) { 'FAIL' } else { 'PASS' }
+    return [pscustomobject]@{
+        Status = $status
+        Reason = if ($restoreError) { 'clipboard could not be restored' } elseif ($bodyError) { $bodyError.Exception.Message } else { '' }
+        Restored = ($null -eq $restoreError)
+        BodyError = $bodyError
+        RestoreError = $restoreError
+        BodySkipped = $bodySkipped
+        Snapshot = $snapshot
+    }
+}
+
+function Write-PdfxiClipboardResult {
+    # The run's single reporter. A restore failure is never just a log line:
+    # it raises the smoke failure counter, which makes Complete-Smoke exit 1.
+    param([Parameter(Mandatory = $true)]$Result)
+    switch ($Result.Status) {
+        'SKIP' {
+            Write-SmokeSkip "clipboard assertion: $($Result.Reason); clipboard left untouched"
+        }
+        'FAIL' {
+            if ($Result.RestoreError) {
+                Write-SmokeFail "clipboard could not be restored: $($Result.RestoreError.Exception.Message)"
+                Add-Content -LiteralPath $script:Log -Value "CLIPBOARD restore=failed $($Result.RestoreError.Exception.Message)"
+            } elseif ($Result.BodyError) {
+                Write-SmokeFail "selection copy: $($Result.BodyError.Exception.Message)"
+            }
+        }
+        default {
+            # A body skip (focus denied) restored the snapshot but never ran the
+            # assertion; do not log it as a completed full-format clipboard test.
+            if ($Result.BodySkipped) {
+                Add-Content -LiteralPath $script:Log -Value ("CLIPBOARD assertion=skipped; snapshot restored ({0} formats)" -f $Result.Snapshot.Entries.Count)
+            } else {
+                Add-Content -LiteralPath $script:Log -Value ("CLIPBOARD restore=all formats ({0})" -f $Result.Snapshot.Entries.Count)
+            }
+        }
+    }
+}
+
+function Invoke-PdfxiClipboardSelfTest {
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+    if (-not ('PdfxiClipboardHgProbe' -as [type])) {
+        $csharp = 'using System; using System.Runtime.InteropServices; using System.Runtime.InteropServices.ComTypes; using System.Windows.Forms; public static class PdfxiClipboardHgProbe { [DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr h); [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr h); [DllImport("kernel32.dll")] static extern UIntPtr GlobalSize(IntPtr h); [DllImport("ole32.dll")] static extern void ReleaseStgMedium(ref STGMEDIUM m); static short Cf(string format) { int id = DataFormats.GetFormat(format).Id; return id > 32767 ? (short)(id - 65536) : (short)id; } public static byte[] Get(DataObject obj, string format) { var com = (System.Runtime.InteropServices.ComTypes.IDataObject)obj; var fmt = new FORMATETC(); fmt.cfFormat = Cf(format); fmt.dwAspect = DVASPECT.DVASPECT_CONTENT; fmt.lindex = -1; fmt.tymed = TYMED.TYMED_HGLOBAL; STGMEDIUM med; com.GetData(ref fmt, out med); if (med.tymed == TYMED.TYMED_NULL) return null; try { int size = (int)GlobalSize(med.unionmember); IntPtr p = GlobalLock(med.unionmember); try { var b = new byte[size]; Marshal.Copy(p, b, 0, size); return b; } finally { GlobalUnlock(med.unionmember); } } finally { ReleaseStgMedium(ref med); } } }'
+        Add-Type -ReferencedAssemblies System.Windows.Forms -TypeDefinition $csharp
+    }
+    $script:ClipboardSelfTestPasses = 0
+    $script:ClipboardSelfTestFailures = 0
+    $say = {
+        param([bool]$Ok, [string]$Message)
+        if ($Ok) {
+            $script:ClipboardSelfTestPasses++
+            Write-Host "PASS $Message"
+        } else {
+            $script:ClipboardSelfTestFailures++
+            Write-Host "FAIL $Message"
+        }
+    }
+    $sameBytes = {
+        param($Left, $Right)
+        if ($null -eq $Left -or $null -eq $Right) { return $false }
+        if ($Left.Length -ne $Right.Length) { return $false }
+        for ($i = 0; $i -lt $Left.Length; $i++) { if ($Left[$i] -ne $Right[$i]) { return $false } }
+        return $true
+    }
+
+    # --- red control: the frozen pre-T-0514 text-only save loses non-text ----
+    $imageCase = New-PdfxiFakeClipboardProvider -Initial @{
+        'Bitmap' = (New-PdfxiTestBitmap)
+        'PNG' = (New-PdfxiClipboardStream -Bytes ([byte[]](1, 2, 3, 4)))
+        'DeviceIndependentBitmap' = (New-PdfxiClipboardStream -Bytes ([byte[]](5, 6, 7, 8)))
+    }
+    $imageBefore = Copy-PdfxiClipboardState -State $imageCase.State
+    [void](Invoke-PdfxiLegacyClipboardCycle -Provider $imageCase -Sentinel 'PDFXI sentinel')
+    & $say (-not (Test-PdfxiClipboardStateEqual -Left $imageBefore -Right $imageCase.State)) `
+        'legacy text-only save loses a picture clipboard (BUG-063 red)'
+    & $say (-not $imageCase.State.Contains('Bitmap')) `
+        'legacy save drops the picture format'
+
+    $fileCase = New-PdfxiFakeClipboardProvider -Initial @{
+        'FileDrop' = [string[]]@('C:\tmp\alpha.txt', 'C:\tmp\beta.pdf')
+    }
+    $fileBefore = Copy-PdfxiClipboardState -State $fileCase.State
+    [void](Invoke-PdfxiLegacyClipboardCycle -Provider $fileCase -Sentinel 'PDFXI sentinel')
+    & $say (-not (Test-PdfxiClipboardStateEqual -Left $fileBefore -Right $fileCase.State)) `
+        'legacy text-only save loses a file-list clipboard (BUG-063 red)'
+
+    $mixedCase = New-PdfxiFakeClipboardProvider -Initial @{
+        'UnicodeText' = 'original text'
+        'HTML Format' = '<b>original</b>'
+        'FileDrop' = [string[]]@('C:\tmp\alpha.txt')
+        'Bitmap' = (New-PdfxiTestBitmap 2 2)
+        'CustomFormat' = (New-PdfxiClipboardStream -Bytes ([byte[]](9, 8, 7)))
+    }
+    $mixedBefore = Copy-PdfxiClipboardState -State $mixedCase.State
+    [void](Invoke-PdfxiLegacyClipboardCycle -Provider $mixedCase -Sentinel 'PDFXI sentinel')
+    & $say (-not (Test-PdfxiClipboardStateEqual -Left $mixedBefore -Right $mixedCase.State)) `
+        'legacy text-only save loses a mixed-format clipboard (BUG-063 red)'
+
+    # --- BLOCKER red/green: real DataObject HGLOBAL bytes (TYMED_HGLOBAL) ----
+    $customBytes = [byte[]](1, 2, 3, 4)
+    $dibBytes = [byte[]](40, 0, 0, 0, 1, 0, 0, 0, 1, 0, 24, 0, 0, 0, 0, 0)
+    $legacyCustom = New-Object System.Windows.Forms.DataObject
+    $legacyCustom.SetData('CustomFormat', $false, $customBytes)
+    $legacyCustomHg = [PdfxiClipboardHgProbe]::Get($legacyCustom, 'CustomFormat')
+    & $say ($null -ne $legacyCustomHg -and -not (& $sameBytes $customBytes $legacyCustomHg)) `
+        'red: byte[] custom HGLOBAL is BinaryFormatter-serialized, not the raw bytes'
+    $streamCustom = New-Object System.Windows.Forms.DataObject
+    $streamCustom.SetData('CustomFormat', $false, (New-PdfxiClipboardStream -Bytes $customBytes))
+    $streamCustomHg = [PdfxiClipboardHgProbe]::Get($streamCustom, 'CustomFormat')
+    & $say (& $sameBytes $customBytes $streamCustomHg) `
+        'green: MemoryStream custom HGLOBAL writes the raw bytes'
+    $legacyDib = New-Object System.Windows.Forms.DataObject
+    $legacyDib.SetData('DeviceIndependentBitmap', $false, $dibBytes)
+    $legacyDibHg = [PdfxiClipboardHgProbe]::Get($legacyDib, 'DeviceIndependentBitmap')
+    & $say ($null -ne $legacyDibHg -and -not (& $sameBytes $dibBytes $legacyDibHg)) `
+        'red: byte[] DIB HGLOBAL is BinaryFormatter-serialized, not the raw bytes'
+    $streamDib = New-Object System.Windows.Forms.DataObject
+    $streamDib.SetData('DeviceIndependentBitmap', $false, (New-PdfxiClipboardStream -Bytes $dibBytes))
+    $streamDibHg = [PdfxiClipboardHgProbe]::Get($streamDib, 'DeviceIndependentBitmap')
+    & $say (& $sameBytes $dibBytes $streamDibHg) `
+        'green: MemoryStream DIB HGLOBAL writes the raw bytes'
+    $bitmapDibThrew = $false
+    try {
+        $bitmapDib = New-Object System.Windows.Forms.DataObject
+        $bitmapDib.SetData('DeviceIndependentBitmap', $false, (New-PdfxiTestBitmap))
+    } catch { $bitmapDibThrew = $true }
+    & $say $bitmapDibThrew 'red: a Bitmap under CF_DIB throws NotSupportedException'
+
+    # --- fake contract no longer hides the byte[] corruption ----------------
+    $contractCase = New-PdfxiFakeClipboardProvider -Initial @{
+        'CustomFormat' = (New-PdfxiClipboardStream -Bytes $customBytes)
+    }
+    $contractBefore = Copy-PdfxiClipboardState -State $contractCase.State
+    $byteObject = New-Object System.Windows.Forms.DataObject
+    $byteObject.SetData('CustomFormat', $false, $customBytes)
+    & $contractCase.SetDataObject $byteObject
+    & $say (-not (Test-PdfxiClipboardStateEqual -Left $contractBefore -Right $contractCase.State)) `
+        'red: the fake reproduces byte[] BinaryFormatter corruption'
+
+    # --- run entry: the exact function the smoke calls, with a fake ---------
+    $entryState = @{ Read = $null }
+    $entryCase = New-PdfxiFakeClipboardProvider -Initial @{
+        'Bitmap' = (New-PdfxiTestBitmap)
+        'PNG' = (New-PdfxiClipboardStream -Bytes ([byte[]](1, 2, 3, 4)))
+        'DeviceIndependentBitmap' = (New-PdfxiClipboardStream -Bytes $dibBytes)
+        'FileDrop' = [string[]]@('C:\tmp\alpha.txt')
+    }
+    $entryBefore = Copy-PdfxiClipboardState -State $entryCase.State
+    $entry = Invoke-PdfxiClipboardSentinelRoundTrip -Provider $entryCase -RestoreRetries 3 -RestoreDelayMs 1 -Body {
+        param($Provider)
+        $entryState.Read = Get-PdfxiClipboardText -Provider $Provider
+    }
+    & $say ($entry.Status -eq 'PASS' -and $entry.Restored -and $entryState.Read -eq 'PDFXI UI smoke clipboard sentinel') `
+        'run entry: PASS through the same group function the smoke uses'
+    & $say (Test-PdfxiClipboardStateEqual -Left $entryBefore -Right $entryCase.State) `
+        'run entry: the picture/file-list clipboard is restored exactly'
+
+    $midCase = New-PdfxiFakeClipboardProvider -Initial @{
+        'Bitmap' = (New-PdfxiTestBitmap)
+        'FileDrop' = [string[]]@('C:\tmp\alpha.txt')
+        'CustomFormat' = (New-PdfxiClipboardStream -Bytes $customBytes)
+    }
+    $midBefore = Copy-PdfxiClipboardState -State $midCase.State
+    $mid = Invoke-PdfxiClipboardSentinelRoundTrip -Provider $midCase -RestoreRetries 3 -RestoreDelayMs 1 -Body {
+        param($Provider)
+        throw 'simulated smoke failure after the sentinel'
+    }
+    & $say ($mid.Status -eq 'FAIL' -and $mid.Restored -and $null -ne $mid.BodyError) `
+        'run entry: a midway throw is reported FAIL but the clipboard is restored'
+    & $say (Test-PdfxiClipboardStateEqual -Left $midBefore -Right $midCase.State) `
+        'run entry: the midway failure still restores the exact clipboard'
+
+    $skipEntryCase = New-PdfxiFakeClipboardProvider -Initial @{
+        'Bitmap' = (New-PdfxiTestBitmap)
+        'UnsupportedFormat' = [pscustomobject]@{ Kind = 'COM' }
+    }
+    $skipEntryBefore = Copy-PdfxiClipboardState -State $skipEntryCase.State
+    $skipBodyRan = $false
+    $skipEntry = Invoke-PdfxiClipboardSentinelRoundTrip -Provider $skipEntryCase -Body {
+        param($Provider)
+        $skipBodyRan = $true
+    }
+    & $say ($skipEntry.Status -eq 'SKIP' -and -not $skipBodyRan -and $skipEntryCase.Writes.Count -eq 0) `
+        'run entry: a pre-flight skip never runs the body or writes the clipboard'
+    & $say (Test-PdfxiClipboardStateEqual -Left $skipEntryBefore -Right $skipEntryCase.State) `
+        'run entry: a pre-flight skip leaves the clipboard untouched'
+
+    # A body that reports its own host-limit SKIP (focus denied) still restores
+    # the snapshot, but the reporter must not log a full-format assertion.
+    $bodySkipCase = New-PdfxiFakeClipboardProvider -Initial @{ 'UnicodeText' = 'keep me' }
+    $bodySkipBefore = Copy-PdfxiClipboardState -State $bodySkipCase.State
+    $bodySkip = Invoke-PdfxiClipboardSentinelRoundTrip -Provider $bodySkipCase -RestoreRetries 3 -RestoreDelayMs 1 -Body {
+        param($Provider)
+        Write-SmokeSkip 'clipboard assertion: selftest body skip'
+    }
+    & $say ($bodySkip.Status -eq 'PASS' -and $bodySkip.BodySkipped -and
+            (Test-PdfxiClipboardStateEqual -Left $bodySkipBefore -Right $bodySkipCase.State)) `
+        'run entry: a body skip is flagged and still restores the exact clipboard'
+    Write-PdfxiClipboardResult -Result $bodySkip | Out-Null
+    $bodySkipLog = if (Test-Path -LiteralPath $script:Log) { Get-Content -LiteralPath $script:Log -Raw } else { '' }
+    & $say ($bodySkipLog -match 'CLIPBOARD assertion=skipped; snapshot restored' -and
+            $bodySkipLog -notmatch 'CLIPBOARD restore=all formats') `
+        'run entry: a body skip is not logged as a full clipboard restore'
+
+    $retryCase = New-PdfxiFakeClipboardProvider -Initial @{
+        'CustomFormat' = (New-PdfxiClipboardStream -Bytes $customBytes)
+    } -FailSetDataObjectTimes 2
+    $retryBefore = Copy-PdfxiClipboardState -State $retryCase.State
+    $retry = Invoke-PdfxiClipboardSentinelRoundTrip -Provider $retryCase -RestoreRetries 5 -RestoreDelayMs 1 -Body { param($Provider) }
+    & $say ($retry.Status -eq 'PASS' -and $retryCase.Stats.SetDataObjectCalls -eq 3 -and
+            (Test-PdfxiClipboardStateEqual -Left $retryBefore -Right $retryCase.State)) `
+        'run entry: restore retries through two transient clipboard-busy failures'
+
+    $deadCase = New-PdfxiFakeClipboardProvider -Initial @{
+        'CustomFormat' = (New-PdfxiClipboardStream -Bytes $customBytes)
+    } -FailSetDataObjectTimes 99
+    $dead = Invoke-PdfxiClipboardSentinelRoundTrip -Provider $deadCase -RestoreRetries 3 -RestoreDelayMs 1 -Body { param($Provider) }
+    & $say ($dead.Status -eq 'FAIL' -and -not $dead.Restored -and
+            $dead.Reason -eq 'clipboard could not be restored' -and
+            $deadCase.Stats.SetDataObjectCalls -eq 3) `
+        'run entry: an exhausted restore returns FAIL after the bounded retry'
+
+    $beforeFailures = $script:Failures
+    Write-PdfxiClipboardResult -Result $dead | Out-Null
+    $logText = ''
+    if (Test-Path -LiteralPath $script:Log) { $logText = (Get-Content -LiteralPath $script:Log -Raw) }
+    & $say ($script:Failures -eq $beforeFailures + 1 -and $script:Failures -gt 0 -and
+            $logText -match 'FAIL clipboard could not be restored') `
+        'run entry: a failed restore emits the visible FAIL line and raises the smoke failure'
+    $script:Failures = $beforeFailures
+
+    # --- empty and text-only round trips through the run entry --------------
+    $emptyCase = New-PdfxiFakeClipboardProvider
+    $empty = Invoke-PdfxiClipboardSentinelRoundTrip -Provider $emptyCase -RestoreRetries 3 -RestoreDelayMs 1 -Body { param($Provider) }
+    & $say ($empty.Status -eq 'PASS' -and $empty.Snapshot.Empty -and $emptyCase.State.Count -eq 0) `
+        'a run through an empty clipboard restores it empty'
+
+    $textCase = New-PdfxiFakeClipboardProvider -Initial @{ 'UnicodeText' = 'keep me' }
+    $textBefore = Copy-PdfxiClipboardState -State $textCase.State
+    $text = Invoke-PdfxiClipboardSentinelRoundTrip -Provider $textCase -RestoreRetries 3 -RestoreDelayMs 1 -Body { param($Provider) }
+    & $say ($text.Status -eq 'PASS' -and (Test-PdfxiClipboardStateEqual -Left $textBefore -Right $textCase.State)) `
+        'a run through a text-only clipboard restores it exactly'
+
+    if ($script:ClipboardSelfTestFailures -gt 0) {
+        Write-Host ("CLIPBOARD SELFTEST FAILED: passes={0} failures={1}" -f `
+            $script:ClipboardSelfTestPasses, $script:ClipboardSelfTestFailures)
+        return $false
+    }
+    Write-Host ("CLIPBOARD SELFTEST OK: {0} checks" -f $script:ClipboardSelfTestPasses)
+    return $true
+}
+
+if ($ClipboardSelfTest) {
+    $script:Log = Join-Path $OutDir 'ui-smoke-clipboard-selftest.log'
+    Remove-Item -LiteralPath $script:Log -Force -ErrorAction SilentlyContinue
+    $selfTestResult = Invoke-PdfxiClipboardSelfTest
+    if ($selfTestResult -eq $true) { exit 0 } else { exit 1 }
+}
+
 if ($SelfTest) {
     # Deterministic, viewer-free check of the ABORTED -> SKIP -> exit 2 path.
     # Real-Chord's env hook returns ABORTED without sending keys, so this proves
@@ -127,6 +808,10 @@ $script:RvDir = $OutDir
 # pdfium-check.ps1 preserves a caller-supplied path and loads it on first use.
 $script:PdfiumDll = $PdfiumPath
 . (Join-Path $PSScriptRoot 'pdfium-check.ps1')
+
+# Clipboard access is a function table so the self-test can use a fake and the
+# selection group can snapshot every format before writing the sentinel.
+$script:ClipboardProvider = New-PdfxiRealClipboardProvider
 
 function Test-UiAlive {
     @(Get-UiProc).Count -gt 0
@@ -571,85 +1256,83 @@ try {
     Shot -Name '07-selection-before' | Out-Null
     $bounds = Get-PageWhiteBounds -Png (Join-Path $OutDir '07-selection-before.png')
     Add-Type -AssemblyName System.Windows.Forms
-    $savedClipboard = $null
-    try { $savedClipboard = [System.Windows.Forms.Clipboard]::GetText() } catch { }
-    [System.Windows.Forms.Clipboard]::SetText('PDFXI UI smoke clipboard sentinel')
+    # The drag and the UIA selection-count assertion do not touch the clipboard,
+    # so they run before the clipboard pre-flight and are never skipped by it.
+    # Only Ctrl+C and the clipboard read need the snapshot/sentinel round trip;
+    # a non-text or unreadable clipboard skips just that half.
+    #
+    # Keep one focus session across the drag and the copy. Real-Drag would call
+    # Exit-Real between them, so a second Enter-Real in Real-Chord could not
+    # reacquire the viewer on hosts that deny foreground activation.
+    # Real-DragSession owns the point-ownership guard and never sends a
+    # MouseButton when focus or point ownership is unavailable.
+    $win = Get-UiWin
+    $fg = Enter-Real $win
+    $realSession = $script:RvSaved
     try {
-        # Keep one focus session across the drag and the copy. Real-Drag would
-        # call Exit-Real between them, so a second Enter-Real in Real-Chord could
-        # not reacquire the viewer on hosts that deny foreground activation.
-        # Real-DragSession owns the point-ownership guard and never sends a
-        # MouseButton when focus or point ownership is unavailable.
-        $win = Get-UiWin
-        $fg = Enter-Real $win
-        $realSession = $script:RvSaved
-        try {
-            $x1 = $bounds[0] + 12; $y1 = $bounds[1] + 12
-            $x2 = $bounds[2] - 12; $y2 = $bounds[3] - 12
-            $drag = Real-DragSession -X1 $x1 -Y1 $y1 -X2 $x2 -Y2 $y2 -Foreground $fg -Hwnd $win
-            Write-Output $drag
-            Add-Content -LiteralPath $script:Log -Value $drag
-            if ($drag -match 'ABORTED') {
-                Write-SmokeSkip 'page drag: pointer_focus_unavailable'
-            } else {
-                # The selection assertion stays strict on the drag path: only
-                # the keyboard half may be skipped on a focus-denied host.
-                if (Assert-TreePattern -Label 'page drag selects text without a tool switch' -Pattern 'Selected [1-9][0-9]* characters') {
-                    # Read the count from the named status label itself. A raw
-                    # tree search could also match Tree's own summary line.
-                    $statusHit = @(Find-El -Name '^Selected [1-9][0-9]* characters$' -Regex | Select-Object -First 1)
-                    $selectedChars = if ($statusHit.Count -and $statusHit[0].Current.Name -match 'Selected (\d+) characters') { [int]$Matches[1] } else { -1 }
-                    # Capture the chord's status: piping it to Out-Null used to
-                    # hide REALCHORD ABORTED and turn a host focus limit into a
-                    # false clipboard failure.
-                    $chord = Real-Chord -Vk 0x11, 0x43
-                    Write-Output $chord
-                    Add-Content -LiteralPath $script:Log -Value $chord
-                    if ($chord -match 'ABORTED') {
-                        Write-SmokeSkip 'clipboard assertion: keyboard_focus_unavailable (drag selected text; Ctrl+C could not reach the viewer)'
-                    } else {
-                        Start-Sleep -Milliseconds 700
-                        $clip = [System.Windows.Forms.Clipboard]::GetText()
-                        $clipLines = @(($clip -replace "`r`n", "`n") -split "`n")
-                        Add-Content -LiteralPath $script:Log -Value ("CLIPBOARD len={0} lines={1} first='{2}' last='{3}'" -f $clip.Length, $clipLines.Count, $clipLines[0], $clipLines[$clipLines.Count - 1])
-                        # Require the whole selection the app reports: the marker
-                        # line, twelve non-empty lines, the complete final line,
-                        # and a UIA count equal to the clipboard length. The drag
-                        # ends past the right edge of the last line so the app's
-                        # endpoint rounding includes its final glyph.
-                        $lastLine = $clipLines[$clipLines.Count - 1]
-                        if ($clipLines.Count -eq 12 -and
-                            $clipLines[0] -eq 'B1SELECTIONPROBE alpha' -and
-                            $lastLine -eq 'selection line 12' -and
-                            $clip.Length -eq $selectedChars) {
-                            Write-SmokePass "Ctrl+C copied $($clip.Length) selected characters to the clipboard (UIA Selected $selectedChars; B1SELECTIONPROBE alpha -> selection line 12)"
-                        } else {
-                            Write-SmokeFail "clipboard did not receive the whole selection (length $($clip.Length), UIA selected $selectedChars, lines $($clipLines.Count), first='$($clipLines[0])', last='$lastLine'; expected B1SELECTIONPROBE alpha through selection line 12)"
-                        }
-                    }
+        $x1 = $bounds[0] + 12; $y1 = $bounds[1] + 12
+        $x2 = $bounds[2] - 12; $y2 = $bounds[3] - 12
+        $drag = Real-DragSession -X1 $x1 -Y1 $y1 -X2 $x2 -Y2 $y2 -Foreground $fg -Hwnd $win
+        Write-Output $drag
+        Add-Content -LiteralPath $script:Log -Value $drag
+        if ($drag -match 'ABORTED') {
+            Write-SmokeSkip 'page drag: pointer_focus_unavailable (selection not exercised; clipboard untouched)'
+        } elseif (-not (Assert-TreePattern -Label 'page drag selects text without a tool switch' -Pattern 'Selected [1-9][0-9]* characters')) {
+            # The assertion already reported the failure; the clipboard half
+            # would have nothing to copy, so it is not attempted.
+        } else {
+            # Read the count from the named status label itself. A raw tree
+            # search could also match Tree's own summary line.
+            $statusHit = @(Find-El -Name '^Selected [1-9][0-9]* characters$' -Regex | Select-Object -First 1)
+            $selectedChars = if ($statusHit.Count -and $statusHit[0].Current.Name -match 'Selected (\d+) characters') { [int]$Matches[1] } else { -1 }
+            # The group entry snapshots every format before the sentinel and
+            # restores in finally with a bounded retry. The body is the real
+            # chord/read path; the self-test calls the same entry with a fake.
+            # The body also emits its drag/chord/pass/skip lines on the output
+            # stream. Keep the result object and re-emit those lines so a
+            # body-level SKIP stays visible instead of being captured here.
+            $clipboardResult = $null
+            Invoke-PdfxiClipboardSentinelRoundTrip -Provider $script:ClipboardProvider -Body {
+                param($Provider)
+                # Capture the chord's status: piping it to Out-Null used to hide
+                # REALCHORD ABORTED and turn a host focus limit into a false
+                # clipboard failure.
+                $chord = Real-Chord -Vk 0x11, 0x43
+                Write-Output $chord
+                Add-Content -LiteralPath $script:Log -Value $chord
+                if ($chord -match 'ABORTED') {
+                    Write-SmokeSkip 'clipboard assertion: keyboard_focus_unavailable (drag selected text; Ctrl+C could not reach the viewer)'
+                    return
                 }
+                Start-Sleep -Milliseconds 700
+                $clip = Get-PdfxiClipboardText -Provider $Provider
+                $clipLines = @(($clip -replace "`r`n", "`n") -split "`n")
+                Add-Content -LiteralPath $script:Log -Value ("CLIPBOARD len={0} lines={1} first='{2}' last='{3}'" -f $clip.Length, $clipLines.Count, $clipLines[0], $clipLines[$clipLines.Count - 1])
+                # Require the whole selection the app reports: the marker line,
+                # twelve non-empty lines, the complete final line, and a UIA count
+                # equal to the clipboard length. The drag ends past the right edge
+                # of the last line so the app's endpoint rounding includes its final
+                # glyph.
+                $lastLine = $clipLines[$clipLines.Count - 1]
+                if ($clipLines.Count -eq 12 -and
+                    $clipLines[0] -eq 'B1SELECTIONPROBE alpha' -and
+                    $lastLine -eq 'selection line 12' -and
+                    $clip.Length -eq $selectedChars) {
+                    Write-SmokePass "Ctrl+C copied $($clip.Length) selected characters to the clipboard (UIA Selected $selectedChars; B1SELECTIONPROBE alpha -> selection line 12)"
+                } else {
+                    Write-SmokeFail "clipboard did not receive the whole selection (length $($clip.Length), UIA selected $selectedChars, lines $($clipLines.Count), first='$($clipLines[0])', last='$lastLine'; expected B1SELECTIONPROBE alpha through selection line 12)"
+                }
+            } | ForEach-Object {
+                if ($_ -is [pscustomobject] -and $_.PSObject.Properties['Status']) { $clipboardResult = $_ }
+                else { Write-Output $_ }
             }
-        } finally {
-            # Real-Chord saves/restores its own focus snapshot and clears it;
-            # restore the group's snapshot so this single Exit-Real returns the
-            # foreground and cursor captured before the drag.
-            $script:RvSaved = $realSession
-            Exit-Real
+            if ($clipboardResult) { Write-PdfxiClipboardResult -Result $clipboardResult }
         }
     } finally {
-        # A busy clipboard must not replace the real failure with its own.
-        try {
-            if ([string]::IsNullOrEmpty($savedClipboard)) {
-                [System.Windows.Forms.Clipboard]::Clear()
-                Add-Content -LiteralPath $script:Log -Value 'CLIPBOARD restore=cleared'
-            } else {
-                [System.Windows.Forms.Clipboard]::SetText($savedClipboard)
-                Add-Content -LiteralPath $script:Log -Value 'CLIPBOARD restore=text'
-            }
-        } catch {
-            Write-Output "CLIPBOARD restore failed: $($_.Exception.Message)"
-            Add-Content -LiteralPath $script:Log -Value "CLIPBOARD restore=failed $($_.Exception.Message)"
-        }
+        # Restore the group's focus snapshot so this single Exit-Real returns the
+        # foreground and cursor captured before the drag.
+        $script:RvSaved = $realSession
+        Exit-Real
     }
     Shot -Name '07-selection-after' | Out-Null
     Close-SmokeUi -Tag 'selection'
@@ -657,7 +1340,6 @@ try {
     Write-SmokeFail "selection session: $($_.Exception.Message)"
     @(Get-UiProc) | Stop-Process -Force -ErrorAction SilentlyContinue
 }
-
 # --- summary ---------------------------------------------------------------
 # Distinct PASS / SKIPPED / FAILED summaries with exit codes 0 / 2 / 1.
 Complete-Smoke

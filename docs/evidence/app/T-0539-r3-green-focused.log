@@ -1,0 +1,41 @@
+﻿cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.62s
+At line:1 char:137
++ ... =$env:TEMP; cargo test -p pdfxi-app --features ui,pdfium --lib -- ui: ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.62s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running unittests src\lib.rs 
+(target\lanes\app9\debug\build\pdfxi-app/fc67c3cb6aa2a9d1\out\pdfxi_app-fc67c3cb6aa2a9d1.exe)
+
+running 26 tests
+test ui::library::tests::rfc3339_timestamp_is_well_formed ... ok
+test ui::library::tests::missing_recent_entry_is_marked ... ok
+test ui::library::tests::storage_scan_reports_nothing_when_cancelled ... ok
+test ui::shell::rail::tests::rail_item_ring_pictures ... ok
+test ui::library::tests::recents_dedupe_move_to_front_and_cap ... ok
+test ui::shell::title_bar::tests::title_bar_icons_share_only_the_documented_plus_with_add_page ... ok
+test ui::tests::a_finished_storage_scan_is_drained_once_more ... ok
+test ui::library::tests::storage_job_cancels_and_notifies_when_dropped ... ok
+test ui::library::tests::storage_and_listing_accept_an_uppercase_pdf_extension ... ok
+test ui::library::tests::storage_sum_counts_only_pdf_files ... ok
+test ui::shell::widgets::tests::over_99_bell_tooltip_says_99_plus ... ok
+test ui::shell::widgets::tests::zero_unread_bell_has_a_tooltip ... ok
+test ui::library::tests::corrupt_library_falls_back_to_empty ... ok
+test ui::shell::bottom_bar::tests::the_real_bottom_bar_icons_paint_the_shared_ring ... ok
+test ui::library::tests::storage_walk_is_bounded_by_its_entry_budget_and_depth ... ok
+test ui::library::tests::stars_round_trip_through_the_file ... ok
+test ui::tests::storage_counts_only_library_pdfs_and_not_the_shared_folder ... ok
+test ui::tests::storage_scan_cancels_when_the_app_is_dropped ... ok
+Junction created for D:\Documents\opencode-work\target\tmp\app9\pdfxi-library-37928-links-3\junction <<===>> D:\Documents\opencode-work\target\tmp\app9\pdfxi-library-37928-links-outside-5
+test ui::shell::side_panel::tests::the_real_panel_icon_actions_paint_the_shared_ring ... ok
+test ui::library::tests::storage_does_not_follow_a_link_or_junction_out_of_the_library ... ok
+test ui::shell::rail::tests::rail_item_paints_a_focus_ring_inside_the_real_56_point_width ... ok
+test ui::shell::side_panel::tests::storage_meter_names_what_it_measures ... ok
+test ui::shell::side_panel::tests::storage_bar_is_not_full_above_one_gigabyte ... ok
+test ui::shell::side_panel::tests::storage_bar_hides_the_fill_above_its_scale ... ok
+test ui::tests::storage_scan_runs_off_the_ui_thread_in_one_job ... ok
+test ui::shell::widgets::tests::chrome_icon_buttons_paint_the_shared_ring ... ok
+
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 1398 filtered out; finished in 0.66s
+

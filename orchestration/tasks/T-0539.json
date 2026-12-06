@@ -1,0 +1,24 @@
+{
+  "id": "T-0539",
+  "lane": "app9",
+  "title": "BUG-115 Chrome polish: icon focus rings, storage bar scale and off-thread scan, badge and bell, evidence",
+  "priority": "P3",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "crates/pdfxi-app/src/shell/widgets.rs","crates/pdfxi-app/src/shell/shots.rs",
+    "crates/pdfxi-app/src/shell/rail.rs",
+    "crates/pdfxi-app/src/shell/side_panel.rs",
+    "crates/pdfxi-app/src/library.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/shell/bottom_bar.rs",
+    "crates/pdfxi-app/src/shell/title_bar.rs",
+    "crates/pdfxi-app/tests/ui_controls.rs",
+    "docs/evidence/app/T-0513.md","docs/evidence/ui/T-0539/",
+    "docs/evidence/app/T-0539.md",
+    "orchestration/feature-updates/T-0513.toml"
+  ],
+  "acceptance": "Card mxavt49g-j1-ppg7vp: (1) shell_icon_button paints no focus ring: add the shared focus cue to toolbar zoom pair, bottom bar and side-panel icon actions; test the rail focus ring at the real 56 pt width (rail.rs:107) so it cannot clip; (2) the icon uniqueness test omits the title bar (New tab and Add page share Plus): extend it or document why; (3) the storage bar is always 100% above 1 GB (side_panel.rs:113): use a fixed larger scale (and/or hide the fill) with a test above 1 GB; the storage scan runs on the UI thread (library.rs:272-295, ui.rs:3524): move it off-thread like the Home recents worker with a slow-scan test; state that the meter is recursive while the Files list is shallow; cover an uppercase .PDF fixture and the symlink edge; (4) picture the 99+ badge, name the scale in the accessible label, and give the bell at 0 unread a tooltip; (5) fix the stale T-0513.md:43-48/:148 lines, add ui.rs and bottom_bar.rs to the fragment docs, and record the owns additions (library.rs, capabilities.rs, bookmarks_panel.rs, tests/ui_controls.rs). Each code change fails first; pictures where visible.",
+  "notes": "Written by the orchestrator. All named files were released by earlier tasks; do not touch design.rs (T-0532 is reviewing) or forms/protect_card (T-0536).",
+  "evidence": "docs/evidence/app/T-0539.md"
+}

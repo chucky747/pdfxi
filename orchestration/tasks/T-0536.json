@@ -1,0 +1,18 @@
+{
+  "id": "T-0536",
+  "lane": "app8",
+  "title": "BUG-125 Protect Escape: consumed key or editor_drawn flag instead of the active-cleared heuristic",
+  "priority": "P4",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "crates/pdfxi-app/src/shell/forms.rs",
+    "crates/pdfxi-app/src/shell/protect_card.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "docs/evidence/app/T-0536.md",
+    "orchestration/feature-updates/T-0536.toml"
+  ],
+  "acceptance": "Card mxblarrz-t9-hcryp8: replace the Protect Escape confirmation heuristic (form_only_escape inferred from forms.active being cleared) with the exact mechanism: consume Escape in the form text editor (forms.rs:2307/2314 key_pressed -> consume_key, like the checkbox/choice/radio widgets) or publish a per-frame editor_drawn flag, then delete the heuristic and its blocker note. Keep the positive test (real fixture editor: draft cancelled, password survives) and the negative (read-only/off-screen focused field lets Protect close) green; add a test that a same-frame non-Escape clear (e.g. a click committing the field) cannot keep the claim. forms.rs, protect_card.rs and ui.rs were released by T-0524/T-0534.",
+  "notes": "Written by the orchestrator; the fix recorded in orchestration/blockers/T-0522.md.",
+  "evidence": "docs/evidence/app/T-0536.md"
+}

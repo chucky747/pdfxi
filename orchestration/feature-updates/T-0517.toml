@@ -1,0 +1,63 @@
+# T-0517 - BUG-094 bookmark dock height stickiness; BUG-105 Convert card
+# tab-switch exception.
+#
+# UI behaviour only: no docs/features.toml row changes.
+
+task = "T-0517"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/app/T-0517.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/side_panel.rs",
+    "crates/pdfxi-app/src/shell/convert_card.rs",
+    "docs/decisions/0018-tab-switch-closes-cards.md",
+    "docs/evidence/app/T-0517.md",
+    "docs/evidence/ui/T-0517/",
+    "orchestration/feature-updates/T-0517.toml",
+]
+notes = """
+BUG-094: the Pages/Bookmarks dock is a resizable bottom panel and egui
+persisted its last height. A height capped at 800x400 (measured 78 points)
+survived into 800x600 and 1280x800, so the dock stayed collapsed until the user
+dragged the handle. side_panel.rs now forgets the persisted PanelState each
+frame unless the user dragged the `__resize` handle. The automatic target is
+always the 220-point default, clamped to the room and to at least one row;
+short and empty bookmark lists do not shrink the dock, and the panel content is
+expanded to the requested height so the 220 default is the real dock height
+(the blank strip under Move down), not only a reserved viewport. A dragged
+height is kept in egui context temp data and re-applied clamped, so a
+deliberate size survives growth and shrink/grow cycles. The height is stored
+only when the range allows a choice (min<max) and the landed-on height differs
+from the requested target, so a drag at the 800x400 one-point range does not
+pin the dock. There is no double-click reset; only a later drag replaces the
+stored height. The code comment records that removing PanelState drops the
+remembered height/rect only and that check_for_id_clash still runs with the
+per-pass used_ids.
+
+Review round (BUG-094 only; BUG-105 was accepted and convert_card.rs was not
+changed again): the roomy test now asserts the 220 default (|height-220|<2)
+with <= 222 instead of |height-content|<2; the content cap was removed because
+it was not independently observable (the scroll content could equal the panel
+height) and the card's default is 220. The picture rationale was corrected: the
+harness runs 8 frames per configuration in a fresh context, so it cannot prove
+a resize; the resize restore is pinned by the kittest sequence. The six static
+frames at 800x400/800x600/1280x800 in both themes were regenerated and opened;
+800x600/1280x800 now show the 220 dock and the shorter page list.
+
+Red after review: "the roomy dock must keep its 220-point default even for an
+empty list, got 201" and "a drag inside a one-point range must not store a user
+height, got Some(78.0)". Green: targeted 6 passed, side_panel+bookmarks_panel
+32 passed, app lib serial 1372 passed, parallel rerun 1374 passed (first try had
+one unrelated empty_state flake), ui_controls 52 passed, app_log_privacy 5
+passed, ui-only 6 passed, clippy ui and ui,pdfium exit 0, rustfmt on
+side_panel.rs exit 0. cargo fmt --all --check still fails only in
+pdfxi-security, outside this claim.
+
+BUG-105: Convert to PDF is the card's written exception. ADR 0018 lists it next
+to Export as the documented non-document-scoped card, and
+convert_title_survives_a_tab_switch_while_document_cards_close asserts the
+typed title survives ActivateNextTab while Protect and Sign close.
+
+Claim released. No commit, no Kanban edit.
+"""

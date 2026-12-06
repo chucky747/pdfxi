@@ -187,11 +187,11 @@ impl RailItem {
     pub fn icon(self) -> Icon {
         match self {
             Self::Home => Icon::Home,
-            Self::Files => Icon::File,
+            Self::Files => Icon::Folder,
             Self::Recent => Icon::Recent,
             Self::Starred => Icon::Star,
             Self::Shared => Icon::Shared,
-            Self::Pages => Icon::Grid,
+            Self::Pages => Icon::Pages,
             Self::Comments => Icon::Comment,
             Self::AiAssistant => Icon::Sparkle,
         }
@@ -221,8 +221,11 @@ pub fn rail_items(capabilities: Capabilities) -> Vec<RailItem> {
 pub struct FeatureButton {
     /// Capability gate.
     pub capability: Capability,
-    /// Button label, also the accessible name in both bar layouts.
+    /// Button label, also the full accessible name in both bar layouts.
     pub label: &'static str,
+    /// Shorter label painted when the bar has room for labels. The full
+    /// [`Self::label`] stays the accessible name.
+    pub painted: &'static str,
     /// Icon.
     pub icon: Icon,
     /// Hover text shown in the labelled and the compact layout.
@@ -241,6 +244,7 @@ pub fn command_bar_features(capabilities: Capabilities) -> Vec<FeatureButton> {
         FeatureButton {
             capability: Capability::Edit,
             label: "Edit",
+            painted: "Edit",
             icon: Icon::Edit,
             hover_text: None,
             command: AppCommand::EditDocument,
@@ -248,6 +252,7 @@ pub fn command_bar_features(capabilities: Capabilities) -> Vec<FeatureButton> {
         FeatureButton {
             capability: Capability::Comments,
             label: "Comment",
+            painted: "Comment",
             icon: Icon::Comment,
             hover_text: None,
             command: AppCommand::Comment,
@@ -255,6 +260,7 @@ pub fn command_bar_features(capabilities: Capabilities) -> Vec<FeatureButton> {
         FeatureButton {
             capability: Capability::Comments,
             label: "Highlight",
+            painted: "Highlight",
             icon: Icon::Highlight,
             hover_text: None,
             command: AppCommand::Highlight,
@@ -270,13 +276,15 @@ pub fn command_bar_features(capabilities: Capabilities) -> Vec<FeatureButton> {
             // `--tool=sign` deep link): with the card already open it starts a
             // certificate signature, which a top-bar tile must never do.
             label: "Request signature",
-            icon: Icon::Sign,
+            painted: "Sign request",
+            icon: Icon::Send,
             hover_text: Some("Request a signature from a recipient"),
             command: AppCommand::RequestSignature,
         },
         FeatureButton {
             capability: Capability::Export,
             label: "Organize",
+            painted: "Organize",
             icon: Icon::Organize,
             hover_text: None,
             command: AppCommand::Organize,
@@ -284,6 +292,7 @@ pub fn command_bar_features(capabilities: Capabilities) -> Vec<FeatureButton> {
         FeatureButton {
             capability: Capability::Export,
             label: "Export",
+            painted: "Export",
             icon: Icon::Export,
             hover_text: None,
             command: AppCommand::Export,
@@ -295,6 +304,7 @@ pub fn command_bar_features(capabilities: Capabilities) -> Vec<FeatureButton> {
             // `Capability::AiAssistant` inside the panel.
             capability: Capability::AssistantConnect,
             label: "AI Assistant",
+            painted: "Assistant",
             icon: Icon::Sparkle,
             hover_text: None,
             command: AppCommand::AiAssistant,
@@ -337,7 +347,7 @@ pub fn tool_rows() -> Vec<ToolRow> {
         ToolRow {
             label: "Fill & Sign",
             capability: Capability::Forms,
-            icon: Icon::Sign,
+            icon: Icon::Form,
             command: AppCommand::FillAndSign,
         },
         ToolRow {
@@ -349,7 +359,7 @@ pub fn tool_rows() -> Vec<ToolRow> {
         ToolRow {
             label: "Request signature",
             capability: Capability::Signing,
-            icon: Icon::Sign,
+            icon: Icon::Send,
             command: AppCommand::RequestSignature,
         },
         ToolRow {
@@ -385,7 +395,7 @@ pub fn tool_rows() -> Vec<ToolRow> {
         ToolRow {
             label: "Redact",
             capability: Capability::Protect,
-            icon: Icon::Protect,
+            icon: Icon::Redact,
             command: AppCommand::Redact,
         },
         ToolRow {
@@ -397,7 +407,7 @@ pub fn tool_rows() -> Vec<ToolRow> {
         ToolRow {
             label: "Document properties",
             capability: Capability::Documents,
-            icon: Icon::File,
+            icon: Icon::Properties,
             command: AppCommand::DocumentProperties,
         },
     ]
@@ -473,6 +483,40 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// BUG-074: the review saw Open, Files and Document properties sharing the
+    /// document glyph, both signature tools sharing the swoosh, and Protect and
+    /// Redact sharing the shield. Each reported action now has its own icon.
+    #[test]
+    fn reported_chrome_actions_have_distinct_icons() {
+        let rows = tool_rows();
+        let icon = |label: &str| {
+            rows.iter()
+                .find(|row| row.label == label)
+                .map(|row| row.icon)
+                .unwrap_or_else(|| panic!("missing tool row {label}"))
+        };
+        let rail_icon = |item: RailItem| item.icon();
+
+        assert_ne!(Icon::File, Icon::Folder, "Open and Files");
+        assert_ne!(Icon::File, Icon::Properties, "Open and Document properties");
+        assert_ne!(
+            Icon::Folder,
+            Icon::Properties,
+            "Files and Document properties"
+        );
+        assert_eq!(icon("Document properties"), Icon::Properties);
+        assert_eq!(rail_icon(RailItem::Files), Icon::Folder);
+
+        let fill = icon("Fill & Sign");
+        let place = icon("Place signature");
+        let request = icon("Request signature");
+        assert_ne!(fill, place, "Fill & Sign and Place signature");
+        assert_ne!(fill, request, "Fill & Sign and Request signature");
+        assert_ne!(place, request, "Place signature and Request signature");
+
+        assert_ne!(icon("Protect PDF"), icon("Redact"), "Protect and Redact");
     }
 
     /// The other feature buttons keep their labels and paint no new tooltip.

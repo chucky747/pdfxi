@@ -1,0 +1,5 @@
+    Blocking waiting for file lock on package cache
+   Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+    Checking pdfxi-render v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-render)
+    Checking pdfxi-convert v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-convert)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 18.78s

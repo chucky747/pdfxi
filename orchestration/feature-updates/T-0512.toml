@@ -16,6 +16,8 @@ docs = [
     "crates/pdfxi-app/src/shell/document_view.rs",
     "crates/pdfxi-app/src/shell/edit_tool.rs",
     "crates/pdfxi-app/src/shell/shots.rs",
+    "crates/pdfxi-app/src/shell/mod.rs",
+    "crates/pdfxi-app/tests/ui_controls.rs",
     "crates/pdfxi-app/src/shell/signing.rs",
     "crates/pdfxi-app/src/shell/print_dialog.rs",
     "crates/pdfxi-app/src/shell/app_log_window.rs",
@@ -142,4 +144,12 @@ contains it. `primary_action_groups` now lists only full AccessKit names.
 Round 6 gates: app lib 1285/0/6 serial and parallel, keyboard 56/0, comments
 60/0, ui_controls 46/0, app_log_privacy 5/0, clippy ui and ui,pdfium exit 0,
 fmt exit 0. The 400-picture set is unchanged.
+
+Bookkeeping correction (T-0524, 2026-12-06): the `shell_button_named`
+`FUNCTION_ALLOWLIST` entry in `crates/pdfxi-app/tests/ui_controls.rs` belongs to
+T-0510, not T-0512; T-0512's round-5 paragraphs above named it by mistake. The
+`forms.rs:2294` non-test `expect` recorded in round 5 was removed by the
+integrator before this correction. The `docs` list now also names
+`crates/pdfxi-app/src/shell/mod.rs` and
+`crates/pdfxi-app/tests/ui_controls.rs`, which T-0512 changed but omitted.
 """

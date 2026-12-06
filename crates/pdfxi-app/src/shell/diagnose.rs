@@ -1554,6 +1554,9 @@ mod tests {
             version: version.to_owned(),
             pid: 1,
             session: session.to_owned(),
+            // The synthetic records share one time; the sequence keeps their
+            // input order deterministic after BUG-106.
+            seq: 0,
         }
     }
 

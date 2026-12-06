@@ -1,0 +1,17 @@
+﻿cargo :    Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+At line:1 char:137
++ ... =$env:TEMP; cargo test -p pdfxi-app --features ui,pdfium --lib -- ui: ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling pd...ates\pdfxi-app):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 36.77s
+     Running unittests src\lib.rs 
+(target\lanes\app9\debug\build\pdfxi-app/fc67c3cb6aa2a9d1\out\pdfxi_app-fc67c3cb6aa2a9d1.exe)
+
+running 1 test
+Junction created for D:\Documents\opencode-work\target\tmp\app9\pdfxi-library-60100-links-0\junction <<===>> D:\Documents\opencode-work\target\tmp\app9\pdfxi-library-60100-links-outside-1
+test ui::library::tests::storage_does_not_follow_a_link_or_junction_out_of_the_library ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1417 filtered out; finished in 0.02s
+

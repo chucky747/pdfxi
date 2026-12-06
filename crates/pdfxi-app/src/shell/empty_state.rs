@@ -4,6 +4,9 @@ use crate::design::{Icon, Palette, icon};
 use crate::ui::library::RecentEntry;
 use crate::ui::{AppCommand, PdfxiApp};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::widgets::primary_button;
 
@@ -87,103 +90,278 @@ const MISSING_SUFFIX: &str = " (missing)";
 /// again with the filesystem, in seconds of frame time.
 const MISSING_REFRESH_SECONDS: f64 = 2.0;
 
-/// Per-thread Home frame cache. The viewer has one Home surface and paints it
-/// on one thread, so a thread-local keeps every repaint free of file stats while
-/// still refreshing when the recent list changes or the TTL passes.
-#[derive(Default)]
-struct HomeFrameCache {
+/// A missing/available snapshot for the recent rows.
+#[derive(Debug, Clone, Default)]
+struct HomeSnapshot {
+    /// Paths the snapshot describes, in row order.
     paths: Vec<PathBuf>,
+    /// Missing flags aligned with [`Self::paths`].
     missing: Vec<bool>,
-    refreshed_at: f64,
+    /// Canonical profile root resolved by the worker.
+    profile_root: Option<PathBuf>,
 }
 
-thread_local! {
-    static HOME_CACHE: std::cell::RefCell<HomeFrameCache> =
-        std::cell::RefCell::new(HomeFrameCache::default());
-}
+/// A function that decides whether a recent path is gone.
+type MissingChecker = std::sync::Arc<dyn Fn(&Path) -> bool + Send + Sync>;
 
-// Test-only count of filesystem missing checks, per test thread.
+/// A function that resolves the current profile root.
+type ProfileResolver = std::sync::Arc<dyn Fn() -> Option<PathBuf> + Send + Sync>;
+
+/// Test-only injection points for the Home worker.
 #[cfg(test)]
-thread_local! {
-    static MISSING_STATS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+#[derive(Clone, Default)]
+struct HomeTestHooks {
+    /// Replaces the real `Path::is_file` check.
+    checker: Option<MissingChecker>,
+    /// Replaces the real profile-root resolver.
+    resolver: Option<ProfileResolver>,
 }
 
-/// Test-only: how many missing checks have run on this thread.
+/// Key of the test hooks in the egui context store.
 #[cfg(test)]
-fn missing_stat_count() -> usize {
-    MISSING_STATS.with(std::cell::Cell::get)
+const HOME_TEST_HOOKS_ID: &str = "pdfxi.home.test-hooks";
+
+/// Paint-ready Home state for one frame.
+struct HomePaintState {
+    /// Missing flags aligned with the current recent list.
+    missing: Vec<bool>,
+    /// Last known profile root, used only for folder labels.
+    profile_root: Option<PathBuf>,
 }
 
-/// Test-only: forget the thread's cached Home state and stat counter.
-#[cfg(test)]
-fn reset_home_cache() {
-    HOME_CACHE.with(|cache| *cache.borrow_mut() = HomeFrameCache::default());
-    MISSING_STATS.with(|count| count.set(0));
-}
-
-/// Whether `path` is gone. This is the only filesystem check in the Home list
-/// and it runs only from a cache refresh.
-fn entry_is_missing(path: &Path) -> bool {
-    #[cfg(test)]
-    MISSING_STATS.with(|count| count.set(count.get() + 1));
-    !path.is_file()
-}
-
-/// Missing flags aligned with `recents`.
+/// Key of the per-app Home cache in the egui context store.
 ///
-/// Refreshes the thread's cache when the path list changes or when
-/// [`MISSING_REFRESH_SECONDS`] of frame time has passed; every other frame only
-/// clones the cached booleans, so the repaint never stats a file.
-fn cached_missing(recents: &[RecentEntry], now: f64) -> Vec<bool> {
-    HOME_CACHE.with(|cell| {
-        let mut cache = cell.borrow_mut();
-        let same = cache.paths.len() == recents.len()
-            && cache
-                .paths
-                .iter()
-                .zip(recents)
-                .all(|(path, entry)| path == &entry.path);
-        let fresh =
-            now >= cache.refreshed_at && (now - cache.refreshed_at) < MISSING_REFRESH_SECONDS;
-        if !same || !fresh {
-            cache.paths = recents.iter().map(|entry| entry.path.clone()).collect();
-            cache.missing = recents
-                .iter()
-                .map(|entry| entry_is_missing(&entry.path))
-                .collect();
-            cache.refreshed_at = now;
-        }
-        cache.missing.clone()
+/// The egui context belongs to one viewer (and one test harness), so this
+/// shares the cache between every Home surface in an app while keeping two
+/// apps on one thread apart. A thread-local would let two apps overwrite each
+/// other's refresh state and stat their rows on every frame.
+const HOME_CACHE_ID: &str = "pdfxi.home.recent-cache";
+
+/// One in-flight Home refresh.
+///
+/// Dropping the job sets its cancel flag; the cache keeps the job until the
+/// worker reports or exits, so at most one refresh thread exists at a time.
+struct HomeJob {
+    /// Paths this refresh describes.
+    paths: Vec<PathBuf>,
+    /// Result channel from the worker.
+    receiver: Receiver<HomeSnapshot>,
+    /// Cooperative stop flag, checked between paths.
+    cancel: Arc<AtomicBool>,
+    /// The worker, kept to tell a cancelled job from a running one.
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for HomeJob {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Per-app Home refresh state kept in the egui context store.
+#[derive(Default)]
+struct HomeCache {
+    /// Last applied result.
+    snapshot: HomeSnapshot,
+    /// Frame time the last result was applied.
+    refreshed_at: f64,
+    /// Whether any result has been applied yet.
+    has_snapshot: bool,
+    /// At most one in-flight refresh.
+    job: Option<HomeJob>,
+}
+
+/// Lock the cache, recovering from a poisoned mutex: a panic in one frame must
+/// not make every later Home frame panic too.
+fn lock_cache(cache: &Mutex<HomeCache>) -> MutexGuard<'_, HomeCache> {
+    cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The per-app Home cache for `ctx`, created on first use.
+fn home_cache(ctx: &egui::Context) -> Arc<Mutex<HomeCache>> {
+    ctx.data_mut(|data| {
+        data.get_temp_mut_or_insert_with(egui::Id::new(HOME_CACHE_ID), || {
+            Arc::new(Mutex::new(HomeCache::default()))
+        })
+        .clone()
     })
 }
 
-/// Canonical user profile folder, resolved at most once per process.
-///
-/// The recent rows repaint every frame; they must never call the filesystem.
-/// The one resolution happens here and every later lookup is a cheap cache hit.
-static PROFILE_ROOT: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
-
-/// Test-only count of profile-root resolutions.
-#[cfg(test)]
-static PROFILE_RESOLUTIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-/// Test-only: how many profile-root resolutions have run.
-#[cfg(test)]
-fn profile_resolution_count() -> usize {
-    PROFILE_RESOLUTIONS.load(std::sync::atomic::Ordering::Relaxed)
+/// Whether `path` is gone.
+fn entry_is_missing(path: &Path) -> bool {
+    !path.is_file()
 }
 
 /// The current user's canonical profile folder, if it can be resolved.
-fn profile_root() -> Option<&'static Path> {
-    PROFILE_ROOT
-        .get_or_init(|| {
-            #[cfg(test)]
-            PROFILE_RESOLUTIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
-            let home = PathBuf::from(home);
-            Some(std::fs::canonicalize(&home).unwrap_or(home))
+fn resolve_profile_root() -> Option<PathBuf> {
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
+    let home = PathBuf::from(home);
+    Some(std::fs::canonicalize(&home).unwrap_or(home))
+}
+
+/// The checker for this Home frame, honouring a test hook when present.
+fn home_checker(ctx: &egui::Context) -> MissingChecker {
+    #[cfg(test)]
+    if let Some(checker) = ctx
+        .data(|data| data.get_temp::<HomeTestHooks>(egui::Id::new(HOME_TEST_HOOKS_ID)))
+        .and_then(|hooks| hooks.checker)
+    {
+        return checker;
+    }
+    let _ = ctx;
+    Arc::new(entry_is_missing)
+}
+
+/// The profile-root resolver for this Home frame, honouring a test hook.
+fn home_resolver(ctx: &egui::Context) -> ProfileResolver {
+    #[cfg(test)]
+    if let Some(resolver) = ctx
+        .data(|data| data.get_temp::<HomeTestHooks>(egui::Id::new(HOME_TEST_HOOKS_ID)))
+        .and_then(|hooks| hooks.resolver)
+    {
+        return resolver;
+    }
+    let _ = ctx;
+    Arc::new(resolve_profile_root)
+}
+
+/// Start one worker that resolves the profile root and checks every path.
+fn spawn_home_refresh(
+    ctx: &egui::Context,
+    paths: Vec<PathBuf>,
+    checker: MissingChecker,
+    resolver: ProfileResolver,
+) -> Option<HomeJob> {
+    let (sender, receiver) = mpsc::channel();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let worker_cancel = Arc::clone(&cancel);
+    let worker_ctx = ctx.clone();
+    let job_paths = paths.clone();
+    let spawned = std::thread::Builder::new()
+        .name("pdfxi-home-recents".to_owned())
+        .spawn(move || {
+            let profile_root = resolver();
+            let mut missing = Vec::with_capacity(paths.len());
+            let mut cancelled = false;
+            for path in &paths {
+                if worker_cancel.load(Ordering::Relaxed) {
+                    cancelled = true;
+                    break;
+                }
+                missing.push(checker(path));
+            }
+            if !cancelled && !worker_cancel.load(Ordering::Relaxed) {
+                let _ = sender.send(HomeSnapshot {
+                    paths,
+                    missing,
+                    profile_root,
+                });
+            }
+            // Wake the UI for both a result and a cancellation, so the cache can
+            // apply the snapshot or release the cancelled job without polling.
+            worker_ctx.request_repaint();
+        });
+    match spawned {
+        Ok(handle) => Some(HomeJob {
+            paths: job_paths,
+            receiver,
+            cancel,
+            handle: Some(handle),
+        }),
+        Err(_) => None,
+    }
+}
+
+/// Paint-ready state for the current recent list.
+///
+/// Applies a finished worker result, cancels a job whose path list is stale,
+/// starts at most one refresh worker when the list is unknown or the TTL has
+/// passed, and paints the last-known flags mapped by path. The frame never
+/// touches the filesystem: only the worker does.
+fn home_paint_state(
+    ctx: &egui::Context,
+    on_home: bool,
+    recents: &[RecentEntry],
+    now: f64,
+) -> HomePaintState {
+    let cache = home_cache(ctx);
+    let mut cache = lock_cache(&cache);
+
+    // Take a result the worker already sent. The worker calls request_repaint,
+    // so this is normally the frame it woke.
+    if let Some(job) = cache.job.as_mut() {
+        match job.receiver.try_recv() {
+            Ok(snapshot) => {
+                cache.snapshot = snapshot;
+                cache.has_snapshot = true;
+                cache.refreshed_at = now;
+                cache.job = None;
+            }
+            Err(TryRecvError::Empty) => {
+                if job
+                    .handle
+                    .as_ref()
+                    .is_some_and(|handle| handle.is_finished())
+                {
+                    cache.job = None;
+                }
+            }
+            Err(TryRecvError::Disconnected) => {
+                cache.job = None;
+            }
+        }
+    }
+
+    let paths: Vec<PathBuf> = recents.iter().map(|entry| entry.path.clone()).collect();
+
+    if !on_home || recents.is_empty() {
+        // Home closed: ask the worker to stop. Keeping the job until it exits
+        // means a quick reopen cannot start a second worker.
+        if let Some(job) = cache.job.as_ref() {
+            job.cancel.store(true, Ordering::Relaxed);
+        }
+        return HomePaintState {
+            missing: Vec::new(),
+            profile_root: cache.snapshot.profile_root.clone(),
+        };
+    }
+
+    let same = cache.has_snapshot && cache.snapshot.paths == paths;
+    let job_matches = cache.job.as_ref().is_some_and(|job| job.paths == paths);
+    let ttl_elapsed =
+        now >= cache.refreshed_at && now - cache.refreshed_at >= MISSING_REFRESH_SECONDS;
+    let refresh_due = (!same && !job_matches) || (ttl_elapsed && cache.job.is_none());
+    if refresh_due {
+        if let Some(job) = cache.job.as_ref() {
+            // Only reachable when this job describes a different path list.
+            job.cancel.store(true, Ordering::Relaxed);
+        } else if let Some(job) =
+            spawn_home_refresh(ctx, paths.clone(), home_checker(ctx), home_resolver(ctx))
+        {
+            cache.job = Some(job);
+        }
+    }
+
+    // Map the last-known flags by path: a changed list never indexes the wrong
+    // flag, and a row that was never checked starts enabled until it is.
+    let missing = paths
+        .iter()
+        .map(|path| {
+            cache
+                .snapshot
+                .paths
+                .iter()
+                .position(|known| known == path)
+                .and_then(|index| cache.snapshot.missing.get(index).copied())
+                .unwrap_or(false)
         })
-        .as_deref()
+        .collect();
+    HomePaintState {
+        missing,
+        profile_root: cache.snapshot.profile_root.clone(),
+    }
 }
 
 /// Pure folder-label decision with an injected profile root.
@@ -191,8 +369,9 @@ fn profile_root() -> Option<&'static Path> {
 /// Never touches the filesystem. A document opened directly in the user's
 /// profile root would otherwise print the account name, so that one case shows
 /// the neutral "Documents". A relative parent, a filesystem/UNC root, another
-/// account's home under a `Users` folder, or an unknown profile root shows the
-/// neutral "Files"; every other folder keeps its own name.
+/// account's home under a conventional home folder (`Users`, `Profiles`,
+/// `home`), or an unknown profile root shows the neutral "Files"; every other
+/// folder keeps its own name.
 fn recent_folder_label_with_root(path: &Path, profile_root: Option<&Path>) -> String {
     let Some(parent) = path.parent() else {
         return NEUTRAL_FOLDER_LABEL.to_owned();
@@ -204,10 +383,11 @@ fn recent_folder_label_with_root(path: &Path, profile_root: Option<&Path>) -> St
         Some(home) if normalized_path(parent) == normalized_path(home) => {
             PROFILE_ROOT_FOLDER_LABEL.to_owned()
         }
-        // Another account's home under a Users folder reveals the account name;
-        // show the neutral label. A deeper folder (D:\Users\bob\work) keeps its
-        // own name below.
-        Some(_) if is_direct_child_of_users(parent) => NEUTRAL_FOLDER_LABEL.to_owned(),
+        // Another account's home under a conventional home folder (Windows
+        // `Users` or `Profiles`, Unix `home`) reveals the account name; show
+        // the neutral label. A deeper folder (D:\Users\bob\work) keeps its own
+        // name below.
+        Some(_) if is_personal_home_folder(parent) => NEUTRAL_FOLDER_LABEL.to_owned(),
         Some(_) => parent
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
@@ -218,12 +398,20 @@ fn recent_folder_label_with_root(path: &Path, profile_root: Option<&Path>) -> St
     }
 }
 
-/// Whether `path` is a direct child of a folder named `Users` (any drive,
-/// case-insensitive).
-fn is_direct_child_of_users(path: &Path) -> bool {
-    path.parent()
-        .and_then(Path::file_name)
-        .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("Users"))
+/// Whether `path` is a folder that directly contains user home folders.
+///
+/// Windows uses `Users` (or a relocated `Profiles` root); Unix uses `home`
+/// (macOS uses `Users`). The match is case-insensitive and drive-agnostic.
+/// This is a label heuristic: an unrelated folder with the same name also
+/// shows the neutral label, which is preferable to risking an account name on
+/// the Home surface.
+fn is_personal_home_folder(path: &Path) -> bool {
+    path.parent().and_then(Path::file_name).is_some_and(|name| {
+        let name = name.to_string_lossy();
+        name.eq_ignore_ascii_case("Users")
+            || name.eq_ignore_ascii_case("home")
+            || name.eq_ignore_ascii_case("Profiles")
+    })
 }
 
 /// Whether `path` is a drive root (`C:\`) or a UNC share root
@@ -533,11 +721,15 @@ fn text_width(ui: &egui::Ui, text: &str, font: &egui::FontId, color: egui::Color
 }
 
 /// Height to keep below the recent list for the Open button and its 16 pt gap,
-/// derived from the actual button style instead of a fixed pixel band.
+/// derived from the shared control height instead of a fixed pixel band.
+///
+/// The Open control is a `primary_button`, which now paints through the shared
+/// `shell_button` at [`crate::design::metrics::CONTROL`]; using the same floor
+/// keeps the reserved band above the button after the BUG-103 button pass.
 fn open_button_band(ui: &egui::Ui) -> f32 {
     let text = ui.text_style_height(&egui::TextStyle::Button);
     let padding = ui.spacing().button_padding.y * 2.0;
-    let button = (text + padding).max(ui.spacing().interact_size.y);
+    let button = (text + padding).max(crate::design::metrics::CONTROL);
     button + 16.0 + ui.spacing().item_spacing.y
 }
 
@@ -585,17 +777,14 @@ impl PdfxiApp {
         ui: &mut egui::Ui,
         palette: Palette,
     ) -> Option<RecentScrollOutput> {
-        // Resolve the profile root before any row paints. The OnceLock makes
-        // this one filesystem resolution for the process; every later Home
-        // frame is a cache hit and recent_row_ui never resolves it.
-        let profile_root = profile_root();
-        let recents: Vec<_> = if self.active_rail == crate::ui::RailItem::Home {
+        let on_home = self.active_rail == crate::ui::RailItem::Home;
+        let recents: Vec<_> = if on_home {
             self.library.recent().to_vec()
         } else {
             Vec::new()
         };
+        let paint = home_paint_state(ui.ctx(), on_home, &recents, ui.input(|input| input.time));
         if !recents.is_empty() {
-            let missing = cached_missing(&recents, ui.input(|input| input.time));
             let output = ui
                 .vertical_centered_justified(|ui| {
                     ui.add_space(24.0);
@@ -606,7 +795,13 @@ impl PdfxiApp {
                             .color(palette.text),
                     );
                     ui.add_space(8.0);
-                    self.recent_list_ui(ui, palette, &recents, &missing, profile_root)
+                    self.recent_list_ui(
+                        ui,
+                        palette,
+                        &recents,
+                        &paint.missing,
+                        paint.profile_root.as_deref(),
+                    )
                 })
                 .inner;
             // BUG-075: "Open another PDF" used to inherit the justified layout
@@ -625,7 +820,11 @@ impl PdfxiApp {
         }
 
         ui.vertical_centered(|ui| {
-            ui.add_space(96.0);
+            // T-0515: the fixed 96-point top space pushed the last guidance
+            // line below the 800x400 window. Keep the full top space when the
+            // window is tall and shrink it when the empty state is short.
+            let top = (ui.available_height() - 280.0).clamp(12.0, 96.0);
+            ui.add_space(top);
             let (mark, _) = ui.allocate_exact_size(egui::vec2(56.0, 56.0), egui::Sense::hover());
             ui.painter().rect_filled(mark, 14.0, palette.accent);
             icon(
@@ -994,6 +1193,63 @@ mod tests {
             .build_state(|ctx, app| app.frame_ui(ctx), app)
     }
 
+    /// Install test hooks on this harness's egui context.
+    fn set_home_test_hooks(harness: &Harness<'_, PdfxiApp>, hooks: HomeTestHooks) {
+        harness.ctx.data_mut(|data| {
+            data.insert_temp(egui::Id::new(HOME_TEST_HOOKS_ID), hooks);
+        });
+    }
+
+    /// Whether a Home refresh worker is still running.
+    fn home_job_in_flight(ctx: &egui::Context) -> bool {
+        let cache = home_cache(ctx);
+        lock_cache(&cache).job.is_some()
+    }
+
+    /// Paint one frame at a fixed frame time, then wait for the Home state to
+    /// settle. A fixed time keeps the two-second TTL from firing while a test
+    /// waits for its worker.
+    fn pump_until_home_idle_at(harness: &mut Harness<'_, PdfxiApp>, time: f64) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            harness.input_mut().time = Some(time);
+            harness.step();
+            if !home_job_in_flight(&harness.ctx) {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the Home refresh worker did not finish within 10 s"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    /// T-0515: the empty Home guidance must fit the 800x400 minimum window.
+    /// The fixed 96-point top space pushed "Ctrl+O" below the window bottom.
+    #[test]
+    fn empty_home_guidance_fits_the_minimum_window() {
+        for theme in [
+            crate::settings::ThemePreference::Light,
+            crate::settings::ThemePreference::Dark,
+        ] {
+            let mut harness = frame_harness(PdfxiApp::new(), egui::vec2(800.0, 400.0), 1.0, theme);
+            harness.run_steps(3);
+            let shortcut = harness.get_by_label("Ctrl+O").rect();
+            assert!(
+                shortcut.max.y <= 400.0,
+                "{theme:?}: Ctrl+O ends at {} below the 400-point window",
+                shortcut.max.y
+            );
+            let drop = harness.get_by_label("or drop a file here").rect();
+            assert!(
+                drop.max.y <= 400.0,
+                "{theme:?}: the drop hint ends at {} below the window",
+                drop.max.y
+            );
+        }
+    }
+
     #[test]
     fn recent_layout_is_compact_at_three_widths() {
         let wide = RecentLayout::new(1200.0, 20);
@@ -1105,7 +1361,7 @@ mod tests {
             .record_open(&dir.path().join("not-on-disk.pdf"), "Gone", 3);
 
         let mut harness = harness_at(app, egui::vec2(1000.0, 300.0));
-        harness.run();
+        pump_until_home_idle_at(&mut harness, 1.0);
 
         let row = harness.get_by_label("Gone (missing)");
         assert!(row.accesskit_node().is_disabled());
@@ -1169,7 +1425,7 @@ mod tests {
 
         // Render the real Home surface and inspect its AccessKit tree.
         let mut harness = harness_at(app, egui::vec2(1000.0, 300.0));
-        harness.run();
+        pump_until_home_idle_at(&mut harness, 1.0);
 
         for text in &metadata {
             let node = harness.get_by_role_and_label(egui::accesskit::Role::Label, text.as_str());
@@ -1202,7 +1458,7 @@ mod tests {
 
     /// The folder label the production row prints for this entry.
     fn folder(entry: &crate::ui::library::RecentEntry) -> String {
-        recent_folder_label_with_root(&entry.path, profile_root())
+        recent_folder_label_with_root(&entry.path, resolve_profile_root().as_deref())
     }
 
     /// BUG-075: a recent row painted the day twice, at the right edge and again
@@ -1224,7 +1480,7 @@ mod tests {
             1.0,
             crate::settings::ThemePreference::Light,
         );
-        harness.run_steps(3);
+        pump_until_home_idle_at(&mut harness, 1.0);
 
         // One exact day label per row (the right-aligned day, exposed to
         // screen readers). Before the fix no label carried the bare day.
@@ -1550,7 +1806,7 @@ mod tests {
             1.0,
             crate::settings::ThemePreference::Light,
         );
-        harness.run_steps(3);
+        pump_until_home_idle_at(&mut harness, 1.0);
 
         let home = std::env::var_os("USERPROFILE")
             .or_else(|| std::env::var_os("HOME"))
@@ -1604,7 +1860,7 @@ mod tests {
             1.0,
             crate::settings::ThemePreference::Light,
         );
-        harness.run_steps(2);
+        pump_until_home_idle_at(&mut harness, 1.0);
 
         harness.get_by_role_and_label(egui::accesskit::Role::Label, "Documents");
         if !user.is_empty() {
@@ -1626,37 +1882,410 @@ mod tests {
         }
     }
 
-    /// BUG-075 round 3: the row repaint must not touch the filesystem. The old
-    /// code canonicalized the parent and HOME twice per row per frame; the cache
-    /// must resolve it at most once for the whole process.
+    /// T-0521: the row repaint must not touch the filesystem. The missing flags
+    /// and the profile root are produced by the refresh, never by a frame, and
+    /// every check runs off the UI thread.
     #[test]
     fn the_home_frame_path_does_no_filesystem_work() {
-        reset_home_cache();
+        let ui_thread = std::thread::current().id();
+        let checks =
+            std::sync::Arc::new(std::sync::Mutex::new(Vec::<std::thread::ThreadId>::new()));
+        let resolutions =
+            std::sync::Arc::new(std::sync::Mutex::new(Vec::<std::thread::ThreadId>::new()));
+        let checks_hook = std::sync::Arc::clone(&checks);
+        let resolutions_hook = std::sync::Arc::clone(&resolutions);
+        let checker: MissingChecker = std::sync::Arc::new(move |path: &Path| {
+            checks_hook
+                .lock()
+                .expect("check log")
+                .push(std::thread::current().id());
+            !path.is_file()
+        });
+        let resolver: ProfileResolver = std::sync::Arc::new(move || {
+            resolutions_hook
+                .lock()
+                .expect("resolution log")
+                .push(std::thread::current().id());
+            resolve_profile_root()
+        });
+
         let mut app = PdfxiApp::new();
         let mut dir = ScratchDir::new("no-fs-frame");
         seed_recents(&mut dir, &mut app, 20);
+        // `HarnessBuilder` runs one frame before the hooks can be installed, so
+        // start on a different rail and select Home after the hooks exist.
+        app.active_rail = crate::ui::RailItem::Files;
         let mut harness = frame_harness(
             app,
             egui::vec2(1280.0, 800.0),
             1.0,
             crate::settings::ThemePreference::Light,
         );
-        harness.input_mut().time = Some(50.0);
-        harness.run_steps(3);
+        set_home_test_hooks(
+            &harness,
+            HomeTestHooks {
+                checker: Some(checker),
+                resolver: Some(resolver),
+            },
+        );
+        harness.state_mut().active_rail = crate::ui::RailItem::Home;
+        pump_until_home_idle_at(&mut harness, 50.0);
 
-        let stats = missing_stat_count();
-        let roots = profile_resolution_count();
-        harness.input_mut().time = Some(50.5);
-        harness.run_steps(200);
+        let checks_after = checks.lock().expect("check log").len();
+        let resolutions_after = resolutions.lock().expect("resolution log").len();
+        assert_eq!(checks_after, 20, "one check per recent row per refresh");
         assert_eq!(
-            missing_stat_count(),
-            stats,
+            resolutions_after, 1,
+            "one profile-root resolution per refresh"
+        );
+        assert!(
+            checks
+                .lock()
+                .expect("check log")
+                .iter()
+                .all(|thread| *thread != ui_thread),
+            "recent-file checks must never run on the UI thread"
+        );
+        assert!(
+            resolutions
+                .lock()
+                .expect("resolution log")
+                .iter()
+                .all(|thread| *thread != ui_thread),
+            "profile-root resolution must never run on the UI thread"
+        );
+
+        for _ in 0..200 {
+            harness.input_mut().time = Some(50.0);
+            harness.step();
+        }
+        assert_eq!(
+            checks.lock().expect("check log").len(),
+            checks_after,
             "repainting 20 rows must not stat the recent files"
         );
         assert_eq!(
-            profile_resolution_count(),
-            roots,
-            "repainting 20 rows must not resolve the profile root again"
+            resolutions.lock().expect("resolution log").len(),
+            resolutions_after,
+            "repainting must not resolve the profile root again"
+        );
+    }
+
+    /// T-0521: a slow missing check must not block the frame. The first frame
+    /// returns immediately, paints the last-known flags, and a later frame
+    /// paints the result that arrived through the channel.
+    #[test]
+    fn a_slow_checker_never_blocks_the_frame_and_flags_arrive_later() {
+        let ui_thread = std::thread::current().id();
+        let calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::<std::thread::ThreadId>::new()));
+        let calls_hook = std::sync::Arc::clone(&calls);
+        let checker: MissingChecker = std::sync::Arc::new(move |path: &Path| {
+            calls_hook
+                .lock()
+                .expect("check log")
+                .push(std::thread::current().id());
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            !path.is_file()
+        });
+
+        let mut app = PdfxiApp::new();
+        let dir = ScratchDir::new("slow-checker");
+        app.library
+            .record_open(&dir.path().join("slow-missing.pdf"), "Slow", 1);
+        // Build on a different rail so the builder's first frame cannot start a
+        // refresh before the slow checker is installed.
+        app.active_rail = crate::ui::RailItem::Files;
+        let mut harness = harness_at(app, egui::vec2(1000.0, 300.0));
+        set_home_test_hooks(
+            &harness,
+            HomeTestHooks {
+                checker: Some(checker),
+                resolver: None,
+            },
+        );
+        harness.state_mut().active_rail = crate::ui::RailItem::Home;
+
+        harness.input_mut().time = Some(5.0);
+        let start = std::time::Instant::now();
+        harness.step();
+        let first_frame = start.elapsed();
+        assert!(
+            first_frame < std::time::Duration::from_millis(100),
+            "a slow missing check must not block the first Home frame: {first_frame:?}"
+        );
+        assert!(
+            harness.query_by_label("Slow").is_some(),
+            "the first frame must paint the row from the last-known flags"
+        );
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            harness.input_mut().time = Some(5.0);
+            harness.step();
+            if harness.query_by_label("Slow (missing)").is_some() {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the slow checker result never reached a later frame"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let row = harness.get_by_label("Slow (missing)");
+        assert!(
+            row.accesskit_node().is_disabled(),
+            "the late result must mark the row missing"
+        );
+
+        let calls = calls.lock().expect("check log");
+        assert!(!calls.is_empty(), "the refresh ran the checker");
+        assert!(
+            calls.iter().all(|thread| *thread != ui_thread),
+            "missing checks must run off the UI thread"
+        );
+    }
+
+    /// T-0521: leaving Home cancels an in-flight refresh. The worker checks the
+    /// cancel flag between paths, so a closed Home never waits for the rest of
+    /// the list and never starts a second thread.
+    #[test]
+    fn leaving_home_cancels_the_refresh_worker() {
+        let calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::<std::path::PathBuf>::new()));
+        let calls_hook = std::sync::Arc::clone(&calls);
+        let checker: MissingChecker = std::sync::Arc::new(move |path: &Path| {
+            calls_hook
+                .lock()
+                .expect("check log")
+                .push(path.to_path_buf());
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            !path.is_file()
+        });
+
+        let mut app = PdfxiApp::new();
+        let mut dir = ScratchDir::new("cancel-on-close");
+        seed_recents(&mut dir, &mut app, 6);
+        app.active_rail = crate::ui::RailItem::Files;
+        let mut harness = harness_at(app, egui::vec2(1000.0, 300.0));
+        set_home_test_hooks(
+            &harness,
+            HomeTestHooks {
+                checker: Some(checker),
+                resolver: None,
+            },
+        );
+        harness.state_mut().active_rail = crate::ui::RailItem::Home;
+
+        harness.input_mut().time = Some(1.0);
+        harness.step();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while calls.lock().expect("check log").is_empty() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the refresh worker never started"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+
+        // Close Home while the worker is still checking the first path.
+        harness.state_mut().active_rail = crate::ui::RailItem::Files;
+        harness.input_mut().time = Some(2.0);
+        harness.step();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            harness.input_mut().time = Some(2.0);
+            harness.step();
+            if !home_job_in_flight(&harness.ctx) {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the cancelled refresh worker did not exit"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(
+            calls.lock().expect("check log").len(),
+            1,
+            "a closed Home must stop the worker before the next path"
+        );
+
+        for _ in 0..20 {
+            harness.input_mut().time = Some(2.0);
+            harness.step();
+        }
+        assert_eq!(
+            calls.lock().expect("check log").len(),
+            1,
+            "a closed Home must not start another refresh"
+        );
+    }
+
+    /// T-0521: a document change (the recent path list changes) cancels the
+    /// stale refresh, and the replacement starts only after the old worker
+    /// exits, so two Home workers never overlap.
+    #[test]
+    fn a_recent_list_change_cancels_the_stale_refresh_without_two_workers() {
+        struct Gate {
+            active: std::sync::atomic::AtomicUsize,
+            max_active: std::sync::atomic::AtomicUsize,
+            calls: std::sync::Mutex<Vec<std::path::PathBuf>>,
+        }
+        let gate = std::sync::Arc::new(Gate {
+            active: std::sync::atomic::AtomicUsize::new(0),
+            max_active: std::sync::atomic::AtomicUsize::new(0),
+            calls: std::sync::Mutex::new(Vec::new()),
+        });
+        let gate_hook = std::sync::Arc::clone(&gate);
+        let checker: MissingChecker = std::sync::Arc::new(move |path: &Path| {
+            let now = gate_hook
+                .active
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                + 1;
+            gate_hook
+                .max_active
+                .fetch_max(now, std::sync::atomic::Ordering::SeqCst);
+            gate_hook
+                .calls
+                .lock()
+                .expect("check log")
+                .push(path.to_path_buf());
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            gate_hook
+                .active
+                .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            !path.is_file()
+        });
+
+        let mut app = PdfxiApp::new();
+        let mut dir = ScratchDir::new("list-change");
+        let old = dir.copy_fixture("old.pdf");
+        let new = dir.copy_fixture("new.pdf");
+        app.library.record_open(&old, "Old", 1);
+        let old_key = app
+            .library
+            .recent()
+            .first()
+            .expect("the old recent was recorded")
+            .path
+            .clone();
+        app.active_rail = crate::ui::RailItem::Files;
+        let mut harness = harness_at(app, egui::vec2(1000.0, 300.0));
+        set_home_test_hooks(
+            &harness,
+            HomeTestHooks {
+                checker: Some(checker),
+                resolver: None,
+            },
+        );
+        harness.state_mut().active_rail = crate::ui::RailItem::Home;
+
+        harness.input_mut().time = Some(1.0);
+        harness.step();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !gate
+            .calls
+            .lock()
+            .expect("check log")
+            .iter()
+            .any(|path| path == &old_key)
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the first refresh never checked the old recent"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+
+        // Opening another document changes the recent list while the first
+        // refresh is still checking.
+        harness.state_mut().library.record_open(&new, "New", 1);
+        let new_key = harness
+            .state()
+            .library
+            .recent()
+            .first()
+            .expect("the new recent was recorded")
+            .path
+            .clone();
+        pump_until_home_idle_at(&mut harness, 2.0);
+
+        let calls = gate.calls.lock().expect("check log").clone();
+        assert_eq!(
+            calls.iter().filter(|path| *path == &old_key).count(),
+            2,
+            "the old path was checked once by each worker: {calls:?}"
+        );
+        assert_eq!(
+            calls.iter().filter(|path| *path == &new_key).count(),
+            1,
+            "the replacement refresh checked the new path once: {calls:?}"
+        );
+        assert_eq!(
+            gate.max_active.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "a list change must never run two Home workers at once"
+        );
+    }
+
+    /// T-0521: the cache lives per app, not per thread. Two harnesses on one
+    /// test thread must each keep their own refreshed flags instead of
+    /// alternately re-statting the other app's recent list.
+    #[test]
+    fn two_apps_do_not_restat_each_others_home_recents() {
+        let mut app_a = PdfxiApp::new();
+        let mut dir_a = ScratchDir::new("two-apps-a");
+        seed_recents(&mut dir_a, &mut app_a, 2);
+        let mut app_b = PdfxiApp::new();
+        let mut dir_b = ScratchDir::new("two-apps-b");
+        seed_recents(&mut dir_b, &mut app_b, 2);
+        // Keep the builder's first frame off Home so it cannot start a refresh
+        // before the injected checkers exist.
+        app_a.active_rail = crate::ui::RailItem::Files;
+        app_b.active_rail = crate::ui::RailItem::Files;
+
+        let calls_a = std::sync::Arc::new(std::sync::Mutex::new(0usize));
+        let calls_b = std::sync::Arc::new(std::sync::Mutex::new(0usize));
+        let mut harness_a = harness_at(app_a, egui::vec2(1000.0, 300.0));
+        let mut harness_b = harness_at(app_b, egui::vec2(1000.0, 300.0));
+        for (harness, calls) in [(&harness_a, &calls_a), (&harness_b, &calls_b)] {
+            let calls_hook = std::sync::Arc::clone(calls);
+            let checker: MissingChecker = std::sync::Arc::new(move |path: &Path| {
+                *calls_hook.lock().expect("check count") += 1;
+                !path.is_file()
+            });
+            set_home_test_hooks(
+                harness,
+                HomeTestHooks {
+                    checker: Some(checker),
+                    resolver: None,
+                },
+            );
+        }
+        harness_a.state_mut().active_rail = crate::ui::RailItem::Home;
+        harness_b.state_mut().active_rail = crate::ui::RailItem::Home;
+
+        pump_until_home_idle_at(&mut harness_a, 1.0);
+        pump_until_home_idle_at(&mut harness_b, 1.0);
+        let base_a = *calls_a.lock().expect("check count");
+        let base_b = *calls_b.lock().expect("check count");
+        assert_eq!(base_a, 2, "app A checked its two rows once");
+        assert_eq!(base_b, 2, "app B checked its two rows once");
+
+        for _ in 0..50 {
+            harness_a.input_mut().time = Some(1.0);
+            harness_a.step();
+            harness_b.input_mut().time = Some(1.0);
+            harness_b.step();
+        }
+        assert_eq!(
+            *calls_a.lock().expect("check count"),
+            base_a,
+            "app A must not re-stat its rows because app B painted Home on the same thread"
+        );
+        assert_eq!(
+            *calls_b.lock().expect("check count"),
+            base_b,
+            "app B must not re-stat its rows because app A painted Home on the same thread"
         );
     }
 
@@ -1664,7 +2293,6 @@ mod tests {
     /// two seconds of frame time, so a file that disappears is picked up.
     #[test]
     fn the_missing_state_refreshes_on_a_slow_ttl() {
-        reset_home_cache();
         let mut app = PdfxiApp::new();
         let mut dir = ScratchDir::new("missing-ttl");
         let path = dir.copy_fixture("ttl.pdf");
@@ -1677,20 +2305,17 @@ mod tests {
             1.0,
             crate::settings::ThemePreference::Light,
         );
-        harness.input_mut().time = Some(10.0);
-        harness.run_steps(2);
+        pump_until_home_idle_at(&mut harness, 10.0);
         harness.get_by_role_and_label(egui::accesskit::Role::Button, "TTL file");
 
         std::fs::remove_file(&path).expect("remove the fixture");
-        harness.input_mut().time = Some(11.0);
-        harness.run_steps(2);
+        pump_until_home_idle_at(&mut harness, 11.0);
         assert!(
             harness.query_by_label("TTL file").is_some(),
             "within the 2 s TTL the cached available state stays"
         );
 
-        harness.input_mut().time = Some(12.1);
-        harness.run_steps(2);
+        pump_until_home_idle_at(&mut harness, 12.1);
         let row = harness.get_by_label("TTL file (missing)");
         assert!(
             row.accesskit_node().is_disabled(),
@@ -1834,7 +2459,7 @@ mod tests {
             1.0,
             crate::settings::ThemePreference::Light,
         );
-        harness.run_steps(3);
+        pump_until_home_idle_at(&mut harness, 1.0);
 
         let texts = painted_texts(&harness);
         let (painted, title_rect) = texts
@@ -1859,8 +2484,9 @@ mod tests {
         harness.get_by_role_and_label(egui::accesskit::Role::Button, &full);
     }
 
-    /// BUG-075 round 3: roots use a drive-agnostic neutral label, and an
-    /// unknown profile root never shows an account/folder name.
+    /// BUG-075 round 3 / T-0521: roots use a drive-agnostic neutral label, and
+    /// an unknown profile root never shows an account/folder name. A home
+    /// folder is recognised under `Users`, `Profiles` and Unix `home`.
     #[test]
     fn roots_get_the_neutral_files_label_and_unknown_roots_never_leak() {
         assert_eq!(
@@ -1913,6 +2539,26 @@ mod tests {
                 "the Users folder name is matched case-insensitively"
             );
             assert_eq!(
+                recent_folder_label_with_root(Path::new("C:\\Profiles\\bob\\a.pdf"), Some(home)),
+                "Files",
+                "a relocated Profiles home is neutral"
+            );
+            assert_eq!(
+                recent_folder_label_with_root(Path::new("C:\\profiles\\bob\\a.pdf"), Some(home)),
+                "Files",
+                "the Profiles folder name is matched case-insensitively"
+            );
+            assert_eq!(
+                recent_folder_label_with_root(Path::new("D:\\Profiles\\bob\\x\\a.pdf"), Some(home)),
+                "x",
+                "a folder below another Profiles account keeps its own name"
+            );
+            assert_eq!(
+                recent_folder_label_with_root(Path::new("D:\\home\\bob\\a.pdf"), Some(home)),
+                "Files",
+                "a Windows folder named home is treated like the Unix home root"
+            );
+            assert_eq!(
                 recent_folder_label_with_root(Path::new("D:\\Users\\bob\\x\\a.pdf"), Some(home)),
                 "x",
                 "a folder below another account keeps its own name"
@@ -1946,8 +2592,13 @@ mod tests {
             );
             assert_eq!(
                 recent_folder_label_with_root(Path::new("/home/bob/a.pdf"), Some(home)),
-                "bob",
-                "only a Users folder is special"
+                "Files",
+                "another account under /home is neutral"
+            );
+            assert_eq!(
+                recent_folder_label_with_root(Path::new("/home/bob/x/a.pdf"), Some(home)),
+                "x",
+                "a folder below another /home account keeps its own name"
             );
             assert_eq!(
                 recent_folder_label_with_root(Path::new("/a.pdf"), Some(home)),
@@ -2050,7 +2701,7 @@ mod tests {
                     let date = day(&entry);
                     let folder = folder(&entry);
                     let mut harness = frame_harness(app, egui::vec2(width, height), scale, theme);
-                    harness.run_steps(3);
+                    pump_until_home_idle_at(&mut harness, 1.0);
 
                     let px = harness.ctx.pixels_per_point();
                     let screen = egui::Rect::from_min_size(

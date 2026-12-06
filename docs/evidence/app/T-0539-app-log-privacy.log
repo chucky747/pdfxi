@@ -1,0 +1,20 @@
+﻿cargo :    Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+At line:1 char:292
++ ... STEXITCODE; cargo test -p pdfxi-app --features ui,pdfium --test app_l ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling pd...ates\pdfxi-app):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.14s
+     Running tests\app_log_privacy.rs 
+(target\lanes\app9\debug\build\pdfxi-app/1fccfffa5459c213\out\app_log_privacy-1fccfffa5459c213.exe)
+
+running 5 tests
+test the_reader_shows_the_privacy_rule_holds_for_a_sanitized_message ... ok
+test an_xfa_notice_is_not_logged_as_a_form_error_and_keeps_success_events ... ok
+test a_successful_choice_selection_with_a_sentinel_label_is_not_an_error ... ok
+test statuses_with_user_text_are_never_logged ... ok
+test normal_flows_never_put_a_password_comment_search_form_value_text_or_path_in_the_log ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+

@@ -1,0 +1,26 @@
+﻿T-0513 gate summary (lane=app, CARGO_TARGET_DIR=target/lanes/app, PDFIUM_PATH set, TEMP/TMP under target/tmp)
+
+Review-round rerun:
+cargo fmt --all --check
+  exit 0
+
+cargo clippy -p pdfxi-app --all-targets --features ui -- -D warnings
+  Finished dev profile; exit 0
+
+cargo clippy -p pdfxi-app --all-targets --features ui,pdfium -- -D warnings
+  Finished dev profile; exit 0
+
+cargo test -p pdfxi-app --features ui,pdfium --lib -- --test-threads=1
+  test result: ok. 1299 passed; 0 failed; 6 ignored; 0 measured; 0 filtered out; finished in 316.32s
+
+cargo test -p pdfxi-app --features ui,pdfium --lib
+  test result: ok. 1299 passed; 0 failed; 6 ignored; 0 measured; 0 filtered out; finished in 31.61s
+
+cargo test -p pdfxi-app --features ui,pdfium --test ui_controls
+  test result: ok. 46 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.57s
+
+cargo test -p pdfxi-app --features ui,pdfium --test app_log_privacy
+  test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+title_bar::tests at default parallelism, 20 consecutive runs
+  each: 22 passed; 0 failed; FAILURES=0

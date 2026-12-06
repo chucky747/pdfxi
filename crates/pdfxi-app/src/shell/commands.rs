@@ -584,7 +584,7 @@ impl crate::ui::PdfxiApp {
     /// picker between frames, never inside a paint callback.
     ///
     /// The wrapper is also the single place the structured app log learns about
-    /// a command result. A failure is a fixed [`FailureEvent`] noted by the
+    /// a command result. A failure is a fixed [`crate::FailureEvent`] noted by the
     /// handler or a fixed event from a banner/card slot; a success is a fixed
     /// result event. It never writes a status string, a command argument or a
     /// command debug dump.

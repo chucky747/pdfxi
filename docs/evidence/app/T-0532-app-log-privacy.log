@@ -1,0 +1,13 @@
+   Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.83s
+     Running tests\app_log_privacy.rs (target\lanes\app5\debug\build\pdfxi-app/3f2c5752f468e6d7\out\app_log_privacy-3f2c5752f468e6d7.exe)
+
+running 5 tests
+test a_successful_choice_selection_with_a_sentinel_label_is_not_an_error ... ok
+test an_xfa_notice_is_not_logged_as_a_form_error_and_keeps_success_events ... ok
+test normal_flows_never_put_a_password_comment_search_form_value_text_or_path_in_the_log ... ok
+test statuses_with_user_text_are_never_logged ... ok
+test the_reader_shows_the_privacy_rule_holds_for_a_sanitized_message ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+

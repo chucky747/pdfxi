@@ -1958,7 +1958,7 @@ impl PdfxiApp {
                 MarkupKind::Strikeout,
                 MarkupKind::Squiggly,
             ] {
-                if ui.small_button(kind.label()).clicked() {
+                if super::widgets::shell_small_button(ui, kind.label()).clicked() {
                     let command = match kind {
                         MarkupKind::Highlight => AppCommand::AddHighlight,
                         MarkupKind::Underline => AppCommand::AddUnderline,
@@ -2063,7 +2063,7 @@ impl PdfxiApp {
                         Some(ui.ctx()),
                     );
                 }
-                if ui.small_button("Delete").clicked() {
+                if super::widgets::shell_small_button(ui, "Delete").clicked() {
                     self.dispatch(
                         AppCommand::DeleteAnnotation {
                             page: entry.page,
@@ -3494,11 +3494,255 @@ mod integration_tests {
             .join("../../fixtures/realworld/microsoft-excel-2019-sample.pdf")
     }
 
-    fn temp_dir(tag: &str) -> PathBuf {
+    /// A per-call temporary folder that removes itself on drop.
+    ///
+    /// BUG-126: the old helper leaked one `pdfxi-t0242-*` folder per test run
+    /// (528 after twenty parallel runs) because it only removed the folder when
+    /// the next call reused it. The guard removes exactly its own tree, so a
+    /// normal or panicking test leaves nothing behind.
+    struct TempDir {
+        path: PathBuf,
+    }
+
+    impl std::ops::Deref for TempDir {
+        type Target = Path;
+
+        fn deref(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    impl AsRef<Path> for TempDir {
+        fn as_ref(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn temp_dir(tag: &str) -> TempDir {
         let dir = std::env::temp_dir().join(format!("pdfxi-t0242-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
-        dir
+        TempDir { path: dir }
+    }
+
+    /// A private directory for a capture-producing test, removed on drop.
+    ///
+    /// The old fixed `target/lanes/app/t0242-capture` folder was written and
+    /// reopened by parallel test processes (BUG-116). The annotated document is
+    /// an operator capture, never an assertion, so it is copied to
+    /// `PDFXI_COMMENTS_CAPTURE_DIR` only when a capture run asks for a folder.
+    struct CaptureDir {
+        path: PathBuf,
+    }
+
+    impl CaptureDir {
+        fn path(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    impl Drop for CaptureDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn capture_dir(tag: &str) -> CaptureDir {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("target/tmp/comments-capture");
+        std::fs::create_dir_all(&root).expect("create the comments capture root");
+        for _ in 0..64 {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_nanos());
+            let unique = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let marker = 0u8;
+            let address = std::ptr::addr_of!(marker) as usize as u64;
+            let dir = root.join(format!(
+                "{}-{tag}-{nanos:x}-{unique:x}-{:x}",
+                std::process::id(),
+                address.rotate_left(17) ^ u64::from(std::process::id())
+            ));
+            if dir.exists() {
+                continue;
+            }
+            match std::fs::create_dir(&dir) {
+                Ok(()) => return CaptureDir { path: dir },
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("create the comments capture directory: {error}"),
+            }
+        }
+        panic!("could not create a fresh comments capture directory");
+    }
+
+    /// Copy a capture artifact into a requested folder, reporting any failure.
+    ///
+    /// BUG-126: the old `copy_capture` ignored both `create_dir_all` and
+    /// `copy` errors, so a capture run could silently produce no artifact. The
+    /// helper returns the I/O error; `copy_capture` turns it into a visible
+    /// panic naming the folder.
+    fn copy_capture_into(source: &Path, name: &str, dir: Option<&Path>) -> std::io::Result<()> {
+        let Some(dir) = dir else {
+            return Ok(());
+        };
+        std::fs::create_dir_all(dir)?;
+        std::fs::copy(source, dir.join(name))?;
+        Ok(())
+    }
+
+    /// Copy a capture artifact only when a capture run asks for a folder.
+    fn copy_capture(source: &Path, name: &str) {
+        let dir = std::env::var_os("PDFXI_COMMENTS_CAPTURE_DIR")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from);
+        copy_capture_to(source, name, dir.as_deref());
+    }
+
+    /// Copy a capture artifact into a requested folder or fail loudly.
+    fn copy_capture_to(source: &Path, name: &str, dir: Option<&Path>) {
+        if let Err(error) = copy_capture_into(source, name, dir) {
+            let target = dir.map_or_else(|| "<unset>".to_owned(), |dir| dir.display().to_string());
+            panic!("copy the comments capture {name} into {target}: {error}");
+        }
+    }
+
+    /// BUG-116: two calls never share a directory, a stale artifact in the old
+    /// fixed lane folder cannot be adopted, and the private directory is
+    /// removed when its guard drops.
+    #[test]
+    fn capture_directories_are_private_per_call_and_removed_on_drop() {
+        struct RemoveOnDrop(PathBuf);
+
+        impl Drop for RemoveOnDrop {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+
+        let legacy = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("target/lanes/app/t0242-capture");
+        std::fs::create_dir_all(&legacy).expect("create the legacy capture folder");
+        // BUG-126: `PDFXI_COMMENTS_CAPTURE_DIR` may point a real capture at this
+        // legacy folder, where it writes `commented.pdf`. Write the stale
+        // simulation under a PID/nanos-scoped name so the two cannot collide.
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |duration| duration.as_nanos());
+        let stale_name = format!("commented-stale-{}-{nanos:x}.pdf", std::process::id());
+        assert_ne!(
+            stale_name, "commented.pdf",
+            "a stale simulation must not occupy the real capture file name"
+        );
+        let stale = legacy.join(&stale_name);
+        std::fs::write(&stale, b"stale capture").expect("write the stale capture");
+        let _legacy_cleanup = RemoveOnDrop(stale);
+
+        let first = capture_dir("unique");
+        let first_path = first.path().to_path_buf();
+        let second = capture_dir("unique");
+        assert_ne!(
+            first_path,
+            second.path(),
+            "two calls must never share one directory"
+        );
+        assert!(
+            !first.path().join("commented.pdf").exists(),
+            "a fresh directory must not see the legacy fixed capture"
+        );
+        assert!(
+            !first.path().join(&stale_name).exists(),
+            "a fresh directory must not see the stale simulation"
+        );
+        drop(first);
+        assert!(
+            !first_path.exists(),
+            "the private capture directory must be removed on drop"
+        );
+    }
+
+    /// BUG-126: an unset capture folder writes nothing, a set one receives the
+    /// artifact, and an unwritable folder is a visible failure instead of the
+    /// old silent no-op.
+    #[test]
+    fn capture_copy_reports_a_failed_destination() {
+        let source_dir = capture_dir("copy-source");
+        let source = source_dir.path().join("commented.pdf");
+        std::fs::write(&source, b"capture bytes").expect("write the capture source");
+
+        // Unset: no destination, no error.
+        copy_capture_into(&source, "commented.pdf", None)
+            .expect("an unset capture folder is a no-op");
+
+        // Set: the artifact lands in the requested folder.
+        let target = capture_dir("copy-target");
+        copy_capture_to(&source, "commented.pdf", Some(target.path()));
+        assert_eq!(
+            std::fs::read(target.path().join("commented.pdf")).expect("the copied artifact"),
+            b"capture bytes",
+            "the set capture folder receives the artifact"
+        );
+
+        // Unwritable: a file where the folder should be. The old helper
+        // swallowed this; the guard must panic visibly.
+        let blocker = source_dir.path().join("not-a-directory");
+        std::fs::write(&blocker, b"file where a folder is needed").expect("blocker file");
+        let error = copy_capture_into(&source, "commented.pdf", Some(&blocker))
+            .expect_err("an unwritable capture folder must report an error");
+        assert!(
+            !error.to_string().is_empty(),
+            "the copy error must carry the OS message"
+        );
+        let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            copy_capture_to(&source, "commented.pdf", Some(&blocker));
+        }))
+        .expect_err("an unwritable capture folder must panic instead of silently skipping");
+        let message = panic.downcast_ref::<String>().map_or("", String::as_str);
+        assert!(
+            message.contains("copy the comments capture"),
+            "the failure must name the capture copy: {message}"
+        );
+    }
+
+    /// BUG-126: twenty create/drop cycles leave no `pdfxi-t0242-*` folders.
+    #[test]
+    fn temp_directories_are_removed_on_drop_and_do_not_accumulate() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |duration| duration.as_nanos());
+        let run = format!("{}-{nanos:x}", std::process::id());
+        let prefix = format!("pdfxi-t0242-{}-drop-{run}-", std::process::id());
+        let parent = std::env::temp_dir();
+        for index in 0..20 {
+            let dir = temp_dir(&format!("drop-{run}-{index}"));
+            let path = dir.to_path_buf();
+            assert!(
+                path.is_dir(),
+                "the temp directory exists while its guard is alive"
+            );
+            drop(dir);
+            assert!(
+                !path.exists(),
+                "the temp directory is removed when its guard drops"
+            );
+        }
+        let leftover: Vec<_> = std::fs::read_dir(&parent)
+            .expect("read the temp parent")
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
+            .collect();
+        assert!(
+            leftover.is_empty(),
+            "twenty create/drop cycles must not accumulate pdfxi-t0242-* dirs: {leftover:?}"
+        );
     }
 
     fn open_excel() -> PdfxiApp {
@@ -4202,14 +4446,13 @@ mod integration_tests {
     /// Produce the annotated document the evidence captures open.
     ///
     /// The note, reply and highlight are created through the same public
-    /// commands the UI uses; no demo flag or canned launch content exists.
+    /// commands the UI uses; no demo flag or canned launch content exists. The
+    /// private copy is removed on drop; a capture run sets
+    /// `PDFXI_COMMENTS_CAPTURE_DIR` to keep the final bytes.
     #[test]
     fn writes_annotated_document_for_captures() {
-        let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let out_dir = workspace.join("target/lanes/app/t0242-capture");
-        std::fs::create_dir_all(&out_dir).expect("capture folder");
-        let output = out_dir.join("commented.pdf");
-        let _ = std::fs::remove_file(&output);
+        let capture = capture_dir("annotated");
+        let output = capture.path().join("commented.pdf");
 
         let mut app = open_excel();
         app.dispatch(
@@ -4236,6 +4479,7 @@ mod integration_tests {
         assert_eq!(app.annotation_count(), 3);
         app.save_active_as(&output).expect("save capture document");
         assert!(output.is_file(), "capture document must exist");
+        copy_capture(&output, "commented.pdf");
         let reopened = pdfxi_document::DocumentSession::open(&output).expect("reopen");
         assert_eq!(
             list_annotations(reopened.document(), 0)
@@ -4471,12 +4715,29 @@ mod integration_tests {
         reparse(&document)
     }
 
+    /// A written temp PDF that keeps its directory guard alive while it exists.
+    ///
+    /// BUG-126: `write_pdf` used to return only the path; once `temp_dir` got a
+    /// Drop guard the folder vanished before the caller opened the file.
+    struct WrittenPdf {
+        _dir: TempDir,
+        path: PathBuf,
+    }
+
+    impl std::ops::Deref for WrittenPdf {
+        type Target = Path;
+
+        fn deref(&self) -> &Path {
+            &self.path
+        }
+    }
+
     /// Write a document to a per-test temporary file.
-    fn write_pdf(tag: &str, document: &Document) -> PathBuf {
+    fn write_pdf(tag: &str, document: &Document) -> WrittenPdf {
         let dir = temp_dir(tag);
         let path = dir.join("annotations.pdf");
         std::fs::write(&path, document.save_incremental().expect("save")).expect("write the PDF");
-        path
+        WrittenPdf { _dir: dir, path }
     }
 
     /// Open a PDF through the normal viewer path.

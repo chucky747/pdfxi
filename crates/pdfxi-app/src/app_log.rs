@@ -71,6 +71,14 @@ const CHANNEL_CAPACITY: usize = 1024;
 /// cannot exhaust memory.
 const MAX_READ_BYTES: u64 = 8 * 1024 * 1024;
 
+/// Next per-process write sequence number.
+///
+/// Wall-clock milliseconds can tie, and the connection between two files of
+/// one rotation can invert them. Every record therefore carries a monotonic
+/// sequence number that is used as the tie-break, so records written in one
+/// process read back in their write order (BUG-106).
+static NEXT_SEQUENCE: AtomicU64 = AtomicU64::new(1);
+
 /// Severity of a log record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Level {
@@ -344,12 +352,29 @@ impl FailureEvent {
     }
 }
 
+/// Whether every byte is printable ASCII (`0x20..=0x7E`).
+///
+/// This is the single allow-list shared by [`FileName`] and the shell's
+/// structured error details. It is safe by construction: any non-ASCII
+/// character (accent, Arabic, Greek, tag character, soft hyphen, format
+/// control, private use, unassigned) and any control or DEL is rejected.
+#[must_use]
+pub(crate) fn is_plain_ascii_file_name(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
+}
+
 /// A file name that is safe to record: never a directory or a path.
 ///
 /// Build it with [`FileName::from_path`] (which keeps only the last component)
 /// or [`FileName::new`] (which rejects separators, drive colons, control
-/// characters and the `.`/`..` names). The shell uses this type for every
-/// message that names a document.
+/// characters, the `.`/`..` names, and anything outside plain printable ASCII).
+/// The shell uses this type for every message that names a document.
+///
+/// The printable-ASCII rule is the same one the error banner uses for a file
+/// name (`is_plain_ascii_file_name`). It makes the type safe by construction:
+/// a tag character, soft hyphen, word joiner, format control, private-use or
+/// unassigned character cannot enter a log line, so a later reader never has to
+/// trust an invisible code point.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileName(String);
 
@@ -371,7 +396,8 @@ impl FileName {
             || trimmed == ".."
             || trimmed
                 .chars()
-                .any(|character| matches!(character, '/' | '\\' | ':') || character.is_control())
+                .any(|character| matches!(character, '/' | '\\' | ':'))
+            || !is_plain_ascii_file_name(trimmed)
         {
             return None;
         }
@@ -408,6 +434,11 @@ pub struct AppLogRecord {
     pub pid: u32,
     /// Per-process session id, so records from one run can be grouped.
     pub session: String,
+    /// Monotonic write sequence inside the writing process.
+    ///
+    /// Older files did not store this field; it parses as `0` there, and the
+    /// timestamp remains the primary order key.
+    pub seq: u64,
 }
 
 impl AppLogRecord {
@@ -440,6 +471,8 @@ impl AppLogRecord {
         out.push_str(&self.pid.to_string());
         out.push_str(",\"session\":");
         push_json_string(&mut out, &self.session);
+        out.push_str(",\"seq\":");
+        out.push_str(&self.seq.to_string());
         out.push('}');
         out
     }
@@ -460,6 +493,12 @@ impl AppLogRecord {
             version: text("version")?,
             pid,
             session: text("session")?,
+            // Files written before BUG-106 have no sequence; `0` keeps them
+            // valid and ordered by their timestamp.
+            seq: object
+                .get("seq")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0),
         })
     }
 }
@@ -1001,13 +1040,38 @@ fn open_for_read(path: &Path) -> io::Result<File> {
     }
 }
 
+/// What happened to a request to remove both log files.
+///
+/// A worker-backed writer can only promise that the request was queued; the
+/// caller is told that with [`ClearOutcome::Queued`] and observes completion
+/// through [`AppLog::clear_failures`] and a re-read. A synchronous writer has
+/// already finished when it returns [`ClearOutcome::Cleared`] or
+/// [`ClearOutcome::SyncFailed`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClearOutcome {
+    /// The worker accepted the request and will clear asynchronously.
+    Queued,
+    /// A synchronous writer removed both files before returning.
+    Cleared,
+    /// The writer channel is full, so the request was dropped.
+    Busy,
+    /// No writer is active, so there is nothing to clear.
+    Disabled,
+    /// The worker channel is disconnected, so the request could not be
+    /// delivered; the writer thread stopped.
+    Failed,
+    /// A synchronous writer could not remove the files, usually because a
+    /// program is holding one of them.
+    SyncFailed,
+}
+
 /// Messages sent to the writer worker.
 enum Message {
     /// One record to append.
     Record(AppLogRecord),
     /// Flush everything written so far, then acknowledge.
     Flush(Sender<()>),
-    /// Remove both files. Fire-and-forget: the caller does not wait.
+    /// Remove both files. The worker records a failure in the shared counter.
     Clear,
 }
 
@@ -1025,6 +1089,9 @@ pub struct AppLog {
     sync: Option<Arc<Mutex<SyncWriter>>>,
     failed: Arc<AtomicU64>,
     dropped: Arc<AtomicU64>,
+    /// Worker-side clear attempts that failed. A queued clear has no ack, so the
+    /// window polls this counter while it waits for the rows to empty.
+    clear_failures: Arc<AtomicU64>,
     /// Test-only receiver that keeps a deliberately full channel stalled.
     #[cfg(test)]
     _stall_receiver: Option<Receiver<Message>>,
@@ -1042,6 +1109,7 @@ impl Default for AppLog {
             sync: None,
             failed: Arc::new(AtomicU64::new(0)),
             dropped: Arc::new(AtomicU64::new(0)),
+            clear_failures: Arc::new(AtomicU64::new(0)),
             #[cfg(test)]
             _stall_receiver: None,
         }
@@ -1067,13 +1135,23 @@ impl AppLog {
         let path = directory.join(LOG_FILE_NAME);
         let failed = Arc::new(AtomicU64::new(0));
         let dropped = Arc::new(AtomicU64::new(0));
+        let clear_failures = Arc::new(AtomicU64::new(0));
         let session = new_session_id();
         let (sender, receiver) = mpsc::sync_channel(CHANNEL_CAPACITY);
         let worker_failed = Arc::clone(&failed);
+        let worker_clear_failures = Arc::clone(&clear_failures);
         let worker_path = path.clone();
         let worker = std::thread::Builder::new()
             .name("pdfxi-app-log".to_owned())
-            .spawn(move || worker_loop(receiver, worker_path, max_bytes, worker_failed))
+            .spawn(move || {
+                worker_loop(
+                    receiver,
+                    worker_path,
+                    max_bytes,
+                    worker_failed,
+                    worker_clear_failures,
+                );
+            })
             .ok();
         let (sender, sync) = if worker.is_some() {
             (Some(sender), None)
@@ -1099,6 +1177,7 @@ impl AppLog {
             sync,
             failed,
             dropped,
+            clear_failures,
             #[cfg(test)]
             _stall_receiver: None,
         }
@@ -1120,7 +1199,89 @@ impl AppLog {
             sync: None,
             failed: Arc::new(AtomicU64::new(0)),
             dropped: Arc::new(AtomicU64::new(0)),
+            clear_failures: Arc::new(AtomicU64::new(0)),
             _stall_receiver: Some(receiver),
+        }
+    }
+
+    /// A test writer whose channel accepts a Clear but has no worker, so the
+    /// request is queued and never completes. The window must retry its reload
+    /// only up to a bound instead of waiting forever.
+    #[cfg(test)]
+    pub(crate) fn queued_clear_for_test(directory: PathBuf) -> Self {
+        let (sender, receiver) = mpsc::sync_channel(16);
+        Self {
+            path: directory.join(LOG_FILE_NAME),
+            max_bytes: DEFAULT_MAX_BYTES,
+            session: new_session_id(),
+            sender: Some(sender),
+            worker: None,
+            sync: None,
+            failed: Arc::new(AtomicU64::new(0)),
+            dropped: Arc::new(AtomicU64::new(0)),
+            clear_failures: Arc::new(AtomicU64::new(0)),
+            _stall_receiver: Some(receiver),
+        }
+    }
+
+    /// A test writer with no worker at all. It records nothing and
+    /// [`Self::request_clear`] reports [`ClearOutcome::Disabled`].
+    #[cfg(test)]
+    pub(crate) fn disabled_for_test(directory: PathBuf) -> Self {
+        Self {
+            path: directory.join(LOG_FILE_NAME),
+            max_bytes: DEFAULT_MAX_BYTES,
+            session: new_session_id(),
+            sender: None,
+            worker: None,
+            sync: None,
+            failed: Arc::new(AtomicU64::new(0)),
+            dropped: Arc::new(AtomicU64::new(0)),
+            clear_failures: Arc::new(AtomicU64::new(0)),
+            _stall_receiver: None,
+        }
+    }
+
+    /// A test writer whose worker channel is already disconnected, so a write
+    /// or a Clear fails as if the writer thread had died.
+    #[cfg(test)]
+    pub(crate) fn dead_writer_for_test(directory: PathBuf) -> Self {
+        let (sender, receiver) = mpsc::sync_channel(16);
+        drop(receiver);
+        Self {
+            path: directory.join(LOG_FILE_NAME),
+            max_bytes: DEFAULT_MAX_BYTES,
+            session: new_session_id(),
+            sender: Some(sender),
+            worker: None,
+            sync: None,
+            failed: Arc::new(AtomicU64::new(0)),
+            dropped: Arc::new(AtomicU64::new(0)),
+            clear_failures: Arc::new(AtomicU64::new(0)),
+            _stall_receiver: None,
+        }
+    }
+
+    /// A synchronous-fallback writer with no worker. Clear runs on the caller's
+    /// thread, so a blocked file makes it return [`ClearOutcome::SyncFailed`]
+    /// while the writer itself is still alive.
+    #[cfg(test)]
+    pub(crate) fn sync_for_test(directory: PathBuf) -> Self {
+        let path = directory.join(LOG_FILE_NAME);
+        Self {
+            sync: Some(Arc::new(Mutex::new(SyncWriter::new(
+                path.clone(),
+                DEFAULT_MAX_BYTES,
+            )))),
+            path,
+            max_bytes: DEFAULT_MAX_BYTES,
+            session: new_session_id(),
+            sender: None,
+            worker: None,
+            failed: Arc::new(AtomicU64::new(0)),
+            dropped: Arc::new(AtomicU64::new(0)),
+            clear_failures: Arc::new(AtomicU64::new(0)),
+            _stall_receiver: None,
         }
     }
 
@@ -1160,6 +1321,17 @@ impl AppLog {
         self.dropped.load(Ordering::Relaxed)
     }
 
+    /// Queued clear attempts the worker could not complete.
+    ///
+    /// A worker-backed clear is asynchronous and has no acknowledgement, so the
+    /// App log window takes this counter before requesting a clear and polls it
+    /// while it waits for the rows to empty. A value above the baseline is a
+    /// real failure even when the rows already look empty.
+    #[must_use]
+    pub fn clear_failures(&self) -> u64 {
+        self.clear_failures.load(Ordering::Relaxed)
+    }
+
     /// Record an error message.
     pub fn error(&self, area: Area, message: &str) {
         self.log(Level::Error, area, message);
@@ -1188,6 +1360,7 @@ impl AppLog {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             pid: std::process::id(),
             session: self.session.clone(),
+            seq: NEXT_SEQUENCE.fetch_add(1, Ordering::Relaxed),
         };
         if let Some(sender) = &self.sender {
             match sender.try_send(Message::Record(record)) {
@@ -1246,27 +1419,41 @@ impl AppLog {
 
     /// Ask the writer to remove both log files without waiting.
     ///
-    /// Returns `true` when the request was queued (or performed synchronously)
-    /// and `false` when the writer channel is full or absent. The window then
-    /// refreshes on a later frame instead of blocking the UI thread for an
-    /// acknowledgement. A queued clear is ordered before later records, so it
-    /// never deletes a line written after the request.
-    pub fn request_clear(&self) -> bool {
+    /// A worker-backed writer returns [`ClearOutcome::Queued`] once the request
+    /// is in the channel and reports what happened later through
+    /// [`Self::clear_failures`] plus a re-read. A full channel returns
+    /// [`ClearOutcome::Busy`] instead of blocking the UI thread. A synchronous
+    /// writer has already finished when this returns and reports
+    /// [`ClearOutcome::Cleared`] or [`ClearOutcome::SyncFailed`]. A queued
+    /// clear is ordered before later records, so it never deletes a line
+    /// written after the request.
+    pub fn request_clear(&self) -> ClearOutcome {
         if let Some(sender) = &self.sender {
-            return sender.try_send(Message::Clear).is_ok();
+            return match sender.try_send(Message::Clear) {
+                Ok(()) => ClearOutcome::Queued,
+                Err(TrySendError::Full(_)) => ClearOutcome::Busy,
+                Err(TrySendError::Disconnected(_)) => ClearOutcome::Failed,
+            };
         }
         if let Some(writer) = &self.sync
             && let Ok(mut writer) = writer.lock()
         {
-            return writer.clear().is_ok();
+            return if writer.clear().is_ok() {
+                ClearOutcome::Cleared
+            } else {
+                ClearOutcome::SyncFailed
+            };
         }
-        false
+        ClearOutcome::Disabled
     }
 
     /// Clear and wait for the worker to finish. Tests and shutdown only.
     #[cfg(test)]
     pub(crate) fn clear_and_wait(&self) -> bool {
-        if !self.request_clear() {
+        if !matches!(
+            self.request_clear(),
+            ClearOutcome::Queued | ClearOutcome::Cleared
+        ) {
             return false;
         }
         self.flush();
@@ -1285,7 +1472,13 @@ impl Drop for AppLog {
 }
 
 /// The writer worker: append, flush and clear until the channel closes.
-fn worker_loop(receiver: Receiver<Message>, path: PathBuf, max_bytes: u64, failed: Arc<AtomicU64>) {
+fn worker_loop(
+    receiver: Receiver<Message>,
+    path: PathBuf,
+    max_bytes: u64,
+    failed: Arc<AtomicU64>,
+    clear_failures: Arc<AtomicU64>,
+) {
     let mut writer = SyncWriter::new(path, max_bytes);
     while let Ok(message) = receiver.recv() {
         match message {
@@ -1299,7 +1492,9 @@ fn worker_loop(receiver: Receiver<Message>, path: PathBuf, max_bytes: u64, faile
                 let _ = ack.send(());
             }
             Message::Clear => {
-                let _ = writer.clear();
+                if writer.clear().is_err() {
+                    clear_failures.fetch_add(1, Ordering::Relaxed);
+                }
             }
         }
     }
@@ -1420,9 +1615,11 @@ impl AppLogReader {
     /// file length and modification time; both files are re-stat'ed afterwards
     /// and a changed file is read again, so a rotation between the two opens
     /// cannot lose a line. Records are then de-duplicated by
-    /// `(time, pid, session, area, message)` and sorted newest first, so the
-    /// same line seen in both files appears once. A missing directory or file
-    /// is an empty result, not an error.
+    /// `(time, pid, session, area, message, seq)` and sorted newest first by
+    /// timestamp, then by the writer's monotonic sequence, so the same line
+    /// seen in both files appears once and equal milliseconds keep their
+    /// write order. A missing directory or file is an empty result, not an
+    /// error.
     #[must_use]
     pub fn read(&self, options: &ReadOptions) -> AppLogRead {
         let limit = options.limit.clamp(1, MAX_READ_LIMIT);
@@ -1488,7 +1685,12 @@ impl AppLogReader {
                 records.push(record);
             }
         }
-        records.sort_by(|left, right| right.time.cmp(&left.time));
+        records.sort_by(|left, right| {
+            right
+                .time
+                .cmp(&left.time)
+                .then_with(|| right.seq.cmp(&left.seq))
+        });
         let mut seen = std::collections::BTreeSet::new();
         records.retain(|record| {
             seen.insert((
@@ -1496,6 +1698,7 @@ impl AppLogReader {
                 record.pid,
                 record.session.clone(),
                 record.area,
+                record.seq,
                 record.message.clone(),
             ))
         });
@@ -1571,17 +1774,71 @@ fn new_session_id() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::AtomicU32;
 
-    static COUNTER: AtomicU32 = AtomicU32::new(0);
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
 
-    fn temp_dir(tag: &str) -> PathBuf {
-        let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target/tmp/app-log")
-            .join(format!("{}-{tag}-{unique}", std::process::id()));
-        fs::create_dir_all(&dir).expect("create the temporary directory");
-        dir
+    /// A per-call directory that removes exactly itself on drop.
+    ///
+    /// The name mixes the PID, the wall clock in nanoseconds, a per-process
+    /// counter and a stack address, so a reused PID cannot land in a previous
+    /// run's folder (BUG-106). `create_dir` (not `create_dir_all`) is called
+    /// only after proving the path is absent; an `AlreadyExists` race tries the
+    /// next name instead of adopting stale records.
+    struct TempDir {
+        path: PathBuf,
+    }
+
+    impl TempDir {
+        fn path(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    impl std::ops::Deref for TempDir {
+        type Target = Path;
+
+        fn deref(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+
+    /// A per-process address component that changes between runs even when the
+    /// OS reuses a PID.
+    fn random_component() -> u64 {
+        let marker = 0u8;
+        let address = std::ptr::addr_of!(marker) as usize as u64;
+        address.rotate_left(17) ^ u64::from(std::process::id())
+    }
+
+    fn temp_dir(tag: &str) -> TempDir {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/app-log");
+        fs::create_dir_all(&root).expect("create the app-log temp root");
+        for _ in 0..64 {
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_nanos());
+            let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let dir = root.join(format!(
+                "{}-{tag}-{nanos:x}-{unique:x}-{:x}",
+                std::process::id(),
+                random_component()
+            ));
+            if dir.exists() {
+                continue;
+            }
+            match fs::create_dir(&dir) {
+                Ok(()) => return TempDir { path: dir },
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("create the temporary directory: {error}"),
+            }
+        }
+        panic!("could not create a fresh app-log temporary directory");
     }
 
     fn write(log: &AppLog, message: &str) {
@@ -1598,12 +1855,17 @@ mod tests {
     #[test]
     fn records_round_trip_newest_first_with_every_field() {
         let dir = temp_dir("roundtrip");
-        let log = AppLog::with_directory(dir.clone());
+        let log = AppLog::with_directory(dir.path().to_path_buf());
         log.info(Area::Open, "Open finished");
         log.error(Area::Forms, "Fill text failed for report.pdf");
         log.warn(Area::Search, "Search was refused");
         let records = read_all(&log);
         assert_eq!(records.len(), 3);
+        assert!(
+            records[0].seq > records[1].seq && records[1].seq > records[2].seq,
+            "same-millisecond records keep their write order: {:?}",
+            records.iter().map(|r| r.seq).collect::<Vec<_>>()
+        );
         assert_eq!(records[0].level, Level::Warn);
         assert_eq!(records[0].area, Area::Search);
         assert_eq!(records[1].level, Level::Error);
@@ -1627,7 +1889,10 @@ mod tests {
     #[test]
     fn the_current_file_stays_within_the_size_cap_and_rotates_once() {
         let dir = temp_dir("rotation");
-        let log = AppLog::with_options(dir.clone(), 320);
+        // A record now also carries its monotonic sequence (BUG-106), which
+        // makes each line a little longer; the cap is a byte budget, so it is
+        // raised rather than dropping the rotation assertion.
+        let log = AppLog::with_options(dir.path().to_path_buf(), 480);
         for index in 0..12 {
             write(&log, &format!("Record number {index}"));
         }
@@ -1635,14 +1900,14 @@ mod tests {
         let current = fs::metadata(dir.join(LOG_FILE_NAME)).expect("current file");
         let rotated = fs::metadata(dir.join(ROTATED_FILE_NAME)).expect("rotated file");
         assert!(
-            current.len() <= 320,
+            current.len() <= 480,
             "current file grew to {} bytes",
             current.len()
         );
-        assert!(rotated.len() <= 320);
+        assert!(rotated.len() <= 480);
         assert!(log.failed_writes() == 0, "writes failed");
         assert_eq!(
-            fs::read_dir(&dir).expect("directory").count(),
+            fs::read_dir(dir.path()).expect("directory").count(),
             2,
             "exactly one rotated file is kept"
         );
@@ -1652,13 +1917,13 @@ mod tests {
             "records across both files: {}",
             records.len()
         );
-        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(dir.path());
     }
 
     #[test]
     fn corrupt_lines_are_skipped_and_counted() {
         let dir = temp_dir("corrupt");
-        let log = AppLog::with_directory(dir.clone());
+        let log = AppLog::with_directory(dir.path().to_path_buf());
         write(&log, "A valid record");
         log.flush();
         let path = dir.join(LOG_FILE_NAME);
@@ -1667,21 +1932,21 @@ mod tests {
         text.push_str("{\"time\":\"x\",\"level\":\"nope\"}\n");
         text.push_str("{\"time\":\"x\",\"level\":\"info\",\"area\":\"app\",\"message\":\"m\",\"version\":\"v\",\"pid\":1,\"session\":\"s\"}\n");
         fs::write(&path, text).expect("write the mixed file");
-        let read = AppLogReader::new(&dir).read(&ReadOptions::with_limit(10));
+        let read = AppLogReader::new(dir.path()).read(&ReadOptions::with_limit(10));
         assert_eq!(read.records.len(), 2, "valid lines survive");
         assert_eq!(read.skipped_lines, 2, "invalid lines are counted");
-        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(dir.path());
     }
 
     #[test]
     fn level_filter_and_search_are_bounded_and_newest_first() {
         let dir = temp_dir("filter");
-        let log = AppLog::with_directory(dir.clone());
+        let log = AppLog::with_directory(dir.path().to_path_buf());
         log.info(Area::App, "opened report.pdf");
         log.error(Area::App, "could not save report.pdf");
         log.error(Area::Save, "could not save report.pdf");
         log.flush();
-        let reader = AppLogReader::new(&dir);
+        let reader = AppLogReader::new(dir.path());
         let errors = reader.read(&ReadOptions {
             level: Some(Level::Error),
             limit: 10,
@@ -1702,7 +1967,7 @@ mod tests {
             ..ReadOptions::default()
         });
         assert_eq!(search.records.len(), 2);
-        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(dir.path());
     }
 
     #[test]
@@ -1913,9 +2178,37 @@ The specified procedure could not be found. (os error 127); \\\\server\\share\\M
     }
 
     #[test]
+    fn a_file_name_rejects_non_ascii_and_invisible_characters() {
+        // BUG-107: FileName used to admit tag, soft hyphen, word joiner,
+        // private-use and unassigned characters because sanitize_message only
+        // escapes controls and bidi overrides. It now reuses the plain-ASCII
+        // file-name rule, so only bytes 0x20..=0x7E are accepted.
+        for name in [
+            "a\u{e0041}.pdf", // tag character
+            "a\u{00ad}.pdf",  // soft hyphen
+            "a\u{2060}.pdf",  // word joiner
+            "a\u{e000}.pdf",  // private use
+            "a\u{0378}.pdf",  // unassigned
+            "a\u{200b}.pdf",  // zero-width space
+            "a\u{feff}.pdf",  // byte-order mark
+            "Zoë.pdf",        // a non-ASCII letter is also rejected
+        ] {
+            assert!(
+                FileName::new(name).is_none(),
+                "{name:?} must be rejected by the plain-ASCII rule"
+            );
+        }
+        assert!(FileName::new("report.pdf").is_some());
+        assert!(
+            FileName::new("my report.pdf").is_some(),
+            "a space is printable ASCII and stays accepted"
+        );
+    }
+
+    #[test]
     fn clear_removes_both_files() {
         let dir = temp_dir("clear");
-        let log = AppLog::with_options(dir.clone(), 260);
+        let log = AppLog::with_options(dir.path().to_path_buf(), 260);
         for index in 0..8 {
             write(&log, &format!("Record number {index}"));
         }
@@ -1923,7 +2216,7 @@ The specified procedure could not be found. (os error 127); \\\\server\\share\\M
         assert!(dir.join(LOG_FILE_NAME).exists());
         assert!(log.clear_and_wait(), "clear is acknowledged");
         assert_eq!(
-            AppLogReader::new(&dir)
+            AppLogReader::new(dir.path())
                 .read(&ReadOptions::with_limit(10))
                 .records
                 .len(),
@@ -1934,7 +2227,7 @@ The specified procedure could not be found. (os error 127); \\\\server\\share\\M
             "an empty file is left behind"
         );
         assert!(!dir.join(ROTATED_FILE_NAME).exists());
-        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(dir.path());
     }
 
     #[test]
@@ -1949,11 +2242,12 @@ The specified procedure could not be found. (os error 127); \\\\server\\share\\M
     #[test]
     fn nonblocking_flush_and_clear_do_not_wait_on_a_full_channel() {
         let dir = temp_dir("stalled-flush");
-        let log = AppLog::stalled_for_test(dir.clone());
+        let log = AppLog::stalled_for_test(dir.path().to_path_buf());
         let started = std::time::Instant::now();
         log.request_flush();
-        assert!(
-            !log.request_clear(),
+        assert_eq!(
+            log.request_clear(),
+            ClearOutcome::Busy,
             "a full channel reports busy, not a wait"
         );
         assert!(
@@ -1969,7 +2263,7 @@ The specified procedure could not be found. (os error 127); \\\\server\\share\\M
         use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 
         let dir = temp_dir("rotation-race");
-        let writer_dir = dir.clone();
+        let writer_dir = dir.path().to_path_buf();
         let done = Arc::new(AtomicBool::new(false));
         let writer_done = Arc::clone(&done);
         let writer = std::thread::spawn(move || {
@@ -1980,7 +2274,7 @@ The specified procedure could not be found. (os error 127); \\\\server\\share\\M
             log.flush();
             writer_done.store(true, AtomicOrdering::Relaxed);
         });
-        let reader = AppLogReader::new(&dir);
+        let reader = AppLogReader::new(dir.path());
         let mut reads = 0usize;
         while !done.load(AtomicOrdering::Relaxed) {
             let read = reader.read(&ReadOptions::with_limit(50));
@@ -2002,13 +2296,13 @@ The specified procedure could not be found. (os error 127); \\\\server\\share\\M
     fn a_rotation_between_the_two_opens_neither_duplicates_nor_loses_a_row() {
         let dir = temp_dir("rotation-injected");
         {
-            let log = AppLog::with_directory(dir.clone());
+            let log = AppLog::with_directory(dir.path().to_path_buf());
             log.info(Area::App, "Before rotation one");
             log.info(Area::App, "Before rotation two");
             log.flush();
         }
-        let hook_dir = dir.clone();
-        let reader = AppLogReader::new(&dir).with_between_reads(move |index| {
+        let hook_dir = dir.path().to_path_buf();
+        let reader = AppLogReader::new(dir.path()).with_between_reads(move |index| {
             if index != 0 {
                 return;
             }
@@ -2024,6 +2318,7 @@ The specified procedure could not be found. (os error 127); \\\\server\\share\\M
                 version: "test".to_owned(),
                 pid: 1,
                 session: "injected".to_owned(),
+                seq: 1,
             };
             fs::write(&current, format!("{}\n", later.to_json())).expect("new current file");
         });
@@ -2043,14 +2338,14 @@ The specified procedure could not be found. (os error 127); \\\\server\\share\\M
                 "Before rotation two"
             ]
         );
-        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(dir.path());
     }
 
     #[cfg(windows)]
     #[test]
     fn a_reader_with_delete_sharing_does_not_block_rotation_or_clear() {
         let dir = temp_dir("share-delete");
-        let log = AppLog::with_options(dir.clone(), 300);
+        let log = AppLog::with_options(dir.path().to_path_buf(), 300);
         log.info(Area::App, "First record");
         log.flush();
         let shared = open_for_read(&dir.join(LOG_FILE_NAME)).expect("shared reader");
@@ -2063,6 +2358,100 @@ The specified procedure could not be found. (os error 127); \\\\server\\share\\M
             "clear succeeds while a shared reader holds an old handle"
         );
         drop(shared);
+    }
+
+    /// BUG-106/BUG-116: a per-call directory must never be a stale folder left
+    /// by a process whose PID was reused. The old name was only
+    /// `<pid>-<tag>-<n>`, so a new run with the same PID started on top of the
+    /// old records.
+    #[test]
+    fn temp_dir_does_not_reuse_a_stale_pid_folder() {
+        struct RemoveOnDrop(PathBuf);
+
+        impl Drop for RemoveOnDrop {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/app-log");
+        fs::create_dir_all(&root).expect("create the app-log temp root");
+        let legacy = root.join(format!("{}-stale-0", std::process::id()));
+        let _ = fs::remove_dir_all(&legacy);
+        fs::create_dir_all(&legacy).expect("create the stale legacy folder");
+        fs::write(
+            legacy.join(LOG_FILE_NAME),
+            "{\"time\":\"2000-01-01T00:00:00.000Z\",\"level\":\"info\",\
+             \"area\":\"app\",\"message\":\"stale\",\"version\":\"0\",\
+             \"pid\":1,\"session\":\"old\"}\n",
+        )
+        .expect("write a stale record");
+        let _legacy_cleanup = RemoveOnDrop(legacy);
+
+        let dir = temp_dir("stale");
+        // The old helper produced `<pid>-stale-<counter>`, so it adopted the
+        // stale folder only when the shared counter happened to be 0 (run
+        // alone). Assert the name shape instead of that coincidence: the fresh
+        // name must add the wall clock, a counter and a per-process component,
+        // which keeps this red under the old scheme at any counter value.
+        let name = dir
+            .path()
+            .file_name()
+            .and_then(|name| name.to_str())
+            .expect("the temporary directory has a UTF-8 name");
+        let prefix = format!("{}-stale-", std::process::id());
+        assert!(
+            name.starts_with(&prefix),
+            "the temporary directory must keep its tag: {name}"
+        );
+        let suffix = &name[prefix.len()..];
+        assert!(
+            suffix.split('-').count() >= 3,
+            "a fresh name must add nanos, a counter and a per-process component, got {name}"
+        );
+        let entries = fs::read_dir(dir.path())
+            .expect("read the per-call dir")
+            .count();
+        assert_eq!(
+            entries, 0,
+            "a fresh per-call directory must not contain a previous run's records"
+        );
+    }
+
+    /// BUG-106: records written in the same millisecond keep their write order
+    /// through a monotonic sequence, not through the wall clock.
+    ///
+    /// The old reader sorted only by the millisecond timestamp, so equal times
+    /// came back in file-reverse order (`second`, `third`, `first`).
+    #[test]
+    fn equal_timestamps_are_ordered_by_the_monotonic_sequence() {
+        let dir = temp_dir("sequence");
+        let stamp = "2026-12-05T12:00:00.000Z";
+        let line = |seq: u64, message: &str| {
+            format!(
+                "{{\"time\":\"{stamp}\",\"level\":\"info\",\"area\":\"app\",\
+                 \"message\":\"{message}\",\"version\":\"test\",\"pid\":1,\
+                 \"session\":\"s\",\"seq\":{seq}}}"
+            )
+        };
+        fs::write(
+            dir.join(LOG_FILE_NAME),
+            format!(
+                "{}\n{}\n{}\n",
+                line(1, "first"),
+                line(3, "third"),
+                line(2, "second")
+            ),
+        )
+        .expect("write equal-time records");
+
+        let read = AppLogReader::new(dir.path()).read(&ReadOptions::with_limit(10));
+        let messages: Vec<_> = read.records.iter().map(|r| r.message.as_str()).collect();
+        assert_eq!(
+            messages,
+            ["third", "second", "first"],
+            "equal timestamps must follow the monotonic write sequence"
+        );
     }
 
     #[test]

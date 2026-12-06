@@ -3,8 +3,9 @@
 //! Every test opens `fixtures/realworld/microsoft-excel-2019-sample.pdf`, adds
 //! text and annotations with the T-0233/T-0230 APIs, redacts through
 //! [`pdfxi_edit::apply_redaction`], saves a full rewrite, and reopens the result
-//! before asserting. Test (a) also writes the redacted file to
-//! `target/lanes/author3/t0237-out/redacted.pdf` for independent inspection.
+//! before asserting. Every artifact is written into a private
+//! `target/tmp/redaction-document/<unique>` folder that removes itself on drop,
+//! so parallel runs and later processes never share a file (BUG-116).
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -28,22 +29,122 @@ fn rect(x0: f32, y0: f32, x1: f32, y1: f32) -> Rect {
     Rect::new(x0, y0, x1, y1).expect("test rectangle")
 }
 
-fn output_path() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .nth(2)
-        .expect("workspace root")
-        .join("target/lanes/author3/t0237-out/redacted.pdf")
+/// A per-call private artifact directory that removes exactly itself on drop.
+///
+/// The name mixes the tag, the PID, the wall clock in nanoseconds, a per-process
+/// counter and a stack address, so parallel tests and a later process with a
+/// reused PID cannot land in an earlier run's folder (BUG-116). `create_dir`
+/// runs only after the path is proven absent; an `AlreadyExists` race tries the
+/// next name.
+struct Artifacts {
+    dir: PathBuf,
 }
 
-/// T-0268 form artifacts, in the lane target directory named by the task.
-fn form_output_path(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+impl Artifacts {
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.join(name)
+    }
+}
+
+impl Drop for Artifacts {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn artifact_dir(tag: &str) -> Artifacts {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(2)
         .expect("workspace root")
-        .join("target/lanes/author5/t0268-out")
-        .join(name)
+        .join("target/tmp/redaction-document");
+    std::fs::create_dir_all(&root).expect("create the redaction artifact root");
+    for _ in 0..64 {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |duration| duration.as_nanos());
+        let unique = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let marker = 0u8;
+        let address = std::ptr::addr_of!(marker) as usize as u64;
+        let dir = root.join(format!(
+            "{}-{tag}-{nanos:x}-{unique:x}-{:x}",
+            std::process::id(),
+            address.rotate_left(17) ^ u64::from(std::process::id())
+        ));
+        if dir.exists() {
+            continue;
+        }
+        match std::fs::create_dir(&dir) {
+            Ok(()) => return Artifacts { dir },
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => panic!("create the redaction artifact directory: {error}"),
+        }
+    }
+    panic!("could not create a fresh redaction artifact directory");
+}
+
+/// BUG-116: two calls never share a directory, a stale sibling in the old fixed
+/// lane folder cannot be seen by the new folder, and the directory is removed
+/// when its guard drops.
+#[test]
+fn artifact_directories_are_private_per_call_and_removed_on_drop() {
+    struct RemoveOnDrop(PathBuf);
+
+    impl Drop for RemoveOnDrop {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    let legacy = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("workspace root")
+        .join("target/lanes/author3/t0237-out");
+    std::fs::create_dir_all(&legacy).expect("create the legacy artifact folder");
+    // BUG-126: a real producer may own `jpx-redacted.pdf` in this folder. The
+    // stale simulation uses a PID/nanos-scoped name so it cannot overwrite that
+    // file, while still leaving a stale sibling in the old lane folder.
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_nanos());
+    let stale_name = format!("jpx-redacted-stale-{}-{nanos:x}.pdf", std::process::id());
+    assert_ne!(
+        stale_name, "jpx-redacted.pdf",
+        "a stale simulation must not occupy the fixed producer file name"
+    );
+    let stale = legacy.join(&stale_name);
+    std::fs::write(&stale, b"stale sibling").expect("write the stale sibling");
+    let _legacy_cleanup = RemoveOnDrop(stale);
+
+    let first = artifact_dir("unique");
+    let first_path = first.dir.clone();
+    let second = artifact_dir("unique");
+    assert_ne!(
+        first_path, second.dir,
+        "two calls must never share one directory"
+    );
+    assert!(
+        !first.path("jpx-redacted.pdf").exists(),
+        "a fresh directory must not see the legacy fixed sibling"
+    );
+    assert!(
+        !first.path(&stale_name).exists(),
+        "a fresh directory must not see the stale simulation"
+    );
+    assert!(
+        first
+            .path("redacted.pdf")
+            .parent()
+            .is_some_and(Path::is_dir),
+        "the private directory must exist while the guard is alive"
+    );
+    drop(first);
+    assert!(
+        !first_path.exists(),
+        "the private directory must be removed on drop"
+    );
 }
 
 /// Return the first original word long enough to be a stable survival probe.
@@ -108,10 +209,8 @@ fn redacts_text_annotation_and_metadata_then_verifies_clean() {
     );
 
     let bytes = document.save().expect("full rewrite");
-    let path = output_path();
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).expect("create output directory");
-    }
+    let artifacts = artifact_dir("redacted");
+    let path = artifacts.path("redacted.pdf");
     std::fs::write(&path, &bytes).expect("write redacted artifact");
 
     let reopened = Document::from_bytes(bytes).expect("redacted file reparses");
@@ -291,10 +390,8 @@ fn partial_intersection_removes_only_the_marked_glyphs() {
     );
 
     let bytes = document.save().expect("full rewrite");
-    let path = output_path().with_file_name("partial.pdf");
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).expect("create output directory");
-    }
+    let artifacts = artifact_dir("partial");
+    let path = artifacts.path("partial.pdf");
     std::fs::write(&path, &bytes).expect("write partial artifact");
     let reopened = Document::from_bytes(bytes).expect("redacted file reparses");
     let text = reopened.page_text(0).expect("text after");
@@ -436,10 +533,8 @@ fn image_pixels_under_a_mark_are_black_and_metadata_is_gone() {
     );
 
     let bytes = document.save().expect("full rewrite");
-    let path = output_path().with_file_name("image-redacted.pdf");
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).expect("create output directory");
-    }
+    let artifacts = artifact_dir("image-redacted");
+    let path = artifacts.path("image-redacted.pdf");
     std::fs::write(&path, &bytes).expect("write image artifact");
 
     let reopened = Document::from_bytes(bytes).expect("redacted file reparses");
@@ -591,8 +686,9 @@ fn intersecting_jpx_image_fails_closed_without_saving() {
         }
         other => panic!("expected UnsupportedImage, got {other:?}"),
     }
+    let jpx_artifacts = artifact_dir("jpx-failure");
     assert!(
-        !output_path().with_file_name("jpx-redacted.pdf").exists(),
+        !jpx_artifacts.path("jpx-redacted.pdf").exists(),
         "a failed redaction must not write an artifact"
     );
 
@@ -970,10 +1066,8 @@ fn form_xobject_text_under_a_mark_is_removed() {
     );
 
     let bytes = document.save().expect("full rewrite");
-    let path = form_output_path("form-redacted.pdf");
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).expect("create output directory");
-    }
+    let artifacts = artifact_dir("form-redacted");
+    let path = artifacts.path("form-redacted.pdf");
     std::fs::write(&path, &bytes).expect("write form artifact");
 
     let reopened = Document::from_bytes(bytes.clone()).expect("redacted file reparses");
@@ -1131,8 +1225,9 @@ fn cyclic_form_xobject_fails_closed() {
         }
         other => panic!("expected UnsupportedForm, got {other:?}"),
     }
+    let cycle_artifacts = artifact_dir("form-cycle");
     assert!(
-        !form_output_path("form-cycle.pdf").exists(),
+        !cycle_artifacts.path("form-cycle.pdf").exists(),
         "a failed redaction must not write an artifact"
     );
 }
@@ -1246,27 +1341,13 @@ fn unresolvable_xobject_under_a_mark_fails_closed() {
 /// Where the staged inline images paint: page space (300,400)-(340,440).
 const INLINE_PLACEMENT: &str = "q 40 0 0 40 300 400 cm ";
 
-/// Round B artifacts, in the lane target directory named by the task.
-fn inline_output_path(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .nth(2)
-        .expect("workspace root")
-        .join("target/lanes/author6/t0268-out")
-        .join(name)
-}
-
 /// A mark covering the middle of the staged inline image placement.
 fn inline_mark() -> Rect {
     rect(305.0, 405.0, 325.0, 425.0)
 }
 
-fn write_artifact(name: &str, bytes: &[u8]) {
-    let path = inline_output_path(name);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).expect("create inline output directory");
-    }
-    std::fs::write(&path, bytes).expect("write inline artifact");
+fn write_artifact(artifacts: &Artifacts, name: &str, bytes: &[u8]) {
+    std::fs::write(artifacts.path(name), bytes).expect("write inline artifact");
 }
 
 /// A page whose only added content is one inline image painted under a `cm`.
@@ -1402,7 +1483,8 @@ fn inline_rgb_image_under_a_mark_is_refilled_and_rerendered() {
     assert!(report.clean, "survivors: {:?}", report.surviving_spans);
 
     let bytes = document.save().expect("full rewrite");
-    write_artifact("inline-rgb-redacted.pdf", &bytes);
+    let artifacts = artifact_dir("inline-rgb");
+    write_artifact(&artifacts, "inline-rgb-redacted.pdf", &bytes);
     let reopened = Document::from_bytes(bytes.clone()).expect("reparse redacted file");
     let content = reopened.page_content(0).expect("content after redaction");
     let samples = find_inline_samples(&content);
@@ -1457,7 +1539,8 @@ fn inline_gray_image_under_a_mark_is_refilled() {
     assert!(report.clean, "survivors: {:?}", report.surviving_spans);
 
     let bytes = document.save().expect("full rewrite");
-    write_artifact("inline-gray-redacted.pdf", &bytes);
+    let artifacts = artifact_dir("inline-gray");
+    write_artifact(&artifacts, "inline-gray-redacted.pdf", &bytes);
     let reopened = Document::from_bytes(bytes).expect("reparse");
     let content = reopened.page_content(0).expect("content after");
     let samples = find_inline_samples(&content);
@@ -1483,7 +1566,8 @@ fn inline_jpeg_image_under_a_mark_is_decoded_refilled_and_reencoded() {
     assert!(report.clean, "survivors: {:?}", report.surviving_spans);
 
     let bytes = document.save().expect("full rewrite");
-    write_artifact("inline-jpeg-redacted.pdf", &bytes);
+    let artifacts = artifact_dir("inline-jpeg");
+    write_artifact(&artifacts, "inline-jpeg-redacted.pdf", &bytes);
     let reopened = Document::from_bytes(bytes).expect("reparse");
     let content = reopened.page_content(0).expect("content after");
     assert!(
@@ -1525,8 +1609,9 @@ fn unsupported_inline_filter_fails_closed_without_saving() {
         }
         other => panic!("expected UnsupportedImage, got {other:?}"),
     }
+    let jpx_artifacts = artifact_dir("inline-jpx-failure");
     assert!(
-        !inline_output_path("inline-jpx.pdf").exists(),
+        !jpx_artifacts.path("inline-jpx.pdf").exists(),
         "a failed redaction must not write an artifact"
     );
 
@@ -1568,8 +1653,9 @@ fn inline_image_with_a_mismatched_sample_span_fails_closed() {
         }
         other => panic!("expected UnsupportedImage, got {other:?}"),
     }
+    let span_artifacts = artifact_dir("inline-span-failure");
     assert!(
-        !inline_output_path("inline-span.pdf").exists(),
+        !span_artifacts.path("inline-span.pdf").exists(),
         "a failed redaction must not write an artifact"
     );
 }
@@ -1841,7 +1927,8 @@ fn inline_image_inside_a_form_is_redacted_through_the_composed_ctm() {
     assert!(report.clean, "survivors: {:?}", report.surviving_spans);
 
     let bytes = document.save().expect("full rewrite");
-    write_artifact("inline-form-redacted.pdf", &bytes);
+    let artifacts = artifact_dir("inline-form");
+    write_artifact(&artifacts, "inline-form-redacted.pdf", &bytes);
     let reopened = Document::from_bytes(bytes).expect("reparse");
     let (dictionary, data) = image_xobject(&reopened, "FormDo");
     assert!(

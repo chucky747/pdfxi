@@ -1,0 +1,18 @@
+{
+  "id": "T-0530",
+  "lane": "app3",
+  "title": "BUG-122 Transliteration residue: Dmitry variant, rustdoc wording, code 5.pdf Files assertion",
+  "priority": "P4",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "crates/pdfxi-app/src/shell/user_error.rs",
+    "docs/decisions/0017-app-log.md",
+    "docs/book/src/app-log.md",
+    "docs/evidence/app/T-0530.md",
+    "orchestration/feature-updates/T-0530.toml"
+  ],
+  "acceptance": "Card mxbisyb0-qx-rx6511: (1) cyrillic_transliteration maps и and й both to i, so Дмитрий gives dmitrii and Dmitry.pdf/Dmitriy.pdf survive: add a variant for the common English spelling (e.g. a whole-name exception for Дмитрий -> Dmitry) or name Dmitry explicitly in the ADR/book residual text; test. (2) ascii_skeleton rustdoc says Алексей matches Alexei.pdf but the code/tests produce aleksei and the ADR says Aleksei; the greek/cyrillic transliteration comments say a combining accent is removed by the caller while ascii_skeleton drops it as unmapped: correct the comments. (3) the code 5.pdf test asserts no Codes line but not no Files line: add it. Each code change fails first.",
+  "notes": "Written by the orchestrator. Lane app3 to avoid the shared target/lanes/app lock.",
+  "evidence": "docs/evidence/app/T-0530.md"
+}

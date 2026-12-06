@@ -1,0 +1,137 @@
+=== T-0513 review round red: before the second fixes ===
+cargo :    Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+At line:1 char:601
++ ... ")){ $out = cargo test -p pdfxi-app --features ui,pdfium --lib $t --  ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling pd...ates\pdfxi-app):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 18.15s
+     Running unittests src\lib.rs 
+(target\lanes\app\debug\build\pdfxi-app/7511e0b4c80b37a6\out\pdfxi_app-7511e0b4c80b37a6.exe)
+
+running 1 test
+test ui::shell::command_bar::tests::every_toolbar_tool_has_a_label_at_1280 ... FAILED
+
+failures:
+
+---- ui::shell::command_bar::tests::every_toolbar_tool_has_a_label_at_1280 stdout ----
+
+thread 'ui::shell::command_bar::tests::every_toolbar_tool_has_a_label_at_1280' (62280) panicked at crates\pdfxi-app\src\shell\command_bar.rs:746:13:
+Rotate counter-clockwise must paint its label at 1280, got [[141.0 8.0] - [171.0 40.0]]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::shell::command_bar::tests::every_toolbar_tool_has_a_label_at_1280
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1304 filtered out; finished in 0.48s
+
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 1.18s
+At line:1 char:601
++ ... ")){ $out = cargo test -p pdfxi-app --features ui,pdfium --lib $t --  ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 1.18s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running unittests src\lib.rs 
+(target\lanes\app\debug\build\pdfxi-app/7511e0b4c80b37a6\out\pdfxi_app-7511e0b4c80b37a6.exe)
+
+running 1 test
+test ui::shell::widgets::tests::rotation_glyphs_are_as_large_as_their_siblings ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1304 filtered out; finished in 0.03s
+
+
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.99s
+At line:1 char:601
++ ... ")){ $out = cargo test -p pdfxi-app --features ui,pdfium --lib $t --  ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.99s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running unittests src\lib.rs 
+(target\lanes\app\debug\build\pdfxi-app/7511e0b4c80b37a6\out\pdfxi_app-7511e0b4c80b37a6.exe)
+
+running 1 test
+test ui::shell::side_panel::tests::bookmark_buttons_keep_a_six_point_text_inset ... FAILED
+
+failures:
+
+---- ui::shell::side_panel::tests::bookmark_buttons_keep_a_six_point_text_inset stdout ----
+
+thread 'ui::shell::side_panel::tests::bookmark_buttons_keep_a_six_point_text_inset' (17436) panicked at crates\pdfxi-app\src\shell\side_panel.rs:1113:9:
+bookmark button inset 2 < 6
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::shell::side_panel::tests::bookmark_buttons_keep_a_six_point_text_inset
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1304 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 1.01s
+At line:1 char:601
++ ... ")){ $out = cargo test -p pdfxi-app --features ui,pdfium --lib $t --  ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 1.01s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running unittests src\lib.rs 
+(target\lanes\app\debug\build\pdfxi-app/7511e0b4c80b37a6\out\pdfxi_app-7511e0b4c80b37a6.exe)
+
+running 1 test
+test ui::shell::side_panel::tests::thumbnail_frames_are_neutral_unselected_and_accent_selected ... FAILED
+
+failures:
+
+---- ui::shell::side_panel::tests::thumbnail_frames_are_neutral_unselected_and_accent_selected stdout ----
+
+thread 'ui::shell::side_panel::tests::thumbnail_frames_are_neutral_unselected_and_accent_selected' (58452) panicked at crates\pdfxi-app\src\shell\side_panel.rs:1083:13:
+assertion `left == right` failed
+  left: #1A_1A_1A_FF
+ right: #E0_E0_E0_FF
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::shell::side_panel::tests::thumbnail_frames_are_neutral_unselected_and_accent_selected
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1304 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+cargo :    Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+At line:1 char:186
++ ... og'; $out = cargo test -p pdfxi-app --features ui,pdfium --lib "ui::s ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling pd...ates\pdfxi-app):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 16.16s
+     Running unittests src\lib.rs 
+(target\lanes\app\debug\build\pdfxi-app/7511e0b4c80b37a6\out\pdfxi_app-7511e0b4c80b37a6.exe)
+
+running 1 test
+test ui::shell::widgets::tests::rotation_glyphs_are_as_large_as_their_siblings ... FAILED
+
+failures:
+
+---- ui::shell::widgets::tests::rotation_glyphs_are_as_large_as_their_siblings stdout ----
+
+thread 'ui::shell::widgets::tests::rotation_glyphs_are_as_large_as_their_siblings' (61768) panicked at crates\pdfxi-app\src\shell\widgets.rs:1245:13:
+RotateLeft paints only (10, 10)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::shell::widgets::tests::rotation_glyphs_are_as_large_as_their_siblings
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1304 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+

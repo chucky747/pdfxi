@@ -1,0 +1,20 @@
+{
+  "id": "T-0535",
+  "lane": "app7",
+  "title": "BUG-126 Test-path residue: legacy stale writes, silent capture copy, comments temp_dir leak",
+  "priority": "P4",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "crates/pdfxi-app/src/shell/comments.rs",
+    "crates/pdfxi-app/src/shell/signature_place.rs",
+    "crates/pdfxi-edit/tests/redaction_document.rs",
+    "crates/pdfxi-app/src/shell/export_card.rs",
+    "docs/evidence/qa/T-0525.md",
+    "docs/evidence/qa/T-0535.md",
+    "orchestration/feature-updates/T-0525.toml"
+  ],
+  "acceptance": "Card mxblcw3n-tg-20hygh: (1) the stale-simulation tests still write legacy fixed paths (signature_place.rs:1257-1259, comments.rs:3584-3586, redaction_document.rs:104-107); use a PID/nanos-scoped stale filename so a real capture with PDFXI_COMMENTS_CAPTURE_DIR at the legacy folder cannot collide, keeping the stale-artifact intent; test. (2) copy_capture at comments.rs:3557-3570 ignores create_dir_all/copy errors: use a helper that reports failure, and add a failing-first gate test with a temp dir (set -> artifact, unset -> none, unwritable -> visible failure). (3) the pre-existing comments temp_dir at comments.rs:3497 has no Drop and left 528 pdfxi-t0242-* dirs after 20x: add a Drop guard and prove the dirs do not accumulate. (4) T-0525.toml:26-27,31-40 wording: the producer/test artifact writes use the private guard, the stale tests simulate the old path. (5) fail_export_with_long_path returns a path after its guard drops: return nothing or keep the guard alive. Each change fails first.",
+  "notes": "Written by the orchestrator. T-0525 released these paths; T-0527 holds app_log/keyboard, T-0534 holds ui.rs.",
+  "evidence": "docs/evidence/qa/T-0535.md"
+}

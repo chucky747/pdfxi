@@ -1,0 +1,48 @@
+# T-0536 - BUG-125 Protect Escape: consumed key instead of the active-cleared
+# heuristic
+#
+# Shell/session behaviour, not a docs/features.toml parity surface: the Protect
+# card and form editor already have their rows/tests. No feature row changes.
+
+task = "T-0536"
+lane = "app8"
+status = "fixed"
+evidence = "docs/evidence/app/T-0536.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/forms.rs",
+    "crates/pdfxi-app/src/shell/protect_card.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "orchestration/blockers/T-0522.md",
+    "docs/evidence/app/T-0536.md",
+]
+notes = """
+BUG-125. The BUG-097 Protect Escape confirmation inferred "the form editor
+handled Escape" from forms.active being cleared after the page draw. A same-frame
+non-Escape clear (the click commit, Reset/import) also clears active, so Protect
+could keep its typed passwords on a press no editor consumed.
+
+Fix (the preferred option in orchestration/blockers/T-0522.md):
+1. form_text_widget_ui's two Escape reads now consume_key, like the
+   checkbox/choice/radio widgets; the key is consumed only when the editor
+   actually draws. form_editor_claims_escape is deleted.
+2. ui.rs's frame-start predicate no longer includes form state; note_form_only_*
+   is gone.
+3. protect_card.rs loses form_only_claim, form_field_before,
+   note_form_only_claim, the open seed and the post-draw state-diff block.
+   Protect consumes Escape itself when no other surface claimed it.
+4. orchestration/blockers/T-0522.md is marked RESOLVED (kept because the
+   verified T-0522 evidence links to it).
+
+Tests: new a_same_frame_click_commit_does_not_hold_the_escape_claim is red with
+the heuristic restored ("a non-Escape clear must not keep the Escape claim") and
+green after; the kept positive (real fixture editor: draft cancelled, password
+survives) and negative (read-only focused field closes Protect) tests pass.
+
+Gates: protect filter 51/0/1 ignored; forms filter 82/0; lib parallel and serial
+1386 passed / 12 failed / 6 ignored, all 12 failures in
+comments::integration_tests (T-0535 mid-edit comments.rs, not touched here);
+ui_controls 54/0; app_log_privacy 5/0; clippy ui and ui,pdfium exit 0; rustfmt on
+the three owned files exit 0 (crate-wide fmt red only in another lane's
+app_log_window.rs). No commit, no Kanban edit; claim released.
+"""

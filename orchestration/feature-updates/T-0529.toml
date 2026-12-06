@@ -1,0 +1,61 @@
+# T-0529 - BUG-119 Export path extraction residuals
+#
+# Privacy/display polish on the existing Export surface: no
+# docs/features.toml row changes.
+
+task = "T-0529"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/app/T-0529.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/export_card.rs",
+    "docs/evidence/app/T-0529.md",
+    "docs/evidence/app/T-0519.md",
+    "orchestration/feature-updates/T-0529.toml",
+]
+notes = """
+BUG-119 residuals on the BUG-098 Export path shortening, red first:
+
+- `short_export_path_with` no longer falls back to `path.display()` when
+  `Path::file_name()` is `None`. Windows parses `\\\\?\\C:/Users/Bob/report.pdf`
+  as one verbatim prefix (the `/` after `C:` stops `\\\\?\\C:` being a verbatim
+  disk), so the old fallback leaked the whole path. `display_file_name` uses the
+  last component of `normalized_path`, and `usable_component` rejects empty
+  text, leftover separators and a bare drive prefix in favour of the neutral
+  label `the chosen file`. Test with the mixed-separator verbatim path (red:
+  left was the full path; green 31/0 on the export_card filter).
+- `normalized_path` is documented as folding ASCII case only, matching
+  `shell::empty_state`; a Unicode fold was rejected because Windows' own name
+  comparison is not a full Unicode fold and a wide fold could hide a genuinely
+  different folder. `normalized_path_compares_ascii_case_but_not_non_ascii_case`
+  pins ASCII equality, non-ASCII inequality and the visible
+  `report.pdf in Üser` result. Windows home matching is unchanged.
+- A dedicated test pins an ordinary folder literally named `Users` or `home`:
+  the home rule looks at the component above the folder, so it shows
+  `report.pdf in Users` / `report.pdf in home` and the create-folder label is
+  the quoted folder name, not a path.
+- Review follow-up: `usable_component` now rejects any component containing
+  `:`, not only a bare drive. `\\\\?\\C:report.pdf` is one verbatim component and
+  previously surfaced as `c:report.pdf`; it is now `the chosen file`. Windows
+  file names cannot contain `:`, so no reachable picker case changes. The mixed-
+  separator test asserts the new case.
+- `docs/evidence/app/T-0519.md` attributes each red run to what it shows:
+  round-1 `T-0519-red.log` has the missing folder (`could not create the
+  folder.`), round-2 `T-0519-r2-red.log` has the folder present but the old
+  template stacking `the folder` (`could not create the folder "Quarterly
+  reports"`), and `T-0519-r2-red-reveal.log` has the reveal failures. The
+  false-phrase count over both evidence files went 1/2 (T-0519/T-0529) to 0/0.
+- Display-fidelity limits are recorded as known and acceptable: the
+  mixed-separator fallback can lowercase a recovered name, and a
+  directory-like input can surface one folder component; neither presents a
+  path and neither is reachable from the picker.
+
+Gates (round 2): export_card filter 31/0; app lib parallel and serial each
+1393 passed / 1 failed, the single failure being T-0527's in-progress
+`enter_confirms_the_app_log_clear` (parallel and serial identically; a run with
+`--skip enter_confirms_the_app_log_clear` is 1393/0); ui_controls 54/0;
+app_log_privacy 5/0; clippy ui and ui,pdfium exit 0; rustfmt on export_card.rs
+exit 0; cargo fmt --all --check exit 0. A dedicated t0529 target was used
+because another lane held target\\lanes\\app. No commit.
+"""

@@ -2,10 +2,10 @@
 
 use super::widgets::{
     CAPTION_BUTTON_WIDTH, CaptionAction, CaptionSide, caption_glyph, caption_layout,
-    title_icon_button, traffic_light,
+    title_icon_button, title_icon_button_badged, traffic_light,
 };
 use crate::TabId;
-use crate::design::{Icon, ThemeMode, TitlePalette, icon};
+use crate::design::{Icon, ThemeMode, TitlePalette, icon, metrics};
 use crate::settings::{ThemePreference, WindowControlStyle};
 use crate::ui::{AppCommand, PdfxiApp};
 
@@ -161,6 +161,14 @@ fn tab_font() -> egui::FontId {
     egui::FontId::proportional(11.5)
 }
 
+/// The theme toggle's glyph: a moon while light, a sun while dark.
+fn theme_glyph(theme: ThemeMode) -> Icon {
+    match theme {
+        ThemeMode::Light => Icon::Moon,
+        ThemeMode::Dark => Icon::Sun,
+    }
+}
+
 /// Elide `title` to `max_width`, returning the painted label and whether it
 /// was shortened. The ellipsis is part of the returned string so a label can
 /// never paint into the close-button inset.
@@ -202,26 +210,15 @@ fn natural_tab_width(ui: &egui::Ui, title: &str) -> f32 {
     (width + 54.0).clamp(TAB_COMFORT_WIDTH, TAB_MAX_WIDTH)
 }
 
-/// Width the fixed right-hand title-bar controls need, including the unread
-/// badge when it is shown.
-fn right_controls_width(ui: &egui::Ui, unread: usize) -> f32 {
+/// Width the fixed right-hand title-bar controls need.
+///
+/// The unread count is painted inside the bell button (BUG-076), so it adds no
+/// sixth control and cannot make the title-bar buttons uneven.
+fn right_controls_width(ui: &egui::Ui) -> f32 {
     let spacing = ui.spacing().item_spacing.x;
     // Avatar, notifications, help, theme and settings: five buttons and the
     // four gaps between them.
-    let mut width = 5.0 * TITLE_BUTTON + 4.0 * spacing;
-    if unread > 0 {
-        let badge = ui
-            .painter()
-            .layout_no_wrap(
-                unread.to_string(),
-                egui::FontId::proportional(10.0),
-                egui::Color32::WHITE,
-            )
-            .size()
-            .x;
-        width += spacing + badge;
-    }
-    width
+    5.0 * TITLE_BUTTON + 4.0 * spacing
 }
 
 /// What a click on a title-bar tab means.
@@ -394,7 +391,7 @@ impl PdfxiApp {
                 // right-to-left controls and a long tab row paint over each
                 // other (BUG-047).
                 let strip_width = (ui.available_width()
-                    - right_controls_width(ui, unread)
+                    - right_controls_width(ui)
                     - spacing
                     - NEW_TAB_WIDTH
                     - spacing)
@@ -497,20 +494,17 @@ impl PdfxiApp {
                     if avatar.clicked() {
                         self.identity_open = !self.identity_open;
                     }
-                    if title_icon_button(ui, palette, Icon::Bell, TITLE_BUTTON, "Notifications")
-                        .on_hover_text("Notifications")
-                        .clicked()
+                    if title_icon_button_badged(
+                        ui,
+                        palette,
+                        Icon::Bell,
+                        TITLE_BUTTON,
+                        "Notifications",
+                        unread,
+                    )
+                    .clicked()
                     {
                         self.dispatch(AppCommand::ToggleNotifications, Some(ui.ctx()));
-                    }
-                    if unread > 0 {
-                        ui.label(
-                            egui::RichText::new(unread.to_string())
-                                .size(10.0)
-                                .strong()
-                                .color(palette.accent),
-                        )
-                        .on_hover_text("Unread notifications");
                     }
                     if title_icon_button(ui, palette, Icon::Help, TITLE_BUTTON, "Help")
                         .on_hover_text("Help")
@@ -518,10 +512,7 @@ impl PdfxiApp {
                     {
                         self.dispatch(AppCommand::OpenHelp, Some(ui.ctx()));
                     }
-                    let theme_glyph = match self.theme {
-                        ThemeMode::Light => Icon::Moon,
-                        ThemeMode::Dark => Icon::Sun,
-                    };
+                    let theme_glyph = theme_glyph(self.theme);
                     if title_icon_button(ui, palette, theme_glyph, TITLE_BUTTON, "Switch theme")
                         .on_hover_text("Switch light/dark")
                         .clicked()
@@ -628,9 +619,12 @@ impl PdfxiApp {
         // hovered: once the pointer moves onto the x, the x itself becomes the
         // hovered widget, so a hover-gated button disappears under the pointer
         // and the click would activate the tab instead (BUG-051).
+        // T-0515: the close x keeps its small glyph but the clickable square is
+        // a 24-point target. The centre stays on the same axis, so the tab
+        // layout and label insets do not move.
         let close_rect = egui::Rect::from_center_size(
             egui::pos2(rect.right() - 13.0, rect.center().y),
-            egui::Vec2::splat(16.0),
+            egui::Vec2::splat(super::widgets::MIN_TARGET),
         );
         let close_response = ui.interact(
             close_rect,
@@ -651,12 +645,15 @@ impl PdfxiApp {
         };
         let max_label_width = (rect.width() - TAB_LABEL_LEFT - right_inset).max(0.0);
         let (label, elided) = elide_tab_label(ui, title, max_label_width, palette.text);
+        // BUG-076: an active tab uses the same selection tokens as the rail and
+        // the page thumbnails, so the three surfaces cannot drift apart.
+        let selection = palette.selection();
         if active {
-            ui.painter().rect_filled(rect, 8.0, palette.surface);
+            ui.painter().rect_filled(rect, 8.0, selection.fill);
             ui.painter().rect_stroke(
                 rect,
                 8.0,
-                egui::Stroke::new(1.0_f32, palette.border),
+                egui::Stroke::new(1.0_f32, selection.border),
                 egui::StrokeKind::Inside,
             );
         } else if response.hovered() {
@@ -666,11 +663,11 @@ impl PdfxiApp {
             ui.painter(),
             egui::Rect::from_center_size(
                 egui::pos2(rect.left() + 15.0, rect.center().y),
-                egui::Vec2::splat(13.0),
+                egui::Vec2::splat(metrics::GLYPH),
             ),
             Icon::File,
             if active {
-                palette.accent
+                selection.border
             } else {
                 palette.text_muted
             },
@@ -681,7 +678,7 @@ impl PdfxiApp {
             label,
             tab_font(),
             if active {
-                palette.text
+                selection.text
             } else {
                 palette.text_muted
             },
@@ -691,11 +688,22 @@ impl PdfxiApp {
                 ui.painter()
                     .circle_filled(close_rect.center(), 7.0, palette.hover);
             }
+            // The painted x is 15 points across inside the 24-point hit
+            // square; the square is what the pointer and keyboard target.
             icon(
                 ui.painter(),
                 close_rect.shrink(4.5),
                 Icon::Close,
                 palette.text_muted,
+            );
+        }
+        if response.has_focus() {
+            // BUG-074 review: the title tabs had no keyboard-focus cue.
+            ui.painter().rect_stroke(
+                rect.expand(2.0),
+                egui::CornerRadius::same(9),
+                egui::Stroke::new(2.0_f32, palette.text),
+                egui::StrokeKind::Outside,
             );
         }
         if close_response.clicked() {
@@ -835,22 +843,24 @@ fn avatar_button(ui: &mut egui::Ui, palette: TitlePalette, initials: &str) -> eg
 mod tests {
     use super::*;
     use crate::design::ThemeMode;
+    use crate::design::contrast_ratio;
     use crate::design::metrics;
+    use crate::ui::shell::widgets::tests::{draw_scene, pixel};
     use egui::{Pos2, Rect, Vec2};
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
+    use std::cell::Cell;
 
     /// Every tab count the acceptance check names, at both target window sizes.
     const TAB_COUNTS: [usize; 4] = [1, 6, 11, 30];
     /// Both shipped window sizes, in UI points.
     const WINDOW_SIZES: [Vec2; 2] = [Vec2::new(1067.0, 667.0), Vec2::new(2560.0, 1400.0)];
     /// Title-bar controls that must stay clear of every tab.
-    const CONTROL_LABELS: [&str; 9] = [
+    const CONTROL_LABELS: [&str; 8] = [
         "New tab",
         "Settings",
         "Switch theme",
         "Help",
-        "Notifications",
         "Local display name",
         "Minimize",
         "Maximize",
@@ -890,7 +900,7 @@ mod tests {
 
     /// No visible part of any tab may sit on top of a title-bar control.
     fn assert_no_control_overlap(
-        harness: &Harness<'_, PdfxiApp>,
+        harness: &mut Harness<'_, PdfxiApp>,
         size: Vec2,
         count: usize,
         style: WindowControlStyle,
@@ -901,10 +911,27 @@ mod tests {
             strip.width() > 0.0,
             "{count} tabs {style:?}: the tab strip has no width at {size:?}"
         );
-        let controls: Vec<(&str, Rect)> = CONTROL_LABELS
-            .iter()
-            .map(|label| (*label, harness.get_by_label(label).rect()))
-            .collect();
+        let controls: Vec<(String, Rect)> = {
+            // The bell's accessible name carries the live unread count, so read
+            // it from the same app instead of hard-coding "0 unread".
+            let unread = harness.state_mut().notification_badge_count();
+            let bell = format!(
+                "Notifications, {} unread",
+                crate::ui::shell::widgets::badge_text(unread)
+            );
+            let mut labels: Vec<String> = CONTROL_LABELS
+                .iter()
+                .map(|label| (*label).to_owned())
+                .collect();
+            labels.push(bell);
+            labels
+                .into_iter()
+                .map(|label| {
+                    let rect = harness.get_by_label(&label).rect();
+                    (label, rect)
+                })
+                .collect()
+        };
         for (label, rect) in &controls {
             assert!(
                 rect.width() > 0.0
@@ -966,7 +993,7 @@ mod tests {
                 for count in TAB_COUNTS {
                     let mut harness = title_harness(app_with_tabs(count, style), size);
                     harness.run();
-                    assert_no_control_overlap(&harness, size, count, style);
+                    assert_no_control_overlap(&mut harness, size, count, style);
                 }
             }
         }
@@ -1013,6 +1040,274 @@ mod tests {
                 harness.get_by_label("Window controls");
             }
         }
+    }
+
+    /// BUG-076: the unread count was a separate label that pushed Help away
+    /// from the bell and made the right-hand buttons look uneven. The raw
+    /// number must not be a node at all; the badge is painted on the bell.
+    #[test]
+    fn unread_count_is_a_badge_on_the_bell_not_a_separate_label() {
+        let mut harness = title_harness(
+            app_with_unread(WindowControlStyle::Windows),
+            WINDOW_SIZES[0],
+        );
+        harness.run();
+        assert!(
+            harness.query_by_label("1").is_none(),
+            "the unread number must be painted in the badge, not laid out as a node"
+        );
+        let bell = harness.get_by_label("Notifications, 1 unread").rect();
+        assert!(
+            (bell.width() - TITLE_BUTTON).abs() < 0.5,
+            "the bell must stay a {TITLE_BUTTON} pt button: {bell:?}"
+        );
+    }
+
+    /// BUG-074 review: a focused title tab must paint a visible ring.
+    #[test]
+    fn title_tab_paints_a_focus_ring() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let palette = TitlePalette::for_mode(mode);
+            let id = TabId::from_u64(77);
+            let tab_id = egui::Id::new(("title-tab", id));
+            let render = |focus: bool| {
+                let mut app = PdfxiApp::new();
+                let mut draw = |ui: &mut egui::Ui, target: &Cell<Option<Rect>>| {
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(8.0);
+                        let rect =
+                            Rect::from_min_size(Pos2::new(8.0, 30.0), Vec2::new(200.0, 32.0));
+                        app.title_tab(ui, palette, rect, id, "Report", false);
+                        if focus {
+                            ui.memory_mut(|memory| memory.request_focus(tab_id));
+                        }
+                        target.set(Some(rect));
+                    });
+                };
+                let (frame, rect) =
+                    draw_scene(mode, Vec2::new(260.0, 100.0), None, false, 6, &mut draw);
+                (frame, rect.expect("the tab was drawn"))
+            };
+            let (plain, rect) = render(false);
+            let (focused, focused_rect) = render(true);
+            assert_eq!(rect, focused_rect, "{mode:?}: the tab moved");
+            let x = rect.left() - 3.0;
+            let y = rect.center().y;
+            let plain_pixel = pixel(&plain, x, y);
+            let focus_pixel = pixel(&focused, x, y);
+            assert_ne!(
+                focus_pixel, plain_pixel,
+                "{mode:?}: no focus ring was painted"
+            );
+            let ratio = contrast_ratio(focus_pixel, palette.background);
+            assert!(ratio >= 1.5, "{mode:?}: focus ring contrast {ratio}");
+        }
+    }
+
+    /// T-0515: the tab close x and the three macOS traffic lights are 24-point
+    /// targets; only the painted glyph stays small.
+    #[test]
+    fn title_bar_close_targets_meet_the_24_point_target() {
+        let size = Vec2::new(1280.0, 64.0);
+        let mut windows = title_harness(app_with_tabs(2, WindowControlStyle::Windows), size);
+        windows.run_steps(3);
+        let title = windows.state().tab_strip_snapshot()[0].1.clone();
+        let close = windows.get_by_label(&format!("Close tab {title}")).rect();
+        assert!(
+            close.width() >= 23.5 && close.height() >= 23.5,
+            "the tab close target is {close:?}"
+        );
+
+        let mut macos = title_harness(app_with_tabs(1, WindowControlStyle::MacOs), size);
+        macos.run_steps(3);
+        for label in ["Close", "Minimize", "Maximize"] {
+            let rect = macos.get_by_label(label).rect();
+            assert!(
+                rect.width() >= 23.5 && rect.height() >= 23.5,
+                "the {label} traffic light target is {rect:?}"
+            );
+        }
+    }
+
+    /// BUG-076: with an unread count the five right-hand controls keep one
+    /// size, one row and equal gaps.
+    #[test]
+    fn title_bar_controls_are_evenly_spaced_with_an_unread_badge() {
+        for style in [WindowControlStyle::Windows, WindowControlStyle::MacOs] {
+            let mut harness = title_harness(app_with_unread(style), WINDOW_SIZES[0]);
+            harness.run();
+            let mut rects: Vec<(&str, Rect)> = [
+                "Local display name",
+                "Notifications, 1 unread",
+                "Help",
+                "Switch theme",
+                "Settings",
+            ]
+            .into_iter()
+            .map(|label| (label, harness.get_by_label(label).rect()))
+            .collect();
+            rects.sort_by(|left, right| left.1.left().total_cmp(&right.1.left()));
+            for (label, rect) in &rects {
+                assert!(
+                    (rect.width() - TITLE_BUTTON).abs() < 0.5
+                        && (rect.height() - TITLE_BUTTON).abs() < 0.5,
+                    "{style:?} {label} is not a {TITLE_BUTTON} pt button: {rect:?}"
+                );
+            }
+            let centre = rects[0].1.center().y;
+            for (label, rect) in &rects {
+                assert!(
+                    (rect.center().y - centre).abs() < 0.5,
+                    "{style:?} {label} is off the row: {rect:?}"
+                );
+            }
+            let gaps: Vec<f32> = rects
+                .windows(2)
+                .map(|pair| pair[1].1.left() - pair[0].1.right())
+                .collect();
+            for gap in &gaps {
+                assert!(
+                    (gap - gaps[0]).abs() < 0.5,
+                    "{style:?}: unequal title-bar gaps {gaps:?}"
+                );
+            }
+        }
+    }
+
+    /// BUG-115: the chrome icon-uniqueness test omitted the title bar. The
+    /// New tab button paints the conventional plus and dispatches OpenDialog,
+    /// while the Pages panel's Add page also paints Plus. That is the one
+    /// documented same-glyph pair; every other title-bar control glyph must be
+    /// unique against the command bar (fixed buttons and feature tiles), rail,
+    /// tools rows, bottom bar and side-panel actions.
+    #[test]
+    fn title_bar_icons_share_only_the_documented_plus_with_add_page() {
+        use crate::design::Icon;
+        use crate::ui::shell::capabilities::{
+            Capabilities, command_bar_features, rail_items, tool_rows,
+        };
+
+        let mut chrome: Vec<(&str, Icon)> = Vec::new();
+        for button in command_bar_features(Capabilities::available()) {
+            chrome.push((button.command.label(), button.icon));
+        }
+        for item in rail_items(Capabilities::available()) {
+            chrome.push((item.label(), item.icon()));
+        }
+        for row in tool_rows() {
+            chrome.push((row.command.label(), row.icon));
+        }
+        chrome.extend([
+            (
+                "previous-page",
+                crate::ui::shell::bottom_bar::ICON_PREVIOUS_PAGE,
+            ),
+            ("next-page", crate::ui::shell::bottom_bar::ICON_NEXT_PAGE),
+            ("zoom-out", crate::ui::shell::bottom_bar::ICON_ZOOM_OUT),
+            ("zoom-in", crate::ui::shell::bottom_bar::ICON_ZOOM_IN),
+            (
+                "toggle-fullscreen",
+                crate::ui::shell::bottom_bar::ICON_FULLSCREEN,
+            ),
+            (
+                "start-presentation",
+                crate::ui::shell::bottom_bar::ICON_PRESENT,
+            ),
+            (
+                "refresh-library",
+                crate::ui::shell::side_panel::ICON_REFRESH,
+            ),
+            ("page-menu", crate::ui::shell::side_panel::ICON_PAGE_MENU),
+            ("add-page", crate::ui::shell::side_panel::ICON_ADD_PAGE),
+            (
+                "toggle-grid",
+                crate::ui::shell::side_panel::ICON_TOGGLE_GRID,
+            ),
+            // The alternate layout glyph, painted when the panel is in grid
+            // view (side_panel.rs). It dispatches the same ToggleGrid command.
+            (
+                "toggle-grid-list",
+                crate::ui::shell::side_panel::ICON_TOGGLE_LIST,
+            ),
+        ]);
+        // The fixed command-bar buttons (Open, Print, Undo, Redo, both
+        // rotations, Fit, Actual, Tools, Find). `bar_items` is private to
+        // `command_bar.rs`, which this task does not own, so they are repeated
+        // here from the same list the full uniqueness test walks in
+        // `every_chrome_command_has_one_unique_icon`. The zoom pair is already
+        // above through the bottom-bar constants.
+        chrome.extend([
+            ("open-dialog", Icon::File),
+            ("print", Icon::Print),
+            ("undo", Icon::Undo),
+            ("redo", Icon::Redo),
+            ("rotate-counterclockwise", Icon::RotateLeft),
+            ("rotate-clockwise", Icon::RotateRight),
+            ("fit-page", Icon::FitPage),
+            ("actual-size", Icon::ActualSize),
+            ("toggle-tools", Icon::Tools),
+            ("toggle-find", Icon::Search),
+        ]);
+
+        // Every title-bar control glyph: New tab, the bell, Help, the theme
+        // toggle in both modes, Settings, the tab close x and the window
+        // controls. Window controls are not commands, so they are keyed by
+        // their surface, not by an AppCommand label. The title bar reuses Close
+        // for the tab x and the close caption on purpose; this test compares
+        // title-bar glyphs against chrome commands, not against each other.
+        //
+        // The product logo and the per-tab document marker also paint
+        // `Icon::File`. They are decorations that deliberately reuse the
+        // document glyph, not controls, so they are not in this list; they
+        // share it with Open's document icon by design.
+        let title_bar = [
+            ("title:new-tab", Icon::Plus),
+            ("title:bell", Icon::Bell),
+            ("title:help", Icon::Help),
+            ("title:theme-light", theme_glyph(ThemeMode::Light)),
+            ("title:theme-dark", theme_glyph(ThemeMode::Dark)),
+            ("title:settings", Icon::Gear),
+            ("title:tab-close", Icon::Close),
+            ("title:close", Icon::Close),
+            ("title:minimize", Icon::Minimize),
+            ("title:maximize", Icon::Maximize),
+        ];
+        let mut shared = Vec::new();
+        for (title_key, title_icon) in title_bar {
+            for (chrome_key, chrome_icon) in &chrome {
+                if title_icon == *chrome_icon {
+                    shared.push((title_key, *chrome_key, title_icon));
+                }
+            }
+        }
+        // Documented exception: New tab and Add page both use the conventional
+        // plus for different jobs in different chrome. Any other collision makes
+        // this list longer and fails.
+        assert_eq!(
+            shared,
+            vec![("title:new-tab", "add-page", Icon::Plus)],
+            "the title bar may share only the documented New tab / Add page plus"
+        );
+    }
+
+    fn app_with_unread(style: WindowControlStyle) -> PdfxiApp {
+        let mut app = app_with_tabs(1, style);
+        // Keep the store entirely in memory. The first version wrote a shared
+        // `unread-<pid>-<style>.tsv`: two title-bar tests running in parallel
+        // in the same process could load each other's file or remove it
+        // between the save and the badge read (BUG-074 review flake). A
+        // missing path loads an empty store, so `load` here touches no file.
+        let mut store =
+            crate::ui::shell::notifications::NotificationStore::load(std::path::PathBuf::new());
+        store.record("Document saved", "report.pdf");
+        app.notifications.store = Some(store);
+        assert_eq!(
+            app.notification_badge_count(),
+            1,
+            "the test app must carry one unread notification"
+        );
+        app
     }
 
     /// Every tab keeps its full accessible name and close-button name.

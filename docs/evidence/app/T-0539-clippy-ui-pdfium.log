@@ -1,0 +1,20 @@
+﻿cargo :     Checking either v1.19.0
+At line:1 char:137
++ ... =$env:TEMP; cargo clippy -p pdfxi-app --all-targets --features ui,pdf ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Checking either v1.19.0:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Checking byteorder v1.5.0
+    Checking piston-float v1.0.1
+    Checking chrono v0.4.45
+    Checking libloading v0.9.1
+    Checking maybe-owned v0.3.4
+   Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+    Checking vecmath v1.0.0
+    Checking itertools v0.15.0
+    Checking utf16string v0.2.0
+    Checking pdfium-render v0.9.5
+    Checking pdfxi-render v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-render)
+    Checking pdfxi-convert v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-convert)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 23.86s

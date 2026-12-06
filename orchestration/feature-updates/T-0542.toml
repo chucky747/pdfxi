@@ -1,0 +1,34 @@
+# T-0542 - BUG-130 OCR cache key: use the monotonic revision id
+#
+# Correctness fix in the Edit PDF OCR job identity. No promotion and no new
+# parity row: rejecting a stale OCR result is part of the already-verified
+# Edit PDF surface.
+
+task = "T-0542"
+lane = "app11"
+status = "fixed"
+evidence = "docs/evidence/app/T-0542.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "docs/evidence/app/T-0542.md",
+]
+notes = """
+The OCR job identity in edit_tool.rs was (session.revision_count(),
+session.bytes().len()). revision_count() is the undo depth: a whole-file
+rewrite (edit_full) clears the undo stack, so the key can return to a value an
+earlier job captured, and a rewrite that keeps the byte length reuses a stale
+OCR result. The identity is now (monotonic session.revision_id(), byte length)
+through one ocr_identity() helper used by both start_ocr_job and poll_ocr.
+revision_id only grows (edit, sign, edit_full, undo, redo), so it can never
+match an earlier document state. OcrJob still stores two usize fields, so on a
+32-bit target the id saturates at usize::MAX after more than four billion
+revisions in one session; the byte length remains a second guard.
+
+New test: ui::shell::edit_tool::tests::
+a_same_length_whole_file_rewrite_invalidates_the_ocr_result. Red with the old
+key: the same-length rewrite matched and the injected OCR result was applied
+("4 words on page 1: page made editable"). Green with the revision id: the
+result is discarded with the existing "OCR discarded: the document changed
+while OCR was running" message. The OCR-discard logging is unchanged.
+"""

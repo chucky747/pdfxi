@@ -49,11 +49,13 @@ the person switches back. In particular:
   active document, and they survive.
 - Export is a tools-panel section rather than a document card: it stays open and
   drops its last path, error, progress and reveal flag.
+- Convert to PDF is the documented exception, next to Export: it is not
+  document-scoped, so it stays open and keeps its typed title across a tab
+  switch. It creates a new document rather than editing the active one, so
+  there is no other file's state to leak.
 - The print panel closes and its custom page range resets to All. Copies, scale
   and orientation are user preferences and survive; a running print job keeps
   its progress window.
-- Convert to PDF is not document-scoped: it stays open and keeps its title.
-  This is recorded as an inconsistency, not changed here.
 
 ## Reasons
 

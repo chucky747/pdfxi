@@ -1,0 +1,31 @@
+﻿cargo :    Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+At line:1 char:137
++ ... =$env:TEMP; cargo test -p pdfxi-app --features ui,pdfium --lib -- ui: ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling pd...ates\pdfxi-app):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 26.46s
+     Running unittests src\lib.rs 
+(target\lanes\app9\debug\build\pdfxi-app/fc67c3cb6aa2a9d1\out\pdfxi_app-fc67c3cb6aa2a9d1.exe)
+
+running 1 test
+test ui::shell::title_bar::tests::title_bar_icons_share_only_the_documented_plus_with_add_page ... FAILED
+
+failures:
+
+---- ui::shell::title_bar::tests::title_bar_icons_share_only_the_documented_plus_with_add_page stdout ----
+
+thread 'ui::shell::title_bar::tests::title_bar_icons_share_only_the_documented_plus_with_add_page' (64444) panicked at crates\pdfxi-app\src\shell\title_bar.rs:1238:9:
+assertion `left == right` failed: no title-bar glyph may collide with a chrome command
+  left: [("title:new-tab", "add-page", Plus)]
+ right: []
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::shell::title_bar::tests::title_bar_icons_share_only_the_documented_plus_with_add_page
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1418 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pdfxi-app --lib`

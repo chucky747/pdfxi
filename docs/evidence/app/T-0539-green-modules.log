@@ -1,0 +1,127 @@
+﻿cargo :    Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+At line:1 char:196
++ ... lyContinue; cargo test -p pdfxi-app --features ui,pdfium --lib -- ui: ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling pd...ates\pdfxi-app):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 25.97s
+     Running unittests src\lib.rs 
+(target\lanes\app9\debug\build\pdfxi-app/fc67c3cb6aa2a9d1\out\pdfxi_app-fc67c3cb6aa2a9d1.exe)
+
+running 111 tests
+test ui::library::tests::missing_recent_entry_is_marked ... ok
+test ui::library::tests::rfc3339_timestamp_is_well_formed ... ok
+test ui::library::tests::storage_scan_reports_nothing_when_cancelled ... ok
+test ui::library::tests::recents_dedupe_move_to_front_and_cap ... ok
+test ui::shell::command_bar::tests::every_chrome_command_has_one_unique_icon ... ok
+test ui::shell::command_bar::tests::toolbar_commands_have_distinct_icon_ids ... ok
+test ui::shell::rail::tests::rail_item_ring_pictures ... ok
+test ui::library::tests::storage_job_cancels_and_notifies_when_dropped ... ok
+test ui::library::tests::storage_and_listing_accept_an_uppercase_pdf_extension ... ok
+test ui::library::tests::corrupt_library_falls_back_to_empty ... ok
+test ui::library::tests::storage_sum_counts_only_pdf_files ... ok
+test ui::library::tests::stars_round_trip_through_the_file ... ok
+test ui::shell::command_bar::tests::zoom_icons_meet_the_24_point_target ... ok
+test ui::shell::command_bar::tests::top_bar_zoom_buttons_disable_at_the_clamps ... ok
+test ui::shell::command_bar::tests::top_bar_zoom_buttons_are_next_to_find_and_dispatch ... ok
+Junction created for D:\Documents\opencode-work\target\tmp\app9\pdfxi-library-53788-links-1\junction <<===>> D:\Documents\opencode-work\target\tmp\app9\pdfxi-library-53788-links-outside-4
+test ui::shell::command_bar::tests::command_bar_preserves_accessible_names_in_compact_mode ... ok
+test ui::shell::command_bar::tests::command_bar_does_not_overlap_at_1066_points ... ok
+test ui::shell::command_bar::tests::top_bar_zoom_buttons_are_disabled_without_a_document ... ok
+test ui::shell::command_bar::tests::command_bar_keeps_full_labels_at_1280 ... ok
+test ui::shell::command_bar::tests::command_bar_keeps_full_labels_when_they_fit ... ok
+test ui::library::tests::storage_does_not_follow_a_link_or_junction_out_of_the_library ... ok
+test ui::shell::command_bar::tests::top_bar_zoom_buttons_keep_find_adjacent ... ok
+test ui::shell::command_bar::tests::command_bar_names_the_signing_tile_request_signature ... ok
+test ui::shell::command_bar::tests::labelled_toolbar_reports_real_disabled_state ... ok
+test ui::shell::side_panel::tests::pictures::pages_panel_1280x800_review_pictures ... ok
+test ui::shell::side_panel::tests::pictures::pages_panel_800x400_review_pictures ... ok
+test ui::shell::side_panel::tests::pictures::pages_panel_800x400_scrolled_review_pictures ... ok
+test ui::shell::side_panel::tests::pictures::pages_panel_800x600_review_pictures ... ok
+test ui::shell::side_panel::tests::no_folder_and_empty_folder_states ... ok
+test ui::shell::rail::tests::rail_item_paints_a_focus_ring_inside_the_real_56_point_width ... ok
+test ui::shell::command_bar::tests::command_bar_never_overlaps_across_the_transition ... ok
+test ui::shell::side_panel::tests::thumbnail_frames_are_neutral_unselected_and_accent_selected ... ok
+test ui::shell::side_panel::tests::lists_pdfs_sorted_by_name_and_opens_a_row ... ok
+test ui::shell::side_panel::tests::storage_bar_is_not_full_above_one_gigabyte ... ok
+test ui::shell::side_panel::tests::storage_bar_hides_the_fill_above_its_scale ... ok
+test ui::shell::title_bar::tests::elided_tab_label_fits_before_the_close_button ... ok
+test ui::shell::title_bar::tests::a_minimum_width_tab_is_activated_by_its_remaining_area ... ok
+test ui::shell::title_bar::tests::a_scrolled_out_tabs_close_button_cannot_be_clicked ... ok
+test ui::shell::title_bar::tests::mouse_wheel_over_the_strip_scrolls_it ... ok
+test ui::shell::title_bar::tests::tab_offset_clamps_to_the_scroll_range ... ok
+test ui::shell::title_bar::tests::tab_strip_layout_clamps_natural_widths ... ok
+test ui::shell::title_bar::tests::tab_strip_layout_handles_zero_width ... ok
+test ui::shell::title_bar::tests::tab_strip_layout_keeps_one_tab_at_its_natural_width ... ok
+test ui::shell::title_bar::tests::tab_strip_layout_sanitizes_non_finite_inputs ... ok
+test ui::shell::title_bar::tests::tab_strip_layout_scrolls_below_the_minimum ... ok
+test ui::shell::title_bar::tests::tab_strip_layout_shrinks_many_tabs_evenly ... ok
+test ui::shell::title_bar::tests::painted_labels_stay_readable_with_twelve_and_thirty_tabs ... ok
+test ui::shell::side_panel::tests::share_review_writes_the_sidecar_with_the_highlight ... ok
+test ui::shell::title_bar::tests::the_active_tab_has_a_wider_minimum_than_a_background_tab ... ok
+test ui::shell::title_bar::tests::the_minimum_widths_keep_twelve_active_and_five_background_characters ... ok
+test ui::shell::title_bar::tests::the_tab_close_button_is_clipped_to_the_strip ... ok
+test ui::shell::title_bar::tests::title_bar_close_targets_meet_the_24_point_target ... ok
+test ui::shell::title_bar::tests::tabs_keep_full_accessible_names ... ok
+test ui::shell::title_bar::tests::title_bar_controls_are_evenly_spaced_with_an_unread_badge ... ok
+test ui::shell::title_bar::tests::unread_count_is_a_badge_on_the_bell_not_a_separate_label ... ok
+test ui::shell::title_bar::tests::active_tab_stays_visible_with_thirty_tabs ... ok
+test ui::shell::widgets::tests::a_main_button_can_take_keyboard_focus ... ok
+test ui::shell::widgets::tests::active_tool_labels_clear_4_5_on_the_selection_fill ... ok
+test ui::shell::widgets::tests::badge_text_keeps_counts_up_to_ninety_nine ... ok
+test ui::shell::title_bar::tests::window_drag_still_starts_in_free_tab_strip_space ... ok
+test ui::shell::widgets::tests::button_style_pictures ... ok
+test ui::shell::side_panel::tests::bookmark_buttons_keep_a_six_point_text_inset ... ok
+test ui::shell::widgets::tests::compact_actions_meet_the_24_point_target ... ok
+test ui::shell::command_bar::tests::every_toolbar_tool_has_a_label_at_1280 ... ok
+test ui::shell::widgets::tests::danger_text_has_a_contrast_margin_on_both_surfaces ... ok
+test ui::shell::title_bar::tests::settings_opens_with_thirty_tabs ... ok
+test ui::shell::widgets::tests::icon_buttons_clamp_to_the_24_point_target ... ok
+test ui::shell::side_panel::tests::bookmark_actions_share_one_width_and_height ... ok
+test ui::shell::command_bar::tests::every_toolbar_tool_has_a_label_at_125_percent_scale ... ok
+test ui::shell::widgets::tests::labelled_and_compact_toolbar_icons_share_one_size ... ok
+test ui::shell::widgets::tests::bookmark_sized_disabled_label_clears_the_text_floor ... ok
+test ui::shell::side_panel::tests::import_review_adds_one_annotation_and_persists ... ok
+test ui::shell::side_panel::tests::a_focused_bookmark_control_is_revealed_once ... ok
+test ui::shell::title_bar::tests::title_tab_paints_a_focus_ring ... ok
+test ui::shell::title_bar::tests::tabs_never_overlap_the_title_bar_controls ... ok
+test ui::shell::side_panel::tests::storage_meter_names_what_it_measures ... ok
+test ui::shell::widgets::tests::primary_button_ring_pictures ... ok
+test ui::shell::widgets::tests::shell_button_keeps_its_accessible_name ... ok
+test ui::shell::side_panel::tests::panel_icon_actions_meet_the_24_point_target ... ok
+test ui::shell::widgets::tests::rotation_glyphs_are_as_large_as_their_siblings ... ok
+test ui::shell::widgets::tests::the_scrim_is_visible_and_theme_aware ... ok
+test ui::shell::widgets::tests::sparkle_matches_the_standard_glyph_extent ... ok
+test ui::shell::widgets::tests::undo_and_redo_glyphs_are_large_enough ... ok
+test ui::shell::side_panel::tests::a_long_bookmark_list_keeps_the_220_default_and_scrolls_at_the_minimum ... ok
+test ui::shell::widgets::tests::unread_badge_names_its_count ... ok
+test ui::shell::widgets::tests::zero_unread_bell_has_a_tooltip ... ok
+test ui::shell::widgets::tests::compact_panel_controls_paint_a_focus_ring ... ok
+test ui::shell::side_panel::tests::a_single_bookmark_does_not_shrink_the_220_default ... ok
+test ui::tests::storage_counts_only_library_pdfs_and_not_the_shared_folder ... ok
+test ui::tests::storage_scan_cancels_when_the_app_is_dropped ... ok
+test ui::shell::widgets::tests::sized_shell_buttons_use_the_shared_disabled_tokens ... ok
+test ui::shell::side_panel::tests::bookmark_dock_returns_to_its_default_height_after_the_window_grows ... ok
+test ui::shell::side_panel::tests::a_drag_at_the_minimum_does_not_pin_the_dock_height ... ok
+test ui::shell::side_panel::tests::bookmark_dock_restores_in_grid_view_and_a_narrow_panel ... ok
+test ui::shell::widgets::tests::main_button_focus_ring_is_visible_in_a_real_frame ... ok
+test ui::shell::widgets::tests::main_button_hover_ring_is_visible_in_a_real_frame ... ok
+test ui::shell::widgets::tests::primary_button_disabled_uses_the_shared_disabled_tokens ... ok
+test ui::tests::storage_scan_runs_off_the_ui_thread_in_one_job ... ok
+test ui::shell::widgets::tests::toolbar_buttons_paint_a_focus_ring ... ok
+test ui::shell::side_panel::tests::a_user_dragged_dock_height_survives_a_window_growth ... ok
+test ui::shell::widgets::tests::primary_button_ring_fits_four_and_six_point_item_spacing ... ok
+test ui::shell::side_panel::tests::a_roomy_window_keeps_the_dock_and_needs_no_scrollbar ... ok
+test ui::shell::widgets::tests::primary_button_focus_and_hover_share_the_ring_but_not_the_fill ... ok
+test ui::shell::side_panel::tests::page_tile_stays_on_ordinary_screens_at_800x400 ... ok
+test ui::shell::widgets::tests::chrome_icon_buttons_paint_the_shared_ring ... ok
+test ui::shell::widgets::tests::disabled_buttons_paint_neutral_tokens_in_a_real_frame ... ok
+test ui::shell::widgets::tests::main_button_labels_clear_the_floor_in_real_frames ... ok
+test ui::shell::widgets::tests::primary_button_paints_the_shared_main_ring ... ok
+test ui::shell::side_panel::tests::pages_dock_stays_visible_with_find_or_banner_at_the_minimum_window ... ok
+test ui::shell::side_panel::tests::pages_and_bookmarks_do_not_overlap_at_documented_sizes_and_scales ... ok
+test ui::shell::side_panel::tests::every_page_and_bookmark_control_is_reachable ... ok
+
+test result: ok. 111 passed; 0 failed; 0 ignored; 0 measured; 1307 filtered out; finished in 2.65s
+

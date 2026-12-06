@@ -1,0 +1,60 @@
+# T-0519 - BUG-098 Export polish follow-ups (round 2)
+#
+# Presentation/privacy polish on the existing Export surface: no
+# docs/features.toml row changes.
+
+task = "T-0519"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/app/T-0519.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/export_card.rs",
+    "crates/pdfxi-app/src/shell/tools_panel.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "docs/evidence/app/T-0503.md",
+    "docs/evidence/app/T-0519.md",
+    "docs/evidence/app/T-0519-r2-red.log",
+    "docs/evidence/app/T-0519-r2-red-reveal.log",
+    "docs/evidence/app/T-0519-r2-green-focus.log",
+    "docs/evidence/app/T-0519-r2-lib-parallel.log",
+    "docs/evidence/app/T-0519-r2-lib-serial.log",
+    "docs/evidence/app/T-0519-r2-ui-controls.log",
+    "docs/evidence/app/T-0519-r2-app-log-privacy.log",
+    "docs/evidence/app/T-0519-r2-clippy-ui.log",
+    "docs/evidence/app/T-0519-r2-clippy-ui-pdfium.log",
+    "docs/evidence/ui/T-0503/after/",
+    "orchestration/feature-updates/T-0519.toml",
+]
+notes = """
+BUG-098 follow-ups on the BUG-090/BUG-092 Export card, round 2 after review
+CHANGES REQUESTED (mxbey6dx-me-vp0ktk), red first:
+
+- Folder label: the create-folder failure names only the final component (or
+  "the chosen folder"), and the message is "PDFXI could not create {label}" so
+  the neutral branch does not read "the folder the chosen folder".
+  `short_export_path`/`failed_folder_label` neutralise the profile root and
+  another account's conventional home (`Users`/`Profiles`/`home`); an unrelated
+  folder named like an account (`D:\\Bob`) is documented as not guessed.
+- `same_path` now mirrors `shell::empty_state::normalized_path`: it strips
+  `\\\\?\\UNC\\` and `\\\\?\\`, normalises separators and trailing separators and
+  compares case-insensitively. Verbatim drive and UNC cases are pinned in both
+  the last-export and the folder-label tests.
+- Reveal: `apply_launch_presentation(true)` and `toggle_tools` (close) clear
+  `export_ui.reveal`; `handle_export_command` still queues nothing while
+  presenting and `tools_panel_ui` drops a reveal when it is not drawing the
+  open card. `ui.rs` is T-0518's file and was edited only after T-0518 released
+  its claim. Tests queue a reveal, start presentation / close the panel, reopen
+  and assert the picker stays below the fold.
+- The create-folder red is evidence of the missing chosen folder, not a replay
+  of the card's older `Smith\\Documents` sanitizer cut; the evidence says so.
+- The BUG-092 reopen test asserts the card top (bottom-align mutation fails it
+  first); the JPEG quality number box has a typed keyboard-entry test; the
+  BUG-092 red wording in T-0503.md includes removing the card-side scroll.
+- Regenerated the T-0503 after pictures with the settled user_error wording
+  (`Codes: 5 (access was denied)`, `Files: ...`); all eight were looked at.
+
+Gates: app lib 1360/0/6 serial and parallel, export/tools/reveal 42/0,
+ui_controls 46/0, app_log_privacy 5/0, clippy ui and ui,pdfium exit 0, rustfmt
+on the three files exit 0. No commit.
+"""

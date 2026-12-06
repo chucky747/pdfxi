@@ -575,6 +575,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
 
     /// A sender that counts how many reports reached it.
     struct CountingSender(Arc<AtomicUsize>);
@@ -2117,16 +2118,38 @@ mod tests {
         let mut app = with_question(ModalKind::AppLogClear);
         let dir =
             std::env::temp_dir().join(format!("pdfxi-t0507-applog-enter-{}", std::process::id()));
-        app.set_app_log_directory(&dir);
+        // Seed one row, then install a writer whose Clear is queued but never
+        // runs. A real worker could finish before the frame, making the test
+        // depend on the 40 ms retry versus the first frame.
+        {
+            let log = crate::app_log::AppLog::with_directory(dir.clone());
+            log.info(crate::app_log::Area::App, "A line to clear");
+            log.flush();
+        }
+        app.set_app_log_for_test(crate::app_log::AppLog::queued_clear_for_test(dir.clone()));
         app.app_log_ui.open = true;
+        app.refresh_app_log();
         app.app_log_ui.clear_pending = true;
         let mut harness = frame_harness(app);
         harness.get_by_label("Clear the log").focus();
         harness.run_steps(2);
         harness.key_press(Key::Enter);
-        harness.run_steps(3);
+        // One frame dispatches the confirm. Even if that frame happens to pass
+        // the retry interval, the old row keeps the clear pending.
+        harness.run_steps(1);
         assert!(!harness.state().app_log_clear_pending());
-        assert!(harness.state().status().contains("cleared"));
+        assert_eq!(
+            harness.state().status(),
+            "App log clear requested",
+            "Enter requests the clear; it must not claim success before the re-read"
+        );
+        // Simulate the queued clear landing, then run one explicit retry.
+        std::fs::remove_file(dir.join(crate::app_log::LOG_FILE_NAME))
+            .expect("remove the seed file");
+        harness
+            .state_mut()
+            .app_log_poll_clear(Instant::now() + Duration::from_millis(100));
+        assert_eq!(harness.state().status(), "App log cleared");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

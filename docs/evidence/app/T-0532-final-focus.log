@@ -1,0 +1,11 @@
+   Compiling pdfxi-app v0.1.15 (D:\Documents\opencode-work\crates\pdfxi-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 32.07s
+     Running unittests src\lib.rs (target\lanes\app5\debug\build\pdfxi-app/237a1c144e97abb2\out\pdfxi_app-237a1c144e97abb2.exe)
+
+running 3 tests
+test design::tests::disabled_buttons_have_a_second_cue_beyond_the_label ... ok
+test ui::shell::widgets::tests::bookmark_sized_disabled_label_clears_the_text_floor ... ok
+test ui::shell::widgets::tests::disabled_buttons_paint_neutral_tokens_in_a_real_frame ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1148 filtered out; finished in 1.22s
+

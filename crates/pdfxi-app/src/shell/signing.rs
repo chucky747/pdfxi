@@ -22,7 +22,7 @@ use pdfxi_security::{
 use super::capabilities::Capability;
 use super::sign_request::{SignRequestStatus, SignRequestTracker, open_mailto, request_mailto_url};
 use super::widgets::{explained_field, text_area, text_box};
-use crate::design::{Icon, icon};
+use crate::design::{Icon, Palette, icon};
 use crate::ui::{AppCommand, HelpTopic, PdfxiApp};
 
 /// State of the Sign card and the last verification readout.
@@ -992,6 +992,7 @@ impl PdfxiApp {
         if !self.signing.open {
             return;
         }
+        let palette = Palette::for_mode(self.theme);
         // BUG-035: consume the request-focus request exactly once. The card is
         // drawn every frame while it is open, so the scroll target and focus are
         // applied on the first frame after `Request signature` opened it.
@@ -1128,8 +1129,18 @@ impl PdfxiApp {
                             ui.label("Signer: identity not loaded");
                         }
                     };
-                    if ui
-                        .add_enabled(self.signing_can_load(), egui::Button::new("Load identity"))
+                    let can_load = self.signing_can_load();
+                    let load_button = ui
+                        .add_enabled_ui(can_load, |ui| {
+                            super::widgets::shell_button(
+                                ui,
+                                palette,
+                                "Load identity",
+                                crate::design::ButtonKind::Normal,
+                            )
+                        })
+                        .inner;
+                    if load_button
                         .on_disabled_hover_text("Choose a PFX file and type its password first")
                         .clicked()
                     {
@@ -1138,7 +1149,14 @@ impl PdfxiApp {
                     if let Some(error) = &self.signing.identity_error {
                         ui.colored_label(ui.visuals().error_fg_color, error);
                     }
-                    if ui.button("Certificate identity help").clicked() {
+                    if super::widgets::shell_button(
+                        ui,
+                        palette,
+                        "Certificate identity help",
+                        crate::design::ButtonKind::Normal,
+                    )
+                    .clicked()
+                    {
                         help_identity = true;
                     }
                     if let Some(progress) = &self.signing.progress {
@@ -1212,19 +1230,31 @@ impl PdfxiApp {
                             .hint_text("Optional")
                             .desired_rows(2),
                     );
-                    if ui
-                        .add_enabled(
-                            self.signing.request_recipient.contains('@'),
-                            egui::Button::new("Send request"),
-                        )
-                        .clicked()
-                    {
+                    let can_request = self.signing.request_recipient.contains('@');
+                    let request_button = ui
+                        .add_enabled_ui(can_request, |ui| {
+                            super::widgets::shell_button(
+                                ui,
+                                palette,
+                                "Send request",
+                                crate::design::ButtonKind::Normal,
+                            )
+                        })
+                        .inner;
+                    if request_button.clicked() {
                         request = true;
                     }
                     if let Some(error) = &self.signing.tracker_error {
                         ui.colored_label(ui.visuals().error_fg_color, error);
                     }
-                    if ui.button("Signature request help").clicked() {
+                    if super::widgets::shell_button(
+                        ui,
+                        palette,
+                        "Signature request help",
+                        crate::design::ButtonKind::Normal,
+                    )
+                    .clicked()
+                    {
                         help_request = true;
                     }
 
@@ -1265,10 +1295,18 @@ impl PdfxiApp {
             // The Sign action row is pinned with the Close row, so the primary
             // action is visible even when the body is short.
             ui.horizontal_wrapped(|ui| {
-                if ui
-                    .add_enabled(self.signing_ready(), egui::Button::new("Sign"))
-                    .clicked()
-                {
+                let can_sign = self.signing_ready();
+                let sign_button = ui
+                    .add_enabled_ui(can_sign, |ui| {
+                        super::widgets::shell_button(
+                            ui,
+                            palette,
+                            "Sign",
+                            crate::design::ButtonKind::Main,
+                        )
+                    })
+                    .inner;
+                if sign_button.clicked() {
                     sign = true;
                 }
             });
@@ -1281,10 +1319,14 @@ impl PdfxiApp {
             let footer_top = ui.cursor().top();
             ui.separator();
             let close_row = ui.horizontal(|ui| {
-                if ui
-                    .button("Close")
-                    .on_hover_text("Close this card; the loaded identity is kept")
-                    .clicked()
+                if super::widgets::shell_button(
+                    ui,
+                    palette,
+                    "Close",
+                    crate::design::ButtonKind::Normal,
+                )
+                .on_hover_text("Close this card; the loaded identity is kept")
+                .clicked()
                 {
                     close = true;
                 }

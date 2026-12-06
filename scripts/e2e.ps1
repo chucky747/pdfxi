@@ -52,7 +52,9 @@ param(
     [int]$TimeoutSec = 240,
     [switch]$SelfCheckOnly,
     # Viewer-free checks for the opt-in real pointer input path.
-    [switch]$PointerSelfTestOnly
+    [switch]$PointerSelfTestOnly,
+    # Viewer-free checks for the clipboard text-only pre-flight.
+    [switch]$ClipboardSelfTestOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -703,6 +705,282 @@ function Invoke-CliText {
     }
 }
 
+# The e2e clipboard boundary. Tests pass a table with the same keys so no real
+# clipboard is touched. GetDataObject/GetText are read-only; SetText and Clear
+# are the only writers.
+function New-E2eClipboardProvider {
+    param([hashtable]$Overrides = @{})
+    Add-Type -AssemblyName System.Windows.Forms
+    $provider = @{
+        Name = 'real'
+        GetDataObject = { [System.Windows.Forms.Clipboard]::GetDataObject() }
+        GetText = {
+            if ([System.Windows.Forms.Clipboard]::ContainsText()) {
+                return [string][System.Windows.Forms.Clipboard]::GetText()
+            }
+            return ''
+        }
+        SetText = { param([string]$Text) [System.Windows.Forms.Clipboard]::SetText($Text) }
+        Clear = { [System.Windows.Forms.Clipboard]::Clear() }
+    }
+    foreach ($key in $Overrides.Keys) { $provider[$key] = $Overrides[$key] }
+    return $provider
+}
+
+# Returns Ok plus a reason. A locked or unreadable clipboard is
+# clipboard_unreadable (a SKIP), never a false FAIL.
+function Test-PdfxiClipboardTextOnly {
+    param([Parameter(Mandatory = $true)]$Provider)
+    try {
+        $object = & $Provider.GetDataObject
+    } catch {
+        return [pscustomobject]@{ Ok = $false; Reason = "clipboard_unreadable: $($_.Exception.Message)" }
+    }
+    if ($null -eq $object) { return [pscustomobject]@{ Ok = $true; Reason = '' } }
+    try {
+        $formats = @($object.GetFormats($false))
+    } catch {
+        return [pscustomobject]@{ Ok = $false; Reason = "clipboard_unreadable: $($_.Exception.Message)" }
+    }
+    if (-not $formats.Count) { return [pscustomobject]@{ Ok = $true; Reason = '' } }
+    $textFormats = @('UnicodeText', 'Text', 'OEMText', 'Locale', 'System.String')
+    foreach ($format in $formats) {
+        if ($textFormats -contains [string]$format) { continue }
+        return [pscustomobject]@{ Ok = $false; Reason = 'clipboard_not_text_only' }
+    }
+    return [pscustomobject]@{ Ok = $true; Reason = '' }
+}
+
+function Restore-E2eClipboardText {
+    # e2e saves only the text value: the preflight refuses every non-text
+    # format. It does not preserve the exact alias set, because SetText writes
+    # the string back as UnicodeText. An empty clip is restored with Clear
+    # because SetText('') throws. This documented limit is repeated in evidence.
+    #
+    # A transient clipboard-busy failure is retried a bounded number of times,
+    # then the final failure is thrown so the caller can surface it instead of
+    # swallowing it. Returns $true after a successful restore.
+    param(
+        [Parameter(Mandatory = $true)]$Provider,
+        $SavedText,
+        [int]$Retries = 5,
+        [int]$DelayMs = 200
+    )
+    if ($Retries -lt 1) { $Retries = 1 }
+    $lastError = $null
+    for ($attempt = 1; $attempt -le $Retries; $attempt++) {
+        try {
+            if ([string]::IsNullOrEmpty($SavedText)) { & $Provider.Clear }
+            else { & $Provider.SetText ([string]$SavedText) }
+            return $true
+        } catch {
+            $lastError = $_
+            if ($attempt -lt $Retries) { Start-Sleep -Milliseconds $DelayMs }
+        }
+    }
+    throw "clipboard could not be restored after $Retries attempt(s): $($lastError.Exception.Message)"
+}
+
+function Restore-JourneyClipboard {
+    # The journey finally path: one bounded restore attempt chain, then a
+    # visible warning. Returns 'ok' or 'failed: <message>'. The journey status
+    # still reflects the product under test; the warning is carried in the
+    # result and triage instead of being swallowed by an empty catch.
+    param(
+        [Parameter(Mandatory = $true)]$Provider,
+        $SavedText,
+        [int]$Retries = 5,
+        [int]$DelayMs = 200
+    )
+    try {
+        [void](Restore-E2eClipboardText -Provider $Provider -SavedText $SavedText `
+            -Retries $Retries -DelayMs $DelayMs)
+        return 'ok'
+    } catch {
+        $warning = "clipboard restore failed after a bounded retry: $($_.Exception.Message)"
+        Write-Warning $warning
+        return "failed: $($_.Exception.Message)"
+    }
+}
+
+function New-E2eTestDataObject {
+    param([hashtable]$Formats)
+    $object = New-Object System.Windows.Forms.DataObject
+    foreach ($key in $Formats.Keys) { $object.SetData($key, $false, $Formats[$key]) }
+    return $object
+}
+
+# Viewer-free proof of the clipboard pre-flight and text restore. In-memory
+# DataObjects and fake provider tables stand in for the owner's clipboard; the
+# real clipboard is never read or written.
+function Invoke-ClipboardSelfTest {
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+    $script:ClipboardSelfTestChecks = 0
+    $script:ClipboardSelfTestFailures = 0
+    $script:E2eLastSetText = $null
+    $script:E2eLastClear = $false
+    $say = {
+        param([bool]$Ok, [string]$Name)
+        if ($Ok) {
+            $script:ClipboardSelfTestChecks++
+            Write-Output "PASS clipboard selftest: $Name"
+        } else {
+            $script:ClipboardSelfTestFailures++
+            Write-Output "FAIL clipboard selftest: $Name"
+        }
+    }
+
+    $emptyProvider = @{
+        GetDataObject = { New-Object System.Windows.Forms.DataObject }
+        GetText = { '' }
+        SetText = { param([string]$Text) $script:E2eLastSetText = $Text }
+        Clear = { $script:E2eLastClear = $true }
+    }
+    $emptyCheck = Test-PdfxiClipboardTextOnly -Provider $emptyProvider
+    & $say ($emptyCheck.Ok) 'an empty clipboard is text-only'
+
+    $textProvider = @{
+        GetDataObject = { New-E2eTestDataObject @{ 'UnicodeText' = 'hello'; 'Text' = 'hello' } }
+        GetText = { 'hello' }
+        SetText = { param([string]$Text) $script:E2eLastSetText = $Text }
+        Clear = { $script:E2eLastClear = $true }
+    }
+    & $say ((Test-PdfxiClipboardTextOnly -Provider $textProvider).Ok) 'a text-only clipboard is text-only'
+
+    $pictureProvider = @{
+        GetDataObject = {
+            New-E2eTestDataObject @{
+                'Bitmap' = (New-Object System.Drawing.Bitmap 2, 2)
+                'DeviceIndependentBitmap' = (New-Object System.IO.MemoryStream)
+            }
+        }
+    }
+    $pictureCheck = Test-PdfxiClipboardTextOnly -Provider $pictureProvider
+    & $say (-not $pictureCheck.Ok -and $pictureCheck.Reason -eq 'clipboard_not_text_only') 'a picture clipboard is not text-only'
+
+    $fileProvider = @{ GetDataObject = { New-E2eTestDataObject @{ 'FileDrop' = [string[]]@('C:\tmp\alpha.txt') } } }
+    & $say (-not (Test-PdfxiClipboardTextOnly -Provider $fileProvider).Ok) 'a file-list clipboard is not text-only'
+
+    $mixedProvider = @{
+        GetDataObject = {
+            New-E2eTestDataObject @{
+                'UnicodeText' = 'hello'
+                'HTML Format' = '<b>hello</b>'
+                'FileDrop' = [string[]]@('C:\tmp\alpha.txt')
+            }
+        }
+    }
+    & $say (-not (Test-PdfxiClipboardTextOnly -Provider $mixedProvider).Ok) 'a mixed-format clipboard is not text-only'
+
+    $customProvider = @{ GetDataObject = { New-E2eTestDataObject @{ 'CustomFormat' = [byte[]](9, 8, 7) } } }
+    & $say (-not (Test-PdfxiClipboardTextOnly -Provider $customProvider).Ok) 'a custom-format clipboard is not text-only'
+
+    $lockedProvider = @{
+        GetDataObject = { throw (New-Object System.IO.IOException('clipboard is locked')) }
+    }
+    $lockedCheck = Test-PdfxiClipboardTextOnly -Provider $lockedProvider
+    & $say (-not $lockedCheck.Ok -and $lockedCheck.Reason -match '^clipboard_unreadable') `
+        'a locked clipboard is clipboard_unreadable (SKIP), not a FAIL'
+
+    $script:E2eLastSetText = $null
+    $script:E2eLastClear = $false
+    [void](Restore-E2eClipboardText -Provider $emptyProvider -SavedText '')
+    & $say ($script:E2eLastClear -and $null -eq $script:E2eLastSetText) `
+        'restoring an empty clip calls Clear, never SetText("")'
+
+    $script:E2eLastSetText = $null
+    $script:E2eLastClear = $false
+    [void](Restore-E2eClipboardText -Provider $textProvider -SavedText 'keep me')
+    & $say ($script:E2eLastSetText -eq 'keep me' -and -not $script:E2eLastClear) `
+        'restoring a text clip calls SetText with the saved string'
+
+    # Bounded retry: two transient "clipboard busy" failures must not lose the
+    # saved text, and an exhausted retry must throw a reason instead of
+    # returning silently.
+    $script:E2eSetTextAttempts = 0
+    $script:E2eLastSetText = $null
+    $flakyProvider = @{
+        GetDataObject = { New-Object System.Windows.Forms.DataObject }
+        GetText = { 'keep me' }
+        SetText = {
+            param([string]$Text)
+            $script:E2eSetTextAttempts++
+            if ($script:E2eSetTextAttempts -lt 3) {
+                throw (New-Object System.IO.IOException('simulated clipboard busy'))
+            }
+            $script:E2eLastSetText = $Text
+        }
+        Clear = { $script:E2eLastClear = $true }
+    }
+    $flakyRestored = Restore-E2eClipboardText -Provider $flakyProvider -SavedText 'keep me' -Retries 5 -DelayMs 1
+    & $say ($flakyRestored -eq $true -and $script:E2eSetTextAttempts -eq 3 -and
+            $script:E2eLastSetText -eq 'keep me') `
+        'restore retries two transient clipboard-busy failures then succeeds'
+
+    $script:E2eSetTextAttempts = 0
+    $deadProvider = @{
+        GetDataObject = { New-Object System.Windows.Forms.DataObject }
+        GetText = { 'keep me' }
+        SetText = {
+            param([string]$Text)
+            $script:E2eSetTextAttempts++
+            throw (New-Object System.IO.IOException('simulated clipboard busy'))
+        }
+        Clear = { $script:E2eLastClear = $true }
+    }
+    $deadThrew = $false
+    $deadMessage = ''
+    try {
+        Restore-E2eClipboardText -Provider $deadProvider -SavedText 'keep me' -Retries 3 -DelayMs 1 | Out-Null
+    } catch {
+        $deadThrew = $true
+        $deadMessage = $_.Exception.Message
+    }
+    & $say ($deadThrew -and $script:E2eSetTextAttempts -eq 3 -and
+            $deadMessage -match 'after 3 attempt') `
+        'an exhausted restore throws after the bounded retry instead of returning silently'
+
+    $script:E2eSetTextAttempts = 0
+    $restoreWarnings = @()
+    $journeyRestore = Restore-JourneyClipboard -Provider $deadProvider -SavedText 'keep me' `
+        -Retries 2 -DelayMs 1 -WarningVariable restoreWarnings
+    & $say ($journeyRestore.StartsWith('failed:') -and $script:E2eSetTextAttempts -eq 2 -and
+            @($restoreWarnings).Count -eq 1 -and
+            [string]$restoreWarnings[0] -match 'clipboard restore failed after a bounded retry') `
+        'a failed journey restore returns failed and emits a visible warning'
+
+    # The early pre-flight SKIP is taken before JourneyDir exists, so it cannot
+    # read the later result's clipboard_restore. It must still carry the field
+    # (T-0528.md:45): a non-text clipboard is not saved and the result schema is
+    # uniform. Invoke-Journey returns here before touching RunDir or the viewer.
+    $savedProvider = $script:E2eClipboardProvider
+    $script:E2eClipboardProvider = $pictureProvider
+    try {
+        $fakeJourney = [pscustomobject]@{
+            Id = 'selftest-clipboard-preflight'
+            Title = 'pre-flight clipboard skip'
+            Suite = 'selftest'
+            Requires = ''
+            NeedsPointerInput = $false
+            Definition = [pscustomobject]@{
+                steps = @([pscustomobject]@{ kind = 'assert_clipboard' })
+            }
+        }
+        $earlySkip = Invoke-Journey -JourneyInfo $fakeJourney -ViewerHwnd ([IntPtr]::Zero)
+    } finally {
+        $script:E2eClipboardProvider = $savedProvider
+    }
+    & $say ($earlySkip.status -eq 'SKIP' -and
+            [string]$earlySkip.clipboard_restore -eq 'not_saved') `
+        'a pre-flight clipboard skip before JourneyDir exists reports clipboard_restore=not_saved'
+
+    if ($script:ClipboardSelfTestFailures -gt 0) {
+        Write-Output ("CLIPBOARD PRECHECK SELFTEST FAILED: checks={0} failures={1}" -f $script:ClipboardSelfTestChecks, $script:ClipboardSelfTestFailures)
+        return
+    }
+    Write-Output ("CLIPBOARD PRECHECK SELFTEST OK: {0} checks" -f $script:ClipboardSelfTestChecks)
+}
 function Invoke-E2eStep {
     param($Step, [int]$Index, [IntPtr]$Hwnd)
     $kind = [string]$Step.kind
@@ -924,9 +1202,15 @@ function Invoke-E2eStep {
             $detail = ($line -join ' ')
         }
         'assert_clipboard' {
-            Add-Type -AssemblyName System.Windows.Forms
-            $text = ''
-            try { $text = [System.Windows.Forms.Clipboard]::GetText() } catch { $text = '' }
+            try {
+                $text = [string](& $script:E2eClipboardProvider.GetText)
+            } catch {
+                return [pscustomobject]@{
+                    index = $Index; kind = $kind; description = $description
+                    status = 'SKIP'; reason = 'clipboard_unreadable'
+                    detail = $_.Exception.Message; screenshot = ''
+                }
+            }
             if ($Step.contains -and $text -notlike "*$($Step.contains)*") {
                 throw "clipboard does not contain '$($Step.contains)'"
             }
@@ -1016,6 +1300,23 @@ function Invoke-Journey {
         }
     }
 
+    # A clipboard journey saves and restores the text value only. A non-text
+    # clip, or a locked/unreadable clipboard, skips before the viewer starts so
+    # the journey cannot destroy it and a lock is not reported as a failure.
+    $needsClipboard = @($definition.steps | Where-Object { $_.kind -eq 'assert_clipboard' }).Count -gt 0
+    if ($needsClipboard) {
+        $clipboardCheck = Test-PdfxiClipboardTextOnly -Provider $script:E2eClipboardProvider
+        if (-not $clipboardCheck.Ok) {
+            return [pscustomobject]@{
+                id = $id; title = $JourneyInfo.Title; suite = $JourneyInfo.Suite
+                requires = $JourneyInfo.Requires; status = 'SKIP'
+                reason = $clipboardCheck.Reason; steps = @(); screenshots = @()
+                failing_step = ''; needs_pointer_input = [bool]$JourneyInfo.NeedsPointerInput
+                clipboard_restore = 'not_saved'
+            }
+        }
+    }
+
     $script:JourneyDir = Join-Path $script:RunDir $id
     $script:ProfileDir = Join-Path $script:JourneyDir 'profile'
     $script:ProfileTemp = Join-Path $script:ProfileDir 'Temp'
@@ -1048,12 +1349,37 @@ function Invoke-Journey {
     $tempWas = $env:TEMP; $tmpWas = $env:TMP
     $steps = @(); $screenshots = @(); $failing = ''
     $skipReason = ''
-    $clipboardStep = @($definition.steps | Where-Object { $_.kind -eq 'assert_clipboard' }).Count -gt 0
+    $clipboardStep = $needsClipboard
     $savedClipboard = $null
+    $clipboardSaved = $false
+    $clipboardRestore = if ($needsClipboard) { 'not_saved' } else { 'not_applicable' }
     try {
         Add-Type -AssemblyName System.Windows.Forms
         if ($clipboardStep) {
-            try { $savedClipboard = [System.Windows.Forms.Clipboard]::GetText() } catch { $savedClipboard = $null }
+            # Re-check at the moment of the save: the clipboard may have changed
+            # since the journey pre-flight. A non-text or locked clipboard is
+            # left untouched and the journey becomes a SKIP.
+            $clipboardCheck = Test-PdfxiClipboardTextOnly -Provider $script:E2eClipboardProvider
+            if ($clipboardCheck.Ok) {
+                try {
+                    $savedClipboard = [string](& $script:E2eClipboardProvider.GetText)
+                    $clipboardSaved = $true
+                } catch {
+                    $skipReason = "clipboard_unreadable: $($_.Exception.Message)"
+                }
+            } else {
+                $skipReason = $clipboardCheck.Reason
+            }
+        }
+        if ($skipReason) {
+            return [pscustomobject]@{
+                id = $id; title = $JourneyInfo.Title; suite = $JourneyInfo.Suite
+                requires = $JourneyInfo.Requires; status = 'SKIP'
+                reason = $skipReason; steps = @(); screenshots = @()
+                failing_step = ''; dir = $script:JourneyDir
+                needs_pointer_input = [bool]$JourneyInfo.NeedsPointerInput
+                clipboard_restore = $clipboardRestore
+            }
         }
         $env:APPDATA = Join-Path $script:ProfileDir 'AppData'
         $env:LOCALAPPDATA = Join-Path $script:ProfileDir 'LocalAppData'
@@ -1148,11 +1474,15 @@ function Invoke-Journey {
             elseif ($steps.Count -and @($steps | Where-Object { $_.status -eq 'FAIL' }).Count) { 'FAIL' }
             else { 'PASS' }
     } finally {
-        if ($clipboardStep) {
-            try {
-                if ($null -ne $savedClipboard) { [System.Windows.Forms.Clipboard]::SetText($savedClipboard) }
-                else { [System.Windows.Forms.Clipboard]::Clear() }
-            } catch { }
+        if ($clipboardStep -and $clipboardSaved) {
+            $clipboardRestore = Restore-JourneyClipboard -Provider $script:E2eClipboardProvider `
+                -SavedText $savedClipboard -Retries 5 -DelayMs 200
+            if ($clipboardRestore.StartsWith('failed:')) {
+                try {
+                    Add-Content -LiteralPath (Join-Path $script:JourneyDir 'logs\journey.log') `
+                        -Value "WARNING: clipboard restore failed after a bounded retry: $($clipboardRestore.Substring(8))"
+                } catch { }
+            }
         }
         try { Stop-Ui -WaitMs 4000 -Force | Out-Null } catch { }
         $env:APPDATA = $appDataWas; $env:LOCALAPPDATA = $localWas
@@ -1166,6 +1496,7 @@ function Invoke-Journey {
         status = $status; reason = $skipReason; steps = $steps; screenshots = $screenshots
         failing_step = $failing; dir = $script:JourneyDir
         needs_pointer_input = [bool]$JourneyInfo.NeedsPointerInput
+        clipboard_restore = $clipboardRestore
     }
 }
 
@@ -1213,6 +1544,13 @@ function Write-Reports {
         foreach ($item in $skips) { $triage += "- $($item.id): $($item.reason)" }
         $triage += ''
     }
+    $restoreWarnings = @($Results | Where-Object {
+        $_.clipboard_restore -and ([string]$_.clipboard_restore).StartsWith('failed:') })
+    if ($restoreWarnings.Count) {
+        $triage += @('', '## Clipboard restore warnings (harness, not a product failure)', '')
+        foreach ($item in $restoreWarnings) { $triage += "- $($item.id): $($item.clipboard_restore)" }
+        $triage += ''
+    }
     foreach ($item in $failures) {
         $failedStep = @($item.steps | Where-Object { $_.status -eq 'FAIL' } | Select-Object -First 1)
         $triage += @(
@@ -1244,6 +1582,11 @@ if ($SelfCheckOnly) { exit 0 }
 if ($PointerSelfTestOnly) {
     Invoke-PointerSelfTest
     if ($script:PointerSelfTestFailures -gt 0) { exit 1 }
+    exit 0
+}
+if ($ClipboardSelfTestOnly) {
+    Invoke-ClipboardSelfTest
+    if ($script:ClipboardSelfTestFailures -gt 0) { exit 1 }
     exit 0
 }
 
@@ -1331,6 +1674,10 @@ function Get-UiWin {
 }
 
 $script:StartedUtc = (Get-Date).ToUniversalTime().ToString('o')
+# The clipboard boundary the journey pre-flight, save, restore and
+# assert_clipboard step all use. Creating it only Add-Type loads WinForms; it
+# does not read or write the clipboard.
+$script:E2eClipboardProvider = New-E2eClipboardProvider
 $baseOut = Resolve-E2ePath $OutDir
 if (-not $baseOut) { $baseOut = Join-Path $script:Root 'target\e2e' }
 $script:RunId = 'e2e-{0}-{1}' -f $Suite, (Get-Date -Format 'yyyyMMdd-HHmmss')

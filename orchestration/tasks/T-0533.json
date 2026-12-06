@@ -1,0 +1,17 @@
+{
+  "id": "T-0533",
+  "lane": "qa2",
+  "title": "BUG-127 BUG-114 wording residue: memory-note heading, early-skip clipboard_restore, fragment status",
+  "priority": "P4",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "scripts/e2e.ps1",
+    "docs/evidence/qa/T-0528.md",
+    "orchestration/feature-updates/T-0528.toml",
+    "docs/evidence/qa/T-0533.md"
+  ],
+  "acceptance": "Card mxblivqk-tt-15j05q: (1) docs/evidence/qa/T-0528.md:114 heading and :119-125 overstate that the 2026-12-05 note predates the stream fix; the note already records it. Reword to: predates the final evidence revision and repeats the stale header label and the 21/9 counts (now 23/12); (2) scripts/e2e.ps1:1285-1290 early pre-flight SKIP result omits clipboard_restore (and dir) because JourneyDir is not created yet; add clipboard_restore = 'not_saved' for schema uniformity and keep T-0528.md:45 true; (3) orchestration/feature-updates/T-0528.toml:7 status in_progress while delivered and Done: use fixed. Re-run the e2e clipboard self-test (12 checks) and the e2e failure-path/early-skip checks; parse-check the script.",
+  "notes": "Written by the orchestrator. Scripts/docs only.",
+  "evidence": "docs/evidence/qa/T-0533.md"
+}
