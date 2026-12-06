@@ -30,8 +30,43 @@ use crate::design::Palette;
 use crate::tabs::normalize_path_key;
 use crate::ui::PdfxiApp;
 
-/// Height of the card's title bar and margins, kept free around its body.
-const CARD_CHROME: f32 = 100.0;
+/// Thickness of the separator egui draws above the pinned action rows.
+///
+/// The separator is a hairline; its gap to the neighbours comes from the
+/// live item spacing, as in the Sign card (BUG-028).
+const PROTECT_CARD_SEPARATOR_HEIGHT: f32 = 6.0;
+
+/// Clearance between the body's clip edge and the pinned rows (BUG-131).
+///
+/// The measured footer is a lower bound: egui rounds the separator and the
+/// wrapped rows up by a fraction of a point, so the body keeps a small inset
+/// and the last pinned row stays inside the page even at the 800x400 minimum.
+/// The value matches the Sign card's body inset (BUG-028).
+const PROTECT_CARD_BODY_INSET: f32 = 12.0;
+
+/// Height the pinned action rows consume below the scrolling body (BUG-131).
+///
+/// Measured from the live style instead of a fixed constant: the gap before
+/// the separator, the separator, the gap after it, and the two button rows
+/// (Remove protection; then Protect and save as / Cancel) with the spacing
+/// between them. A theme or font change moves the footer and this value
+/// together, so the body edge always stays above the first pinned row.
+fn protect_card_footer_height(ctx: &egui::Context, style: &egui::Style) -> f32 {
+    let button_font = style
+        .text_styles
+        .get(&egui::TextStyle::Button)
+        .cloned()
+        .unwrap_or_default();
+    let button_text = ctx.fonts_mut(|fonts| fonts.row_height(&button_font));
+    let button =
+        (button_text + style.spacing.button_padding.y * 2.0).max(style.spacing.interact_size.y);
+    style.spacing.item_spacing.y
+        + PROTECT_CARD_SEPARATOR_HEIGHT
+        + style.spacing.item_spacing.y
+        + button
+        + style.spacing.item_spacing.y
+        + button
+}
 
 /// State of the Protect PDF window.
 #[derive(Clone, PartialEq, Eq)]
@@ -375,7 +410,6 @@ impl PdfxiApp {
 
         // The panels are drawn first, so this is the space over the page only.
         let area = super::widgets::page_card_area(ctx);
-        let body_height = (area.height() - CARD_CHROME - 24.0).max(32.0);
         // BUG-071: a narrow page (assistant plus tools panels at 800 wide)
         // gives the card less than its preferred 380 points, so the width and
         // max size follow the page and the body scrolls.
@@ -386,7 +420,7 @@ impl PdfxiApp {
             .resizable([true, false])
             .default_size(egui::vec2(
                 380.0_f32.min(super::widgets::card_window_width(area)),
-                body_height,
+                area.height(),
             ))
             .max_width(super::widgets::card_window_width(area))
             .max_height(area.height())
@@ -394,6 +428,13 @@ impl PdfxiApp {
             .show(ctx, |ui| {
                 ui.set_max_width(ui.available_width());
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                // BUG-131: the body ends above the pinned action rows. The
+                // footer height is measured from the live style (two button
+                // rows and the separator), so a theme or font change moves
+                // the body edge with it instead of hiding the last control.
+                let footer_height = protect_card_footer_height(ui.ctx(), ui.style());
+                let body_height =
+                    (ui.available_height() - footer_height - PROTECT_CARD_BODY_INSET).max(32.0);
                 super::widgets::card_scroll("protect-card-body", body_height).show(ui, |ui| {
                     // Tight rows keep the whole card visible without scrolling
                     // in a normal window.
@@ -461,16 +502,6 @@ impl PdfxiApp {
                     );
                     self.protect.field_ids[2] = Some(remove_field.id);
                     ui.weak("If the PDF has only one password, use that one.");
-                    if super::widgets::shell_button(
-                        ui,
-                        palette,
-                        "Remove protection...",
-                        crate::design::ButtonKind::Danger,
-                    )
-                    .clicked()
-                    {
-                        remove_pick = true;
-                    }
                     if let Some(path) = &self.protect.decrypted_path {
                         ui.label(format!("Decrypted copy: {}", path.display()));
                         if super::widgets::shell_button(
@@ -493,6 +524,23 @@ impl PdfxiApp {
                     }
                 });
                 ui.separator();
+                // BUG-131: the Remove action is pinned with the primary row
+                // instead of ending the scrolling body, where the footer
+                // covered its lower part at 1280x800 and a click could not
+                // reach it. Each row is its own wrapped line, so the two
+                // actions can never share a rectangle.
+                ui.horizontal_wrapped(|ui| {
+                    if super::widgets::shell_button(
+                        ui,
+                        palette,
+                        "Remove protection...",
+                        crate::design::ButtonKind::Danger,
+                    )
+                    .clicked()
+                    {
+                        remove_pick = true;
+                    }
+                });
                 ui.horizontal_wrapped(|ui| {
                     let save_label = if narrow {
                         "Protect"
@@ -2492,5 +2540,79 @@ auth={auth_time:?} protect_to_path={total_time:?}"
             "a close request that can be cancelled keeps the card"
         );
         assert_eq!(app.protect.user_password, USER_SECRET);
+    }
+
+    /// BUG-131: the Remove and Protect actions are pinned in the footer, never
+    /// share a rectangle, stay inside the card and each takes the pointer.
+    ///
+    /// Before the fix Remove ended the scrolling body: at 1280x800 its lower
+    /// part sat under the footer (rects intersected and a click could not reach
+    /// it), and at 800x600 it was scrolled out of the card entirely. The hover
+    /// check is the hit test: egui gives the pointer to the topmost widget, so
+    /// a covered or clipped button is not hovered at its centre.
+    #[test]
+    fn protect_actions_do_not_overlap_and_are_pointer_reachable() {
+        use crate::settings::ThemePreference;
+        use crate::ui::shell::widgets::{painted_buttons, reset_painted_buttons};
+
+        for (width, height) in [(1280.0_f32, 800.0_f32), (800.0, 600.0)] {
+            for theme in [ThemePreference::Light, ThemePreference::Dark] {
+                let mut app = protect_open_app();
+                app.set_theme_for_picture(theme);
+                let mut harness = viewer_harness_sized(app, width, height);
+
+                let remove = harness.get_by_label("Remove protection...").rect();
+                let protect = harness.get_by_label("Protect and save as...").rect();
+                let card = harness
+                    .ctx
+                    .memory(|memory| memory.area_rect(egui::Id::new("Protect PDF")))
+                    .expect("the Protect card was drawn");
+                assert!(
+                    !remove.intersects(protect),
+                    "{width}x{height} {theme:?}: Remove {remove:?} overlaps Protect {protect:?}"
+                );
+                assert!(
+                    card.contains_rect(remove),
+                    "{width}x{height} {theme:?}: Remove {remove:?} is outside the card {card:?}"
+                );
+                assert!(
+                    card.contains_rect(protect),
+                    "{width}x{height} {theme:?}: Protect {protect:?} is outside the card {card:?}"
+                );
+
+                for (label, rect, other) in [
+                    ("Remove protection...", remove, "Protect and save as..."),
+                    ("Protect and save as...", protect, "Remove protection..."),
+                ] {
+                    reset_painted_buttons();
+                    harness.hover_at(rect.center());
+                    // egui hit-tests the previous frame's rectangles, so the
+                    // hover of the moved pointer shows on the second frame.
+                    harness.run_steps(2);
+                    let painted = painted_buttons();
+                    let hovered = |wanted: &str| {
+                        painted
+                            .iter()
+                            .rev()
+                            .find(|button| button.label == wanted)
+                            .is_some_and(|button| button.hovered)
+                    };
+                    assert!(
+                        hovered(label),
+                        "{width}x{height} {theme:?}: {label} at {rect:?} does not take the \
+                         pointer; hovered buttons were {:?}",
+                        painted
+                            .iter()
+                            .filter(|button| button.hovered)
+                            .map(|button| button.label.as_str())
+                            .collect::<Vec<_>>()
+                    );
+                    assert!(
+                        !hovered(other),
+                        "{width}x{height} {theme:?}: hovering {label} also reports {other}"
+                    );
+                }
+            }
+        }
     }
 }

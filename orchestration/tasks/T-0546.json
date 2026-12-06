@@ -1,0 +1,17 @@
+{
+  "id": "T-0546",
+  "lane": "app12",
+  "title": "BUG-131 Protect card: overlapping Remove protection and Protect and save as buttons",
+  "priority": "P1",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "crates/pdfxi-app/src/shell/protect_card.rs",
+    "docs/evidence/app/T-0546.md",
+    "docs/evidence/app/T-0546/",
+    "orchestration/feature-updates/T-0546.toml"
+  ],
+  "acceptance": "Card mxbzggxm-111-zmr66z: Remove protection (216x48 at y=923, spans 899-947) overlaps Protect and save as (216x48 at y=944, spans 920-968) by 27 px; the Remove button is covered and only Tab+Enter reaches it. Fix the Protect card layout so both actions are fully visible and mouse-clickable at 800x600 and 1280x800 in both themes; add a geometry/kittest test that the two button rects do not intersect, sit inside the card and are each reachable, plus a real-frame picture in docs/evidence/app/T-0546/. A human-tester re-runs item 7 afterwards (owner approved mouse for 4 hours from 2026-12-06).",
+  "notes": "Written by the orchestrator from the T-0545 hands-on FAIL. protect_card.rs is free (T-0536 done).",
+  "evidence": "docs/evidence/app/T-0546.md"
+}

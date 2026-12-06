@@ -1,0 +1,14 @@
+{
+  "id": "T-0547",
+  "lane": "release2",
+  "title": "Refresh the installed 0.1.16 build with the BUG-131 Protect layout fix",
+  "priority": "P2",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "docs/evidence/release/T-0547.md"
+  ],
+  "acceptance": "Rebuild 0.1.16 with the BUG-131 protect_card.rs fix and refresh the installed tree so the human re-check runs on it: (1) cargo build --workspace --release and cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium, both exit 0; (2) $env:PDFXI_SIGN_THUMBPRINT='95A135FA8A63BFCDBE7AB9E874BA5D743A4783C3'; scripts/package.ps1 -SkipBuild -TargetDir target\\integration, paste SIGNED status=Valid lines; (3) run the new signed setup silently (/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER /NORESTART /TASKS=desktopicon) and paste SETUP_EXIT; (4) verify ARP DisplayVersion 0.1.16, unins000 ProductVersion 0.1.16, desktop shortcut target/args/mtime, installed viewer FileVersion/ProductVersion 0.1.16, CLI version, and verify-signatures PASS for both; (5) record in docs/evidence/release/T-0547.md that the installed protect_card is the fixed one (source mtime vs build time and the T-0546 picture/geometry evidence). No source edits.",
+  "notes": "Written by the orchestrator. Same version 0.1.16; the fix is a release refresh for the human re-check.",
+  "evidence": "docs/evidence/release/T-0547.md"
+}

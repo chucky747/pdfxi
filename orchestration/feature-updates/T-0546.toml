@@ -1,0 +1,41 @@
+# T-0546 - BUG-131 Protect card: Remove protection overlapped Protect and save as
+#
+# Shell layout behaviour of the Protect PDF card, which already has its parity
+# row and tests: no docs/features.toml row changes.
+
+task = "T-0546"
+lane = "app12"
+status = "fixed"
+evidence = "docs/evidence/app/T-0546.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-app/src/shell/protect_card.rs",
+    "docs/evidence/app/T-0546.md",
+    "docs/evidence/app/T-0546/",
+]
+notes = """
+BUG-131, from the T-0545 hands-on FAIL (item 7): Remove protection... (y
+899-947 physical) overlapped Protect and save as... (y 920-968) by 27 px and
+the Remove button was only reachable with Tab+Enter.
+
+Root cause: the scrolling body was sized from a fixed guess
+(area.height() - CARD_CHROME - 24) and the action row was laid out after it, so
+the footer covered the body's last control. At 1280x800 the body ended at y=591
+while Remove ran to 633; at 800x600 Remove was far below the card.
+
+Fix: both actions are pinned in the footer as separate wrapped rows, and the
+body height is ui.available_height() minus a footer height measured from the
+live style plus a 12-point inset. The remove heading, password field and hint
+stay in the body; the BUG-097/BUG-125 password and Escape paths are unchanged.
+
+Test: protect_actions_do_not_overlap_and_are_pointer_reachable checks no
+rectangle intersection, containment in the card and hover reachability of each
+button at 1280x800 and 800x600 in both themes. It is red on the pre-fix layout
+("Remove [[333,601]-[478.2,633]] overlaps Protect [[333,613]-[478.2,645]]") and
+green after. Pictures from the shots harness are in docs/evidence/app/T-0546/.
+
+Gates: protect filter 55/0/1 ignored; password filter 60/0; lib parallel and
+serial 1423 passed / 0 failed / 6 ignored; ui_controls 54/0; app_log_privacy
+5/0; clippy ui and ui,pdfium exit 0; crate fmt exit 0. No commit, no Kanban
+edit; claim released.
+"""

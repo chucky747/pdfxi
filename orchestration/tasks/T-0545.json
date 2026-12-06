@@ -1,0 +1,15 @@
+{
+  "id": "T-0545",
+  "lane": "human",
+  "title": "0.1.16 hands-on check and 0.1.15 password removal on the installed build",
+  "priority": "P2",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "docs/evidence/app/T-0545.md",
+    "docs/evidence/app/T-0545-handson/"
+  ],
+  "acceptance": "Cards mx89q1sw-1u-zhjaua and mx89pyjo-1o-m74gxq: human-tester uses real mouse/keyboard on the installed 0.1.16 build (desktop shortcut C:\\Users\\cmabr\\Desktop\\PDFXI.lnk -> %LOCALAPPDATA%\\Programs\\PDFXI\\pdfxi-ui.exe) and records PASS/FAIL with pictures for: launch/version; Home/recents; Pagers/Bookmarks dock and rail focus ring; storage bar scale; toolbar/bottom/side-panel icon focus; theme toggle; Protect layout; Export with the Tools panel closed; App log clear flow ('App log clear requested' then 'App log cleared'), filter and per-row Diagnose; Diagnose with AI preview from the banner and an App log row; password removal on fixtures/realworld/pdfxi-encrypted-selfmade.pdf (password pdfxi-test): clear password, Save As to %TEMP%\\pdfxi-handson, reopen the copy without a prompt, reopen the original and confirm it still prompts, text marker visible. Evidence docs/evidence/app/T-0545.md plus pictures under docs/evidence/app/T-0545-handson/. No code fixes during the check; report defects instead.",
+  "notes": "Written by the orchestrator. Mouse approval: 4 hours from 2026-12-06. human-tester must load computer-use and use real input; callers must not send /mouse.",
+  "evidence": "docs/evidence/app/T-0545.md"
+}
