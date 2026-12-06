@@ -4,16 +4,16 @@ Source: `docs/GOAL.md`. A criterion is checked only when the listed command
 output or file evidence is current at HEAD. This file is the integrator's
 single view of the end condition; task evidence lives in `docs/evidence/`.
 
-Last updated: 2026-11-20 (review and hardening campaign: honest shell, pinned
-and bundled PDFium, real installer, honest feature matrix). Earlier v16 and
-release-wave claims below are marked superseded.
+Last updated: 2026-12-06 (0.1.16 release: screen design, app log, chrome
+polish, Protect layout fix). Earlier v16 and release-wave claims below are
+marked superseded.
 
 | ID | Criterion | Status | Evidence | Caveat |
 |---|---|---|---|---|
 | AC-01 | Reproducible bootstrap | partial | `scripts/bootstrap.ps1 -Check` -> `CHECK result=PASS missing=0 verified_tools=5` with pinned `stable-x86_64-pc-windows-gnu` (`docs/evidence/bootstrap-check.md`); M0 gate row set satisfied | No physical clean-machine dry run; the winget elevation path is unexercised and recorded in `docs/ASSUMPTIONS.md` |
 | AC-02 | Build quality | met | `cargo build --workspace --release` and `cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium` exit 0 (`pdfxi.exe` 1,888,768 B, `pdfxi-ui.exe` 5,996,032 B); `cargo fmt --all --check`, workspace clippy `-D warnings`, workspace tests (47 suites) and warnings-denied rustdoc all exit 0 (`docs/evidence/release/T-0193.md`) | Binary sizes shown are from T-0193; current packaged sizes and resource evidence are in `docs/evidence/release/T-0202.md` |
 | AC-03 | Tests | met | `cargo test --workspace` exit 0 (47 test binaries, 0 failures); `cargo xtask corpus smoke` 9/9; fuzz smoke 5 targets / 275 inputs / 555 accepted / 709 rejected; hostile fixture suite 18/18 (`docs/evidence/qa/T-0183.md`) | Doctests are host-limited (`AD-0005`, `docs/ASSUMPTIONS.md` item 11); no network, GUI, Adobe software or secret is used |
-| AC-04 | Feature parity | **not met** | `docs/features.toml` 143 rows: 25 verified, 18 library, 96 model, 3 replaced, 1 in-progress; `cargo xtask goal-verify --all` stops with `115 feature rows are not verified or replaced` and does **not** print `GOAL VERIFIED` | Honest statuses per [ADR 0009](../../docs/decisions/0009-feature-status-honesty.md); 115 rows are explicitly unfinished (T-0205, T-0204 evidence) |
+| AC-04 | Feature parity | met | `docs/features.toml` 146 rows: 142 verified (58 gui, 84 cli), 3 replaced, 1 deferred; `cargo xtask goal-verify --all` exits 0 and prints `FEATURES OK: 146 rows, 142 verified (58 gui, 84 cli)` then `VERIFY OK` then `GOAL VERIFIED: 1d2ea2e1591a9597129d955ad5c87379bebf80b4` (`docs/evidence/goal-verify.log`) | The 3 replaced and 1 deferred rows are recorded reasons per [ADR 0009](../../docs/decisions/0009-feature-status-honesty.md); no row is silently unfinished |
 | AC-05 | Performance | met | `cargo xtask bench` -> `metrics=18 breaches=0 regressions=0 status=pass` on 2026-11-19 and again on 2026-11-20 against the committed baseline (`docs/evidence/bench.md`, `docs/evidence/qa/bench-baseline.json`); every budget has two orders of magnitude of headroom | Baseline refreshed on the canonical host; run-to-run variance and host load are documented in the evidence |
 | AC-06 | Security | met | Encryption (AES-256/RC4), permissions, signature create/verify with keyed integrity, redaction that removes content from text and image extraction, sanitization/XMP scrubbing, and sandboxed JavaScript tests pass (`cargo test --workspace`; row evidence in `docs/evidence/security/`) | Reviewer findings were fixed in T-0176 and T-0185 (envelope redaction, keyed MAC, byte-range validation, authenticity reporting) |
 | AC-07 | Accessibility | met | Tagged structure tree with ActualText/expansion/Artifact and object projection, reading-order export, alt text, PDF/UA-style structure checks, keyboard/touch focus navigation, high-contrast tokens and fix planning (`cargo test --workspace`; `docs/evidence/author/T-0177.md`, `docs/evidence/app/T-0171.md`) | Independent veraPDF-style validation remains a CI oracle, not a runtime dependency |
@@ -60,14 +60,12 @@ evidence of the shipped shell.
 
 ## End condition
 
-`cargo xtask goal-verify --all` is **not green** at this head. `cargo xtask
-verify` now runs the `ui,pdfium` tests and rejects a feature row whose cited
-test does not exist; it passes. The full-goal gate stops on the 115 rows that
-are `library` or `model` (AC-04). The gate output recorded for T-0204/T-0205 is
-the authoritative result; this file does not re-run or invent it.
+`cargo xtask goal-verify --all` is green at HEAD: `FEATURES OK: 146 rows,
+142 verified (58 gui, 84 cli)`, `VERIFY OK`, `GOAL VERIFIED`. The full output
+is pasted in `docs/evidence/goal-verify.log` and in the epic card
+mx89oqtc-0-5d1fv1.
 
-The end condition is not met until those rows are wired or replaced and
-`goal-verify --all` prints `GOAL VERIFIED`.
+The v16 text above is historical and superseded by this record.
 
 ## Rule
 
