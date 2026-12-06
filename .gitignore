@@ -23,3 +23,6 @@ Thumbs.db
 
 # Generated PFX/PKCS#12 test fixtures (never commit private containers).
 crates/pdfxi-security/tests/fixtures/pfx/*.pfx
+
+# Raw bitmap captures; the curated PNG evidence is tracked instead.
+docs/evidence/**/*.bmp
