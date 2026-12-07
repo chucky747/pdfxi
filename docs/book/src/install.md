@@ -134,7 +134,7 @@ Windows linker.
 
 ```powershell
 # 1. Pinned PDFium for tests and the packaged viewer
-powershell -NoProfile -File scripts/fetch-pdfium.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-pdfium.ps1
 
 # 2. Viewer and CLI
 cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium

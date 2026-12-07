@@ -50,7 +50,7 @@ most standards work. See the matrix before relying on a capability.
 
 ```powershell
 # Pinned PDFium for tests and packaging
-powershell -NoProfile -File scripts/fetch-pdfium.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-pdfium.ps1
 
 # Viewer and CLI
 cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium
