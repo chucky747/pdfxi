@@ -275,8 +275,8 @@ Run from the repository root, Windows, PowerShell:
 Packaging and install (from a clean tree; release build commit first):
 
     cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium
-    powershell -NoProfile -File scripts/package.ps1 -Installer -TargetDir target/integration
-    powershell -NoProfile -File scripts/package.ps1 -SelfTest
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -Installer -TargetDir target/integration
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -SelfTest
     # then run the produced pdfxi-setup-*.exe /VERYSILENT /SUPPRESSMSGBOXES
     # /CURRENTUSER /NORESTART /TASKS="desktopicon" and verify the Desktop shortcut.
 
@@ -288,7 +288,7 @@ the uninstaller) and `cargo install` refuse to execute helpers from the default
 
 Captures from the installed build:
 
-    powershell -NoProfile -File scripts/capture-ui.ps1 `
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/capture-ui.ps1 `
       -Exe "$env:LOCALAPPDATA\Programs\PDFXI\pdfxi-ui.exe" `
       -Out docs/evidence/ui/final-doc-light-windows.png `
       -Arguments '"<repo>\fixtures\realworld\microsoft-excel-2019-sample.pdf" --light --controls=windows'

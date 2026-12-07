@@ -69,7 +69,7 @@ registry writes. It also removes the pre-0.1.5 root-level links that pointed at
 the same target, so setup and portable installs no longer duplicate entries:
 
 ```powershell
-powershell -NoProfile -File .\install.ps1 `
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 `
     -TargetDir "$env:LOCALAPPDATA\Programs\PDFXI" -DesktopShortcut
 ```
 

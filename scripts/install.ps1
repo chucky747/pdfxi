@@ -9,7 +9,7 @@ never touches the network, and copies the bundled PDFium DLL only from the paylo
 Run it from the extracted portable archive.
 
 .EXAMPLE
-powershell -NoProfile -File install.ps1 -TargetDir "$env:LOCALAPPDATA\Programs\PDFXI"
+powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -TargetDir "$env:LOCALAPPDATA\Programs\PDFXI"
 #>
 [CmdletBinding()]
 param(
