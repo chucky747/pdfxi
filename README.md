@@ -1,7 +1,7 @@
 # PDFXI
 
 > **Quick start for agents and developers:** paste this into PowerShell to set up the repo and launch the viewer:
-> `git clone https://github.com/chucky747/pdfxi.git; cd pdfxi; powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1; powershell -NoProfile -File scripts/fetch-pdfium.ps1; cargo run -p pdfxi-app --bin pdfxi-ui --features ui,pdfium`
+> `git clone https://github.com/chucky747/pdfxi.git; cd pdfxi; powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1; . .\scripts\env.ps1; powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-pdfium.ps1; cargo run -p pdfxi-app --bin pdfxi-ui --features ui,pdfium`
 > Full setup, tests and troubleshooting: [SETUP.md](SETUP.md).
 
 PDFXI is a clean-room, Rust-native remake of the Adobe Acrobat XI Pro feature
