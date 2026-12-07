@@ -1,8 +1,8 @@
 # Build the acceptance review as one Markdown document with inline captures.
 #
 # Usage:
-#   powershell -NoProfile -File scripts/build-review-md.ps1
-#   powershell -NoProfile -File scripts/build-review-md.ps1 -Out docs/evidence/PDFXI-acceptance-review.md
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-review-md.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-review-md.ps1 -Out docs/evidence/PDFXI-acceptance-review.md
 #
 # The document is generated so the numbers always match docs/features.toml and
 # docs/design/FEATURE_ACCEPTANCE.md. Every PNG in docs/evidence/ui/final gets an

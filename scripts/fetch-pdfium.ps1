@@ -14,9 +14,9 @@ developers and tests, which additionally honour `PDFIUM_PATH` and
 `%LOCALAPPDATA%\pdfxi\pdfium\bin`.
 
 .EXAMPLE
-powershell -NoProfile -File scripts/fetch-pdfium.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-pdfium.ps1
 .EXAMPLE
-powershell -NoProfile -File scripts/fetch-pdfium.ps1 -Destination "$env:LOCALAPPDATA\pdfium-cache" -Force
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-pdfium.ps1 -Destination "$env:LOCALAPPDATA\pdfium-cache" -Force
 #>
 [CmdletBinding()]
 param(

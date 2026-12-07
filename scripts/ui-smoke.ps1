@@ -20,10 +20,10 @@
 # (skips present, no failures). A release PASS requires skips=0.
 #
 # Usage:
-#   powershell -NoProfile -File scripts/ui-smoke.ps1 `
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ui-smoke.ps1 `
 #     -Exe "$env:LOCALAPPDATA\Programs\PDFXI\pdfxi-ui.exe"
-#   powershell -NoProfile -File scripts/ui-smoke.ps1 -SelfTest
-#   powershell -NoProfile -File scripts/ui-smoke.ps1 -ClipboardSelfTest
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ui-smoke.ps1 -SelfTest
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ui-smoke.ps1 -ClipboardSelfTest
 #
 # -ClipboardSelfTest is a viewer-free check of the clipboard save/restore. It
 # uses an in-memory fake provider and an in-memory DataObject read through COM

@@ -7,8 +7,8 @@
 # %APPDATA%\PDFXI are kept unless -RemoveSettings is given.
 #
 # Usage:
-#   powershell -NoProfile -File scripts/uninstall.ps1
-#   powershell -NoProfile -File scripts/uninstall.ps1 -RemoveSettings
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/uninstall.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/uninstall.ps1 -RemoveSettings
 
 [CmdletBinding()]
 param(

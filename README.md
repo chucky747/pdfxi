@@ -57,7 +57,7 @@ cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium
 cargo build --release -p pdfxi-cli
 
 # Portable zip, plus the installer when Inno Setup's ISCC.exe is available
-powershell -NoProfile -File scripts/package.ps1 -SkipBuild
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -SkipBuild
 ```
 
 Artefacts are written under `target/package/`:

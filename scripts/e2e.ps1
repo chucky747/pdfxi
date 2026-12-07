@@ -9,12 +9,12 @@
 # that marked block, so a stray injection path cannot be added silently.
 #
 # Usage:
-#   powershell -NoProfile -File scripts/e2e.ps1 -List
-#   powershell -NoProfile -File scripts/e2e.ps1 -Coverage
-#   powershell -NoProfile -File scripts/e2e.ps1 -Suite smoke -Exe <viewer.exe>
-#   powershell -NoProfile -File scripts/e2e.ps1 -Suite smoke -Journey home-recent-compact -Exe <exe>
-#   powershell -NoProfile -File scripts/e2e.ps1 -Journey bug-004-line-selection -PointerInput -Exe <exe>
-#   powershell -NoProfile -File scripts/e2e.ps1 -Suite smoke -Exe target\debug\pdfxi-ui.exe -PdfiumPath <pdfium.dll>
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e.ps1 -List
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e.ps1 -Coverage
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e.ps1 -Suite smoke -Exe <viewer.exe>
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e.ps1 -Suite smoke -Journey home-recent-compact -Exe <exe>
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e.ps1 -Journey bug-004-line-selection -PointerInput -Exe <exe>
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e.ps1 -Suite smoke -Exe target\debug\pdfxi-ui.exe -PdfiumPath <pdfium.dll>
 #
 # Copy pdfium.dll from the PDFium cache beside the viewer; the check runs
 # before the first journey window opens.

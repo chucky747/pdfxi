@@ -34,11 +34,11 @@ is copied. Only an explicit allowlist is staged, and every staged file is
 checked against secret/private-file patterns before an archive is produced.
 
 .EXAMPLE
-powershell -NoProfile -File scripts/package.ps1 -Check
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -Check
 .EXAMPLE
-powershell -NoProfile -File scripts/package.ps1 -SkipBuild
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -SkipBuild
 .EXAMPLE
-powershell -NoProfile -File scripts/package.ps1 -SelfTest
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -SelfTest
 #>
 [CmdletBinding(DefaultParameterSetName = 'Build')]
 param(

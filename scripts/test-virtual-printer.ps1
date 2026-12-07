@@ -3,8 +3,8 @@
 # `pdfxi printer watch`, verify the captured PDF, then remove the queue.
 #
 # Usage:
-#   powershell -NoProfile -File scripts/test-virtual-printer.ps1
-#   powershell -NoProfile -File scripts/test-virtual-printer.ps1 -Printer "PDFXI PDF" -Keep
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-virtual-printer.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-virtual-printer.ps1 -Printer "PDFXI PDF" -Keep
 #
 # The script needs no elevation. It exits 0 only when every assertion passes and
 # leaves the queue removed unless -Keep is given.

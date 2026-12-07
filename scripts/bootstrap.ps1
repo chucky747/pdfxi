@@ -29,11 +29,11 @@ which exist so -SelfTest can inject a sandbox without mutating the machine:
   PDFXI_BOOTSTRAP_WINLIBS     default: %LOCALAPPDATA%\Programs\winlibs
 
 .EXAMPLE
-powershell -NoProfile -File scripts/bootstrap.ps1 -Check
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1 -Check
 .EXAMPLE
-powershell -NoProfile -File scripts/bootstrap.ps1 -SelfTest
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1 -SelfTest
 .EXAMPLE
-powershell -NoProfile -File scripts/bootstrap.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1
 #>
 [CmdletBinding(DefaultParameterSetName = 'Install')]
 param(

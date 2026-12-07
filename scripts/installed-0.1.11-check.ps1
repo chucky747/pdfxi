@@ -52,10 +52,10 @@
 # reintroduced at either size.
 #
 # Usage:
-#   powershell -NoProfile -File scripts/installed-0.1.11-check.ps1
-#   powershell -NoProfile -File scripts/installed-0.1.11-check.ps1 `
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/installed-0.1.11-check.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/installed-0.1.11-check.ps1 `
 #     -Exe "$env:LOCALAPPDATA\Programs\PDFXI\pdfxi-ui.exe" -OutDir docs/evidence/release/T-0415
-#   powershell -NoProfile -File scripts/installed-0.1.11-check.ps1 -FixturesOnly
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/installed-0.1.11-check.ps1 -FixturesOnly
 #     (writes fixtures/e2e/bug010/*.pdf deterministically and prints their hashes)
 #
 # The BUG-010 fixtures are generated here rather than committed so their exact

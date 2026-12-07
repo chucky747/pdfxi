@@ -20,7 +20,7 @@ No network, no elevation, no Start Menu changes (-NoShortcut). The sandbox is
 removed on success and kept for inspection on failure.
 
 .EXAMPLE
-powershell -NoProfile -File scripts/test-portable-install.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-portable-install.ps1
 #>
 [CmdletBinding()]
 param(

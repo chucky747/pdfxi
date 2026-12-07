@@ -1414,7 +1414,124 @@ fn board() -> Result<()> {
     Ok(())
 }
 
+/// Whether one guidance line runs a repository script through PowerShell
+/// without `-ExecutionPolicy`.
+///
+/// A default Windows client uses the `Restricted` policy, so
+/// `powershell -File scripts/...` fails with "running scripts is disabled on
+/// this system" even when the script itself is fine. The check is line based:
+/// it wants a `powershell`/`pwsh` host, a `-File` argument that resolves under
+/// `scripts/` (either slash, optional `.\` or `./` prefix), and no
+/// `-ExecutionPolicy` on the same line. Invocations of scripts outside the
+/// repository (`-File some-other.ps1`) are not ours to police.
+fn is_unflagged_script_invocation(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    if !(lower.contains("powershell") || lower.contains("pwsh")) {
+        return false;
+    }
+    if lower.contains("-executionpolicy") {
+        return false;
+    }
+    let mut rest = lower.as_str();
+    while let Some(index) = rest.find("-file") {
+        rest = &rest[index + "-file".len()..];
+        let argument = rest.trim_start().trim_start_matches(['"', '\'']);
+        let argument = argument
+            .strip_prefix(".\\")
+            .or_else(|| argument.strip_prefix("./"))
+            .unwrap_or(argument);
+        if argument.starts_with("scripts/") || argument.starts_with("scripts\\") {
+            return true;
+        }
+    }
+    false
+}
+
+/// Every line in `text` that runs a repository script through PowerShell
+/// without `-ExecutionPolicy`, trimmed of surrounding whitespace.
+///
+/// Pure so the docs gate and its unit tests share one definition.
+fn unflagged_script_invocations(text: &str) -> Vec<String> {
+    text.lines()
+        .filter(|line| is_unflagged_script_invocation(line))
+        .map(|line| line.trim().to_owned())
+        .collect()
+}
+
+/// Recursively collect files with `extension` below `directory`.
+///
+/// `excluded` is skipped when it names a directory, which keeps recorded
+/// evidence out of the guidance scan.
+fn collect_files_with_extension(
+    directory: &Path,
+    extension: &str,
+    excluded: Option<&Path>,
+    out: &mut Vec<PathBuf>,
+) -> Result<()> {
+    for entry in fs::read_dir(directory).with_context(|| format!("read {}", directory.display()))? {
+        let path = entry?.path();
+        if path.is_dir() {
+            if excluded.is_some_and(|excluded| path == excluded) {
+                continue;
+            }
+            collect_files_with_extension(&path, extension, excluded, out)?;
+        } else if path.extension().and_then(|value| value.to_str()) == Some(extension) {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
+/// The live guidance files the docs gate scans for bad script invocations:
+/// the root README and SETUP page, every markdown page under `docs/` except
+/// recorded evidence, and the PowerShell scripts under `scripts/`.
+fn guidance_files() -> Result<Vec<PathBuf>> {
+    let root = root();
+    let mut files = vec![root.join("README.md"), root.join("SETUP.md")];
+    collect_files_with_extension(
+        &root.join("docs"),
+        "md",
+        Some(&root.join("docs").join("evidence")),
+        &mut files,
+    )?;
+    collect_files_with_extension(&root.join("scripts"), "ps1", None, &mut files)?;
+    files.sort();
+    Ok(files)
+}
+
+/// Fail when any guidance file invokes a repository script through PowerShell
+/// without `-ExecutionPolicy`, naming the file, line and text.
+///
+/// Read-only: it opens each guidance file once and reports every offender in
+/// one message instead of stopping at the first.
+fn check_script_invocations() -> Result<()> {
+    let root = root();
+    let mut problems = Vec::new();
+    for path in guidance_files()? {
+        let text = fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
+        let offenders = unflagged_script_invocations(&text);
+        if offenders.is_empty() {
+            continue;
+        }
+        let relative = path.strip_prefix(&root).unwrap_or(&path);
+        for (index, line) in text.lines().enumerate() {
+            let line = line.trim();
+            if offenders.iter().any(|offender| offender == line) {
+                problems.push(format!("{}:{}: {line}", relative.display(), index + 1));
+            }
+        }
+    }
+    if problems.is_empty() {
+        return Ok(());
+    }
+    bail!(
+        "PowerShell script invocations without -ExecutionPolicy (a default client is Restricted):\n  {}",
+        problems.join("\n  ")
+    )
+}
+
 fn docs() -> Result<()> {
+    check_script_invocations()?;
     for path in [
         "docs/GOAL.md",
         "docs/PLAN.md",
@@ -2095,5 +2212,51 @@ mod tests {
             Command::E2e { pointer_input, .. } => assert!(pointer_input),
             other => panic!("expected the e2e command, got {other:?}"),
         }
+    }
+
+    /// The exact lines BUG-133 removed from the guidance must be flagged.
+    #[test]
+    fn docs_guard_flags_the_old_unflagged_invocation() {
+        for old in [
+            "powershell -NoProfile -File scripts/fetch-pdfium.ps1",
+            "powershell -NoProfile -File scripts/package.ps1 -SkipBuild",
+        ] {
+            assert_eq!(unflagged_script_invocations(old), vec![old]);
+        }
+    }
+
+    /// `-ExecutionPolicy` anywhere on the line clears the guard, and scripts
+    /// outside the repository are not its business.
+    #[test]
+    fn docs_guard_accepts_execution_policy_and_foreign_scripts() {
+        for line in [
+            "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-pdfium.ps1",
+            "pwsh -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\e2e.ps1 -List",
+            "powershell -NoProfile -File some-other.ps1",
+        ] {
+            assert!(
+                unflagged_script_invocations(line).is_empty(),
+                "{line} must not be flagged"
+            );
+        }
+    }
+
+    /// Either slash and an optional `.\`/`./` prefix still name a repo script.
+    #[test]
+    fn docs_guard_flags_repo_scripts_with_any_slash() {
+        for line in [
+            "powershell -NoProfile -File scripts/fetch-pdfium.ps1",
+            "powershell -NoProfile -File .\\scripts\\fetch-pdfium.ps1",
+            "pwsh -File ./scripts/e2e.ps1",
+        ] {
+            assert_eq!(unflagged_script_invocations(line), vec![line]);
+        }
+    }
+
+    /// A line that merely mentions a script without a shell host is prose.
+    #[test]
+    fn docs_guard_ignores_prose_without_a_shell_host() {
+        assert!(unflagged_script_invocations("-File scripts/fetch-pdfium.ps1").is_empty());
+        assert!(unflagged_script_invocations("run scripts/fetch-pdfium.ps1").is_empty());
     }
 }

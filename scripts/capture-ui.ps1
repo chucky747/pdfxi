@@ -1,9 +1,9 @@
 # Capture a screenshot of the running PDFXI window for visual review.
 #
 # Usage:
-#   powershell -NoProfile -File scripts/capture-ui.ps1 -Out docs/evidence/ui/light.png
-#   powershell -NoProfile -File scripts/capture-ui.ps1 -Out dark.png -Arguments '--dark'
-#   powershell -NoProfile -File scripts/capture-ui.ps1 -Out shot.png -Exe <exe> -PdfiumPath <pdfium.dll>
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/capture-ui.ps1 -Out docs/evidence/ui/light.png
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/capture-ui.ps1 -Out dark.png -Arguments '--dark'
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/capture-ui.ps1 -Out shot.png -Exe <exe> -PdfiumPath <pdfium.dll>
 #
 # Copy pdfium.dll from the PDFium cache beside the viewer; the check runs
 # before the first window opens.

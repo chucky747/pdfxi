@@ -10,9 +10,9 @@
 #  7. coverage with the real enum         -> exit 0, "E2E COVERAGE OK"
 #
 # Usage:
-#   powershell -NoProfile -File scripts/e2e-selftest.ps1
-#   powershell -NoProfile -File scripts/e2e-selftest.ps1 -ViewerFree
-#   powershell -NoProfile -File scripts/e2e-selftest.ps1 -Exe <viewer.exe> -Cli <cli.exe>
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e-selftest.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e-selftest.ps1 -ViewerFree
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e-selftest.ps1 -Exe <viewer.exe> -Cli <cli.exe>
 #
 # -ViewerFree runs only checks 1, 2, 6 and 7: no viewer is launched, so it is
 # safe while a person is using the installed app.

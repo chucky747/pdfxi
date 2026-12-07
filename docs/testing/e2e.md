@@ -10,14 +10,14 @@ check allows; `SendInput` and `Real-*` call sites elsewhere are rejected. See
 `docs/decisions/0016-real-input-for-human-checks.md`.
 
 ```powershell
-powershell -NoProfile -File scripts/e2e.ps1 -List
-powershell -NoProfile -File scripts/e2e.ps1 -Coverage
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e.ps1 -List
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e.ps1 -Coverage
 cargo xtask e2e --list
 cargo xtask e2e --coverage
 cargo xtask e2e --suite smoke --exe <viewer.exe>
 cargo xtask e2e --journey bug-003-auto-ocr --exe <viewer.exe>
-powershell -NoProfile -File scripts/e2e-selftest.ps1 -ViewerFree
-powershell -NoProfile -File scripts/e2e-selftest.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e-selftest.ps1 -ViewerFree
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e-selftest.ps1
 ```
 
 `-ViewerFree` runs the static, pointer-rule and coverage checks without

@@ -6,8 +6,8 @@
 #   3) embed the raster as a full-page image with no left-over text layer
 #
 # Usage:
-#   powershell -NoProfile -File scripts/e2e/generate-scanned-fixture.ps1
-#   powershell -NoProfile -File scripts/e2e/generate-scanned-fixture.ps1 -Cli <pdfxi.exe>
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/generate-scanned-fixture.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/generate-scanned-fixture.ps1 -Cli <pdfxi.exe>
 
 [CmdletBinding()]
 param([string]$Cli = '')
@@ -68,7 +68,7 @@ $lines = @(
     'expected_lines = ["SCANNED LINE ALPHA", "SCANNED LINE BRAVO"]',
     '',
     '[generation]',
-    'command = "powershell -NoProfile -File scripts/e2e/generate-scanned-fixture.ps1"',
+    'command = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/generate-scanned-fixture.ps1"',
     'source = "two ASCII lines in a text PDF, rasterized at 288 DPI and embedded as a page image"',
     'tools = "pdfxi create text; pdfxi render --scale 4 --format jpeg; pdfxi create image --margin 0"',
     'requires = "a pdfium-enabled pdfxi CLI (-Cli or CARGO_TARGET_DIR)"'

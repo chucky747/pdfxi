@@ -99,7 +99,7 @@ Every real-input check records, in the task or bug evidence file:
 
 ## Validation
 
-- Viewer-free selftest: `powershell -NoProfile -File scripts/e2e-selftest.ps1
+- Viewer-free selftest: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e-selftest.ps1
   -ViewerFree` proves that a refusal produces `SKIP pointer_focus_unavailable`
   and that the PID match rejects another window.
 - Journeys: the orchestrator runs the preserved 0.1.9 build (expected FAIL at

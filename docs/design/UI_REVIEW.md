@@ -103,10 +103,10 @@ Capture:
 
 ```powershell
 cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium
-powershell -NoProfile -File scripts/capture-ui.ps1 `
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/capture-ui.ps1 `
     -Out docs/evidence/ui/light-v16.png `
     -Exe target/integration/release/pdfxi-ui.exe -Arguments '--light'
-powershell -NoProfile -File scripts/capture-ui.ps1 `
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/capture-ui.ps1 `
     -Out docs/evidence/ui/dark-v16.png `
     -Exe target/integration/release/pdfxi-ui.exe -Arguments '--dark'
 ```

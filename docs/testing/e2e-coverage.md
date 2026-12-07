@@ -9,7 +9,7 @@ JSON journey in `scripts/e2e/journeys/`.
 
 ```powershell
 cargo xtask e2e --coverage
-powershell -NoProfile -File scripts/e2e.ps1 -Coverage
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e.ps1 -Coverage
 ```
 
 `--coverage` / `-Coverage` is a **static gate**: it needs neither `--suite` nor

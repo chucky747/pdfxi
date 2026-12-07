@@ -6,9 +6,9 @@
 # there is no silent skip.
 #
 # Usage:
-#   powershell -NoProfile -File scripts/screen-reader-smoke.ps1 `
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/screen-reader-smoke.ps1 `
 #     -Exe "$env:LOCALAPPDATA\Programs\PDFXI\pdfxi-ui.exe"
-#   powershell -NoProfile -File scripts/screen-reader-smoke.ps1 -Exe <exe> -PdfiumPath <pdfium.dll>
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/screen-reader-smoke.ps1 -Exe <exe> -PdfiumPath <pdfium.dll>
 #
 # Copy pdfium.dll from the PDFium cache beside the viewer; the check runs
 # before NVDA or the viewer starts.

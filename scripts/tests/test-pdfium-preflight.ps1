@@ -18,7 +18,7 @@
 # asserts no marker.
 #
 # Usage:
-#   powershell -NoProfile -File scripts/tests/test-pdfium-preflight.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/test-pdfium-preflight.ps1
 #
 # Test-only switches:
 #   -PathProbeOnly          create/print/clean the unique folder, exit 0

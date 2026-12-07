@@ -43,7 +43,7 @@ If an older uninstaller is broken (the 0.1.2 setup's uninstaller exits 1 after a
 portable overlay), run the checked-in recovery script:
 
 ```powershell
-powershell -NoProfile -File .\scripts\uninstall.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\uninstall.ps1
 ```
 
 It removes only `%LOCALAPPDATA%\Programs\PDFXI`, the matching HKCU uninstall
@@ -141,8 +141,12 @@ cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium
 cargo build --release -p pdfxi-cli
 
 # 3. Package (portable zip, and the installer when ISCC.exe exists)
-powershell -NoProfile -File scripts/package.ps1 -SkipBuild
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -SkipBuild
 ```
+
+`-ExecutionPolicy Bypass` is ignored when an administrator enforces
+MachinePolicy/UserPolicy; in that case use `pwsh -Command` or ask the
+administrator for an exception.
 
 `scripts/package.ps1` without `-SkipBuild` builds the workspace first. Set
 `ISCC_PATH` if Inno Setup is installed somewhere the script does not find it;
