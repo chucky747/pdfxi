@@ -1,6 +1,6 @@
 # Setup
 
-This file is for a developer or another agent setting up PDFXI on a fresh Windows machine; the whole setup plus a viewer launch is one line.
+This file is for a developer or another agent setting up PDFXI on a Windows machine with Git; the whole setup plus a viewer launch is one line (the no-Git fallback below takes two).
 
 ## One line (PowerShell)
 
@@ -10,7 +10,7 @@ git clone https://github.com/chucky747/pdfxi.git; cd pdfxi; powershell -NoProfil
 
 ## What each step does
 
-- **Clone**: `git clone` downloads the repository and `cd pdfxi` enters it. This step needs Git already available; if it is missing, bootstrap installs it, but then restart the line in a new PowerShell window (or use the no-Git fallback below).
+- **Clone**: `git clone` downloads the repository and `cd pdfxi` enters it. This step needs Git; without it, use the no-Git fallback below.
 - **Bootstrap**: `scripts/bootstrap.ps1` (default mode) installs or locates Git, Rust, the pinned GNU toolchain and a linker, sets the current-session PATH and persists the user PATH. It is idempotent; use `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1 -Check` for a dry run that changes nothing.
 - **Session environment**: `. .\scripts\env.ps1` dot-sources into the current session, so the later commands see it: it sets PATH (cargo, WinLibs, MinGit), `PDFIUM_PATH` when the pinned DLL is cached, and `CARGO_TARGET_DIR=target\integration` (the default lane).
 - **PDFium**: `scripts/fetch-pdfium.ps1` caches the pinned PDFium under `%LOCALAPPDATA%\pdfxi\pdfium`. PDFium is the only pinned download outside the Rust crate registry; the first cargo build downloads crates from crates.io.
@@ -34,7 +34,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1; . .\s
 ## Check the build
 
 - `cargo xtask verify` is the fast gate: formatting, clippy, workspace tests, `ui,pdfium` application tests, PDFium render tests, rustdoc and the feature-matrix check.
-- `cargo xtask docs` checks documentation links and generated references.
+- `cargo xtask docs` checks that the required documentation pages exist and builds the mdBook (when mdBook is installed).
 - `cargo xtask goal-verify --all` is the full end-condition gate.
 - The CLI: `cargo build -p pdfxi-cli`, then `target\debug\pdfxi.exe --help` (or `target\integration\debug\pdfxi.exe` after `. .\scripts\env.ps1`).
 
