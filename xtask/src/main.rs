@@ -1420,30 +1420,53 @@ fn board() -> Result<()> {
 /// A default Windows client uses the `Restricted` policy, so
 /// `powershell -File scripts/...` fails with "running scripts is disabled on
 /// this system" even when the script itself is fine. The check is line based:
-/// it wants a `powershell`/`pwsh` host and a `-File` argument that names a
-/// repository script - a path under `scripts/` (any slash, optional `.\` or
-/// `./`, optional quotes) or a bare `<name>.ps1` listed in `script_names`.
-/// `-ExecutionPolicy` only counts before the first `-File`: everything after
-/// `-File` belongs to the script's own argument list. Invocations of scripts
-/// outside the repository (`-File some-other.ps1`) are not ours to police.
+/// it wants a `powershell`/`pwsh` host and then walks every command segment
+/// (split on `;`, `&&`, `||`, `|`), because a chained line can mix flagged and
+/// unflagged commands. In each segment every real `-File` parameter must be
+/// preceded by `-ExecutionPolicy`: everything after `-File` belongs to the
+/// script's own argument list. A `-File` argument names a repository script
+/// when it is a path under `scripts/` (any slash, optional `.\`/`./`, optional
+/// quotes) or a bare `<name>.ps1` listed in `script_names`, ignoring trailing
+/// markdown or sentence punctuation. `-FilePath` is a different parameter and
+/// is skipped. Invocations of scripts outside the repository
+/// (`-File some-other.ps1`) are not ours to police.
 fn is_unflagged_script_invocation(line: &str, script_names: &[&str]) -> bool {
     let lower = line.to_ascii_lowercase();
     if !(lower.contains("powershell") || lower.contains("pwsh")) {
         return false;
     }
-    let Some(first_file) = lower.find("-file") else {
-        return false;
-    };
-    if lower[..first_file].contains("-executionpolicy") {
-        return false;
+    for segment in lower.split([';', '&', '|']) {
+        let mut search_from = 0;
+        while let Some(index) = segment[search_from..].find("-file") {
+            let start = search_from + index;
+            let after = &segment[start + "-file".len()..];
+            // Only a non-alphanumeric continuation is the `-File` parameter:
+            // `-FilePath` belongs to a different parameter.
+            if !after.starts_with(|character: char| character.is_ascii_alphanumeric())
+                && !segment[..start].contains("-executionpolicy")
+                && names_repo_script(script_argument(after), script_names)
+            {
+                return true;
+            }
+            search_from = start + "-file".len();
+        }
     }
-    let argument = lower[first_file + "-file".len()..].trim_start();
-    let argument = argument.trim_start_matches(['"', '\'']);
-    let token = argument
+    false
+}
+
+/// The argument token after `-File`, without leading/trailing quotes and
+/// trailing markdown or sentence punctuation.
+fn script_argument(after: &str) -> &str {
+    let argument = after.trim_start().trim_start_matches(['"', '\'']);
+    argument
         .split_whitespace()
         .next()
         .unwrap_or("")
-        .trim_end_matches(['"', '\'']);
+        .trim_end_matches(['"', '\'', '`', '.', ',', ';', ':', ')'])
+}
+
+/// Whether a `-File` argument names a script of this repository.
+fn names_repo_script(token: &str, script_names: &[&str]) -> bool {
     let token = token
         .strip_prefix(".\\")
         .or_else(|| token.strip_prefix("./"))
@@ -2300,6 +2323,52 @@ mod tests {
         }
         let foreign = "powershell -NoProfile -File some-other.ps1";
         assert!(unflagged_script_invocations(foreign, KNOWN_SCRIPTS).is_empty());
+    }
+
+    /// Every command in a chained line is checked on its own: a policy in an
+    /// earlier segment does not cover a later one.
+    #[test]
+    fn docs_guard_checks_every_command_segment() {
+        for chained in [
+            "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1; powershell -NoProfile -File scripts/fetch-pdfium.ps1",
+            "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1 && pwsh -NoProfile -File scripts/fetch-pdfium.ps1",
+        ] {
+            assert_eq!(
+                unflagged_script_invocations(chained, KNOWN_SCRIPTS),
+                vec![chained]
+            );
+        }
+        let both_present = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1; powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-pdfium.ps1";
+        assert!(unflagged_script_invocations(both_present, KNOWN_SCRIPTS).is_empty());
+    }
+
+    /// Inline-code and prose forms keep a bare name recognisable after the
+    /// trailing markdown or sentence punctuation is trimmed.
+    #[test]
+    fn docs_guard_flags_inline_code_bare_names() {
+        for line in [
+            "Run `powershell -NoProfile -File install.ps1` to install.",
+            "Use powershell -NoProfile -File install.ps1.",
+        ] {
+            assert_eq!(
+                unflagged_script_invocations(line, KNOWN_SCRIPTS),
+                vec![line]
+            );
+        }
+    }
+
+    /// `-FilePath` is a different parameter: it neither triggers the guard nor
+    /// hides a real `-File` later on the line.
+    #[test]
+    fn docs_guard_ignores_filepath_parameter() {
+        let file_path_only = "powershell -NoProfile -FilePath scripts/fetch-pdfium.ps1";
+        assert!(unflagged_script_invocations(file_path_only, KNOWN_SCRIPTS).is_empty());
+        let mixed =
+            "powershell -NoProfile -FilePath scripts/other.ps1 -File scripts/fetch-pdfium.ps1";
+        assert_eq!(
+            unflagged_script_invocations(mixed, KNOWN_SCRIPTS),
+            vec![mixed]
+        );
     }
 
     /// A quoted path keeps its meaning after the quotes are stripped.
