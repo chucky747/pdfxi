@@ -122,6 +122,22 @@ git branch <new-branch>
   results record that an agent ran it. Real input outside that agent is allowed
   only in opt-in `--pointer-input` journeys (ADR 0016).
 
+- **Clean up after yourself.** A task is not done while its own clutter is still
+  on disk: build caches, scratch logs and diffs, temporary extracts, one-off
+  scripts, screenshots and downloaded archives. Remove them before you report.
+  Keep what is evidence - task records, `docs/evidence/`, cited `*-out` output
+  and logs - and keep the newest verified build.
+- **Do not leave lingering builds.** One build per lane
+  (`target\lanes\<lane>`), removed when that lane's work is verified and
+  released. Never start a second target directory for one task, never leave
+  `target\debug`, `target\release-*` or cross-build output behind after
+  packaging, and never leave a lane junction pointing at a build on another
+  drive. Before finishing a campaign run `scripts\clean-target.ps1 -DryRun`,
+  then run it without `-DryRun`; it keeps `target\integration` (the newest
+  verified build), `target\tools`, `target\package`, every `*-out` evidence
+  folder and every log. A `target\` above about 170 GB, or any single lane
+  build above about 20 GB, is a finding to report, not a work product.
+
 ## 6. Documentation
 
 Documentation ships with the code, not after it:
