@@ -6096,7 +6096,7 @@ docs = [
     "docs/evidence/core/T-0152.md",
 ]
 domain = "Standards"
-evidence = "cargo test -p pdfxi-core -p pdfxi-standards (CARGO_TARGET_DIR=target/lanes/core): 300 core unit + 6 core integration + 74 standards passed, 0 failed; 11 xref_stream::tests and 18 xref_tests green; fmt/clippy -D warnings/rustdoc -D warnings EXIT=0. Full output in docs/evidence/core/T-0152.md."
+evidence = "cargo test -p pdfxi-core -p pdfxi-standards (CARGO_TARGET_DIR=target/lanes/core): 300 core unit + 6 core integration + 74 standards passed, 0 failed; 11 xref_stream::tests and 18 xref_tests green; fmt/clippy -D warnings/rustdoc -D warnings EXIT=0. Full output in docs/evidence/core/T-0152.md. T-0548 PNG-predictor fix output: docs/evidence/bugs/T-0548.md."
 host = "cli"
 id = "STD-002"
 notes = """
@@ -6114,6 +6114,10 @@ writer) is resolved; parsing and writing are both covered.
 
 The default Document::save / save_incremental paths still decline stream-based
 sources by design; callers use the dedicated save_with_xref_stream method.
+
+Spec-tagged PNG predictor rows (Predictor 10-15) and the legacy no-tag fixed
+layout are both decoded, with an invalid tag in a fitting tagged shape rejected
+as a typed error (T-0548).
 """
 priority = "P0"
 status = "verified"
@@ -6147,6 +6151,7 @@ tests = [
     "xref_stream::tests::xref_stream_source_can_be_rewritten_as_a_general_stream",
     "xref_stream::tests::encrypted_input_is_declined_with_a_typed_error",
     "xref_stream::tests::malformed_header_is_a_typed_error",
+    "png_predictor::document_opens_with_tagged_png_predictor_xref_stream",
 ]
 title = "Cross-reference tables and streams"
 

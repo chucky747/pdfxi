@@ -1,0 +1,18 @@
+{
+  "id": "T-0548",
+  "lane": "core",
+  "title": "BUG-110/BUG-111 Decode PNG predictor rows with their per-row filter byte",
+  "priority": "P0",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "crates/pdfxi-core/src/filter.rs",
+    "crates/pdfxi-core/tests/png_predictor.rs",
+    "docs/evidence/bugs/T-0548.md",
+    "docs/evidence/bugs/T-0548/",
+    "orchestration/feature-updates/T-0548.toml"
+  ],
+  "acceptance": "Cards mxlbwofb-2-63b47p (BUG-110) and mxlbwog5-6-kka4x1 (BUG-111). Root cause: apply_predictor treats /Predictor 10-14 as a fixed filter with no per-row filter byte, but PNG predictor rows (ISO 32000-1 7.4.4.4) begin with a filter-type byte. The RDSP PDF's incremental /XRef streams (/Predictor 12, /Columns 4 or 5, every row tag 2) fail with 'truncated predictor row'. Required: (1) decode spec-tagged PNG rows for predictors 10-15, honoring the tag byte; (2) keep the legacy no-tag fixed-filter layout working when the row count only fits without the tag byte; (3) reject a stream that fits neither layout, an invalid tag, or a hostile /Columns with the existing typed errors; (4) a unit test for the XRef shape (Columns 4/5, Predictor 12, tag 2) and an integration test that opens a small PDF with such an /XRef stream and extracts its page text; tests fail before the fix; (5) `pdfxi info` reports 8 pages and `pdfxi text` exits 0 on D:\\\\Downloads\\\\Registered disability savings plan (RDSP) - English (Generic) (1).PDF (no copy of the file in the repo), and an independent PDFium text extraction of the same file contains 16 case-insensitive 'following' matches (the viewer's Find index uses PDFium, not core `page_text`); (6) cargo test -p pdfxi-core, clippy -p pdfxi-core -D warnings and fmt pass; (7) docs/evidence/bugs/T-0548.md holds pasted output; (8) feature fragment lists the touched paths. Core `pdfxi text`/`pdfxi search` still emits U+FFFD for this file's Identity-H Type0 fonts without /ToUnicode; that pre-existing, separate defect is BUG-112 and must not block this predictor fix.",
+  "notes": "Written by the orchestrator from the owner's two screenshots. The same decoder failure explains both symptoms: Find silently had no page text because page_display_frame needed the core page boxes, and OCR's document.save failed on the same error.",
+  "evidence": "docs/evidence/bugs/T-0548.md"
+}

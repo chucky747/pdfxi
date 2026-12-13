@@ -997,7 +997,23 @@ fn reserve_output(output: &[u8], additional: usize, cap: usize) -> Result<()> {
 // PNG predictors
 // ---------------------------------------------------------------------------
 
+/// How [`apply_predictor`] reads each PNG row from the inflated bytes.
+#[derive(Clone, Copy)]
+enum PngRowLayout {
+    /// Spec layout: every row is a filter-type byte (0-4) plus the row payload.
+    Tagged,
+    /// Legacy layout: no tag byte; the `/Predictor` value fixes the filter.
+    Fixed(u8),
+}
+
 /// Undo a PNG predictor after inflation.
+///
+/// ISO 32000-1 7.4.4.4 mandates that every PNG predictor row starts with a
+/// filter-type byte (0-4) selecting the reconstruction algorithm for that row.
+/// When the data length does not fit whole tagged rows, some producers omit
+/// the tag byte and rely on the `/Predictor` value alone; that legacy layout
+/// is still accepted. A tag byte outside 0-4 in a fitting tagged shape is a
+/// typed error, not a legacy decode.
 fn apply_predictor(data: &[u8], params: &FlateParams) -> Result<Vec<u8>> {
     match params.predictor {
         Predictor::None => return Ok(data.to_vec()),
@@ -1031,14 +1047,50 @@ fn apply_predictor(data: &[u8], params: &FlateParams) -> Result<Vec<u8>> {
         ));
     }
 
+    // Prefer the spec-tagged layout whenever the length divides into full
+    // tagged rows. A tag byte outside 0-4 there is a typed error, never a
+    // reason to try the legacy layout. The legacy no-tag layout is accepted
+    // only when the tagged shape does not fit at all and a fixed filter
+    // exists. Predictor 15 has no fixed filter, so it never uses it.
     let fixed_filter = params.predictor.fixed_png_filter();
+    let tagged_row_length = row_length.checked_add(1).ok_or_else(|| {
+        Error::InvalidDecodeParameters("predictor row length overflows".to_owned())
+    })?;
+    let tagged_fits = data.len().is_multiple_of(tagged_row_length);
+    let layout = if tagged_fits {
+        if data.chunks_exact(tagged_row_length).all(|row| row[0] <= 4) {
+            PngRowLayout::Tagged
+        } else {
+            let tag = data
+                .chunks_exact(tagged_row_length)
+                .map(|row| row[0])
+                .find(|tag| *tag > 4)
+                .unwrap_or(0);
+            return Err(Error::InvalidDecodeParameters(format!(
+                "invalid PNG predictor row filter {tag}"
+            )));
+        }
+    } else if let Some(filter) = fixed_filter {
+        if data.len().is_multiple_of(row_length) {
+            PngRowLayout::Fixed(filter)
+        } else {
+            return Err(Error::MalformedDeflate(
+                "truncated predictor row in Flate stream".to_owned(),
+            ));
+        }
+    } else {
+        return Err(Error::MalformedDeflate(
+            "truncated predictor row in Flate stream".to_owned(),
+        ));
+    };
+
     let mut output = Vec::with_capacity(data.len());
     let mut previous_row = vec![0u8; row_length];
     let mut position = 0usize;
 
     while position < data.len() {
-        let (filter_type, row_start, row_end) = match fixed_filter {
-            Some(filter) => {
+        let (filter_type, row_start, row_end) = match layout {
+            PngRowLayout::Fixed(filter) => {
                 let end = position.checked_add(row_length).ok_or_else(|| {
                     Error::MalformedDeflate("predictor row offset overflows".to_owned())
                 })?;
@@ -1049,7 +1101,7 @@ fn apply_predictor(data: &[u8], params: &FlateParams) -> Result<Vec<u8>> {
                 }
                 (filter, position, end)
             }
-            None => {
+            PngRowLayout::Tagged => {
                 let filter = data[position];
                 if filter > 4 {
                     return Err(Error::InvalidDecodeParameters(format!(
@@ -1362,8 +1414,9 @@ mod tests {
     }
 
     #[test]
-    fn png_up_predictor_reconstructs_rows() {
-        let encoded = [10, 20, 30, 40, 5, 5, 5, 5];
+    fn png_up_predictor_reconstructs_tagged_rows() {
+        // Spec layout: each row starts with its filter-type byte (2 = Up).
+        let encoded = [2, 10, 20, 30, 40, 2, 5, 5, 5, 5];
         let compressed = zlib_stored(&encoded);
         let params = FlateParams::new(Predictor::PngUp, 1, 8, 4);
         let decoded = flate(&compressed, params).expect("up predictor");
@@ -1371,10 +1424,10 @@ mod tests {
     }
 
     #[test]
-    fn png_paeth_predictor_reconstructs_rows() {
+    fn png_paeth_predictor_reconstructs_tagged_rows() {
         // Row 0 uses Sub-like Paeth values; row 1's first byte (50) would be
         // 50 for Up but the remaining bytes (1) prove Paeth was applied.
-        let encoded = [100, 1, 1, 1, 50, 1, 1, 1];
+        let encoded = [4, 100, 1, 1, 1, 4, 50, 1, 1, 1];
         let compressed = zlib_stored(&encoded);
         let params = FlateParams::new(Predictor::PngPaeth, 1, 8, 4);
         let decoded = flate(&compressed, params).expect("paeth predictor");
@@ -1384,15 +1437,15 @@ mod tests {
     #[test]
     fn png_sub_average_none_and_optimal_predictors() {
         let params = FlateParams::new(Predictor::PngSub, 1, 8, 4);
-        let decoded = flate(&zlib_stored(&[5, 2, 2, 2]), params).expect("sub");
+        let decoded = flate(&zlib_stored(&[1, 5, 2, 2, 2]), params).expect("sub");
         assert_eq!(decoded, [5, 7, 9, 11]);
 
         let params = FlateParams::new(Predictor::PngAverage, 1, 8, 4);
-        let decoded = flate(&zlib_stored(&[4, 6, 8, 10]), params).expect("average");
+        let decoded = flate(&zlib_stored(&[3, 4, 6, 8, 10]), params).expect("average");
         assert_eq!(decoded, [4, 8, 12, 16]);
 
         let params = FlateParams::new(Predictor::PngNone, 1, 8, 4);
-        let decoded = flate(&zlib_stored(&[1, 2, 3, 4]), params).expect("none");
+        let decoded = flate(&zlib_stored(&[0, 1, 2, 3, 4]), params).expect("none");
         assert_eq!(decoded, [1, 2, 3, 4]);
 
         // Predictor 15 prefixes each row with its filter type (2 = Up).
@@ -1400,6 +1453,81 @@ mod tests {
         let encoded = [2, 10, 20, 30, 40, 2, 5, 5, 5, 5];
         let decoded = flate(&zlib_stored(&encoded), params).expect("optimal");
         assert_eq!(decoded, [10, 20, 30, 40, 15, 25, 35, 45]);
+    }
+
+    #[test]
+    fn xref_shaped_png_up_predictor_rows_with_columns_4_and_5() {
+        // XRef-shaped rows like the RDSP file's incremental /XRef streams:
+        // Predictor 12 with /Columns 4 or 5 where every row is tagged 2 (Up).
+        let params = FlateParams::new(Predictor::PngUp, 1, 8, 4);
+        let encoded = [2, 0, 0, 0, 1, 2, 0, 0, 0, 2];
+        let decoded = flate(&zlib_stored(&encoded), params).expect("columns 4");
+        assert_eq!(decoded, [0, 0, 0, 1, 0, 0, 0, 3]);
+
+        let params = FlateParams::new(Predictor::PngUp, 1, 8, 5);
+        let encoded = [2, 1, 2, 3, 4, 5, 2, 1, 1, 1, 1, 1];
+        let decoded = flate(&zlib_stored(&encoded), params).expect("columns 5");
+        assert_eq!(decoded, [1, 2, 3, 4, 5, 2, 3, 4, 5, 6]);
+    }
+
+    #[test]
+    fn mixed_tag_png_optimal_predictor_reconstructs_each_row() {
+        // Rows tagged 0, 1, 2, 3 and 4: each row must use its own tag byte.
+        let encoded = [
+            0, 1, 2, 3, 4, // None
+            1, 5, 1, 1, 1, // Sub
+            2, 10, 10, 10, 10, // Up
+            3, 1, 1, 1, 1, // Average
+            4, 0, 0, 0, 0, // Paeth
+        ];
+        let params = FlateParams::new(Predictor::PngOptimal, 1, 8, 4);
+        let decoded = flate(&zlib_stored(&encoded), params).expect("mixed tags");
+        assert_eq!(
+            decoded,
+            [
+                1, 2, 3, 4, 5, 6, 7, 8, 15, 16, 17, 18, 8, 13, 16, 18, 8, 13, 16, 18
+            ]
+        );
+    }
+
+    #[test]
+    fn legacy_untagged_fixed_predictor_layout_is_accepted() {
+        // Some producers omit the per-row tag byte and rely on /Predictor.
+        // Eight bytes fit only two untagged rows of length four.
+        let params = FlateParams::new(Predictor::PngUp, 1, 8, 4);
+        let decoded =
+            flate(&zlib_stored(&[10, 20, 30, 40, 5, 5, 5, 5]), params).expect("legacy up");
+        assert_eq!(decoded, [10, 20, 30, 40, 15, 25, 35, 45]);
+    }
+
+    #[test]
+    fn predictor_15_never_uses_the_untagged_layout() {
+        // Four bytes fit one untagged row, but Predictor 15 requires tags.
+        let params = FlateParams::new(Predictor::PngOptimal, 1, 8, 4);
+        assert!(matches!(
+            flate(&zlib_stored(&[10, 20, 30, 40]), params),
+            Err(Error::MalformedDeflate(_))
+        ));
+    }
+
+    #[test]
+    fn bad_tag_in_a_fitting_tagged_shape_is_an_error() {
+        // 20 bytes = four tagged rows of five bytes, and also five untagged
+        // rows of four. The tagged shape fits, so a tag byte outside 0-4 is a
+        // typed error instead of a silent legacy decode.
+        let mut encoded = [2u8; 20];
+        encoded[0] = 9;
+        let params = FlateParams::new(Predictor::PngUp, 1, 8, 4);
+        assert!(matches!(
+            flate(&zlib_stored(&encoded), params),
+            Err(Error::InvalidDecodeParameters(message))
+                if message.contains("invalid PNG predictor row filter 9")
+        ));
+
+        // Control: the same 20 bytes with valid tags decode as tagged rows.
+        let params = FlateParams::new(Predictor::PngUp, 1, 8, 4);
+        let decoded = flate(&zlib_stored(&[2u8; 20]), params).expect("tagged rows");
+        assert_eq!(decoded, [2, 2, 2, 2, 4, 4, 4, 4, 6, 6, 6, 6, 8, 8, 8, 8]);
     }
 
     #[test]

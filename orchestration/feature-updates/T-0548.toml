@@ -1,0 +1,68 @@
+# T-0548 - BUG-110/BUG-111 Decode PNG predictor rows with their per-row filter byte
+#
+# STD-002 "Cross-reference tables and streams" is the docs/features.toml row the
+# integrator should attach this fix and its tests to; this fragment does not
+# edit the matrix.
+
+task = "T-0548"
+lane = "core"
+status = "fixed"
+evidence = "docs/evidence/bugs/T-0548.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-core/src/filter.rs",
+    "crates/pdfxi-core/tests/png_predictor.rs",
+    "docs/evidence/bugs/T-0548.md",
+    "docs/evidence/bugs/T-0548/",
+]
+notes = """
+BUG-110/BUG-111, owner-reported from the RDSP PDF: pdfxi info failed with
+MalformedDeflate("truncated predictor row in Flate stream"), the viewer's Find
+said "No matches" and OCR document.save() failed with the same error.
+
+Root cause: apply_predictor treated PNG predictors 10-14 as a fixed filter with
+no per-row tag byte, but ISO 32000-1 7.4.4.4 prefixes every PNG predictor row
+with a filter-type byte (0-4). The RDSP incremental /XRef streams use
+/Predictor 12, /Columns 4 or 5, and every inflated row is 0x02 (Up) plus the row
+data, so the rows shifted and the last row overran.
+
+Fix in crates/pdfxi-core/src/filter.rs: for predictors 10-15, when
+len % (row_length + 1) == 0 and every tag byte is <= 4, decode tagged rows and
+reconstruct each row with the tag byte actually present; a tag outside 0-4 in
+that fitting shape is InvalidDecodeParameters and never falls back to the legacy
+layout. Only when the tagged shape does not fit is the legacy no-tag fixed
+layout accepted (fixed filter and len % row_length == 0); otherwise
+MalformedDeflate. Predictor 15 never uses the no-tag layout. The hostile
+/Columns bound (row_length > data.len() rejected before previous_row is
+allocated) is unchanged.
+
+Tests: xref_shaped_png_up_predictor_rows_with_columns_4_and_5,
+mixed_tag_png_optimal_predictor_reconstructs_each_row,
+legacy_untagged_fixed_predictor_layout_is_accepted,
+predictor_15_never_uses_the_untagged_layout,
+bad_tag_in_a_fitting_tagged_shape_is_an_error, the spec-tagged predictor tests,
+and the integration test document_opens_with_tagged_png_predictor_xref_stream
+(crates/pdfxi-core/tests/png_predictor.rs) that opens a one-page PDF whose
+/XRef is a predictor-12 stream with tag bytes.
+
+Red/green: round 1 was red on the pre-fix code for five filter tests plus the
+integration test; mixed_tag_png_optimal_predictor_reconstructs_each_row and
+legacy_untagged_fixed_predictor_layout_is_accepted already passed pre-fix
+(Predictor 15 read tags before, and the legacy vector fits only the no-tag
+layout). Round 2 is the reviewer finding: with the previous selection,
+bad_tag_in_a_fitting_tagged_shape_is_an_error failed because 20 bytes fit both
+layouts and the code fell back to the legacy decode; green after the change.
+Logs are in docs/evidence/bugs/T-0548/.
+
+Verification: cargo test -p pdfxi-core exit 0 (448 lib tests, integration
+suites green); clippy -p pdfxi-core --all-targets -D warnings exit 0; fmt exit 0;
+lane release pdfxi info on the RDSP file reports 8 pages and pdfxi text exits 0;
+PDFium's independent text reader finds FOLLOWING_MATCHES=16 and the
+"following circumstances" phrase on the RDSP file.
+
+Limit: the RDSP pages use Identity-H Type0 fonts without /ToUnicode, so core
+text extraction emits U+FFFD and 'following' is still not searchable even
+though pypdf and PDFium find it on page 2. That is a separate
+font/text-extraction defect (outside this task's owns list), reported to the
+orchestrator; the CLI text subcommand also has no --page option.
+"""
