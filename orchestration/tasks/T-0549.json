@@ -1,0 +1,15 @@
+{
+  "id": "T-0549",
+  "lane": "qa",
+  "title": "BUG-110/BUG-111 GUI proof on the RDSP PDF: Find and Make page editable",
+  "priority": "P0",
+  "status": "verified",
+  "depends_on": ["T-0548"],
+  "owns": [
+    "docs/evidence/bugs/T-0549.md",
+    "docs/evidence/bugs/T-0549/"
+  ],
+  "acceptance": "Cards mxlbwofb-2-63b47p (BUG-110) and mxlbwog5-6-kka4x1 (BUG-111), after the T-0548 predictor fix is compiled into a viewer: (1) open D:\\\\Downloads\\\\Registered disability savings plan (RDSP) - English (Generic) (1).PDF in the freshly built viewer with the bundled pdfium.dll; (2) Ctrl+F 'following' reports a nonzero count and Next moves to a highlighted match on page 2; (3) Edit PDF > Recognize text > Make page editable on page 2 finishes without the 'malformed DEFLATE stream' error and the status shows a completed text layer; (4) screenshots and the human-tester PASS/FAIL report are saved under docs/evidence/bugs/T-0549/ and pasted into the evidence file; (5) the viewer build used is named with its path, SHA-256 and build time, and has a desktop shortcut per RULES 5. No source edits.",
+  "notes": "Written by the orchestrator after T-0548. The GUI uses PDFium text extraction, so core Identity-H text is BUG-112 and does not block this check.",
+  "evidence": "docs/evidence/bugs/T-0549.md"
+}

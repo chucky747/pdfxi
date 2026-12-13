@@ -1,0 +1,19 @@
+{
+  "id": "T-0550",
+  "lane": "core",
+  "title": "BUG-112 Core text/search recover Identity-H text from the embedded font cmap",
+  "priority": "P1",
+  "status": "queued",
+  "depends_on": ["T-0548"],
+  "owns": [
+    "crates/pdfxi-core/src/font.rs",
+    "crates/pdfxi-core/src/tounicode.rs",
+    "crates/pdfxi-core/tests/identity_h_cmap.rs",
+    "docs/evidence/bugs/T-0550.md",
+    "docs/evidence/bugs/T-0550/",
+    "orchestration/feature-updates/T-0550.toml"
+  ],
+  "acceptance": "Card mxlcfiln-0-6lcuhr (BUG-112). On D:\\\\Downloads\\\\Registered disability savings plan (RDSP) - English (Generic) (1).PDF, `pdfxi text` and `pdfxi search following` find the visible words even though the /Type0 /Identity-H fonts have no /ToUnicode, by reading the embedded TrueType/OpenType cmap (and honoring any /CIDToGIDMap). A generated fixture with a known Identity-H font proves the mapping; documents with /ToUnicode keep their existing mapping; unmapped glyphs still use U+FFFD without stalling. Red then green; cargo test -p pdfxi-core, clippy and fmt pass; evidence and a feature fragment are recorded. No copy of the owner file in the repo.",
+  "notes": "Written by the orchestrator from the T-0548 evidence limit. This is a pre-existing core text-extraction defect; the viewer Find and OCR paths use PDFium and are fixed by T-0548.",
+  "evidence": "docs/evidence/bugs/T-0550.md"
+}

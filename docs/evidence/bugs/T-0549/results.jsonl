@@ -1,0 +1,5 @@
+﻿{"time":"2026-12-12T23:45:19","item":"Launch + 8 pages + page 2 text page with The holder heading","result":"PASS","saw":"Window PDFXI; Pages (8) and of 8; page 2 text extraction contains heading \"The holder\"","picture":"page2.png"}
+{"time":"2026-12-12T23:45:19","item":"BUG-110 Find for following","result":"PASS","saw":"Summary 1 of 16 (not No matches); Next -\u003e 2 of 16 landed on page 2 with yellow highlight at the replaced-in-the-following-circumstances area","picture":"find-count.png, find-highlight.png"}
+{"time":"2026-12-12T23:45:19","item":"Close Find bar","result":"PASS","saw":"Escape closed the Find bar; Edit card opened afterwards","picture":""}
+{"time":"2026-12-12T23:45:19","item":"BUG-111 OCR Make page editable on page 2","result":"FAIL","saw":"OCR failed twice: parse OCR output: control character (u0000-u001F) found while parsing a string at line 1 column 7950","picture":"ocr-result.png, ocr-card.png"}
+{"time":"2026-12-12T23:45:19","item":"Close without saving","result":"PASS","saw":"Window closed with no save prompt; PDF LastWriteTime unchanged (22:32, before session)","picture":""}
