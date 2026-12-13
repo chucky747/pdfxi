@@ -1,0 +1,2 @@
+cargo fmt -p pdfxi-app --check
+EXIT=0

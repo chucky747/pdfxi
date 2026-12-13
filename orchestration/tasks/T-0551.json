@@ -1,0 +1,18 @@
+{
+  "id": "T-0551",
+  "lane": "app",
+  "title": "BUG-113 Windows OCR sidecar emits invalid JSON for control characters",
+  "priority": "P0",
+  "status": "verified",
+  "depends_on": ["T-0548"],
+  "owns": [
+    "scripts/windows-ocr.ps1",
+    "crates/pdfxi-app/src/shell/ocr.rs",
+    "docs/evidence/bugs/T-0551.md",
+    "docs/evidence/bugs/T-0551/",
+    "orchestration/feature-updates/T-0551.toml"
+  ],
+  "acceptance": "Card for BUG-113. (1) scripts/windows-ocr.ps1 writes valid UTF-8 JSON with no BOM: set an explicit UTF-8 encoder, write the JSON bytes to the standard output stream, and sanitize control characters in each recognized word's text (replace U+0000-U+001F and U+007F with a space, trim, skip empty words). (2) `parse_words` in crates/pdfxi-app/src/shell/ocr.rs is defense-in-depth: before serde_json it escapes/replaces raw control characters that occur inside JSON strings (not outside), so a sidecar that still emits one cannot fail the whole OCR job; parsed word text is also stripped of control characters before it reaches the PDF text layer. A unit test feeds a raw 0x07 inside a string and asserts the word is parsed with clean text; it fails before the fix. (3) Red evidence: the current script on a PDFium-rendered page 2 produces `CTRL_COUNT=6` and `Invalid control character at line 1 column 7950`; green evidence: the fixed script produces valid JSON, `CTRL_COUNT=0`, and the same page's words. (4) End-to-end: the viewer's Edit PDF > Make page editable on page 2 of the RDSP file completes without 'OCR failed' (T-0549 re-check). (5) cargo test -p pdfxi-app (ocr module at least), clippy and fmt pass; evidence and feature fragment recorded. No copy of the owner file in the repo.",
+  "notes": "Written by the orchestrator from the T-0549 GUI run. T-0548 removed the earlier DEFLATE failure; this is the next failure in the same owner action.",
+  "evidence": "docs/evidence/bugs/T-0551.md"
+}

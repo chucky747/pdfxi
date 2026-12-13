@@ -1,0 +1,65 @@
+# T-0551 - BUG-113 Windows OCR sidecar emitted invalid JSON for the bullet character
+#
+# EDIT-001 "Edit text with paragraph reflow" is the docs/features.toml row that
+# already owns the shell OCR tests (shell::ocr::tests::*); the integrator can
+# attach the new tests there. This fragment does not edit the matrix.
+
+task = "T-0551"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/bugs/T-0551.md"
+feature_rows = ["EDIT-001"]
+docs = [
+    "scripts/windows-ocr.ps1",
+    "crates/pdfxi-app/src/shell/ocr.rs",
+    "docs/evidence/bugs/T-0551.md",
+    "docs/evidence/bugs/T-0551/",
+]
+notes = """
+BUG-113, owner-reported from the RDSP PDF after T-0548 removed the predictor
+failure: Edit PDF > Make page editable on page 2 failed with
+`OCR failed: parse OCR output: control character (\u0000-\u001F) found while
+parsing a string at line 1 column 7950`.
+
+Root cause (corrected in review round 1): the Windows OCR engine returns
+U+2022 BULLET for six words on the page; it does not return BEL.
+scripts/windows-ocr.ps1 piped the document through ConvertTo-Json into the
+PowerShell pipeline, so PowerShell 5.1 wrote the JSON through the host console
+output encoding - OEM code page 437 - and cp437 encodes U+2022 as byte 0x07. A
+raw 0x07 inside a JSON string is invalid JSON, so serde_json rejected the page
+at char 7949. Byte accounting: old 63960 bytes with CRLF, fixed 63971 bytes
+with LF; six bullets 1 -> 3 bytes (+12) and one CRLF -> LF (-1) = +11.
+
+Fix (scripts/windows-ocr.ps1): the JSON is written as explicit UTF-8 bytes
+with no BOM to [Console]::OpenStandardOutput(), so the host console encoding
+cannot corrupt it. The per-word sanitization
+(`-replace '[\u0000-\u001F\u007F]', ' '`, trim, skip empty) is harmless
+defense-in-depth; it did not repair this file.
+
+Defense in depth (crates/pdfxi-app/src/shell/ocr.rs): parse_words scans the
+sidecar text before serde_json and replaces raw control characters only inside
+JSON strings, leaving legal whitespace between tokens and valid escapes alone;
+clean_word_text strips control characters from each parsed word (including
+ones arriving as a valid \\u0007 escape) and skips empty words before OcrWord
+is built.
+
+Tests: sidecar_json_raw_control_character_in_a_word_is_replaced (fails before
+the fix), sidecar_json_whitespace_between_tokens_still_parses,
+sidecar_json_valid_escapes_are_preserved,
+sidecar_json_escaped_control_character_is_stripped_from_the_word,
+sidecar_json_control_beside_an_escape_does_not_confuse_the_scan.
+
+Red/green: the old script on the same PNG produced CTRL_COUNT=6 and
+`Invalid control character at: line 1 column 7950 (char 7949)`; the fixed
+script produced CTRL_COUNT=0, valid JSON, 858 words, six U+2022 bullets
+preserved (e2 80 a2 x6, zero ef bf bd), byte-identical across runs (SHA-256
+F1DEDEC2...BD01C). cargo test -p pdfxi-app --lib --features ui,pdfium: 1428
+passed, 0 failed, 6 ignored; clippy --all-targets -D warnings and fmt --check
+exit 0. Artifacts under docs/evidence/bugs/T-0551/.
+
+Limit: the end-to-end viewer check is T-0549's GUI re-check (no GUI session
+here); the app embeds the script with include_str!, so a rebuilt viewer picks
+up the fixed sidecar. The first-round claim was refused because T-0548 was in
+review, not verified (orchestration/blockers/T-0551-claim.md); the work stayed
+on the task's own paths and the claim was released.
+"""

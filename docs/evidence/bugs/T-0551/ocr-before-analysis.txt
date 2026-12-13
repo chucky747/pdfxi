@@ -1,0 +1,4 @@
+﻿RED reproduction - current scripts/windows-ocr.ps1 on %TEMP%\rdsp-page2-pdfium.png
+BYTES=63960 HAS_BOM=False CTRL_COUNT=6 BEL_COUNT=6 FIRST_BEL_INDEX=7949
+CONTEXT=,"height":29,"confidence":100},{"text":"<BEL>","x":199,"y":1075,"width":15,"height":
+JSON_FAIL JSONDecodeError Invalid control character at: line 1 column 7950 (char 7949)

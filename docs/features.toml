@@ -1262,7 +1262,7 @@ docs = [
     "docs/evidence/hardening/T-0233.md",
 ]
 domain = "Edit"
-evidence = "docs/evidence/hardening/T-0233.md"
+evidence = "docs/evidence/hardening/T-0233.md docs/evidence/bugs/T-0551.md"
 host = "gui"
 id = "EDIT-001"
 notes = """
@@ -1287,7 +1287,8 @@ and 7.2% dark pixels versus 210/9.8% on the original, and the added text box has
 184/3.6%. Limits:
 one font per block, greedy non-justified wrap, horizontal text, per-operation
 font embedding, alpha ignored for PNG. The app shell task still owns the
-verified row.
+verified row. The Windows OCR sidecar writes explicit UTF-8 JSON, so control
+characters cannot break the page.
 """
 priority = "P1"
 status = "verified"
@@ -1321,6 +1322,11 @@ tests = [
     "shell::ocr::tests::bmp_rejects_a_mismatched_buffer",
     "shell::ocr::tests::sidecar_json_parses_words_and_skips_bad_boxes",
     "shell::ocr::tests::sidecar_json_empty_is_an_error",
+    "shell::ocr::tests::sidecar_json_raw_control_character_in_a_word_is_replaced",
+    "shell::ocr::tests::sidecar_json_whitespace_between_tokens_still_parses",
+    "shell::ocr::tests::sidecar_json_valid_escapes_are_preserved",
+    "shell::ocr::tests::sidecar_json_escaped_control_character_is_stripped_from_the_word",
+    "shell::ocr::tests::sidecar_json_control_beside_an_escape_does_not_confuse_the_scan",
     "shell::ocr::tests::apply_words_converts_pixels_and_replaces_content",
     "truetype::tests::bundled_font_parses_and_maps_ascii",
     "truetype::tests::missing_glyph_is_typed",

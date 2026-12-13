@@ -1,0 +1,22 @@
+﻿GREEN reproduction - fixed scripts/windows-ocr.ps1 on %TEMP%\rdsp-page2-pdfium.png (run twice, raw cmd /c redirection)
+RUN1 BYTES=63971 CTRL_COUNT=0 JSON_OK=True WORDS=858 LANG=en-GB
+RUN2 BYTES=63971 CTRL_COUNT=0 JSON_OK=True WORDS=858 LANG=en-GB
+SHA256_RUN1=F1DEDEC22CA8DDC7CBB208A3F1A5E3B2828616678AF6494FC65F312244FBD01C
+SHA256_RUN2=F1DEDEC22CA8DDC7CBB208A3F1A5E3B2828616678AF6494FC65F312244FBD01C
+RUNS_IDENTICAL=True
+SAMPLE= ['2', '|', 'RBC', 'Financial', 'Planning', 'medical', 'practitioner', 'on']
+CONTROL_WORDS= []
+NON_ASCII_WORDS= ['ò', 'ò', 'ò', 'ò', 'ò', 'ò']
+BEFORE_LENIENT_WORDS= 858
+
+-----
+CORRECTION / ANNOTATION (reviewer round 1):
+- NON_ASCII_WORDS above shows U+00F2 six times only because Python's UTF-8 output was decoded
+  through the OEM code page by the capturing shell. The JSON itself contains six U+2022
+  BULLET characters: bytes e2 80 a2 x6 and zero ef bf bd (verified by byte count).
+- The six 0x07 bytes in ocr-before.json are not BEL from the OCR engine. The engine returns
+  U+2022; PowerShell 5.1 wrote the JSON through the OEM code page (cp437), where U+2022
+  encodes as byte 0x07. Old file: 63960 bytes with CRLF. Fixed file: 63971 bytes with LF.
+  Six bullets 1 -> 3 bytes (+12) and one CRLF -> LF (-1) = +11.
+- Re-run after the review (ocr-after-4.json): BYTES=63971 CTRL_COUNT=0 JSON_OK=True
+  WORDS=858 LANG=en-GB BULLET_WORDS=6 E280A2=6 EFBFBD=0.

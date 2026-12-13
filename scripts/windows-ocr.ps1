@@ -49,9 +49,16 @@ $result = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult]
 $words = New-Object System.Collections.Generic.List[object]
 foreach ($line in $result.Lines) {
     foreach ($word in $line.Words) {
+        # The engine can return raw control characters (U+0000-U+001F, U+007F)
+        # inside recognized text. A raw control character is invalid JSON when
+        # the document is serialized, so replace it with a space, trim, and
+        # drop words that carry nothing but controls.
+        $text = ([string]$word.Text) -replace '[\u0000-\u001F\u007F]', ' '
+        $text = $text.Trim()
+        if (-not $text) { continue }
         $rect = $word.BoundingRect
         $words.Add([ordered]@{
-            text       = $word.Text
+            text       = $text
             x          = [double]$rect.X
             y          = [double]$rect.Y
             width      = [double]$rect.Width
@@ -64,4 +71,10 @@ $document = [ordered]@{
     language = $engine.RecognizerLanguage.LanguageTag
     words    = $words
 }
-$document | ConvertTo-Json -Depth 4 -Compress
+$json = $document | ConvertTo-Json -Depth 4 -Compress
+# Write UTF-8 without a BOM directly to the standard output stream: the host
+# console encoding must not decide what the reader parses.
+$bytes = [System.Text.UTF8Encoding]::new($false).GetBytes($json + "`n")
+$stdout = [Console]::OpenStandardOutput()
+$stdout.Write($bytes, 0, $bytes.Length)
+$stdout.Flush()

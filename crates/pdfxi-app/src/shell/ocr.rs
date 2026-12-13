@@ -813,6 +813,64 @@ fn recognize_rgba(
     parse_words(&text).map_err(OcrError::Failed)
 }
 
+/// Replace raw control characters inside JSON strings with a space.
+///
+/// `serde_json` rejects a raw U+0000-U+001F inside a string, and the Windows
+/// OCR sidecar can return one in a word's text. Only characters between an
+/// unescaped `"` and the next unescaped `"` are replaced: whitespace between
+/// tokens is legal JSON and stays untouched, and valid escapes (`\"`, `\\`,
+/// `\uXXXX`) are preserved.
+#[cfg(feature = "pdfium")]
+fn sanitize_json_string_controls(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut in_string = false;
+    let mut escaped = false;
+    for character in text.chars() {
+        if !in_string {
+            if character == '"' {
+                in_string = true;
+            }
+            out.push(character);
+            continue;
+        }
+        if escaped {
+            out.push(character);
+            escaped = false;
+        } else if character == '\\' {
+            out.push(character);
+            escaped = true;
+        } else if character == '"' {
+            out.push(character);
+            in_string = false;
+        } else if character.is_control() {
+            out.push(' ');
+        } else {
+            out.push(character);
+        }
+    }
+    out
+}
+
+/// Replace control characters in one parsed word with spaces and trim it.
+///
+/// A control character in the text layer is never useful, and a stale sidecar
+/// output could still carry one through a valid JSON escape such as
+/// `\u0007`.
+#[cfg(feature = "pdfium")]
+fn clean_word_text(text: &str) -> String {
+    text.chars()
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
 /// Parse the sidecar's `{ "words": [...] }` JSON.
 #[cfg(feature = "pdfium")]
 fn parse_words(text: &str) -> Result<Vec<OcrWord>, String> {
@@ -820,14 +878,15 @@ fn parse_words(text: &str) -> Result<Vec<OcrWord>, String> {
     if trimmed.is_empty() {
         return Err("the OCR engine returned no words".to_owned());
     }
+    let cleaned = sanitize_json_string_controls(trimmed);
     let file: WordsFile =
-        serde_json::from_str(trimmed).map_err(|error| format!("parse OCR output: {error}"))?;
+        serde_json::from_str(&cleaned).map_err(|error| format!("parse OCR output: {error}"))?;
     if file.words.is_empty() {
         return Err("the OCR engine recognized no words on this page".to_owned());
     }
     let mut words = Vec::with_capacity(file.words.len());
     for word in file.words {
-        let text = word.text.trim();
+        let text = clean_word_text(&word.text);
         if text.is_empty() {
             continue;
         }
@@ -846,7 +905,7 @@ fn parse_words(text: &str) -> Result<Vec<OcrWord>, String> {
             continue;
         }
         words.push(OcrWord {
-            text: text.to_owned(),
+            text,
             x: word.x,
             y: word.y,
             width: word.width,
@@ -985,6 +1044,70 @@ mod tests {
         assert!(parse_words(r#"{"words":[]}"#).is_err());
         assert!(parse_words("").is_err());
         assert!(parse_words("not json").is_err());
+    }
+
+    /// BUG-113: the Windows sidecar can return a raw control character inside
+    /// a word's text. One such byte must not fail the whole page.
+    #[test]
+    fn sidecar_json_raw_control_character_in_a_word_is_replaced() {
+        let json = "{\"words\":[{\"text\":\"Hel\u{0007}lo\",\"x\":1,\"y\":2,\"width\":3,\"height\":4,\"confidence\":100}]}";
+        let words = parse_words(json).expect("a raw BEL inside a word must not fail the page");
+        assert_eq!(words.len(), 1);
+        assert_eq!(words[0].text, "Hel lo");
+        assert!(
+            !words[0].text.chars().any(char::is_control),
+            "a control character reached the text layer: {:?}",
+            words[0].text
+        );
+    }
+
+    /// Raw tabs, newlines and carriage returns between JSON tokens are legal
+    /// whitespace and must not be rewritten by the control-character scan.
+    #[test]
+    fn sidecar_json_whitespace_between_tokens_still_parses() {
+        let json = "{\n\t\"words\":\r\n[\n{\"text\":\"Hi\",\"x\":1,\"y\":2,\"width\":3,\"height\":4,\"confidence\":100}\n]\n}";
+        let words = parse_words(json).expect("raw JSON whitespace outside strings is legal");
+        assert_eq!(words.len(), 1);
+        assert_eq!(words[0].text, "Hi");
+    }
+
+    /// Valid escapes inside strings must survive the scan unchanged.
+    #[test]
+    fn sidecar_json_valid_escapes_are_preserved() {
+        let json = r#"{"words":[{"text":"say \"hi\" \\ ok","x":1,"y":2,"width":3,"height":4,"confidence":100}]}"#;
+        let words = parse_words(json).expect("parse");
+        assert_eq!(words.len(), 1);
+        assert_eq!(words[0].text, "say \"hi\" \\ ok");
+    }
+
+    /// A control character arriving through a valid JSON escape is decoded by
+    /// serde and must still be stripped from the word text.
+    #[test]
+    fn sidecar_json_escaped_control_character_is_stripped_from_the_word() {
+        let json = r#"{"words":[{"text":"For\u0007ward","x":1,"y":2,"width":3,"height":4,"confidence":100}]}"#;
+        let words = parse_words(json).expect("a valid escape must parse");
+        assert_eq!(words.len(), 1);
+        assert_eq!(words[0].text, "For ward");
+        assert!(
+            !words[0].text.chars().any(char::is_control),
+            "a control character reached the text layer: {:?}",
+            words[0].text
+        );
+    }
+
+    /// A raw control character right after an escaped quote or an escaped
+    /// backslash must not flip the string-state scanner: the rest of the
+    /// document still parses and the decoded text stays correct.
+    #[test]
+    fn sidecar_json_control_beside_an_escape_does_not_confuse_the_scan() {
+        let json = "{\"words\":[\
+            {\"text\":\"a\\\"\u{0007}b\",\"x\":1,\"y\":2,\"width\":3,\"height\":4,\"confidence\":100},\
+            {\"text\":\"c\\\\\u{0007}d\",\"x\":5,\"y\":6,\"width\":7,\"height\":8,\"confidence\":100}\
+        ]}";
+        let words = parse_words(json).expect("escapes and a raw control must parse");
+        assert_eq!(words.len(), 2);
+        assert_eq!(words[0].text, "a\" b");
+        assert_eq!(words[1].text, "c\\ d");
     }
 
     #[test]
