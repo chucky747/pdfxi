@@ -56,6 +56,14 @@ pub struct ToUnicodeMap {
     codespaces: Vec<CodeSpace>,
     entries: BTreeMap<(u8, u32), String>,
     fallback_len: u8,
+    /// The single source-code width used by every entry, when there is one.
+    ///
+    /// Some producers declare a two-byte code space (`<0000> <FFFF>`) on a
+    /// one-byte font (the RDSP body fonts behind BUG-112 do exactly this);
+    /// segmenting by that code space pairs up single-byte letters and loses
+    /// them to U+FFFD. When every mapping uses the same width, that width —
+    /// taken from the mappings themselves — is authoritative.
+    uniform_entry_len: Option<u8>,
 }
 
 impl ToUnicodeMap {
@@ -141,6 +149,76 @@ impl ToUnicodeMap {
         Ok(map)
     }
 
+    /// Build a two-byte decoding map from an embedded font program's `cmap`.
+    ///
+    /// This is the fallback for `Identity-H` fonts that carry no
+    /// `/ToUnicode`: the embedded TrueType/OpenType `cmap` maps Unicode code
+    /// points to glyph IDs, and `/CIDToGIDMap` maps each content-stream CID
+    /// (a two-byte code under `Identity-H`) to a glyph ID. Inverting both
+    /// gives CID-to-Unicode mappings.
+    ///
+    /// `cid_to_gid_map` is the *decoded* `/CIDToGIDMap` stream bytes (two
+    /// big-endian bytes per CID, indexed by CID), or `None` for `/Identity`,
+    /// where CID and glyph ID are the same. Callers must apply a real
+    /// `/ToUnicode` first when one is present; this constructor is only the
+    /// absent-`/ToUnicode` fallback, so `/ToUnicode` precedence is preserved
+    /// by construction.
+    ///
+    /// Returns `None` — fail closed, never a partial map — when the program
+    /// has no usable sfnt `cmap` (including bare CFF programs), when the
+    /// stream is odd-length or over the entry cap, or when no mapping
+    /// survives. All parsing is bounded by
+    /// [`crate::font::MAX_EMBEDDED_CMAP_MAPPINGS`] and
+    /// [`MAX_CMAP_ENTRIES`].
+    pub fn from_embedded_font_cmap(
+        font_program: &[u8],
+        cid_to_gid_map: Option<&[u8]>,
+    ) -> Option<Self> {
+        let cmap = crate::font::parse_embedded_cmap(font_program)?;
+        if cmap.is_empty() {
+            return None;
+        }
+        // Invert Unicode->GID to GID->char, keeping the smallest code point
+        // when several characters share a glyph (deterministic).
+        let mut gid_to_char: BTreeMap<u16, char> = BTreeMap::new();
+        for (code_point, gid) in &cmap {
+            if let Some(ch) = char::from_u32(*code_point).filter(|ch| *ch != '\0') {
+                gid_to_char.entry(*gid).or_insert(ch);
+            }
+        }
+        if gid_to_char.is_empty() {
+            return None;
+        }
+        let mut map = Self::default();
+        map.add_codespace(&[0, 0], &[0xFF, 0xFF]).ok()?;
+        match cid_to_gid_map {
+            None => {
+                for (gid, ch) in &gid_to_char {
+                    map.insert(2, u32::from(*gid), ch.to_string()).ok()?;
+                }
+            }
+            Some(bytes) => {
+                if bytes.len() % 2 != 0 || bytes.len() > MAX_CMAP_ENTRIES * 2 {
+                    return None;
+                }
+                for (cid, pair) in bytes.as_chunks::<2>().0.iter().enumerate() {
+                    let gid = u16::from_be_bytes(*pair);
+                    if gid == 0 {
+                        continue;
+                    }
+                    if let Some(ch) = gid_to_char.get(&gid) {
+                        map.insert(2, cid as u32, ch.to_string()).ok()?;
+                    }
+                }
+            }
+        }
+        if map.is_empty() {
+            return None;
+        }
+        map.fallback_len = 2;
+        Some(map)
+    }
+
     /// Return the number of code-to-text mappings.
     pub fn len(&self) -> usize {
         self.entries.len()
@@ -153,9 +231,12 @@ impl ToUnicodeMap {
 
     /// Decode one string of character codes into Unicode text.
     ///
-    /// Codes are segmented with the CMap's code-space ranges. A code with no
-    /// mapping contributes a single U+FFFD replacement character; decoding
-    /// always consumes at least one byte, so arbitrary input terminates.
+    /// Codes are segmented with the CMap's code-space ranges, except that a
+    /// map whose entries all share one width is segmented at that width
+    /// (some producers declare a two-byte code space on a one-byte font).
+    /// A code with no mapping contributes a single U+FFFD replacement
+    /// character; decoding always consumes at least one byte, so arbitrary
+    /// input terminates.
     pub fn decode(&self, bytes: &[u8]) -> String {
         let mut out = String::new();
         let mut index = 0;
@@ -174,6 +255,14 @@ impl ToUnicodeMap {
 
     /// Choose the code width for the next bytes and return its numeric value.
     fn next_code(&self, remaining: &[u8]) -> (usize, u32) {
+        // A uniform mapping width wins over a contradicting code space:
+        // producers that declare `<0000> <FFFF>` on a one-byte font would
+        // otherwise pair up letters and replace each pair with U+FFFD
+        // (BUG-112, RDSP body text).
+        if let Some(len) = self.uniform_entry_len {
+            let len = usize::from(len).clamp(1, remaining.len().max(1));
+            return (len, big_endian_value(&remaining[..len]));
+        }
         for space in &self.codespaces {
             let len = usize::from(space.len);
             if remaining.len() >= len {
@@ -203,6 +292,12 @@ impl ToUnicodeMap {
             return Err(Error::UnexpectedToken(format!(
                 "ToUnicode CMap exceeds {MAX_CMAP_ENTRIES} mappings"
             )));
+        }
+        match self.uniform_entry_len {
+            Some(existing) if existing != len => self.uniform_entry_len = None,
+            Some(_) => {}
+            None if self.entries.is_empty() => self.uniform_entry_len = Some(len),
+            None => {}
         }
         self.entries.insert((len, code), text);
         Ok(())

@@ -16,6 +16,8 @@
 //! have hard caps, and object identifiers are checked for overflow. Errors are
 //! typed as [`FontError`]; no public function panics on hostile input.
 
+use std::collections::BTreeMap;
+
 use crate::Document;
 use crate::ObjectId;
 use crate::object::{Dictionary, Object};
@@ -40,6 +42,18 @@ pub const MAX_TOUNICODE_ENTRIES: usize = 50_000;
 
 /// Hard cap on the decoded UTF-16BE bytes of a generated `ToUnicode` CMap.
 pub const MAX_TOUNICODE_BYTES: usize = MAX_TOUNICODE_ENTRIES.saturating_mul(8).saturating_add(512);
+
+/// Hard cap on sfnt table-directory entries accepted from an embedded font.
+pub const MAX_SFNT_TABLES: usize = 256;
+
+/// Hard cap on `cmap` encoding records accepted from an embedded font.
+pub const MAX_CMAP_ENCODING_RECORDS: usize = 32;
+
+/// Hard cap on format-4 segments / format-12 groups in one `cmap` subtable.
+pub const MAX_CMAP_SEGMENTS: usize = 16_384;
+
+/// Hard cap on Unicode-to-glyph mappings parsed from one embedded `cmap`.
+pub const MAX_EMBEDDED_CMAP_MAPPINGS: usize = 65_536;
 
 /// Binary format of a caller-supplied font program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -372,6 +386,289 @@ pub fn generate_tounicode(entries: &[ToUnicodeEntry]) -> Result<Object, FontErro
         dictionary: Dictionary::new(),
         data,
     })
+}
+
+/// Read a big-endian `u16` at `offset`, or `None` when out of bounds.
+fn be_u16(data: &[u8], offset: usize) -> Option<u16> {
+    let bytes = data.get(offset..offset.checked_add(2)?)?;
+    Some(u16::from_be_bytes([bytes[0], bytes[1]]))
+}
+
+/// Read a big-endian `i16` at `offset`, or `None` when out of bounds.
+fn be_i16(data: &[u8], offset: usize) -> Option<i16> {
+    be_u16(data, offset).map(|value| value as i16)
+}
+
+/// Read a big-endian `u32` at `offset`, or `None` when out of bounds.
+fn be_u32(data: &[u8], offset: usize) -> Option<u32> {
+    let bytes = data.get(offset..offset.checked_add(4)?)?;
+    Some(u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+}
+
+/// Insert one Unicode-to-glyph mapping, enforcing the mapping cap.
+///
+/// Glyph 0 (`.notdef`) is skipped. Returns `None` when the cap would be
+/// exceeded, which the caller treats as a malformed subtable.
+fn cmap_insert(map: &mut BTreeMap<u32, u16>, code: u32, gid: u16) -> Option<()> {
+    if gid == 0 {
+        return Some(());
+    }
+    if !map.contains_key(&code) && map.len() >= MAX_EMBEDDED_CMAP_MAPPINGS {
+        return None;
+    }
+    map.insert(code, gid);
+    Some(())
+}
+
+/// Preference score for a `cmap` encoding record; zero means "skip".
+///
+/// Full-Unicode subtables (platform 0, or platform 3 encoding 10) win over
+/// BMP subtables (platform 3 encoding 1); Macintosh and symbol records are
+/// skipped because their character codes are not Unicode code points.
+fn cmap_record_score(platform: u16, encoding: u16, format: u16) -> u32 {
+    match (platform, encoding, format) {
+        (3, 10, 12) => 100,
+        (0, _, 12) => 90,
+        (3, 10, _) => 80,
+        (0, _, 4) => 70,
+        (0, _, 6) => 65,
+        (3, 1, 4) => 60,
+        (3, 1, 6) => 50,
+        (0, _, 0) => 40,
+        _ => 0,
+    }
+}
+
+/// Return the byte offset of the first font's table directory in `data`.
+fn sfnt_base(data: &[u8]) -> Option<usize> {
+    if data.starts_with(b"ttcf") {
+        let num_fonts = be_u32(data, 8)?;
+        if num_fonts == 0 || num_fonts > 32 {
+            return None;
+        }
+        let base = be_u32(data, 12)? as usize;
+        // The directory at `base` needs at least scaler + table count.
+        if base.checked_add(12)? > data.len() {
+            return None;
+        }
+        return Some(base);
+    }
+    if data.len() < 12 {
+        return None;
+    }
+    let scaler = data.get(..4)?;
+    if scaler == [0x00, 0x01, 0x00, 0x00]
+        || scaler == b"true"
+        || scaler == b"typ1"
+        || scaler == b"OTTO"
+    {
+        Some(0)
+    } else {
+        None
+    }
+}
+
+/// Parse one `cmap` subtable of format 0, 4, 6 or 12 at `offset`.
+///
+/// Every multi-byte read is bounds-checked and segment/group counts and the
+/// total mapping count are capped before any loop runs, so a hostile font
+/// fails closed (`None`) instead of stalling or panicking.
+fn parse_cmap_subtable(cmap: &[u8], offset: usize, format: u16) -> Option<BTreeMap<u32, u16>> {
+    let mut map = BTreeMap::new();
+    let sub_all = cmap.get(offset..)?;
+    match format {
+        0 => {
+            let length = usize::from(be_u16(sub_all, 2)?);
+            if length < 262 || length > sub_all.len() {
+                return None;
+            }
+            let sub = sub_all.get(..length)?;
+            for code in 0..256u32 {
+                let gid = *sub.get(6 + code as usize)?;
+                cmap_insert(&mut map, code, u16::from(gid))?;
+            }
+        }
+        4 => {
+            let length = usize::from(be_u16(sub_all, 2)?);
+            if length < 14 || length > sub_all.len() {
+                return None;
+            }
+            let seg_count_x2 = usize::from(be_u16(sub_all, 6)?);
+            if seg_count_x2 == 0 || seg_count_x2 % 2 != 0 {
+                return None;
+            }
+            let seg_count = seg_count_x2 / 2;
+            if seg_count > MAX_CMAP_SEGMENTS {
+                return None;
+            }
+            let end_off = 14usize;
+            let start_off = end_off
+                .checked_add(seg_count.checked_mul(2)?)?
+                .checked_add(2)?;
+            let delta_off = start_off.checked_add(seg_count.checked_mul(2)?)?;
+            let range_off = delta_off.checked_add(seg_count.checked_mul(2)?)?;
+            let glyph_off = range_off.checked_add(seg_count.checked_mul(2)?)?;
+            if glyph_off > length {
+                return None;
+            }
+            let sub = sub_all.get(..length)?;
+            for i in 0..seg_count {
+                let end_code = u32::from(be_u16(sub, end_off + i * 2)?);
+                let start_code = u32::from(be_u16(sub, start_off + i * 2)?);
+                let delta = i32::from(be_i16(sub, delta_off + i * 2)?);
+                let id_range_offset = usize::from(be_u16(sub, range_off + i * 2)?);
+                if start_code == 0xFFFF && end_code == 0xFFFF {
+                    continue;
+                }
+                if end_code < start_code {
+                    continue;
+                }
+                let width = u64::from(end_code - start_code) + 1;
+                if (map.len() as u64) + width > MAX_EMBEDDED_CMAP_MAPPINGS as u64 {
+                    return None;
+                }
+                for code in start_code..=end_code {
+                    let gid = if id_range_offset == 0 {
+                        ((code as i32 + delta) & 0xFFFF) as u16
+                    } else {
+                        let glyph_pos = (range_off + i * 2)
+                            .checked_add(id_range_offset)?
+                            .checked_add((code - start_code) as usize * 2)?;
+                        let raw = be_u16(sub, glyph_pos)?;
+                        if raw == 0 {
+                            0
+                        } else {
+                            ((i32::from(raw) + delta) & 0xFFFF) as u16
+                        }
+                    };
+                    cmap_insert(&mut map, code, gid)?;
+                }
+            }
+        }
+        6 => {
+            let length = usize::from(be_u16(sub_all, 2)?);
+            if length < 10 || length > sub_all.len() {
+                return None;
+            }
+            let first_code = u32::from(be_u16(sub_all, 6)?);
+            let entry_count = usize::from(be_u16(sub_all, 8)?);
+            if entry_count > MAX_EMBEDDED_CMAP_MAPPINGS {
+                return None;
+            }
+            if 10usize.checked_add(entry_count.checked_mul(2)?)? > length {
+                return None;
+            }
+            let sub = sub_all.get(..length)?;
+            for i in 0..entry_count {
+                let gid = be_u16(sub, 10 + i * 2)?;
+                cmap_insert(&mut map, first_code + i as u32, gid)?;
+            }
+        }
+        12 => {
+            let length = be_u32(sub_all, 4)? as usize;
+            if length < 16 || length > sub_all.len() {
+                return None;
+            }
+            let num_groups_u32 = be_u32(sub_all, 12)?;
+            if num_groups_u32 > MAX_CMAP_SEGMENTS as u32 {
+                return None;
+            }
+            let num_groups = num_groups_u32 as usize;
+            if 16usize.checked_add(num_groups.checked_mul(12)?)? > length {
+                return None;
+            }
+            let sub = sub_all.get(..length)?;
+            for g in 0..num_groups {
+                let group_off = 16 + g * 12;
+                let start_code = be_u32(sub, group_off)?;
+                let end_code = be_u32(sub, group_off + 4)?;
+                let start_gid = be_u32(sub, group_off + 8)?;
+                if end_code < start_code {
+                    continue;
+                }
+                let width = u64::from(end_code - start_code) + 1;
+                if (map.len() as u64) + width > MAX_EMBEDDED_CMAP_MAPPINGS as u64 {
+                    return None;
+                }
+                for delta in 0..width {
+                    let gid = u64::from(start_gid) + delta;
+                    if gid > u64::from(u16::MAX) {
+                        continue;
+                    }
+                    cmap_insert(&mut map, start_code + delta as u32, gid as u16)?;
+                }
+            }
+        }
+        _ => return None,
+    }
+    Some(map)
+}
+
+/// Parse the Unicode `cmap` of an embedded TrueType/OpenType font program.
+///
+/// Returns a map from Unicode code point to glyph ID, preferring
+/// full-Unicode subtables. Formats 0, 4, 6 and 12 are supported; other
+/// formats and non-Unicode records are skipped. A malformed, truncated or
+/// over-cap program yields `None` (fail closed) rather than a partial map
+/// or a panic. Bare CFF programs (`CIDFontType0C`, no sfnt directory) also
+/// yield `None`.
+///
+/// This is the glyph-level half of embedded-cmap text recovery; turning
+/// glyph IDs into content-stream codes honours `/CIDToGIDMap` in
+/// [`crate::ToUnicodeMap::from_embedded_font_cmap`].
+pub fn parse_embedded_cmap(data: &[u8]) -> Option<BTreeMap<u32, u16>> {
+    let base = sfnt_base(data)?;
+    let num_tables = usize::from(be_u16(data, base.checked_add(4)?)?);
+    if num_tables == 0 || num_tables > MAX_SFNT_TABLES {
+        return None;
+    }
+    let mut cmap_range: Option<(usize, usize)> = None;
+    for i in 0..num_tables {
+        let record = base.checked_add(12)?.checked_add(i.checked_mul(16)?)?;
+        let tag = data.get(record..record.checked_add(4)?)?;
+        if tag == b"cmap" {
+            let offset = be_u32(data, record.checked_add(8)?)? as usize;
+            let length = be_u32(data, record.checked_add(12)?)? as usize;
+            let end = offset.checked_add(length)?;
+            if end > data.len() || length < 4 {
+                return None;
+            }
+            cmap_range = Some((offset, end));
+            break;
+        }
+    }
+    let (cmap_start, cmap_end) = cmap_range?;
+    let cmap = data.get(cmap_start..cmap_end)?;
+    let num_records = usize::from(be_u16(cmap, 2)?);
+    if num_records == 0 || num_records > MAX_CMAP_ENCODING_RECORDS {
+        return None;
+    }
+    if 4usize.checked_add(num_records.checked_mul(8)?)? > cmap.len() {
+        return None;
+    }
+    let mut candidates: Vec<(u32, usize, u16)> = Vec::new();
+    for i in 0..num_records {
+        let record = 4 + i * 8;
+        let platform = be_u16(cmap, record)?;
+        let encoding = be_u16(cmap, record + 2)?;
+        let offset = be_u32(cmap, record + 4)? as usize;
+        let Some(format) = be_u16(cmap, offset) else {
+            continue;
+        };
+        let score = cmap_record_score(platform, encoding, format);
+        if score > 0 {
+            candidates.push((score, offset, format));
+        }
+    }
+    candidates.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    for (_, offset, format) in candidates {
+        if let Some(map) = parse_cmap_subtable(cmap, offset, format)
+            && !map.is_empty()
+        {
+            return Some(map);
+        }
+    }
+    None
 }
 
 /// Encode `text` as uppercase UTF-16BE hex, including surrogate pairs.

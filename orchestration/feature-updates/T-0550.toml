@@ -1,0 +1,78 @@
+# T-0550 - BUG-112 Core text and search lose Identity-H text without /ToUnicode
+#
+# The integrator should attach this fix to the text-extraction / search
+# feature rows it already tracks for /ToUnicode handling; this fragment does
+# not edit the matrix.
+
+task = "T-0550"
+lane = "core"
+status = "fixed"
+evidence = "docs/evidence/bugs/T-0550.md"
+feature_rows = []
+docs = [
+    "crates/pdfxi-core/src/font.rs",
+    "crates/pdfxi-core/src/tounicode.rs",
+    "crates/pdfxi-core/src/lib.rs",
+    "crates/pdfxi-core/tests/identity_h_cmap.rs",
+    "docs/evidence/bugs/T-0550.md",
+]
+notes = """
+BUG-112, owner-reported from the RDSP PDF: core pdfxi text emitted U+FFFD
+garble and pdfxi search following said "no matches" although the visible
+words are on the pages. The T-0548 limit note blamed Identity-H fonts
+without /ToUnicode; reading the owner file in place (pypdf, read-only)
+shows that premise is wrong: every Type0 font carries a partial
+/ToUnicode, their programs are CIDFontType0C CFF (no sfnt cmap), and
+"following" is set in a Type1 WinAnsi body font whose /ToUnicode bfchar
+sources are one byte while its declared code space is two bytes
+(<0000> <FFFF>).
+
+Root cause: ToUnicodeMap segmented strings by code-space ranges first, so
+a one-byte font declaring a two-byte code space had every pair of letters
+replaced by one U+FFFD ("following" never survived; one-byte TJ fragments
+still decoded, making output look half-right).
+
+Fix in crates/pdfxi-core/src/tounicode.rs: when every mapping uses one
+width, that uniform width (new uniform_entry_len field maintained by
+insert) is authoritative over a contradicting code space; mixed-width
+maps keep code-space segmentation. Unmapped codes still yield one U+FFFD
+and decoding always terminates.
+
+Also in the owned files, for fonts that genuinely lack /ToUnicode:
+font.rs gains a bounded embedded-cmap parser (parse_embedded_cmap;
+formats 0, 4, 6, 12; sfnt and TTC-first-font; Unicode records preferred;
+caps on tables, encoding records, segments/groups and total mappings;
+checked arithmetic everywhere, malformed input fails closed to None),
+and tounicode.rs gains ToUnicodeMap::from_embedded_font_cmap, which
+inverts the cmap and honours /CIDToGIDMap (Identity when absent, decoded
+stream otherwise). /ToUnicode precedence is preserved by construction:
+the fallback is only for when /ToUnicode is absent.
+
+Tests (crates/pdfxi-core/tests/identity_h_cmap.rs, 6 passed + 1 ignored):
+the RDSP-shaped one-byte/two-byte-codespace document recovers
+"in the following circumstances:" via page_text; generated Identity-H
+TrueType fonts in each cmap format 0/4/6/12 decode "following" through
+the new API and through FontMap + extract_text_with_fonts; a stream
+CIDToGIDMap is honoured; unmapped GIDs yield a single U+FFFD; malformed
+programs (truncated, bare CFF, absurd segment/group claims, odd
+CIDToGIDMap stream) fail closed; a /ToUnicode document keeps its mapping.
+
+Verification: cargo test -p pdfxi-core exit 0 (448 lib tests,
+identity_h_cmap 8 passed / 0 ignored, tounicode_text 4 passed);
+clippy -p pdfxi-core --all-targets -D warnings exit 0;
+fmt --check exit 0. On the owner file (read in place, never copied):
+pdfxi text contains "following circumstances" and pdfxi search following
+reports 16 matches.
+
+Follow-up wiring (lib.rs added to the claim): Document::page_font_map
+now falls back to the embedded cmap only when /ToUnicode is absent -
+for /Type0 Identity-H/V fonts it resolves DescendantFonts[0], decodes
+CIDToGIDMap (Identity name, absent default, or stream) and
+FontFile2/FontFile3 through the shared decode_stream_data helper, and
+inserts ToUnicodeMap::from_embedded_font_cmap into the FontMap,
+fail-closed. /ToUnicode precedence is unchanged. The acceptance test
+page_text_identity_h_without_tounicode_uses_embedded_cmap is un-ignored
+and green, plus a stream-CIDToGIDMap page-level test; identity_h_cmap
+is now 8 passed / 0 ignored. Final gates exit 0 and the owner file is
+re-confirmed (16 search matches). No open item remains.
+"""

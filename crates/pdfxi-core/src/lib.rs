@@ -440,13 +440,20 @@ pub struct Document {
     to_unicode_cache: Arc<Mutex<HashMap<ObjectId, Option<Arc<crate::ToUnicodeMap>>>>>,
 }
 
+/// Decode a stream payload through its dictionary's filter chain.
+///
+/// Returns `None` for an unsupported filter or corrupt compressed data.
+fn decode_stream_data(dictionary: &Dictionary, data: &[u8]) -> Option<Vec<u8>> {
+    let filters = filter::filters_from_dictionary(dictionary).ok()?;
+    filter::decode_stream(data, &filters).ok()
+}
+
 /// Decode a `/ToUnicode` stream payload and parse its CMap.
 ///
 /// Returns `None` for an unsupported filter, corrupt compressed data or a
 /// malformed CMap; callers then keep the raw-code text fallback.
 fn decode_to_unicode(dictionary: &Dictionary, data: &[u8]) -> Option<crate::ToUnicodeMap> {
-    let filters = filter::filters_from_dictionary(dictionary).ok()?;
-    let decoded = filter::decode_stream(data, &filters).ok()?;
+    let decoded = decode_stream_data(dictionary, data)?;
     crate::ToUnicodeMap::parse(&decoded).ok()
 }
 
@@ -604,8 +611,11 @@ impl Document {
     /// The page's `/Resources /Font` dictionary is resolved and each font's
     /// `/ToUnicode` CMap (ISO 32000-1 section 9.10.3) is applied to the strings
     /// shown while that font is selected, so subset and CID-keyed fonts yield
-    /// Unicode text instead of raw character codes. Fonts without a usable
-    /// `/ToUnicode` stream keep the byte-for-byte fallback of [`extract_text`].
+    /// Unicode text instead of raw character codes. A `/Type0` font with no
+    /// `/ToUnicode` falls back to its embedded TrueType/OpenType `cmap`
+    /// (honouring any `/CIDToGIDMap`, BUG-112); `/ToUnicode` always wins when
+    /// present. Other fonts without a usable `/ToUnicode` stream keep the
+    /// byte-for-byte fallback of [`extract_text`].
     /// Parsed CMaps are cached per stream object, so a long document parses
     /// each font once.
     ///
@@ -667,6 +677,12 @@ impl Document {
                 continue;
             };
             let Some(to_unicode) = font.get("ToUnicode") else {
+                // No /ToUnicode: only an embedded-cmap fallback may decode
+                // this font (BUG-112). Fail closed (no map entry) when the
+                // descendant font program is absent, malformed or CFF-only.
+                if let Some(parsed) = self.embedded_cmap_for_font(structure, font) {
+                    map.insert(name.clone(), parsed);
+                }
                 continue;
             };
             let (stream_id, stream) = match to_unicode {
@@ -703,6 +719,74 @@ impl Document {
         let parsed = decode_to_unicode(dictionary, data).map(Arc::new);
         self.to_unicode_cache_guard().insert(id, parsed.clone());
         parsed
+    }
+
+    /// Build a decoding map from a `/Type0` font's embedded font program.
+    ///
+    /// This is the no-`/ToUnicode` fallback (BUG-112): it resolves the first
+    /// descendant font, decodes its `/CIDToGIDMap` (`/Identity`, a stream, or
+    /// the absent default) and its `/FontFile2`/`/FontFile3` program through
+    /// the usual stream filters, and inverts the program's sfnt `cmap`.
+    /// Every missing or malformed piece yields `None` — the caller then
+    /// keeps the raw-code fallback — so a hostile font can neither stall
+    /// nor panic extraction. The result is deliberately not cached: it
+    /// depends on the descendant's `/CIDToGIDMap` as well as the program,
+    /// and the `/ToUnicode` path above remains the cached common case.
+    fn embedded_cmap_for_font(
+        &self,
+        structure: &parser::Structure,
+        font: &Dictionary,
+    ) -> Option<Arc<crate::ToUnicodeMap>> {
+        if font.get("Subtype").and_then(Object::as_name) != Some("Type0") {
+            return None;
+        }
+        match font.get("Encoding").and_then(Object::as_name) {
+            Some("Identity-H" | "Identity-V") => {}
+            _ => return None,
+        }
+        let resolve = |value: &Object| -> Option<Object> {
+            match value {
+                Object::Reference(id) => {
+                    parser::load_object(&self.bytes, &structure.xref, *id).ok()
+                }
+                other => Some(other.clone()),
+            }
+        };
+        let descendants = font.get("DescendantFonts")?.as_array()?;
+        let descendant_obj = resolve(descendants.first()?)?;
+        let descendant = descendant_obj.as_dictionary()?;
+        let cid_to_gid_map: Option<Vec<u8>> = match descendant.get("CIDToGIDMap") {
+            None => None,
+            Some(Object::Name(name)) if name == "Identity" => None,
+            Some(Object::Name(_)) => return None,
+            Some(value) => {
+                let stream = resolve(value)?;
+                let Object::Stream { dictionary, data } = &stream else {
+                    return None;
+                };
+                Some(decode_stream_data(dictionary, data)?)
+            }
+        };
+        let descriptor_obj = resolve(descendant.get("FontDescriptor")?)?;
+        let descriptor = descriptor_obj.as_dictionary()?;
+        let mut program: Option<Vec<u8>> = None;
+        for key in ["FontFile2", "FontFile3"] {
+            let Some(value) = descriptor.get(key) else {
+                continue;
+            };
+            let stream_obj = resolve(value)?;
+            let Object::Stream { dictionary, data } = &stream_obj else {
+                continue;
+            };
+            program = decode_stream_data(dictionary, data);
+            if program.is_some() {
+                break;
+            }
+        }
+        let program = program?;
+        let map =
+            crate::ToUnicodeMap::from_embedded_font_cmap(&program, cid_to_gid_map.as_deref())?;
+        Some(Arc::new(map))
     }
 
     /// Lock the CMap cache, recovering from a poisoned lock.
