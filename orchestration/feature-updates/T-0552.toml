@@ -1,0 +1,47 @@
+# T-0552 - BUG-114 Enter in the Find box advances to the next match
+#
+# VIEW-017 "Find text in a document and select copy text" is the
+# docs/features.toml row that owns the find bar; the integrator can attach
+# the new test there. This fragment does not edit the matrix.
+
+task = "T-0552"
+lane = "app"
+status = "fixed"
+evidence = "docs/evidence/app/T-0552.md"
+feature_rows = ["VIEW-017"]
+docs = [
+    "crates/pdfxi-app/src/shell/find_bar.rs",
+    "docs/evidence/app/T-0552.md",
+]
+notes = """
+BUG-114, found by the T-0549 human-tester on the RDSP document: with the
+Find box focused and text typed, Enter left the summary at "1 of 16"; only
+the Next button advanced it.
+
+Root cause: crates/pdfxi-app/src/shell/find_bar.rs handled typing
+(SetFindQuery) and the Next/Previous button clicks, but never read the
+Enter key. The box is a single-line egui TextEdit, which surrenders focus
+on Enter, so the press has to be read on the lost_focus frame (the pattern
+the password box, page-number box and bookmark rename already use).
+
+Fix (find_bar.rs only): when the Find box held the keyboard and the query
+is non-empty, Enter dispatches AppCommand::FindNext and Shift+Enter
+dispatches AppCommand::FindPrevious - the same commands the buttons use -
+then requests focus back so Enter can repeat. Ctrl/Alt+Enter are ignored,
+and when another control holds focus the Find box sees neither lost_focus
+nor has_focus, so other controls keep their Enter behaviour. No change to
+find.rs (FindState already wraps and summarises) and no keyboard-routing
+change (handle_keyboard does not consume Enter outside modal questions).
+
+Test: ui::shell::find_bar::tests::enter_in_the_find_box_advances_and_shift_enter_goes_back
+drives the real key path (Ctrl+F, type "the" into the focused box, Enter,
+Enter, Shift+Enter) through frame_ui on the Excel fixture and asserts the
+summary goes 1 of 5 -> 2 of 5 -> 3 of 5 -> 2 of 5 with the box keeping
+focus. Red before the fix: left "1 of 5", right "2 of 5", exit 101.
+
+Verification (lane app env): cargo test -p pdfxi-app --features ui,pdfium
+--lib: 1429 passed, 0 failed, 6 ignored, exit 0; find-filtered run 35
+passed; clippy --features ui and --features ui,pdfium --all-targets
+-D warnings exit 0; cargo fmt -p pdfxi-app -- --check exit 0. Full
+record red/green in docs/evidence/app/T-0552.md.
+"""

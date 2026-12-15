@@ -1,0 +1,16 @@
+﻿cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.63s
+At line:1 char:139
++ ... MENTAL='0'; cargo test -p pdfxi-app --features ui,pdfium --lib enter_ ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.63s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running unittests src\lib.rs 
+(target\lanes\app\debug\build\pdfxi-app/3a7ca7232b761d20\out\pdfxi_app-3a7ca7232b761d20.exe)
+
+running 1 test
+test ui::shell::find_bar::tests::enter_in_the_find_box_advances_and_shift_enter_goes_back ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1434 filtered out; finished in 0.15s
+
+EXIT=0

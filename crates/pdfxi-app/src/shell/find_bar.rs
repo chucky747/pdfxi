@@ -56,6 +56,33 @@ impl PdfxiApp {
                 let query = self.find_query.clone();
                 self.dispatch(AppCommand::SetFindQuery(query), Some(ui.ctx()));
             }
+            // BUG-114: Enter in the focused box advances like Next, and
+            // Shift+Enter goes back like Previous. A single-line text edit
+            // surrenders focus on Enter, so the press is seen on the
+            // `lost_focus` frame (the same pattern the password box and the
+            // page-number box use); a press that keeps focus is seen through
+            // `has_focus`. Either way the press only counts while this box
+            // held the keyboard, so Enter keeps its meaning in every other
+            // focused control, and dispatching goes through the same
+            // commands the buttons use.
+            let enter_pressed = (response.lost_focus() || response.has_focus())
+                && ui.input(|input| input.key_pressed(egui::Key::Enter));
+            if enter_pressed && !self.find_query.is_empty() {
+                let modifiers = ui.input(|input| input.modifiers);
+                if !modifiers.ctrl && !modifiers.alt {
+                    self.dispatch(
+                        if modifiers.shift {
+                            AppCommand::FindPrevious
+                        } else {
+                            AppCommand::FindNext
+                        },
+                        Some(ui.ctx()),
+                    );
+                    // The text edit gave focus up for Enter; take it back so
+                    // the next Enter can advance again.
+                    response.request_focus();
+                }
+            }
             if ui.checkbox(&mut self.find_case, "Match case").changed() {
                 self.dispatch(
                     AppCommand::SetFindOptions {
@@ -91,5 +118,113 @@ impl PdfxiApp {
                 self.dispatch(AppCommand::CloseFind, Some(ui.ctx()));
             }
         });
+    }
+}
+
+#[cfg(all(test, feature = "pdfium"))]
+mod tests {
+    use super::*;
+    use crate::OpenOutcome;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    use std::path::PathBuf;
+
+    /// BUG-114: Enter in the focused Find box advances to the next match and
+    /// Shift+Enter goes back, exactly like the Next/Previous buttons, and the
+    /// box keeps the keyboard so Enter can be pressed repeatedly.
+    #[test]
+    fn enter_in_the_find_box_advances_and_shift_enter_goes_back() {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/realworld/microsoft-excel-2019-sample.pdf");
+        let mut app = PdfxiApp::new();
+        assert!(
+            matches!(app.open_document(&path), OpenOutcome::Opened { .. }),
+            "precondition: the fixture document opens"
+        );
+        assert!(
+            !app.text_pages.is_empty(),
+            "precondition: the fixture's text is extracted"
+        );
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1600.0, 1000.0))
+            .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+        harness.run_steps(4);
+
+        // Open Find on the real keyboard path; the query box takes focus.
+        harness.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::F);
+        harness.run_steps(3);
+        assert!(harness.state().is_find_open(), "Ctrl+F opens the find bar");
+        let find_box = harness.get_by_label("Find text");
+        assert!(
+            find_box.accesskit_node().is_focused(),
+            "precondition: the Find box owns the keyboard"
+        );
+        find_box.type_text("the");
+        harness.run_steps(3);
+
+        let total = harness.state().find_state().match_count();
+        assert!(
+            total >= 2,
+            "precondition: at least two matches, got {total}"
+        );
+        assert_eq!(
+            harness.state().find_state().match_summary(),
+            format!("1 of {total}")
+        );
+        assert_eq!(harness.state().find_state().current_index(), Some(0));
+
+        // Enter advances like Next.
+        harness.key_press(egui::Key::Enter);
+        harness.run_steps(3);
+        assert_eq!(
+            harness.state().find_state().match_summary(),
+            format!("2 of {total}"),
+            "Enter in the Find box must advance to the next match"
+        );
+        assert_eq!(harness.state().find_state().current_index(), Some(1));
+        assert_eq!(
+            harness.state().find_query,
+            "the",
+            "Enter must not insert text into the query"
+        );
+        assert!(
+            harness
+                .get_by_label("Find text")
+                .accesskit_node()
+                .is_focused(),
+            "the Find box keeps the keyboard after Enter"
+        );
+
+        // Enter again advances again.
+        harness.key_press(egui::Key::Enter);
+        harness.run_steps(3);
+        assert_eq!(
+            harness.state().find_state().match_summary(),
+            format!("3 of {total}"),
+            "a second Enter advances again"
+        );
+
+        // Shift+Enter goes back like Previous.
+        harness.key_press_modifiers(
+            egui::Modifiers {
+                shift: true,
+                ..egui::Modifiers::NONE
+            },
+            egui::Key::Enter,
+        );
+        harness.run_steps(3);
+        assert_eq!(
+            harness.state().find_state().match_summary(),
+            format!("2 of {total}"),
+            "Shift+Enter in the Find box must go to the previous match"
+        );
+        assert_eq!(harness.state().find_state().current_index(), Some(1));
+        assert!(
+            harness
+                .get_by_label("Find text")
+                .accesskit_node()
+                .is_focused(),
+            "the Find box keeps the keyboard after Shift+Enter"
+        );
     }
 }

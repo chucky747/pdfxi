@@ -1,0 +1,18 @@
+{
+  "id": "T-0552",
+  "lane": "app",
+  "title": "BUG-114 Enter in the Find box advances to the next match and Shift+Enter goes back",
+  "priority": "P2",
+  "status": "queued",
+  "depends_on": [],
+  "owns": [
+    "crates/pdfxi-app/src/shell/find_bar.rs",
+    "crates/pdfxi-app/src/find.rs",
+    "docs/evidence/app/T-0552.md",
+    "docs/evidence/app/T-0552/",
+    "orchestration/feature-updates/T-0552.toml"
+  ],
+  "acceptance": "Card mxld2wmc-c-favftm (BUG-114). With the Find box focused and non-empty text, Enter advances to the next match and Shift+Enter goes to the previous match, exactly like the Next/Previous buttons; the summary count changes (e.g. 1 of 16 -> 2 of 16). A keyboard/kittest regression test drives Enter and Shift+Enter through the real key path and is red before the fix. Other focused controls keep their current Enter behaviour. No owner document in the repo. Red then green; cargo test -p pdfxi-app --features ui,pdfium, clippy and fmt pass; evidence and a feature fragment are recorded.",
+  "notes": "Written by the orchestrator from the board card. The defect was found by the T-0549 human-tester on the RDSP document after BUG-110.",
+  "evidence": "docs/evidence/app/T-0552.md"
+}
