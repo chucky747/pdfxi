@@ -43,7 +43,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1; . .\s
 - Windows PowerShell 5.1 or PowerShell 7.
 - No elevation is needed.
 - No Adobe software is required or used.
-- `rust-toolchain.toml` pins the toolchain (`stable-x86_64-pc-windows-gnu`); rustup installs it automatically on first cargo use.
+- `rust-toolchain.toml` requests the current stable toolchain for the host platform; on Windows the bootstrap sets `x86_64-pc-windows-gnu` as the default host and `scripts/env.ps1` selects it.
 - Re-running the one line is safe: bootstrap is idempotent, and fetch-pdfium reuses the cache (add `-Force` to refresh it).
 
 ## If something fails
@@ -51,4 +51,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap.ps1; . .\s
 - **cargo or gcc not found**: open a new terminal (bootstrap updates the user PATH), or re-run `scripts/bootstrap.ps1`.
 - **PDFium load error**: re-run `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-pdfium.ps1`.
 - **The viewer does not open**: run `cargo build -p pdfxi-app --bin pdfxi-ui --features ui,pdfium` and launch `pdfxi-ui.exe` from the build output directory directly to see the error (`target\integration\debug` after `. .\scripts\env.ps1`, otherwise `target\debug`).
-- **Toolchain mismatch**: `rustup toolchain install stable-x86_64-pc-windows-gnu`.
+- **Toolchain mismatch on Windows**: `rustup toolchain install stable-x86_64-pc-windows-gnu` and dot-source `scripts/env.ps1` (or run `scripts/bootstrap.ps1`).

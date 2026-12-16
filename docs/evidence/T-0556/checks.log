@@ -1,0 +1,67 @@
+﻿T-0556: portable toolchain pin and Windows-only WIA tests
+cargo fmt --all --check
+cargo fmt --all --check exit=0
+cargo xtask docs
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.22s
+     Running `target\integration\debug\xtask.exe docs`
+warning: mdbook is not installed; book build skipped
+DOCS OK
+cargo xtask docs exit=0
+cargo clippy -p pdfxi-cli --all-targets -- -D warnings
+   Compiling pdfxi-app v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-app)
+    Checking pdfxi-core v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-core)
+    Checking pdfxi-text v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-text)
+    Checking pdfxi-render v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-render)
+    Checking pdfxi-security v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-security)
+    Checking pdfxi-forms v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-forms)
+    Checking pdfxi-convert v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-convert)
+    Checking pdfxi-edit v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-edit)
+    Checking pdfxi-testkit v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-testkit)
+    Checking pdfxi-cli v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 15.95s
+cargo clippy -p pdfxi-cli --all-targets -- -D warnings exit=0
+cargo test -p pdfxi-cli --test cli create_scan_
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.42s
+     Running tests\cli.rs (target\integration\debug\build\pdfxi-cli/1568757c68ac7fcd\out\cli-1568757c68ac7fcd.exe)
+
+running 4 tests
+test create_scan_assembles_simplex_png_pages ... ok
+test create_scan_orders_duplex_and_rejects_bad_inputs ... ok
+test create_scan_reports_a_missing_scanner_as_a_hardware_error ... ok
+test create_scan_acquires_pages_from_the_wia_sidecar ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 289 filtered out; finished in 0.38s
+
+cargo test -p pdfxi-cli --test cli create_scan_ exit=0
+cargo test -p pdfxi-cli --test cli pages_
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.35s
+     Running tests\cli.rs (target\integration\debug\build\pdfxi-cli/1568757c68ac7fcd\out\cli-1568757c68ac7fcd.exe)
+
+running 21 tests
+test pages_crop_rejects_a_degenerate_box ... ok
+test pages_insert_places_every_page_of_the_other_document ... ok
+test pages_merge_concatenates_documents ... ok
+test accessibility_tree_reflects_real_pages_and_focus ... ok
+test compare_aligns_pages_by_content_around_a_deleted_page ... ok
+test pages_resize_scales_the_page_and_keeps_its_content ... ok
+test pages_delete_removes_a_real_world_page ... ok
+test pages_extract_keeps_real_world_pages_in_order ... ok
+test pages_move_reorders_real_world_pages ... ok
+test export_postscript_handles_pages_and_missing_inputs ... ok
+test pages_crop_sets_the_crop_box_on_a_real_document ... ok
+test pages_replace_swaps_one_page ... ok
+test pages_rotate_writes_rotation_on_the_selected_page ... ok
+test accessibility_tree_rejects_bad_pages_and_regions ... ok
+test create_office_converts_pages_and_verifies_text ... ok
+test pages_split_writes_numbered_parts ... ok
+test flatten_rejects_bad_pages_and_inputs ... ok
+test create_postscript_handles_eps_pages_and_unsupported_constructs ... ok
+test pages_repeated_targets_do_not_expand_to_every_page ... ok
+test create_scan_acquires_pages_from_the_wia_sidecar ... ok
+test replace_spans_pages_options_and_unicode ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 272 filtered out; finished in 3.90s
+
+cargo test -p pdfxi-cli --test cli pages_ exit=0
+bootstrap check
+bootstrap exit=0

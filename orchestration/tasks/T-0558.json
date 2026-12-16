@@ -1,0 +1,15 @@
+{
+  "id": "T-0558",
+  "lane": "integrator",
+  "title": "BUG-141: clear the Edit PDF OCR status when the active document changes",
+  "priority": "P2",
+  "status": "queued",
+  "depends_on": [],
+  "owns": [
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "docs/evidence/T-0558/",
+    "orchestration/tasks/T-0558.json"
+  ],
+  "acceptance": "Switching to a different document clears the previous document's Edit PDF OCR status text while leaving the tool mode and any running OCR job handling intact; regression test fails before the fix and passes after.",
+  "evidence": "docs/evidence/T-0558/review.md"
+}

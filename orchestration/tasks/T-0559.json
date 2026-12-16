@@ -1,0 +1,11 @@
+{
+  "id": "T-0559",
+  "lane": "integrator",
+  "title": "Audit backend: document content and data preservation",
+  "priority": "P1",
+  "status": "queued",
+  "depends_on": [],
+  "owns": ["docs/evidence/T-0559/"],
+  "acceptance": "Ranked findings and coverage for core extraction, page mapping, search, document sessions, edit/save/reopen evidence with commands, exits and explicit limits.",
+  "evidence": "docs/evidence/T-0559/review.md"
+}

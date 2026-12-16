@@ -362,6 +362,7 @@ function Invoke-Install {
     & $rustup toolchain install $script:Toolchain --profile minimal
     & $rustup component add rustfmt clippy --toolchain $script:Toolchain
     & $rustup default $script:Toolchain
+    & $rustup set default-host 'x86_64-pc-windows-gnu'
 
     if (-not (Test-Path (Join-Path $root '.git'))) {
         git init -b main $root

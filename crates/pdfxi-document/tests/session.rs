@@ -196,6 +196,30 @@ fn failed_atomic_save_leaves_the_original_untouched() {
 }
 
 #[test]
+fn save_as_preserves_external_changes_to_the_open_file() {
+    let (dir, path, _) = copy_fixture("same-path", "microsoft-excel-2019-sample.pdf");
+    let mut session = DocumentSession::open(&path).expect("open");
+    session.edit(|doc| set_title(doc, "Unsaved")).expect("edit");
+    fs::write(&path, b"external revision").expect("replace");
+    let alias_dir = dir.join("subdirectory");
+    fs::create_dir(&alias_dir).unwrap();
+    let alias = alias_dir.join("..").join(path.file_name().unwrap());
+    for destination in [&path, &alias] {
+        assert!(matches!(
+            session.save_as(destination),
+            Err(SessionError::ExternallyModified { .. })
+        ));
+        assert!(session.is_dirty());
+        assert_eq!(fs::read(&path).unwrap(), b"external revision");
+    }
+    let copy = path.with_file_name("recovered.pdf");
+    session.save_as(&copy).expect("recover elsewhere");
+    assert_eq!(fs::read(copy).unwrap(), session.bytes());
+    assert_eq!(fs::read(path).unwrap(), b"external revision");
+    drop(dir);
+}
+
+#[test]
 fn external_change_is_reported_unless_forced() {
     let (_dir, path, _bytes) = copy_fixture("external", "microsoft-excel-2019-sample.pdf");
     let mut session = DocumentSession::open(&path).expect("open fixture");

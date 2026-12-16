@@ -1,14 +1,21 @@
 # Platform support
 
 PDFXI is developed Windows-first. The canonical workspace host is Windows 11
-x64 with the GNU toolchain pinned in `rust-toolchain.toml`.
+x64 with the GNU toolchain selected by the Windows bootstrap and `scripts/env.ps1`.
+`rust-toolchain.toml` requests stable for the host platform, so Linux and macOS
+checkouts can run cargo without a Windows-only override.
 
 | Platform | Build | Test | Notes |
 |---|---|---|---|
-| Windows x86_64 GNU | yes | yes | canonical development host |
+| Windows x86_64 GNU | yes | yes | canonical development host; supported release target |
 | Windows x86_64 MSVC | developer probe | not run | not a release target; no GitHub CI |
-| Linux x86_64 | native check in WSL Ubuntu 24.04 | local WSL check | `target/linux-wsl`; windowing crates need GTK/X11/Wayland headers |
-| macOS aarch64 | no local host | not run | no macOS host in the canonical workspace; no macOS support claimed |
+| Linux x86_64 | native source check in WSL Ubuntu 24.04 and on Linux Mint 22.2 (MOM PC host) | local scoped tests | plain `cargo` resolves host stable; `cargo check --workspace --all-targets` and scoped CLI/document tests pass; windowing crates need GTK/X11/Wayland headers (not installed on the MOM PC host), so this is a developer source check, not a supported desktop build |
+| macOS x86_64 | fresh macOS 14 VM probe on MOM PC (in progress) | not run | no macOS host in the canonical workspace; no macOS support claimed; see T-0555 |
+
+Linux check result on the MOM PC host (2026-12-16): Linux Mint 22.2,
+x86_64, rustc/cargo 1.100.1, no `RUSTUP_TOOLCHAIN` override. The Windows-only
+WIA scanner tests are gated `#[cfg(windows)]`. Evidence:
+`docs/evidence/T-0555/linux-host-discovery.md` and `docs/evidence/T-0556/`.
 
 ## Local Linux check
 
@@ -19,7 +26,7 @@ workspace:
 
 ```bash
 wsl -d Ubuntu-24.04 -- bash -lc \
-  'cd /mnt/d/Documents/opencode-work && RUSTUP_TOOLCHAIN=stable \
+  'cd /mnt/d/Documents/opencode-work && \
    CARGO_TARGET_DIR=$PWD/target/linux-wsl cargo check --workspace --all-targets'
 ```
 

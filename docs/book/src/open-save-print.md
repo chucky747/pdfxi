@@ -6,18 +6,14 @@ sending it to a printer. The library surfaces that list documents are in
 
 ## Opening a document
 
-There are four entry points, and they all end in the same document session:
+These entry points all use the same document session:
 
 - **Open a PDF** on the Home screen, the **+** button in the tab bar, or
-  <kbd>Ctrl</kbd>+<kbd>N</kbd> opens the native file picker.
+  <kbd>Ctrl</kbd>+<kbd>O</kbd> or <kbd>Ctrl</kbd>+<kbd>N</kbd> opens the native file picker.
 - Drag one or more PDFs from File Explorer onto the window. Non-PDFs are
   ignored.
 - Launch `pdfxi-ui.exe <path>` to open that document. This is what the Start
   Menu shortcut and "Open with" pass.
-
-> **Shortcut note.** The bound shortcut is <kbd>Ctrl</kbd>+<kbd>N</kbd>. The
-> Home screen and the Help text still say <kbd>Ctrl</kbd>+<kbd>O</kbd>; that hint
-> is stale ([T-0261A](../../evidence/acceptance/T-0261A.md)).
 
 Selecting several files in the picker opens each as its own tab. Opening a file
 that is already open focuses its existing tab instead of creating a duplicate.
@@ -57,7 +53,11 @@ directory and then renamed over the old file. A failure part-way through a save
 therefore does not truncate the previous file.
 
 When the file on disk has changed since it was opened, the viewer shows an
-external-change dialog.
+external-change dialog. **Save As** can recover your edits under a different
+name. Choosing the original file again does not bypass the change check.
+Use **Overwrite** only to replace the external edit. Both choices apply to
+the document named in the dialog, even when you close a background tab.
+Choose a destination not already open in another tab.
 
 ### Encrypted documents are refused
 

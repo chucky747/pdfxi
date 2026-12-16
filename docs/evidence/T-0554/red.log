@@ -1,0 +1,24 @@
+﻿   Compiling pdfxi-app v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.21s
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-app/8787d8406e6ff834\out\pdfxi_app-8787d8406e6ff834.exe)
+
+running 1 test
+test ui::shell::edit_tool::tests::ocr_completion_reaches_card_and_footer_in_the_same_frame ... FAILED
+
+failures:
+
+---- ui::shell::edit_tool::tests::ocr_completion_reaches_card_and_footer_in_the_same_frame stdout ----
+
+thread 'ui::shell::edit_tool::tests::ocr_completion_reaches_card_and_footer_in_the_same_frame' (31776) panicked at crates\pdfxi-app\src\shell\edit_tool.rs:4428:9:
+assertion `left == right` failed: card and footer
+  left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::shell::edit_tool::tests::ocr_completion_reaches_card_and_footer_in_the_same_frame
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1436 filtered out; finished in 0.07s
+
+error: test failed, to rerun pass `-p pdfxi-app --lib`

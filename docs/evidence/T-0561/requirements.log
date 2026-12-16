@@ -1,0 +1,9 @@
+﻿T-0561 requirements audit 2026-12-16T17:59:27
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.22s
+     Running `target\integration\debug\xtask.exe features verify`
+warning: 3 `tests` entr(ies) are not test citations and were skipped:
+  PLAT-001: scripts/package.ps1 -SkipBuild (package + manifest + secret scan)
+  PLAT-001: scripts/install.ps1 -DesktopShortcut (installed GUI + CLI smoke)
+  PLAT-002: cargo check --workspace --all-targets
+FEATURES OK: 146 rows, 142 verified (58 gui, 84 cli)
+cargo xtask features verify exit=0

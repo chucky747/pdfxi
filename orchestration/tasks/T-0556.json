@@ -1,0 +1,21 @@
+{
+  "id": "T-0556",
+  "lane": "integrator",
+  "title": "BUG-139/BUG-140: portable toolchain pin and Windows-only WIA test gate",
+  "priority": "P1",
+  "status": "queued",
+  "depends_on": [],
+  "owns": [
+    "rust-toolchain.toml",
+    "scripts/env.ps1",
+    "scripts/bootstrap.ps1",
+    "SETUP.md",
+    "docs/PLATFORMS.md",
+    "docs/features.toml",
+    "crates/pdfxi-cli/tests/cli.rs",
+    "docs/evidence/T-0556/",
+    "docs/evidence/T-0555/"
+  ],
+  "acceptance": "Windows keeps the pinned stable GNU toolchain via env.ps1/bootstrap; Linux and macOS default cargo resolve a native stable toolchain from rust-toolchain.toml; WIA PowerShell scanner tests compile and run only on Windows. Verify with local cargo xtask docs and fmt/clippy checks and remote Linux checks.",
+  "evidence": "docs/evidence/T-0556/review.md"
+}

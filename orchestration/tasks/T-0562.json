@@ -1,0 +1,11 @@
+{
+  "id": "T-0562",
+  "lane": "integrator",
+  "title": "Audit desktop UI visually and trace keyboard and control behavior",
+  "priority": "P1",
+  "status": "queued",
+  "depends_on": [],
+  "owns": ["docs/evidence/T-0562/"],
+  "acceptance": "Real installed frames inspected with vision; modal keyboard priority, conflict and OCR state, control reachability and evidence freshness recorded with gaps.",
+  "evidence": "docs/evidence/T-0562/review.md"
+}

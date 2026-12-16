@@ -12,18 +12,17 @@ access.
 
 ## Status
 
-The feature matrix has 
-
-3 `replaced`**. Under
+The [feature matrix](docs/features.toml) records **146 rows: 142 verified,
+3 replaced and 1 deferred**. Under
 [ADR 0009](docs/decisions/0009-feature-status-honesty.md), `verified` means the
 capability runs on real document bytes and an end user can reach it through the
 viewer or the CLI. `library` means a tested byte-level implementation with no
 caller; `model` means an in-memory model, plan, or host-boundary stub.
 
-`cargo xtask goal-verify --all` therefore does **not** print `GOAL VERIFIED`.
-AC-04 (every row verified or replaced) is not met: 115 rows are unfinished. The
-authoritative row data is in [`docs/FEATURES.md`](docs/FEATURES.md) and
-[`docs/features.toml`](docs/features.toml).
+Windows x64 is the supported release target. macOS and Linux builds
+(PLAT-002) remain deferred. Full verification requires every row to be
+verified or replaced under [AC-04](docs/GOAL.md). See the
+[remaining platform work](orchestration/blockers/T-0553.md).
 
 What works end to end today:
 
@@ -32,19 +31,17 @@ What works end to end today:
   navigation; zoom, fit page/width, actual size, and view rotation; find over
   the document's extracted text; light/dark/follow-system theme and Windows or
   macOS window controls persisted to `%APPDATA%\PDFXI\settings.toml`; and a
-  dismissible error banner. Password-protected PDFs are not supported.
-- **CLI**: the commands backed by `verified` rows — `info`, `text`,
+  dismissible error banner. The viewer can open password-protected PDFs
+  but cannot save an encrypted session.
+- **CLI**: examples include `info`, `text`, `pages rotate`, `pages crop`,
   `create text`, `create image`, `repair`, `export tagged`, `preflight`, and
   `marks`.
 - **Packaging**: a GUI-subsystem executable with icon, version resource, and
   DPI manifest; pinned PDFium bundled next to the executable; a portable zip
-  and a per-user Inno Setup installer with an uninstall entry. All builds are
-  unsigned, so SmartScreen may warn.
+  and a per-user Inno Setup installer with an uninstall entry.
 
-Everything else in the matrix is library- or model-level. That includes forms,
-redaction, signing, encryption, sanitization, optimisation, page operations,
-incremental save, most export paths, accessibility authoring, automation, and
-most standards work. See the matrix before relying on a capability.
+Check the `host` and `notes` fields in the matrix before relying on a
+capability. A command-line feature may have no viewer control.
 
 ## Install and run (Windows, user scope)
 
@@ -62,11 +59,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -SkipBui
 
 Artefacts are written under `target/package/`:
 
-- `pdfxi-setup-0.1.10-windows-x86_64.exe` — per-user installer;
-- `pdfxi-portable-0.1.10-windows-x86_64.zip` — portable payload.
+- `pdfxi-setup-0.1.16-windows-x86_64.exe` - per-user installer;
+- `pdfxi-portable-0.1.16-windows-x86_64.zip` - portable payload.
 
-Release notes and known limits are in
-[docs/releases/0.1.10.md](docs/releases/0.1.10.md).
+See the [0.1.16 build record](docs/evidence/release/T-0547.md).
 
 The installer needs no elevation and creates a Start Menu group, an optional
 desktop icon, and an uninstall entry under
@@ -78,9 +74,8 @@ The renderer loads PDFium from the executable's directory in release builds
 (developer builds also honour `PDFIUM_PATH` and
 `%LOCALAPPDATA%\pdfxi\pdfium\bin`). Documents larger than 2 GiB are rejected.
 
-Nothing is code-signed: no certificate exists in the build environment
-([blocker](orchestration/blockers/T-0202-code-signing.md)). SmartScreen
-warnings are expected.
+The recorded 0.1.16 build uses a local self-signed certificate, not a
+publicly trusted publisher certificate. Windows may warn on other machines.
 
 The full procedure, including uninstall and the resource-compiler note, is in
 [Installing PDFXI](docs/book/src/install.md).
@@ -94,10 +89,8 @@ The full procedure, including uninstall and the resource-compiler note, is in
   `--light`, `--dark`, and `--controls=windows|macos` override them for one run
   without being saved.
 
-The viewer has no sample document, AI assistant, cloud storage, comments,
-tools panel, export card, left rail, print dialog, or
-layers/bookmarks/attachments/links panes. They were removed because nothing
-real was behind them. See [Desktop viewer](docs/book/src/gui.md).
+See [Desktop viewer](docs/book/src/gui.md) for the tool panels,
+[comments](docs/book/src/comments.md) and [printing](docs/book/src/open-save-print.md).
 
 ### CLI
 
@@ -123,8 +116,8 @@ tests, the `ui,pdfium` application tests, the PDFium render tests, rustdoc, and
 the documentation check. It also fails when a cited feature test does not
 exist. It requires PDFium; `scripts/fetch-pdfium.ps1` installs the pinned copy.
 
-`cargo xtask goal-verify --all` is the end-condition gate. It currently stops on
-the 114 unfinished feature rows and must not be reported as green.
+`cargo xtask goal-verify --all` checks the integrated workspace. See the
+platform exception under [Status](#status) before interpreting its result.
 
 The project is developed by an asynchronous multi-agent orchestra in one
 canonical workspace. Read [`RULES.md`](RULES.md) before contributing.

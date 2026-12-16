@@ -245,7 +245,11 @@ impl PdfxiApp {
                 ctx.memory_mut(|memory| memory.set_modal_layer(ui.layer_id()));
                 ui.set_max_width(ui.available_width());
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-                ui.label(format!("\"{}\" has unsaved changes.", pending.title));
+                let name = self
+                    .state
+                    .tab(pending.id)
+                    .map_or(pending.title.as_str(), |tab| tab.display_name());
+                ui.label(format!("\"{name}\" has unsaved changes."));
                 ui.horizontal_wrapped(|ui| {
                     let save = shell_button(ui, palette, "Save", ButtonKind::Main);
                     focus_ids.push(save.id);
@@ -375,9 +379,10 @@ impl PdfxiApp {
             super::super::keyboard::ModalKind::SaveConflict,
             focus_ids,
         );
-        match choice {
-            Some(command) => self.dispatch(command, Some(ctx)),
-            None => self.save_conflict = Some(conflict),
+        // Save As and Overwrite need the original tab, not the foreground tab.
+        self.save_conflict = Some(conflict);
+        if let Some(command) = choice {
+            self.dispatch(command, Some(ctx));
         }
     }
 }

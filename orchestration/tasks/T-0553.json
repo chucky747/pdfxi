@@ -1,0 +1,26 @@
+{
+  "id": "T-0553",
+  "title": "Solo review: page targets, save conflicts, release claims (BUG-132 through BUG-136)",
+  "lane": "integrator",
+  "priority": "P0",
+  "status": "queued",
+  "depends_on": [],
+  "owns": [
+    "xtask/src/main.rs",
+    "crates/pdfxi-cli/src/pages.rs",
+    "crates/pdfxi-cli/tests/cli.rs",
+    "crates/pdfxi-document/src/session.rs",
+    "crates/pdfxi-document/tests/session.rs",
+    "crates/pdfxi-app/src/shell/session.rs",
+    "crates/pdfxi-app/src/shell/dialogs.rs",
+    "README.md",
+    "docs/FEATURES.md",
+    "docs/book/src/install.md",
+    "docs/book/src/open-save-print.md",
+    "docs/features.toml",
+    "docs/evidence/T-0553/",
+    "orchestration/blockers/T-0553.md"
+  ],
+  "acceptance": "Repeat page targets without changing unselected pages. Reject stale same-file Save As. Resolve background conflicts without overwriting another tab. Align summaries and full verification with AC-04. Record checks and gaps under mxqgwg1r-0-7w2qf1.",
+  "evidence": "docs/evidence/T-0553/review.md"
+}

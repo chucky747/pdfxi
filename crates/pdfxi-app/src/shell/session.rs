@@ -348,11 +348,52 @@ impl PdfxiApp {
         self.save_tab_by_id(id)
     }
 
-    /// Save the active document to a new path and update the tab.
+    /// A close prompt can refer to a background tab. Never fall back to the
+    /// foreground tab when resolving that document's conflict.
+    fn save_target_id(&self) -> Option<crate::TabId> {
+        self.save_conflict
+            .as_ref()
+            .map(|conflict| conflict.id)
+            .or_else(|| self.state.active_tab_id())
+    }
+
+    fn finish_conflict_save(&mut self, id: crate::TabId) {
+        if self.save_conflict.take().is_some()
+            && self
+                .pending_close
+                .as_ref()
+                .is_some_and(|pending| pending.id == id)
+        {
+            // The requested save already succeeded. Do not save twice or
+            // leave a stale Discard prompt over the next document.
+            self.pending_close = None;
+            self.force_close_tab(id);
+        }
+    }
+
+    /// Save the conflicted document (otherwise the active one) to a new path.
     pub fn save_active_as(&mut self, path: &Path) -> Result<(), SessionError> {
-        let Some(id) = self.state.active_tab_id() else {
+        let Some(id) = self.save_target_id() else {
             return Err(SessionError::NoPath);
         };
+        let destination = std::fs::canonicalize(path).ok();
+        if self.existing_tab_for(path).is_some_and(|other| other != id)
+            || destination.as_ref().is_some_and(|resolved| {
+                self.state.tabs().any(|tab| {
+                    tab.id() != id
+                        && tab
+                            .path()
+                            .and_then(|p| std::fs::canonicalize(p).ok())
+                            .as_ref()
+                            == Some(resolved)
+                })
+            })
+        {
+            return Err(SessionError::Io(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                "That file is open in another tab. Choose a different name.",
+            )));
+        }
         let result = {
             let Some(session) = self.sessions.get_mut(&id) else {
                 return Err(SessionError::NoPath);
@@ -364,7 +405,6 @@ impl PdfxiApp {
             tab.replace_path(path);
         }
         self.sync_tab_dirty(id);
-        self.save_conflict = None;
         self.refresh_renderer_for_active_tab();
         self.status = format!("Saved {}", path.display());
         let saved_name = path.file_name().map_or_else(
@@ -372,12 +412,13 @@ impl PdfxiApp {
             |name| name.to_string_lossy().into_owned(),
         );
         self.notify_real_event("Document saved", &saved_name);
+        self.finish_conflict_save(id);
         Ok(())
     }
 
     /// Save over an external change after the user confirms.
     pub fn save_forced_active(&mut self) -> Result<(), SessionError> {
-        let Some(id) = self.state.active_tab_id() else {
+        let Some(id) = self.save_target_id() else {
             return Err(SessionError::NoPath);
         };
         let result = {
@@ -388,7 +429,6 @@ impl PdfxiApp {
         };
         result?;
         self.sync_tab_dirty(id);
-        self.save_conflict = None;
         self.status = "Saved over the external change".to_owned();
         let saved_name = self
             .state
@@ -400,12 +440,13 @@ impl PdfxiApp {
                 |name| name.to_string_lossy().into_owned(),
             );
         self.notify_real_event("Document saved", &saved_name);
+        self.finish_conflict_save(id);
         Ok(())
     }
 
     /// Show the native Save As picker and save through it.
     pub(crate) fn save_as_dialog(&mut self) {
-        let Some(tab) = self.state.active_tab() else {
+        let Some(tab) = self.save_target_id().and_then(|id| self.state.tab(id)) else {
             return;
         };
         let suggested = tab
@@ -1265,6 +1306,57 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(feature = "pdfium")]
+    #[test]
+    fn background_close_conflict_never_writes_the_foreground_document() {
+        let source = fixture("../../fixtures/realworld/microsoft-excel-2019-sample.pdf");
+        let dir = temp_dir("background-conflict");
+        for overwrite in [false, true] {
+            let first = dir.join("first.pdf");
+            let second = dir.join("second.pdf");
+            let recovered = dir.join("recovered.pdf");
+            std::fs::copy(&source, &first).unwrap();
+            std::fs::copy(&source, &second).unwrap();
+            let mut app = PdfxiApp::new();
+            let _ = app.open_document(&first);
+            let id = app.state.active_tab_id().unwrap();
+            app.set_active_document_title("First revision").unwrap();
+            let edited = app.sessions[&id].bytes().to_vec();
+            let _ = app.open_document(&second);
+            let foreground = app.state.active_tab_id().unwrap();
+            assert_ne!(id, foreground);
+            app.set_active_document_title("Second revision").unwrap();
+            std::fs::write(&first, b"external edit").unwrap();
+            app.request_close_tab(id);
+            app.resolve_close(CloseChoice::Save);
+            assert_eq!(app.save_conflict_path(), Some(first.as_path()));
+            assert!(app.save_active_as(&second).is_err());
+            assert!(
+                app.save_active_as(&dir.join(".").join("second.pdf"))
+                    .is_err()
+            );
+            assert!(app.save_conflict_open());
+            if overwrite {
+                app.dispatch(AppCommand::OverwriteDocument, None);
+                assert_eq!(std::fs::read(&first).unwrap(), edited);
+            } else {
+                app.save_active_as(&recovered).unwrap();
+                assert_eq!(std::fs::read(&recovered).unwrap(), edited);
+                assert_eq!(std::fs::read(&first).unwrap(), b"external edit");
+            }
+            assert_eq!(
+                std::fs::read(&second).unwrap(),
+                std::fs::read(&source).unwrap()
+            );
+            assert!(app.sessions[&foreground].is_dirty());
+            assert_eq!(app.state.active_tab_id(), Some(foreground));
+            assert!(app.pending_close.is_none());
+            assert!(app.state.tab(id).is_none());
+            assert!(!app.save_conflict_open());
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// A save after the file changed on disk returns the typed conflict and

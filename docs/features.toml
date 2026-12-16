@@ -138,6 +138,7 @@ docs = [
     "crates/pdfxi-app/src/tabs.rs",
     "crates/pdfxi-app/src/ui.rs",
     "docs/evidence/app/T-0069.md",
+    "docs/evidence/T-0553/review.md",
 ]
 domain = "View & Navigate"
 evidence = "cargo test -p pdfxi-app --features ui: 113 passed, 0 failed including 18 new tab-workspace/UI tests. cargo test -p pdfxi-app: 79 passed. fmt/clippy/doc all EXITCODE=0. Full output in docs/evidence/app/T-0069.md."
@@ -148,6 +149,8 @@ priority = "P1"
 status = "verified"
 tests = [
     "ui::tests::tabs_open_close_and_reorder",
+    "background_close_conflict_never_writes_the_foreground_document",
+    "save_as_preserves_external_changes_to_the_open_file",
     "ui::tests::two_real_documents_switch_and_close_independently",
     "ui::tests::startup_state_has_no_tabs",
 ]
@@ -971,6 +974,7 @@ priority = "P1"
 status = "verified"
 tests = [
     "cli::create_ocr_overlays_invisible_searchable_text",
+    "ocr_completion_reaches_card_and_footer_in_the_same_frame",
     "cli::create_ocr_rejects_bad_words_and_inputs",
     "ocr_pipeline::tests::engine_is_invoked_once_per_page",
     "ocr_pipeline::tests::word_boxes_map_to_pdf_points_with_top_left_inversion",
@@ -1557,6 +1561,7 @@ docs = [
     "crates/pdfxi-cli/src/main.rs",
     "docs/evidence/cli/T-0276.md",
     "docs/evidence/cli/T-0277.md",
+    "docs/evidence/T-0553/review.md",
 ]
 domain = "Edit"
 evidence = "`pdfxi pages crop --bounds 10,20,700,560` on fixtures/realworld/powerpoint-slides.pdf wrote /CropBox [ 10 20 700 560 ] on all three pages (crop_boxes=3) and the output reparses with pages: 3 and keeps all three slide markers. `pdfxi pages resize --size 400x300` wrote /MediaBox [ 0 0 400 300 ] and /CropBox on every page with three `cm` content transforms, and text extraction still returns three markers (resize_text_pages=3); the output reparses with pages: 3. cargo test -p pdfxi-core --lib pages: 22 passed; cargo test -p pdfxi-cli --test cli pages: 11 passed, 0 failed. Pasted output in docs/evidence/cli/T-0277.md."
@@ -1591,6 +1596,7 @@ tests = [
     "pages::tests::invalid_boxes_and_sizes_are_rejected",
     "pages_move_reorders_real_world_pages",
     "pages_rotate_writes_rotation_on_the_selected_page",
+    "pages_repeated_targets_do_not_expand_to_every_page",
     "pages_crop_sets_the_crop_box_on_a_real_document",
     "pages_resize_scales_the_page_and_keeps_its_content",
     "pages_crop_rejects_a_degenerate_box",

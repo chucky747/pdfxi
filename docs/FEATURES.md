@@ -4,23 +4,23 @@
 rows across 14 domains. This page is the human summary; the TOML is what
 `cargo xtask features verify` and `goal-verify --all` enforce.
 
-Current status: 142 verified (58 `gui`, 84 `cli`), 0 library, 1 model, 1
+Current status: 142 verified (58 `gui`, 84 `cli`), 0 library, 0 model, 1
 deferred, 3 replaced (146 rows; see ADR 0009). A `verified` row runs on real
 document bytes and a user can reach it through the GUI or the CLI, and it names
 that host in `docs/features.toml`. `library` rows are real byte-level
 implementations with tests but no GUI or CLI caller; `model` rows are in-memory
 models, plans or host-boundary stubs; `deferred` is a P3 row with a recorded
-blocker. The two `replaced` rows (`CREATE-011`, `CREATE-012`) are accepted
-terminal states under ADR 0008/0009.
+blocker. The three `replaced` rows are `CREATE-011`, `CREATE-012` and
+`AUTO-008` (ADRs 0008, 0009 and 0014).
 
 `cargo xtask features verify` enforces the honest matrix: every verified row
 needs an existing repository evidence path, a `gui`/`cli` host, and test
 citations that resolve and are not `#[ignore]`. CI is not used; the local
 Windows gate is the verified one.
 
-This matrix is deliberately honest rather than green. `cargo xtask
-goal-verify --all` fails while any row is `library`, `model` or `deferred`;
-that is the intended result of ADR 0009, not a regression to suppress. The
+The full check rejects `library`, `model` and `deferred`.
+PLAT-002 remains deferred, so [AC-04](GOAL.md) is
+[not yet met](../orchestration/blockers/T-0553.md). The
 2026-11-23 review corrected rows that overstated reachability, including
 REVIEW-001, EXPORT-006, VIEW-002, VIEW-006, VIEW-012, CREATE-007, CREATE-008,
 STD-007, ACCESS-006, REVIEW-007, AUTO-008, SEC-003 and PLAT-002. `ACCESS-007`
@@ -65,7 +65,7 @@ Task-oriented M2 chapters live in the [mdBook](book/src/README.md):
 | Security | 13 | M3, M4 |
 | Review | 9 | M2, M6 |
 | Print Production | 8 | M4, M6 |
-| Accessibility | 6 | M2, M6 |
+| Accessibility | 7 | M2, M6 |
 | Automation | 10 | M6 |
 | Document Management | 6 | M2, M5 |
 | Multimedia and 3D | 5 | M6 |
@@ -82,11 +82,12 @@ Task-oriented M2 chapters live in the [mdBook](book/src/README.md):
 2. P0, P1, and P2 rows cannot be `deferred`. If a dependency is unavailable,
    implement a local equivalent and mark it `replaced`.
 3. Retired Adobe services map to local equivalents:
-   - FormsCentral â†’ local form distribution and response store.
-   - EchoSign â†’ local PKI signature workflow with audit trail.
-   - Acrobat.com / SendNow â†’ local share links and LAN transfer.
-   - LiveCycle Rights Management â†’ local policy service.
-4. Adobe binary plug-ins are not supported. PDFXI exposes a WASM/JSON plugin API.
+   - FormsCentral: local form distribution and response store.
+   - EchoSign: local PKI signature workflow with audit trail.
+   - Acrobat.com / SendNow: local share links and LAN transfer.
+   - LiveCycle Rights Management: local policy service.
+4. PDFXI validates local plugin manifests and output. It does not execute
+   Adobe binary plug-ins or WebAssembly modules (AUTO-008).
 5. Every feature row links to an automated test and a documentation page before
    the final gate.
 
@@ -98,5 +99,4 @@ cargo xtask goal-verify --all
 ```
 
 `features verify` validates schema, unique IDs, priority/status values, and
-evidence requirements. `goal-verify --all` additionally requires every row to be
-verified or replaced.
+evidence requirements. The full check accepts only verified or replaced rows.

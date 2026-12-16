@@ -1,0 +1,8 @@
+﻿T-0558 final install 2026-12-16T18:04:12
+SHORTCUT C:\Users\cmabr\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\PDFXI\PDFXI.lnk
+SHORTCUT C:\Users\cmabr\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\PDFXI\PDFXI CLI.lnk
+SHORTCUT C:\Users\cmabr\Desktop\PDFXI.lnk
+INSTALLED C:\Users\cmabr\AppData\Local\Programs\PDFXI
+install exit=0
+shortcut target=C:\Users\cmabr\AppData\Local\Programs\PDFXI\pdfxi-ui.exe args=
+installed ui sha=df5073417c3b702c865f2bae9a06553a724585bbfb1066c9085968ac9b6b0c86 cli sha=540067a4e051d57c8eec92562f8a56c5eae6ccd96a96a761b4e0c1383cf73e0e

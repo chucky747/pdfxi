@@ -595,6 +595,11 @@ fn milestone_required_rows(milestone: &str) -> Option<&'static [&'static str]> {
     }
 }
 
+// AC-04: a valid tracking status is not necessarily a delivered feature.
+fn meets_parity(status: &str) -> bool {
+    matches!(status, "verified" | "replaced")
+}
+
 fn goal_verify(milestone: Option<&str>, all: bool, allow_dirty: bool) -> Result<()> {
     if !all && milestone.is_none() {
         bail!("pass --milestone M0 or --all");
@@ -619,9 +624,9 @@ fn goal_verify(milestone: Option<&str>, all: bool, allow_dirty: bool) -> Result<
             .iter()
             .copied()
             .filter(|id| {
-                !rows.iter().any(|row| {
-                    row.id == *id && (row.status == "verified" || row.status == "replaced")
-                })
+                !rows
+                    .iter()
+                    .any(|row| row.id == *id && meets_parity(&row.status))
             })
             .collect();
         if !missing.is_empty() {
@@ -647,7 +652,7 @@ fn goal_verify(milestone: Option<&str>, all: bool, allow_dirty: bool) -> Result<
     let rows = load_features()?;
     let unfinished: Vec<&FeatureRow> = rows
         .iter()
-        .filter(|row| !matches!(row.status.as_str(), "verified" | "replaced" | "deferred"))
+        .filter(|row| !meets_parity(&row.status))
         .collect();
     if !unfinished.is_empty() {
         for row in unfinished.iter().take(20) {
@@ -1924,6 +1929,22 @@ fn e2e_ci_step() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_parity_excludes_deferred_and_incomplete_features() {
+        assert!(meets_parity("verified"));
+        assert!(meets_parity("replaced"));
+        for status in [
+            "deferred",
+            "planned",
+            "in-progress",
+            "library",
+            "model",
+            "unknown",
+        ] {
+            assert!(!meets_parity(status), "{status}");
+        }
+    }
 
     /// The Kanban rules must exist, or the goal check fails.
     #[test]

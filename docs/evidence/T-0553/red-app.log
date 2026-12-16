@@ -1,0 +1,31 @@
+﻿   Compiling pdfxi-core v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-core)
+   Compiling pdfxi-assistant v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-assistant)
+   Compiling pdfxi-security v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-security)
+   Compiling pdfxi-edit v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-edit)
+   Compiling pdfxi-forms v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-forms)
+   Compiling pdfxi-convert v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-convert)
+   Compiling pdfxi-document v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-document)
+   Compiling pdfxi-app v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 37.81s
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-app/8787d8406e6ff834\out\pdfxi_app-8787d8406e6ff834.exe)
+
+running 1 test
+test ui::shell::session::tests::background_close_conflict_never_writes_the_foreground_document ... FAILED
+
+failures:
+
+---- ui::shell::session::tests::background_close_conflict_never_writes_the_foreground_document stdout ----
+
+thread 'ui::shell::session::tests::background_close_conflict_never_writes_the_foreground_document' (32292) panicked at crates\pdfxi-app\src\shell\session.rs:1299:17:
+assertion `left == right` failed
+  left: [37, 80, 68, 70, 45, 49, 46, 55, 13, 10, 37, 181, 181, 181, 181, 13, 10, 49, 32, 48, 32, 111, 98, 106, 13, 10, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 47, 80, 97, 103, 101, 115, 32, 50, 32, 48, 32, 82, 47, 76, 97, 110, 103, 40, 101, 110, 41, 32, 47, 83, 116, 114, 1
+ right: [37, 80, 68, 70, 45, 49, 46, 55, 13, 10, 37, 181, 181, 181, 181, 13, 10, 49, 32, 48, 32, 111, 98, 106, 13, 10, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 47, 80, 97, 103, 101, 115, 32, 50, 32, 48, 32, 82, 47, 76, 97, 110, 103, 40, 101, 110, 41, 32, 47, 83, 116, 114, 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::shell::session::tests::background_close_conflict_never_writes_the_foreground_document
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1435 filtered out; finished in 0.15s
+
+error: test failed, to rerun pass `-p pdfxi-app --lib`

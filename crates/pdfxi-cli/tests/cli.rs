@@ -4830,6 +4830,42 @@ fn pages_move_reorders_real_world_pages() {
 }
 
 #[test]
+fn pages_repeated_targets_do_not_expand_to_every_page() {
+    let source = real_fixture("powerpoint-slides.pdf");
+    for (command, flag, value, marker) in [
+        ("rotate", "--angle", "90", "/Rotate 90"),
+        (
+            "crop",
+            "--bounds",
+            "10,20,700,560",
+            "/CropBox [ 10 20 700 560 ]",
+        ),
+        ("resize", "--size", "400x300", "/MediaBox [ 0 0 400 300 ]"),
+    ] {
+        let out = TempOut::new("pdf");
+        let result = run(&[
+            "pages",
+            command,
+            source.to_str().expect("source"),
+            "--pages",
+            "1-2,2",
+            flag,
+            value,
+            "--out",
+            out.arg(),
+        ]);
+        assert!(result.status.success(), "{command}: {}", stderr(&result));
+        let bytes = fs::read(&out.path).expect("read output");
+        assert_eq!(
+            String::from_utf8_lossy(&bytes).matches(marker).count(),
+            2,
+            "{command}"
+        );
+        assert_eq!(page_texts(&out.path), page_texts(&source));
+    }
+}
+
+#[test]
 fn pages_rotate_writes_rotation_on_the_selected_page() {
     let source = real_fixture("powerpoint-slides.pdf");
     let out = TempOut::new("pdf");
@@ -7727,6 +7763,7 @@ fn create_scan_orders_duplex_and_rejects_bad_inputs() {
     assert!(!missing.status.success());
 }
 
+#[cfg(windows)]
 #[test]
 fn create_scan_acquires_pages_from_the_wia_sidecar() {
     let first = TempPath::new("png");
@@ -7779,6 +7816,7 @@ fn create_scan_acquires_pages_from_the_wia_sidecar() {
     );
 }
 
+#[cfg(windows)]
 #[test]
 fn create_scan_reports_a_missing_scanner_as_a_hardware_error() {
     let script = TempPath::new("ps1");

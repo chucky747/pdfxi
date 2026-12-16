@@ -545,19 +545,27 @@ impl DocumentSession {
 
     /// Save the current bytes to `path`, atomically.
     ///
-    /// Save As does not check the source identity because the destination is a
-    /// new location; it does not modify the previously opened file. The session
-    /// path becomes `path` and the external identity is recaptured.
+    /// A different destination is allowed even after the source changed.
+    /// Selecting the open file again performs the same external-change check
+    /// as [`Self::save`]. On success the destination becomes the session path.
     ///
     /// # Errors
     ///
     /// Returns [`SessionError::EncryptedSaveUnsupported`] for an encrypted
-    /// source and [`SessionError::Io`] for a failed write or rename.
+    /// source, [`SessionError::ExternallyModified`] for a stale same-file
+    /// save, and [`SessionError::Io`] for a failed write or rename.
     pub fn save_as(&mut self, path: impl AsRef<Path>) -> Result<(), SessionError> {
         if self.is_encrypted() {
             return Err(SessionError::EncryptedSaveUnsupported);
         }
         let path = path.as_ref();
+        if let Some(source) = self.path.as_deref()
+            && (source == path
+                || matches!((fs::canonicalize(source), fs::canonicalize(path)),
+                    (Ok(a), Ok(b)) if a == b))
+        {
+            return self.save();
+        }
         atomic::write(path, &self.bytes)?;
         self.identity = Some(identity::capture(path)?);
         self.path = Some(path.to_path_buf());

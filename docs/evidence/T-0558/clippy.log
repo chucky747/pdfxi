@@ -1,0 +1,9 @@
+﻿cargo.exe :     Checking pdfxi-app v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-app)
+At line:1 char:81
++ ... | Out-Null; & cargo clippy -p pdfxi-app --features ui,pdfium --all-ta ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Checking pd...ates\pdfxi-app):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.82s
+clippy exit=0

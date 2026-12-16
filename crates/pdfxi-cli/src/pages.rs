@@ -71,16 +71,20 @@ fn apply(document: &Document, plan: &PagePlan, out: &Path) -> anyhow::Result<()>
     write(out, &bytes)
 }
 
+// A list can repeat a page or contain overlapping ranges. Only the explicit
+// `all` keyword denotes every page; the core deduplicates indexed targets.
+fn page_target(spec: &str, count: usize) -> anyhow::Result<RotationTarget> {
+    if spec.trim().eq_ignore_ascii_case("all") {
+        Ok(RotationTarget::All)
+    } else {
+        Ok(RotationTarget::Indices(parse_selection(spec, count)?))
+    }
+}
+
 /// Set the crop box of the selected pages (absolute points).
 pub(crate) fn crop(input: &Path, spec: &str, bounds: &str, out: &Path) -> anyhow::Result<()> {
     let document = load(input)?;
-    let count = document.page_count()?;
-    let indices = parse_selection(spec, count)?;
-    let target = if indices.len() == count {
-        RotationTarget::All
-    } else {
-        RotationTarget::Indices(indices)
-    };
+    let target = page_target(spec, document.page_count()?)?;
     let crop_box = parse_box(bounds)?;
     let plan = PagePlan::identity().then(PageOperation::SetBoxes {
         target,
@@ -100,13 +104,7 @@ pub(crate) fn resize(
     out: &Path,
 ) -> anyhow::Result<()> {
     let document = load(input)?;
-    let count = document.page_count()?;
-    let indices = parse_selection(spec, count)?;
-    let target = if indices.len() == count {
-        RotationTarget::All
-    } else {
-        RotationTarget::Indices(indices)
-    };
+    let target = page_target(spec, document.page_count()?)?;
     let plan = PagePlan::identity().then(PageOperation::Resize {
         target,
         width,
@@ -190,13 +188,7 @@ pub(crate) fn rotate(
     out: &Path,
 ) -> anyhow::Result<()> {
     let document = load(input)?;
-    let count = document.page_count()?;
-    let indices = parse_selection(spec, count)?;
-    let target = if indices.len() == count {
-        RotationTarget::All
-    } else {
-        RotationTarget::Indices(indices)
-    };
+    let target = page_target(spec, document.page_count()?)?;
     apply(&document, &PagePlan::rotate(target, quarter_turns)?, out)?;
     report(out)
 }

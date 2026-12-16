@@ -1,0 +1,145 @@
+TARGET D:\Documents\opencode-work\target\integration
+BUILD cargo build --workspace --release
+powershell :    Compiling pdfxi-core v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-core)
+At line:1 char:83
++ ... integrator; powershell -NoProfile -ExecutionPolicy Bypass -File scrip ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling pd...tes\pdfxi-core):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   Compiling xtask v0.1.16 (D:\Documents\opencode-work\xtask)
+   Compiling pdfxi-security v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-security)
+   Compiling pdfxi-forms v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-forms)
+   Compiling pdfxi-convert v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-convert)
+   Compiling pdfxi-edit v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-edit)
+   Compiling pdfxi-document v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-document)
+   Compiling pdfxi-testkit v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-testkit)
+   Compiling pdfxi-cli v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-cli)
+    Finished `release` profile [optimized] target(s) in 2m 08s
+BUILD cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium
+   Compiling pdfxi-core v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-core)
+   Compiling pdfxi-security v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-security)
+   Compiling pdfxi-convert v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-convert)
+   Compiling pdfxi-edit v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-edit)
+   Compiling pdfxi-forms v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-forms)
+   Compiling pdfxi-document v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-document)
+   Compiling pdfxi-app v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-app)
+    Finished `release` profile [optimized] target(s) in 1m 14s
+SIGNING skipped: PDFXI_SIGN_THUMBPRINT not set (unsigned build)
+PDFIUM C:\Users\cmabr\AppData\Local\pdfxi\pdfium sha256=31d249b8535dd5f351ae7f4b714dc4bb1d76b6069b321a309bc99271dd65f566
+SAFETY ok=True layout=True notices=True secret_free=True hashes_verified=0
+MANIFEST ok=True layout=True notices=True secret_free=True hashes_verified=30
+PACKAGE OK zip=D:\Documents\opencode-work\target\package-t0555\pdfxi-portable-0.1.16-windows-x86_64.zip
+PACKAGE SHA256 6a8fab6bede87c0d5a19c96aff5e9fb8e14a204e7c274ce49b6013709f474f1f
+PACKAGE ROOT D:\Documents\opencode-work\target\package-t0555
+INSTALLER iscc=C:\Users\cmabr\AppData\Local\Programs\Inno Setup 6\ISCC.exe smoke=False
+ISCC Inno Setup 6 Command-Line Compiler
+ISCC Copyright (C) 1997-2026 Jordan Russell. All rights reserved.
+ISCC Portions Copyright (C) 2000-2026 Martijn Laan. All rights reserved.
+ISCC Portions Copyright (C) 2001-2004 Alex Yackimoff. All rights reserved.
+ISCC https://www.innosetup.com
+ISCC Compiler engine version: Inno Setup 6.7.3
+ISCC Non-commercial use only
+ISCC Preprocessing
+ISCC    Reading file: C:\Users\cmabr\AppData\Local\Programs\Inno Setup 6\ISPPBuiltins.iss
+ISCC Parsing [Setup] section, line 39
+ISCC Parsing [Setup] section, line 40
+ISCC Parsing [Setup] section, line 41
+ISCC Parsing [Setup] section, line 42
+ISCC Parsing [Setup] section, line 43
+ISCC Parsing [Setup] section, line 44
+ISCC Parsing [Setup] section, line 45
+ISCC Parsing [Setup] section, line 46
+ISCC Parsing [Setup] section, line 47
+ISCC Parsing [Setup] section, line 48
+ISCC Parsing [Setup] section, line 49
+ISCC Parsing [Setup] section, line 50
+ISCC Parsing [Setup] section, line 51
+ISCC Parsing [Setup] section, line 52
+ISCC Parsing [Setup] section, line 53
+ISCC Parsing [Setup] section, line 54
+ISCC Parsing [Setup] section, line 55
+ISCC Parsing [Setup] section, line 56
+ISCC Parsing [Setup] section, line 57
+ISCC Parsing [Setup] section, line 58
+ISCC Parsing [Setup] section, line 59
+ISCC Parsing [Setup] section, line 60
+ISCC Parsing [Setup] section, line 61
+ISCC Parsing [Setup] section, line 62
+ISCC Parsing [Setup] section, line 63
+ISCC Parsing [Setup] section, line 64
+ISCC Parsing [Setup] section, line 65
+ISCC Reading file (WizardImageFile)
+ISCC Reading file (WizardSmallImageFile)
+ISCC Preparing Setup program executable
+ISCC    Verification successful
+ISCC    Updating icons (Setup.e32)
+ISCC    Updating version info (Setup.e32)
+ISCC Determining language code pages
+ISCC    Reading file: C:\Users\cmabr\AppData\Local\Programs\Inno Setup 6\Default.isl
+ISCC    Messages in script file
+ISCC Reading default messages from Default.isl
+ISCC Parsing [LangOptions], [Messages], and [CustomMessages] sections
+ISCC    Reading file: C:\Users\cmabr\AppData\Local\Programs\Inno Setup 6\Default.isl
+ISCC    Messages in script file
+ISCC Reading [Code] section
+ISCC Parsing [Tasks] section, line 67
+ISCC Parsing [Tasks] section, line 69
+ISCC Parsing [Icons] section, line 77
+ISCC Parsing [Icons] section, line 78
+ISCC Parsing [Icons] section, line 79
+ISCC Parsing [Registry] section, line 83
+ISCC Parsing [Registry] section, line 84
+ISCC Parsing [Registry] section, line 85
+ISCC Parsing [Registry] section, line 86
+ISCC Parsing [Registry] section, line 87
+ISCC Parsing [Registry] section, line 88
+ISCC Parsing [Registry] section, line 90
+ISCC Parsing [Registry] section, line 91
+ISCC Parsing [Registry] section, line 92
+ISCC Parsing [UninstallDelete] section, line 98
+ISCC Parsing [Run] section, line 101
+ISCC Parsing [Files] section, line 72
+ISCC Creating setup files
+ISCC    Verification successful
+ISCC    Updating icons (Setup.exe)
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\deny.toml
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\install.ps1
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\LICENSE
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\manifest.json
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\NOTICE
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\pdfium.dll
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\pdfxi-ui.exe
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\pdfxi.exe
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\README.md
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\THIRD_PARTY.md
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\uninstall.ps1
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\docs\user-guide.html
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\pdfium-licenses\abseil.txt
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\pdfium-licenses\agg23.txt
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\pdfium-licenses\dragonbox-Apache2-LLVM.txt
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\pdfium-licenses\dragonbox-Boost.txt
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\pdfium-licenses\fast_float.txt
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\pdfium-licenses\freetype.txt
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\pdfium-licenses\harfbuzz.txt
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\pdfium-licenses\highway.txt
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\pdfium-licenses\icu.txt
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\pdfium-licenses\lcms.txt
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\pdfium-licenses\libjpeg_turbo.ijg
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\pdfium-licenses\libjpeg_turbo.md
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\pdfium-licenses\libopenjpeg.txt
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\pdfium-licenses\libpng.txt
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\pdfium-licenses\LICENSE.txt
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\pdfium-licenses\llvm-libc.txt
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\pdfium-licenses\pdfium.txt
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\pdfium-licenses\simdutf.txt
+ISCC    Compressing: D:\Documents\opencode-work\target\package-t0555\staging\pdfium-licenses\zlib.txt
+ISCC    Compressing Setup program executable
+ISCC    Updating version info (Setup.exe)
+ISCC    Updating manifest (Setup.exe)
+ISCC Successful compile (5.593 sec). Resulting Setup program filename is:
+ISCC D:\Documents\opencode-work\target\package-t0555\pdfxi-setup-0.1.16-windows-x86_64.exe
+INSTALLER D:\Documents\opencode-work\target\package-t0555\pdfxi-setup-0.1.16-windows-x86_64.exe
+INSTALLER SHA256 f7e67d22f689822e1a08af10bc8e2f09b9dff7feae4819b69621a5fbbe331a56
+慰正条⁥硥瑩〽਍
+package exit=0

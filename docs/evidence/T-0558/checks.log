@@ -1,0 +1,66 @@
+﻿T-0558 post-fix checks 2026-12-16T17:54:50
+cargo fmt --all --check
+cargo fmt --all --check exit=0
+cargo test -p pdfxi-app --features ui,pdfium --lib a_document_change_clears_the_previous_ocr_status
+   Compiling pdfxi-app v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.91s
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-app/8787d8406e6ff834\out\pdfxi_app-8787d8406e6ff834.exe)
+
+running 1 test
+test ui::shell::edit_tool::tests::a_document_change_clears_the_previous_ocr_status ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1437 filtered out; finished in 0.08s
+
+cargo test -p pdfxi-app --features ui,pdfium --lib a_document_change_clears_the_previous_ocr_status exit=0
+cargo test -p pdfxi-app --features ui,pdfium --lib ocr
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.64s
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-app/8787d8406e6ff834\out\pdfxi_app-8787d8406e6ff834.exe)
+
+running 43 tests
+test ui::shell::edit_tool::tests::the_auto_ocr_refusal_status_names_the_visible_control ... ok
+test ui::shell::app_log_window::tests::a_generic_edit_error_after_an_ocr_failure_is_logged_as_edit ... ok
+test ui::shell::edit_tool::tests::a_failed_ocr_start_logs_an_ocr_error_not_an_edit_error ... ok
+test ui::shell::ocr::tests::apply_words_converts_pixels_and_replaces_content ... ok
+test ui::shell::ocr::tests::bmp_is_bottom_up_with_padding ... ok
+test ui::shell::ocr::tests::bmp_rejects_a_mismatched_buffer ... ok
+test ui::shell::ocr::tests::cancel_before_the_sidecar_is_a_typed_cancellation ... ok
+test ui::shell::ocr::tests::a_failed_ocr_setup_removes_files_written_before_the_failure ... ok
+test ui::shell::ocr::tests::sidecar_json_control_beside_an_escape_does_not_confuse_the_scan ... ok
+test ui::shell::ocr::tests::sidecar_json_empty_is_an_error ... ok
+test ui::shell::ocr::tests::sidecar_json_escaped_control_character_is_stripped_from_the_word ... ok
+test ui::shell::ocr::tests::sidecar_json_parses_words_and_skips_bad_boxes ... ok
+test ui::shell::ocr::tests::sidecar_json_raw_control_character_in_a_word_is_replaced ... ok
+test ui::shell::ocr::tests::sidecar_json_valid_escapes_are_preserved ... ok
+test ui::shell::ocr::tests::sidecar_json_whitespace_between_tokens_still_parses ... ok
+test ui::shell::ocr::tests::a_failed_liveness_query_fails_the_cancel_check - should panic ... ok
+test ui::shell::ocr::tests::windows_ocr_recognizes_a_rendered_page ... ignored, requires the Windows OCR language pack
+test ui::shell::edit_tool::tests::edit_text_with_nothing_selected_on_a_text_page_arms_the_click_instead_of_ocr ... ok
+test ui::shell::edit_tool::tests::a_same_length_whole_file_rewrite_invalidates_the_ocr_result ... ok
+test ui::shell::edit_tool::tests::cancel_ocr_leaves_the_document_unchanged_and_reports_canceled ... ok
+test ui::shell::edit_tool::tests::edit_text_on_a_text_page_does_not_start_ocr ... ok
+test ui::shell::ocr::tests::a_failed_liveness_query_fails_the_dead_check - should panic ... ok
+test ui::tests::a_clean_os_close_writes_the_marker_only_after_the_ocr_wait ... ok
+test ui::shell::edit_tool::tests::ocr_progress_label_reports_rendering_then_recognizing ... ok
+test ui::shell::edit_tool::tests::ocr_completion_opens_the_inline_editor_at_the_clicked_line ... ok
+test ui::shell::edit_tool::tests::a_disconnected_ocr_worker_is_cancelled_and_reported ... ok
+test ui::shell::edit_tool::tests::image_only_page_still_selects_the_image_before_ocr ... ok
+test ui::shell::edit_tool::tests::ocr_completion_uses_the_nearest_line_when_the_click_is_between_lines ... ok
+test ui::shell::edit_tool::tests::ocr_failure_keeps_manual_recognize_available ... ok
+test ui::shell::edit_tool::tests::after_ocr_an_edit_text_click_selects_the_recognized_line_not_the_image ... ok
+test ui::shell::edit_tool::tests::normal_click_still_selects_the_image_after_ocr ... ok
+test ui::shell::edit_tool::tests::ocr_timeout_is_reported ... ok
+test ui::shell::edit_tool::tests::a_document_change_clears_the_previous_ocr_status ... ok
+test ui::shell::edit_tool::tests::ocr_job_requests_repaints_while_running ... ok
+test ui::shell::edit_tool::tests::edit_and_recognize_buttons_are_disabled_while_ocr_runs ... ok
+test ui::shell::ocr::tests::cancelling_the_sidecar_kills_the_child_and_removes_the_work_directory ... ok
+test ui::shell::edit_tool::tests::ocr_completion_reaches_card_and_footer_in_the_same_frame ... ok
+test ui::shell::ocr::tests::the_sidecar_liveness_answer_comes_from_its_own_handle ... ok
+test ui::shell::diagnose::tests::a_panic_with_a_live_app_leaves_a_crash_marker_after_joining_ocr ... ok
+test ui::tests::drop_waits_for_ocr_before_writing_the_clean_marker ... ok
+test ui::shell::edit_tool::tests::a_clean_os_close_cancels_ocr_before_exit ... ok
+test ui::shell::edit_tool::tests::closing_the_window_cancels_the_ocr_job ... ok
+test ui::tests::drop_after_a_clean_close_does_not_wait_for_ocr_twice ... ok
+
+test result: ok. 42 passed; 0 failed; 1 ignored; 0 measured; 1395 filtered out; finished in 2.04s
+
+cargo test -p pdfxi-app --features ui,pdfium --lib ocr exit=0

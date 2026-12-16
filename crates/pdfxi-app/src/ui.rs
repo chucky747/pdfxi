@@ -3166,6 +3166,11 @@ impl PdfxiApp {
             self.dispatch(AppCommand::OpenDropped(dropped), Some(ctx));
         }
         self.open_dialog_ui(ctx);
+        // Poll once before painting either the footer or the Edit PDF card.
+        // A modal question still suspends edits until it is answered.
+        if self.modal_open().is_none() {
+            self.poll_ocr();
+        }
         self.shell_ui(ctx);
         // BUG-113: a canvas click can also open a question; catch it before the
         // frame ends so no popup survives the transition.

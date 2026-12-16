@@ -1,0 +1,13 @@
+﻿T-0557 installed CLI live check 2026-12-16T17:50:22
+file: C:\Users\cmabr\AppData\Local\Temp\opencode\pdfxi-real-t0555\out-rotate.pdf
+pages: 3
+bytes: 121246
+rotate exit=0 outLen=121246 marker='/Rotate 90' count=2 sourceCount=0
+file: C:\Users\cmabr\AppData\Local\Temp\opencode\pdfxi-real-t0555\out-crop.pdf
+pages: 3
+bytes: 121298
+crop exit=0 outLen=121298 marker='/CropBox [ 10 20 700 560 ]' count=2 sourceCount=0
+file: C:\Users\cmabr\AppData\Local\Temp\opencode\pdfxi-real-t0555\out-resize.pdf
+pages: 3
+bytes: 121724
+resize exit=0 outLen=121724 marker='/MediaBox [ 0 0 400 300 ]' count=2 sourceCount=0

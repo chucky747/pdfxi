@@ -203,6 +203,9 @@ impl EditToolState {
         self.drag = None;
         self.error = None;
         self.ocr_failed = false;
+        // BUG-141: a completion or failure line names the document it was
+        // produced for; it must not stay in the card for the next file.
+        self.ocr_status = None;
         self.text_editing = false;
         self.edit_text.clear();
         self.edit_text_armed = false;
@@ -952,9 +955,6 @@ impl PdfxiApp {
     /// edit already covered by the `EditDocument` command proof and the unit
     /// tests, so this function is allowlisted by the no-dead-controls scanner.
     pub(crate) fn edit_tool_ui(&mut self, ctx: &egui::Context) {
-        // Poll before the early return: a completed job is applied even on the
-        // frame that closes the card, and a closed tab cancels its own job.
-        self.poll_ocr();
         if !self.edit.active {
             return;
         }
@@ -1358,8 +1358,8 @@ impl PdfxiApp {
 
     /// Consume at most one completed OCR job per frame, never blocking.
     ///
-    /// Called before the Edit PDF card's early return so a result is applied
-    /// even on the frame where the tool is closed. A result is discarded when
+    /// Called before the shell draws the status line and Edit PDF card so both
+    /// display the same result on the completion frame. A result is discarded when
     /// its tab is gone or the session changed while the job was running.
     pub(crate) fn poll_ocr(&mut self) {
         let Some(job) = self.edit.ocr_job.take() else {
@@ -2544,6 +2544,28 @@ mod tests {
         );
         assert!(!app.edit.placing_text);
         assert!(app.edit.error.is_none());
+        assert!(app.edit.active, "the tool mode itself stays on");
+    }
+
+    /// BUG-141: an OCR result line names the document it was produced for.
+    /// Opening another file must clear it from the Edit PDF card.
+    #[test]
+    fn a_document_change_clears_the_previous_ocr_status() {
+        let mut app = app_with_fixture();
+        app.edit.ocr_panel = true;
+        app.edit.ocr_status = Some("6 words on page 1: searchable text added".to_owned());
+
+        let other = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/minimal.pdf");
+        assert!(matches!(
+            app.open_document(&other),
+            crate::OpenOutcome::Opened { .. }
+        ));
+
+        assert!(
+            app.edit.ocr_status.is_none(),
+            "the previous document's OCR result must not describe the new file"
+        );
+        assert!(app.edit.ocr_panel, "the Recognize options stay open");
         assert!(app.edit.active, "the tool mode itself stays on");
     }
 
@@ -4407,6 +4429,32 @@ mod tests {
                 .next()
                 .is_some(),
             "the progress label is visible while the job runs"
+        );
+    }
+
+    #[test]
+    fn ocr_completion_reaches_card_and_footer_in_the_same_frame() {
+        reset_ocr();
+        let app = ocr_image_app("completion-frame");
+        let path = app.state.active_tab().unwrap().path().unwrap().to_owned();
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1440.0, 900.0))
+            .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+        harness.step();
+        super::super::ocr::test_support::set_completion(Ok(synthetic_recognized_page()));
+        assert!(
+            harness
+                .state_mut()
+                .start_ocr_job(0, OcrMode::Editable, None, false)
+        );
+        harness.step();
+        let result = harness.state().edit.ocr_status.as_deref().unwrap();
+        let _ = std::fs::remove_file(path);
+        assert!(result.contains("page made editable"), "{result}");
+        assert_eq!(
+            harness.get_all_by_label(result).count(),
+            2,
+            "card and footer"
         );
     }
 

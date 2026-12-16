@@ -1,0 +1,11 @@
+{
+  "id": "T-0560",
+  "lane": "integrator",
+  "title": "Audit backend: tools, output and failure reporting",
+  "priority": "P1",
+  "status": "queued",
+  "depends_on": [],
+  "owns": ["docs/evidence/T-0560/"],
+  "acceptance": "Ranked findings and coverage for forms, conversion, rendering, OCR, automation, CLI and app job integration with reproducible cases, commands, exits and limits.",
+  "evidence": "docs/evidence/T-0560/review.md"
+}

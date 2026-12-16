@@ -1,0 +1,14 @@
+{
+  "id": "T-0557",
+  "lane": "integrator",
+  "title": "Fresh package, install, desktop shortcut and real-input check of T-0553/T-0554 fixes",
+  "priority": "P0",
+  "status": "queued",
+  "depends_on": [],
+  "owns": [
+    "target/package-t0555/",
+    "docs/evidence/T-0557/"
+  ],
+  "acceptance": "Build fresh release workspace and viewer from the current working tree, package to target/package-t0555 with matching hashes, install the viewer, verify the desktop shortcut points at the new binary, and with real desktop input verify the page repeated-selection fix, same-file Save As conflict, background-tab conflict, and OCR result/footer agreement.",
+  "evidence": "docs/evidence/T-0557/review.md"
+}
