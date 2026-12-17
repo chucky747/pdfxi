@@ -41,3 +41,27 @@ also contain per-run timestamps. Test and distribute the same exact EXE.
 The uninstaller uses its installation log and only removes an empty program
 folder; additional documents should survive. Check this on disposable Windows
 before publication. Preparation alone is not release approval.
+
+## Promote a qualified draft
+
+This is separate from building. Never use it to create a tag or upload an
+untested build. It requires an authenticated GitHub CLI, a matching annotated
+tag on local and remote `main`, reviewed `docs/releases/<version>.md`, and an
+existing private draft with exactly the three named assets. Do not run it
+without explicit approval for that commit, digest and signing status.
+
+```powershell
+powershell -NoProfile -File scripts/release.ps1 -Publish -Commit $sha -OutputDir $candidate -Qualification $reviewedRecord -ApprovedSha256 $approvedDigest
+```
+
+`$candidate` is the preserved preparation directory. `$approvedDigest` is
+the lowercase 64-character SHA-256 of the approved setup file. The reviewed
+JSON record must bind `commit` and `installer` to those exact inputs and
+record integer `skips` (zero), `fuzzHours` (at least 24), `review` (ACCEPT)
+and `windows`, `fuzz`, `ci`, `legal`, `reproducible` (each PASS). It is a
+summary, not independent proof. Check original evidence before authorizing.
+Do not supply this record while a release requirement is unresolved.
+
+The command reruns full verification and checks the draft's notes, hashes
+and downloaded bytes before promoting that draft. On a timeout, inspect
+GitHub first. Never retry a published version or change a published tag.
