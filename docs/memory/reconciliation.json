@@ -1,0 +1,59 @@
+{
+  "notes": {
+    "build-cleanup-rules": {
+      "fingerprint": "8f1a1fa33503f27993f667aebc9848a71520d9ef5e07aa2861a37eaa680fc26a",
+      "outcome": "updated",
+      "proposal_sha256": "a323c1d8a72cf3ca2c0bef211cb97eac88df8ed4157ba6c0d13845b9e1e6b13c",
+      "recorded": "2026-12-17T06:32:17+00:00"
+    },
+    "fail-closed-security-boundary": {
+      "fingerprint": "41eaafcdc0c230f807ce3e2d81d142590c53b7fc17d678b48822ced39b2d14c9",
+      "outcome": "updated",
+      "proposal_sha256": "a323c1d8a72cf3ca2c0bef211cb97eac88df8ed4157ba6c0d13845b9e1e6b13c",
+      "recorded": "2026-12-17T06:32:18+00:00"
+    },
+    "feature-status-honesty": {
+      "fingerprint": "f1a63a5f5524bd378c9e3391ded819b802873d1101678aa20b9e66b5462d16af",
+      "outcome": "updated",
+      "proposal_sha256": "a877a1e2656b942d017012c330c8d82ba7c09a4f9611515dbd6a0f260b6d68f0",
+      "recorded": "2026-12-17T08:11:33+00:00"
+    },
+    "kanban-board-is-work-record": {
+      "fingerprint": "1bd8eb60733e9ddba7fabaec38ec541a0c7baa7f0090392ae51087105b7c9df8",
+      "outcome": "updated",
+      "proposal_sha256": "a323c1d8a72cf3ca2c0bef211cb97eac88df8ed4157ba6c0d13845b9e1e6b13c",
+      "recorded": "2026-12-17T06:32:19+00:00"
+    },
+    "lane-build-and-claims": {
+      "fingerprint": "e706090d929faae389fbc353d034c6606290cb82e5d7bc4834cc39f06abe7b53",
+      "outcome": "updated",
+      "proposal_sha256": "a323c1d8a72cf3ca2c0bef211cb97eac88df8ed4157ba6c0d13845b9e1e6b13c",
+      "recorded": "2026-12-17T06:32:19+00:00"
+    },
+    "no-agent-step-limits": {
+      "fingerprint": "dac7f06b652cce0c3beb5fd52456a0de770bab92eb324766ac51a0218e65ceca",
+      "outcome": "updated",
+      "proposal_sha256": "a323c1d8a72cf3ca2c0bef211cb97eac88df8ed4157ba6c0d13845b9e1e6b13c",
+      "recorded": "2026-12-17T06:32:19+00:00"
+    },
+    "no-dead-controls-gate": {
+      "fingerprint": "21535389065dcc117a9ea0277741124ce2e5525f6342fd93df409d060c1f1847",
+      "outcome": "updated",
+      "proposal_sha256": "a323c1d8a72cf3ca2c0bef211cb97eac88df8ed4157ba6c0d13845b9e1e6b13c",
+      "recorded": "2026-12-17T06:32:20+00:00"
+    },
+    "packaging-and-signing": {
+      "fingerprint": "d405dc345871b95e917ed663578be61c3de6e15d825be5b8a4038407f5a1cf03",
+      "outcome": "updated",
+      "proposal_sha256": "a323c1d8a72cf3ca2c0bef211cb97eac88df8ed4157ba6c0d13845b9e1e6b13c",
+      "recorded": "2026-12-17T06:32:20+00:00"
+    },
+    "real-input-human-checks": {
+      "fingerprint": "6c1ffe988e0faaa5acc4574ff011ee47dcaa3fbc253e8f1427e0b0c9c7d841f1",
+      "outcome": "updated",
+      "proposal_sha256": "a323c1d8a72cf3ca2c0bef211cb97eac88df8ed4157ba6c0d13845b9e1e6b13c",
+      "recorded": "2026-12-17T06:32:21+00:00"
+    }
+  },
+  "version": 1
+}

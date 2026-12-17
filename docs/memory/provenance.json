@@ -17,21 +17,21 @@
       "verified": "2026-12-13"
     },
     "build-cleanup-rules": {
-      "applied": "2026-12-13T20:20:08+00:00",
-      "note_sha256": "c066502c0efa5b5ef3e513b7933055f5c4a41a104f97c29b3803bc3b3786e129",
-      "origin": "user-instruction",
+      "applied": "2026-12-17T06:31:20+00:00",
+      "note_sha256": "55b8bdf74ec5f1df48d76416a9b38d9b11c7f6e63915e7acaf8d1b022be6efa0",
+      "origin": "observed-result",
       "review": {
-        "basis": "user-instruction",
-        "recorded": "2026-12-13T20:20:08+00:00",
-        "reference": "Owner decisions recorded in opencode-work RULES.md s1 item 6 and s5, ADR 0016, cards mx9g9bnn-0-6sl97p and mx89q2wv-1w-hp9bsl; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+        "basis": "observed-result",
+        "recorded": "2026-12-17T06:31:20+00:00",
+        "reference": "T-0567: revalidated nine notes against current sources; corrected packaging/signing and feature-status claims"
       },
       "sources": {
-        "RULES.md": "e01d94a242fa9ea15d747cd2b2349f863e5b35d59bc140b4a5546b7564353c33",
+        "RULES.md": "9a807b0e1a135431c4568915a9b3642a94d373bd0e63012ed5a6924588b98780",
         "docs/evidence/qa/T-0492.md": "c2196e7aa5a46b4e205beb0cd5dcf81117f5b1bd93a8e5284d7c3d2d7b90ae22",
         "scripts/clean-target.ps1": "96339fde70dd42a998b53c934163fd330c67e5d7c8f7e4ab8a832f51d3913f40"
       },
-      "updated": "2026-12-13",
-      "verified": "2026-12-13"
+      "updated": "2026-12-17",
+      "verified": "2026-12-17"
     },
     "document-session-write-path": {
       "applied": "2026-12-13T20:20:09+00:00",
@@ -70,40 +70,41 @@
       "verified": "2026-12-13"
     },
     "fail-closed-security-boundary": {
-      "applied": "2026-12-13T20:20:09+00:00",
-      "note_sha256": "90281105dc61519aa97ba269a7a0f62fbcaa43ae2f176311cd377a00276420da",
-      "origin": "unknown",
+      "applied": "2026-12-17T06:31:20+00:00",
+      "note_sha256": "69bb3b66b68d3ee3b99f139c0c9b2604c35503828b496eeca7a1cee12906b7c8",
+      "origin": "observed-result",
       "review": {
-        "basis": "unknown",
-        "recorded": "2026-12-13T20:20:09+00:00",
-        "reference": "Migrated from veyra-core memories/projects/opencode-work and inbox; backed by accepted ADRs and repo files at 32f7bc5; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+        "basis": "observed-result",
+        "recorded": "2026-12-17T06:31:20+00:00",
+        "reference": "T-0567: revalidated nine notes against current sources; corrected packaging/signing and feature-status claims"
       },
       "sources": {
-        "RULES.md": "e01d94a242fa9ea15d747cd2b2349f863e5b35d59bc140b4a5546b7564353c33",
+        "RULES.md": "9a807b0e1a135431c4568915a9b3642a94d373bd0e63012ed5a6924588b98780",
         "crates/pdfxi-edit/src/redact_document.rs": "6b68f492e78e1702216d78057c23ced6fab1362555541fe5db374433a6e47f5c",
         "crates/pdfxi-security/src/sanitize_verified.rs": "82db8e4455ed510ae9476c8302aa2710b797b52eba4565c2a635c64cb1b0ba14",
         "docs/decisions/0010-document-session-and-write-path.md": "c2cc2bac622f2735211186fa56070114704566a53667fc6ccbbb71e14b0b572c"
       },
-      "updated": "2026-12-13",
-      "verified": "2026-12-13"
+      "updated": "2026-12-17",
+      "verified": "2026-12-17"
     },
     "feature-status-honesty": {
-      "applied": "2026-12-13T20:20:09+00:00",
-      "note_sha256": "b52fc3ef51d4fd6241f895a676e57328f0bfd91a598fe5d493997469f9ba28bb",
-      "origin": "unknown",
+      "applied": "2026-12-17T08:11:32+00:00",
+      "note_sha256": "7068d3f97472b0876b752b04a01044611d6b0f5c6f64b90d862ef78b03a2e758",
+      "origin": "observed-result",
       "review": {
-        "basis": "unknown",
-        "recorded": "2026-12-13T20:20:09+00:00",
-        "reference": "Migrated from veyra-core memories/projects/opencode-work and inbox; backed by accepted ADRs and repo files at 32f7bc5; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+        "basis": "observed-result",
+        "recorded": "2026-12-17T08:11:32+00:00",
+        "reference": "T-0567: Reviewer-requested wording on AC-04 parity and unreachable deferred checks"
       },
       "sources": {
+        "docs/GOAL.md": "f50acb9e55152735c7da6b5a78bd063ffff10de6b73a4d025ebaa02fd7c0bf16",
         "docs/decisions/0009-feature-status-honesty.md": "6d48c6eb446e59cc8e1520caad5a0ca5a264ce1b1fdd43ed6ca22dfb6f208ea2",
         "docs/evidence/release/T-0262.md": "4f7d3ab52169af9fb0a336f500b95f22a861502286b0d9ada1f6b598c5f3101b",
-        "docs/features.toml": "eea6fbf181a34001a625691cbdc72449fe3cd910c99dd9a3a4d0c0769bdeb650",
-        "xtask/src/main.rs": "f0edf2aecb459665c6b37cb443a6487a3cd04569731ee23307979da53fcca143"
+        "docs/features.toml": "8e0beaf5fdb3b5a9246df3712647b7e8f5f7868529f4122b4f4d588cc1f80c29",
+        "xtask/src/main.rs": "ebf6784a3e213e7c85074056faf2ddee9ae8f79b2b8e7e4ca4f8a19609d7e727"
       },
-      "updated": "2026-12-13",
-      "verified": "2026-12-13"
+      "updated": "2026-12-17",
+      "verified": "2026-12-17"
     },
     "fuzz-bench-host-limits": {
       "applied": "2026-12-13T20:20:10+00:00",
@@ -141,90 +142,118 @@
       "verified": "2026-12-13"
     },
     "kanban-board-is-work-record": {
-      "applied": "2026-12-13T20:20:55+00:00",
-      "note_sha256": "399d0f457c6bb9c65defcf3c47e0750d15dad0d51af3e7f1afcbfa97629e1fc2",
-      "origin": "user-instruction",
+      "applied": "2026-12-17T06:31:20+00:00",
+      "note_sha256": "01041bb7cd4dd5198aa22fdefc260f1c081ef27472e43d7bf9fbfa10d7635797",
+      "origin": "observed-result",
       "review": {
-        "basis": "user-instruction",
-        "recorded": "2026-12-13T20:20:55+00:00",
-        "reference": "Owner decisions recorded in opencode-work RULES.md s1 item 6 and s5, ADR 0016; correction: supersedes field removed (history kept in body); Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+        "basis": "observed-result",
+        "recorded": "2026-12-17T06:31:20+00:00",
+        "reference": "T-0567: revalidated nine notes against current sources; corrected packaging/signing and feature-status claims"
       },
       "sources": {
-        "KANBAN-WORKFLOW.md": "3eea27884de589c5a9f2959b1e1e0406b7f0cef4f7b1e7301307d6a3f7592c09",
-        "RULES.md": "e01d94a242fa9ea15d747cd2b2349f863e5b35d59bc140b4a5546b7564353c33",
+        "KANBAN-WORKFLOW.md": "4296c6ecb4a7ff4ae948d1008f1684438ff9828d8d137bca3cec0a647f3dcb88",
+        "RULES.md": "9a807b0e1a135431c4568915a9b3642a94d373bd0e63012ed5a6924588b98780",
         "docs/bugs/TRACKER.md": "078653de57e6bb614e3335d291ee1b3b55ac424f621be5c4d3af8134ece454af"
       },
-      "updated": "2026-12-13",
-      "verified": "2026-12-13"
+      "updated": "2026-12-17",
+      "verified": "2026-12-17"
     },
     "lane-build-and-claims": {
-      "applied": "2026-12-13T20:20:09+00:00",
-      "note_sha256": "85e4048d986b213d5998f305f18487bd36337e2ced4c5f972586a81031ef7ab7",
-      "origin": "unknown",
+      "applied": "2026-12-17T06:31:20+00:00",
+      "note_sha256": "f3375ac98da6bf11d2fa5908bcbc366597a8efb7a7bcb6cb0d143003b95e5076",
+      "origin": "observed-result",
       "review": {
-        "basis": "unknown",
-        "recorded": "2026-12-13T20:20:09+00:00",
-        "reference": "Migrated from veyra-core memories/projects/opencode-work and inbox; backed by accepted ADRs and repo files at 32f7bc5; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+        "basis": "observed-result",
+        "recorded": "2026-12-17T06:31:20+00:00",
+        "reference": "T-0567: revalidated nine notes against current sources; corrected packaging/signing and feature-status claims"
       },
       "sources": {
-        "AGENTS.md": "11467d18a72e12adebc7112cf375dc5f0616d272ecfd9bbf7abfd0c06ce92983",
-        "RULES.md": "e01d94a242fa9ea15d747cd2b2349f863e5b35d59bc140b4a5546b7564353c33",
-        "scripts/env.ps1": "7157aaef8e5b3b0e1b39745788500dbe0d20d10d1dced6cb080813c7fa48454f",
-        "xtask/src/main.rs": "f0edf2aecb459665c6b37cb443a6487a3cd04569731ee23307979da53fcca143"
+        "AGENTS.md": "3311ad07cda8164d9e59c8502cf2783c937f1e8e0d128ad1916255d208b81cb9",
+        "RULES.md": "9a807b0e1a135431c4568915a9b3642a94d373bd0e63012ed5a6924588b98780",
+        "scripts/env.ps1": "5f70c3c824f254f5877b8027f20c9a333f19b964e90a163c67ef6daed84468a7",
+        "xtask/src/main.rs": "ebf6784a3e213e7c85074056faf2ddee9ae8f79b2b8e7e4ca4f8a19609d7e727"
       },
-      "updated": "2026-12-13",
-      "verified": "2026-12-13"
+      "updated": "2026-12-17",
+      "verified": "2026-12-17"
     },
     "no-agent-step-limits": {
-      "applied": "2026-12-13T20:20:08+00:00",
-      "note_sha256": "e2562459503e42fc7b8b77ceddc950f5f36d3f32d5825eb594345e2b0a5205bb",
-      "origin": "user-instruction",
+      "applied": "2026-12-17T06:31:20+00:00",
+      "note_sha256": "2219f4a30d7d57c0ec8684dce86661916b7ebaecc19dbcb85f429079ffd59a3b",
+      "origin": "observed-result",
       "review": {
-        "basis": "user-instruction",
-        "recorded": "2026-12-13T20:20:08+00:00",
-        "reference": "Owner decisions recorded in opencode-work RULES.md s1 item 6 and s5, ADR 0016, cards mx9g9bnn-0-6sl97p and mx89q2wv-1w-hp9bsl; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+        "basis": "observed-result",
+        "recorded": "2026-12-17T06:31:20+00:00",
+        "reference": "T-0567: revalidated nine notes against current sources; corrected packaging/signing and feature-status claims"
       },
       "sources": {
-        ".opencode/agents/orchestrator.md": "8d2e9cb409539af095b746c5ce11f44ebda752598ec55fc25b34e69f19de3b3b"
+        ".opencode/agents/orchestrator.md": "80d405db3a6b60ffc7d1d20f33ae07d982a1c22cd145e5a2c21a460303c5fb05"
       },
-      "updated": "2026-12-13",
-      "verified": "2026-12-13"
+      "updated": "2026-12-17",
+      "verified": "2026-12-17"
     },
     "no-dead-controls-gate": {
-      "applied": "2026-12-13T20:20:09+00:00",
-      "note_sha256": "a98ea429a6707e92e8e04f026d8497105a54339c487a7ea6b7a71a831f909720",
-      "origin": "unknown",
+      "applied": "2026-12-17T06:31:20+00:00",
+      "note_sha256": "dd77c3097349c9ab8cf1c19c1aa7eb4633e160f5f676ff9ace57f758b138f81f",
+      "origin": "observed-result",
       "review": {
-        "basis": "unknown",
-        "recorded": "2026-12-13T20:20:09+00:00",
-        "reference": "Migrated from veyra-core memories/projects/opencode-work and inbox; backed by accepted ADRs and repo files at 32f7bc5; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+        "basis": "observed-result",
+        "recorded": "2026-12-17T06:31:20+00:00",
+        "reference": "T-0567: revalidated nine notes against current sources; corrected packaging/signing and feature-status claims"
       },
       "sources": {
-        "RULES.md": "e01d94a242fa9ea15d747cd2b2349f863e5b35d59bc140b4a5546b7564353c33",
+        "RULES.md": "9a807b0e1a135431c4568915a9b3642a94d373bd0e63012ed5a6924588b98780",
         "crates/pdfxi-app/tests/ui_controls.rs": "c64749048866591a0a58c63f7aa993df860267107405e82c106856532b351b3a"
       },
-      "updated": "2026-12-13",
-      "verified": "2026-12-13"
+      "updated": "2026-12-17",
+      "verified": "2026-12-17"
     },
-    "packaging-and-signing": {
-      "applied": "2026-12-13T20:20:09+00:00",
-      "note_sha256": "2969102ded5d8bfd2dae01e9125d9283a13f9c737e55dcb703b11e8b3cfd8a2b",
-      "origin": "unknown",
+    "packaging-and-code-signing": {
+      "applied": "2026-12-17T06:40:27+00:00",
+      "note_sha256": "d526d6439127b7dcd6b1266a06b8593ad4cff6abcca36fc2d1f4862d7814ae4f",
+      "origin": "observed-result",
       "review": {
-        "basis": "unknown",
-        "recorded": "2026-12-13T20:20:09+00:00",
-        "reference": "Migrated from veyra-core memories/projects/opencode-work and inbox; backed by accepted ADRs and repo files at 32f7bc5; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+        "basis": "observed-result",
+        "recorded": "2026-12-17T06:40:27+00:00",
+        "reference": "T-0567: renamed so the ID names code signing; revalidated against T-0202, package.ps1 and T-0547"
       },
       "sources": {
-        "RULES.md": "e01d94a242fa9ea15d747cd2b2349f863e5b35d59bc140b4a5546b7564353c33",
+        "RULES.md": "9a807b0e1a135431c4568915a9b3642a94d373bd0e63012ed5a6924588b98780",
         "deny.toml": "ab2d980f37b37d1c5a51df0bdb21970535976091d92d6bd0c738d22da1f5fd0e",
+        "docs/evidence/release/T-0547.md": "eaf9a5954179756531e8dd70f0ba1cbcffb321c3f14d613e26562be977a2f6ab",
         "orchestration/blockers/T-0202-code-signing.md": "d88e078f80faa603f68c3d3006801e9adca2cc6ed5441ba8f2e00629bcfa362d",
         "orchestration/blockers/T-0262-inno-installer.md": "c84aeeb7c4f163ead37739978c492f98cfd61c916b6c3e9f861d33acee54d210",
         "scripts/fetch-pdfium.ps1": "5889925b4eaf8f5967792f66a1fdae3ae622fcd66701de097ba3c91fb64fdb07",
+        "scripts/package.ps1": "63bf12f799fce4ad65cecb083c7c48b510ab95ae314fc84a4f6bf34b17ae6590",
         "scripts/test-installer.ps1": "49028ddb8ec42a122384a771f78346f7f9c35809649def1cba7bc512b63bed3b"
       },
-      "updated": "2026-12-13",
-      "verified": "2026-12-13"
+      "updated": "2026-12-17",
+      "verified": "2026-12-17"
+    },
+    "packaging-and-signing": {
+      "applied": "2026-12-17T06:31:20+00:00",
+      "archive": "docs/memory/archive/packaging-and-signing.md",
+      "lifecycle": "renamed",
+      "note_sha256": "268fbf28e4a504c837184743849cfdad41d82559a04b0f04b2c5c4f829acf329",
+      "origin": "observed-result",
+      "redirect": "packaging-and-code-signing",
+      "retiredAt": "2026-12-17T06:40:27+00:00",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-17T06:31:20+00:00",
+        "reference": "T-0567: revalidated nine notes against current sources; corrected packaging/signing and feature-status claims"
+      },
+      "sources": {
+        "RULES.md": "9a807b0e1a135431c4568915a9b3642a94d373bd0e63012ed5a6924588b98780",
+        "deny.toml": "ab2d980f37b37d1c5a51df0bdb21970535976091d92d6bd0c738d22da1f5fd0e",
+        "docs/evidence/release/T-0547.md": "eaf9a5954179756531e8dd70f0ba1cbcffb321c3f14d613e26562be977a2f6ab",
+        "orchestration/blockers/T-0202-code-signing.md": "d88e078f80faa603f68c3d3006801e9adca2cc6ed5441ba8f2e00629bcfa362d",
+        "orchestration/blockers/T-0262-inno-installer.md": "c84aeeb7c4f163ead37739978c492f98cfd61c916b6c3e9f861d33acee54d210",
+        "scripts/fetch-pdfium.ps1": "5889925b4eaf8f5967792f66a1fdae3ae622fcd66701de097ba3c91fb64fdb07",
+        "scripts/package.ps1": "63bf12f799fce4ad65cecb083c7c48b510ab95ae314fc84a4f6bf34b17ae6590",
+        "scripts/test-installer.ps1": "49028ddb8ec42a122384a771f78346f7f9c35809649def1cba7bc512b63bed3b"
+      },
+      "updated": "2026-12-17",
+      "verified": "2026-12-17"
     },
     "png-predictor-row-tags": {
       "applied": "2026-12-13T20:20:10+00:00",
@@ -261,23 +290,23 @@
       "verified": "2026-12-13"
     },
     "real-input-human-checks": {
-      "applied": "2026-12-13T20:20:55+00:00",
-      "note_sha256": "684299e379cd54052f8bccb940685a1e5f11bc02bf58ccc0dc955274a9c152a6",
-      "origin": "user-instruction",
+      "applied": "2026-12-17T06:31:20+00:00",
+      "note_sha256": "f0c4a7582a45f549de09d78b6d5d626a0a4270eddce3a778a85012a41dd77c07",
+      "origin": "observed-result",
       "review": {
-        "basis": "user-instruction",
-        "recorded": "2026-12-13T20:20:55+00:00",
-        "reference": "Owner decisions recorded in opencode-work RULES.md s1 item 6 and s5, ADR 0016; correction: supersedes field removed (history kept in body); Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+        "basis": "observed-result",
+        "recorded": "2026-12-17T06:31:20+00:00",
+        "reference": "T-0567: revalidated nine notes against current sources; corrected packaging/signing and feature-status claims"
       },
       "sources": {
-        "RULES.md": "e01d94a242fa9ea15d747cd2b2349f863e5b35d59bc140b4a5546b7564353c33",
+        "RULES.md": "9a807b0e1a135431c4568915a9b3642a94d373bd0e63012ed5a6924588b98780",
         "docs/decisions/0015-bug-004-pointer-waiver.md": "df663e28a2d58eb1e04fea5aec61ec96bf241cbbb718d93b3e258b46222750ff",
         "docs/decisions/0016-real-input-for-human-checks.md": "de289ef5a63d7c3ac6256e7be5b26d8540fe5835a648ef88915f0684cc70f3f2",
         "docs/evidence/qa/TASK-038.md": "ce17f4e3d0f4902bd5aa6a256fbf19b8b07a47d31c9e9f48d1bd8b44653c5a8b",
         "docs/testing/e2e.md": "7c446f2b2589090ad13bc643ced79436da1c0747a5e41b7c87d489919aeb08a0"
       },
-      "updated": "2026-12-13",
-      "verified": "2026-12-13"
+      "updated": "2026-12-17",
+      "verified": "2026-12-17"
     },
     "test-reliability-lessons": {
       "applied": "2026-12-13T20:20:56+00:00",

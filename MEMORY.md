@@ -24,7 +24,6 @@ This short index points to durable, source-backed project decisions shared by Co
 
 - [No dead controls: every enabled control dispatches a proven AppCommand](docs/memory/no-dead-controls-gate.md)
 
-- [Packaging: pinned PDFium beside the exe, per-user Inno installer, unsigned until a certificate exists](docs/memory/packaging-and-signing.md)
 
 - [egui, kittest and winit testing pitfalls in pdfxi-app](docs/memory/egui-test-harness-lessons.md)
 
@@ -37,3 +36,5 @@ This short index points to durable, source-backed project decisions shared by Co
 - [Windows PowerShell 5.1 pitfalls: OEM console encoding, BOMs and false failure from stderr](docs/memory/powershell-encoding-and-exit-codes.md)
 
 - [Test reliability: observe owned handles, share global-name generators, no dual-use sentinels](docs/memory/test-reliability-lessons.md)
+
+- [Packaging: pinned PDFium beside the exe, per-user Inno installer, locally self-signed since 0.1.5; public trust still open](docs/memory/packaging-and-code-signing.md)

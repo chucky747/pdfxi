@@ -1,0 +1,20 @@
+{
+  "notes": {
+    "packaging-and-signing": {
+      "archive": "docs/memory/archive/packaging-and-signing.md",
+      "at": "2026-12-17T06:40:27+00:00",
+      "note_sha256": "268fbf28e4a504c837184743849cfdad41d82559a04b0f04b2c5c4f829acf329",
+      "origin": "observed-result",
+      "reason": "The note covers code signing as well as packaging; only MEMORY.md links it",
+      "redirect": "packaging-and-code-signing",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-17T06:40:27+00:00",
+        "reference": "T-0567: renamed so the ID names code signing; revalidated against T-0202, package.ps1 and T-0547"
+      },
+      "scope": "repo",
+      "state": "renamed"
+    }
+  },
+  "version": 1
+}

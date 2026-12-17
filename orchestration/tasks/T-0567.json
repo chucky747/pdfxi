@@ -1,0 +1,11 @@
+{
+  "id": "T-0567",
+  "lane": "integrator",
+  "priority": "P2",
+  "status": "in-progress",
+  "title": "Correct and revalidate repository memory after T-0566",
+  "owns": ["MEMORY.md", "docs/memory/", "orchestration/tasks/T-0567.json", "docs/evidence/T-0567/"],
+  "depends_on": [],
+  "acceptance": "Signing and feature status guidance match current sources, no stale memory references, workspace verification passes.",
+  "evidence": "docs/evidence/T-0567/review.md"
+}
