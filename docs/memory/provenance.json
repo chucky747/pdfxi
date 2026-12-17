@@ -1,0 +1,301 @@
+{
+  "notes": {
+    "assistant-through-local-opencode": {
+      "applied": "2026-12-13T20:20:09+00:00",
+      "note_sha256": "cbf994dbfaed451f35cdae21b9c97b25dd1def3e3f52c33a72e9dda18e40dde8",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-13T20:20:09+00:00",
+        "reference": "Migrated from veyra-core memories/projects/opencode-work and inbox; backed by accepted ADRs and repo files at 32f7bc5; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+      },
+      "sources": {
+        "docs/decisions/0011-ai-assistant-through-opencode.md": "249cafd24ead2b2752dd4ad345dccbb83755d50d9aeb42986396dfcf65f25afc",
+        "docs/decisions/0013-assistant-document-grounding-fallback.md": "16b9c8b097e255a7a2f74d0d05e0de0bdd0e16712de2a35b566cd17c8892e527"
+      },
+      "updated": "2026-12-13",
+      "verified": "2026-12-13"
+    },
+    "build-cleanup-rules": {
+      "applied": "2026-12-13T20:20:08+00:00",
+      "note_sha256": "c066502c0efa5b5ef3e513b7933055f5c4a41a104f97c29b3803bc3b3786e129",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-13T20:20:08+00:00",
+        "reference": "Owner decisions recorded in opencode-work RULES.md s1 item 6 and s5, ADR 0016, cards mx9g9bnn-0-6sl97p and mx89q2wv-1w-hp9bsl; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+      },
+      "sources": {
+        "RULES.md": "e01d94a242fa9ea15d747cd2b2349f863e5b35d59bc140b4a5546b7564353c33",
+        "docs/evidence/qa/T-0492.md": "c2196e7aa5a46b4e205beb0cd5dcf81117f5b1bd93a8e5284d7c3d2d7b90ae22",
+        "scripts/clean-target.ps1": "96339fde70dd42a998b53c934163fd330c67e5d7c8f7e4ab8a832f51d3913f40"
+      },
+      "updated": "2026-12-13",
+      "verified": "2026-12-13"
+    },
+    "document-session-write-path": {
+      "applied": "2026-12-13T20:20:09+00:00",
+      "note_sha256": "d61209135baaf7e0c43c0956ccdc3083641523a8c2ee4afd96e6d6dbaa206497",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-13T20:20:09+00:00",
+        "reference": "Migrated from veyra-core memories/projects/opencode-work and inbox; backed by accepted ADRs and repo files at 32f7bc5; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+      },
+      "sources": {
+        "docs/decisions/0010-document-session-and-write-path.md": "c2cc2bac622f2735211186fa56070114704566a53667fc6ccbbb71e14b0b572c",
+        "docs/evidence/hardening/T-0214.md": "e812b97e8fd08923a69a71036b22d412078e8de2267ece6d689530a15d219fe0"
+      },
+      "updated": "2026-12-13",
+      "verified": "2026-12-13"
+    },
+    "egui-test-harness-lessons": {
+      "applied": "2026-12-13T20:20:56+00:00",
+      "note_sha256": "a6a388a70a2c7b1b03f80dc678b7756b21bb61ec733b694e6f0d0fb092d00759",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-13T20:20:56+00:00",
+        "reference": "Correction: evidence added from docs/evidence/release/T-0394.md and docs/evidence/app/T-0462.md; Copy-Item mtime downgraded to observation; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+      },
+      "sources": {
+        "crates/pdfxi-app/src/shell/keyboard.rs": "82c6677f893a64e8f9795fc1e731b852197d7d4206d25fac227ab01dce627b74",
+        "crates/pdfxi-app/src/shell/widgets.rs": "16189cb1d843fe86759668efe2568b5634d8b361125eff6e38e0dcc189d5cc10",
+        "crates/pdfxi-app/src/ui/widget_tests.rs": "ec32ad6a10fcb180c599cf57970c000d4050c6a9ce4220ecb4607b9115933cda",
+        "docs/evidence/review/2026-11-23-finish.md": "502bde6d9746e022289889c91d24472354b04ecfd08a6c6ff98ce17333e882ec",
+        "docs/evidence/ui/T-0443.md": "154ee195df7e650ce4f5d97d16b4d7d21d5d9c7f1516c4b600780209395d1217",
+        "docs/testing/e2e.md": "7c446f2b2589090ad13bc643ced79436da1c0747a5e41b7c87d489919aeb08a0"
+      },
+      "updated": "2026-12-13",
+      "verified": "2026-12-13"
+    },
+    "fail-closed-security-boundary": {
+      "applied": "2026-12-13T20:20:09+00:00",
+      "note_sha256": "90281105dc61519aa97ba269a7a0f62fbcaa43ae2f176311cd377a00276420da",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-13T20:20:09+00:00",
+        "reference": "Migrated from veyra-core memories/projects/opencode-work and inbox; backed by accepted ADRs and repo files at 32f7bc5; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+      },
+      "sources": {
+        "RULES.md": "e01d94a242fa9ea15d747cd2b2349f863e5b35d59bc140b4a5546b7564353c33",
+        "crates/pdfxi-edit/src/redact_document.rs": "6b68f492e78e1702216d78057c23ced6fab1362555541fe5db374433a6e47f5c",
+        "crates/pdfxi-security/src/sanitize_verified.rs": "82db8e4455ed510ae9476c8302aa2710b797b52eba4565c2a635c64cb1b0ba14",
+        "docs/decisions/0010-document-session-and-write-path.md": "c2cc2bac622f2735211186fa56070114704566a53667fc6ccbbb71e14b0b572c"
+      },
+      "updated": "2026-12-13",
+      "verified": "2026-12-13"
+    },
+    "feature-status-honesty": {
+      "applied": "2026-12-13T20:20:09+00:00",
+      "note_sha256": "b52fc3ef51d4fd6241f895a676e57328f0bfd91a598fe5d493997469f9ba28bb",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-13T20:20:09+00:00",
+        "reference": "Migrated from veyra-core memories/projects/opencode-work and inbox; backed by accepted ADRs and repo files at 32f7bc5; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+      },
+      "sources": {
+        "docs/decisions/0009-feature-status-honesty.md": "6d48c6eb446e59cc8e1520caad5a0ca5a264ce1b1fdd43ed6ca22dfb6f208ea2",
+        "docs/evidence/release/T-0262.md": "4f7d3ab52169af9fb0a336f500b95f22a861502286b0d9ada1f6b598c5f3101b",
+        "docs/features.toml": "eea6fbf181a34001a625691cbdc72449fe3cd910c99dd9a3a4d0c0769bdeb650",
+        "xtask/src/main.rs": "f0edf2aecb459665c6b37cb443a6487a3cd04569731ee23307979da53fcca143"
+      },
+      "updated": "2026-12-13",
+      "verified": "2026-12-13"
+    },
+    "fuzz-bench-host-limits": {
+      "applied": "2026-12-13T20:20:10+00:00",
+      "note_sha256": "8c6d085c3f692025ad4af7dbd3c87795cdb899b78ed75c35daf5eaeff4917877",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-13T20:20:10+00:00",
+        "reference": "Red/green fixes and recorded runs in docs/evidence; migrated from veyra-core memories inbox and LESSONS.md; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+      },
+      "sources": {
+        "docs/evidence/acceptance/T-0260B.md": "e03a098414d42aacc2d75e4dc5e3ebdf580f4debd5476e0ee45f07083aa6d2eb",
+        "orchestration/blockers/T-0260A-fuzz-toolchain.md": "8eca40cb6104d29e80be1f289bbebc77b551faa46c7f092e7d395dbb0eb6c9d1",
+        "orchestration/blockers/T-0260B-budget.md": "8a93ffa53c84761b2ae8a495c42aed636f95deaed5abbf24dae12f3c79e8a95f",
+        "xtask/src/bench.rs": "0248e9a6d2279aad498845dc08c5ceec3e27e0bc81094eb7eccb48714caa88b1"
+      },
+      "updated": "2026-12-13",
+      "verified": "2026-12-13"
+    },
+    "host-temp-execution-redirect": {
+      "applied": "2026-12-13T20:20:10+00:00",
+      "note_sha256": "4b367ead8127bb2dd0a802b62fb986289ede1c7a88e428ec48f5e1d93813ab7f",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-13T20:20:10+00:00",
+        "reference": "Red/green fixes and recorded runs in docs/evidence; migrated from veyra-core memories inbox and LESSONS.md; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+      },
+      "sources": {
+        "docs/ASSUMPTIONS.md": "6db5b67127f17b9fbdec84b7c80be8841f66a6da8ffb6fdc24f6961604d564bb",
+        "orchestration/blockers/T-0262-inno-installer.md": "c84aeeb7c4f163ead37739978c492f98cfd61c916b6c3e9f861d33acee54d210",
+        "scripts/test-installer.ps1": "49028ddb8ec42a122384a771f78346f7f9c35809649def1cba7bc512b63bed3b"
+      },
+      "updated": "2026-12-13",
+      "verified": "2026-12-13"
+    },
+    "kanban-board-is-work-record": {
+      "applied": "2026-12-13T20:20:55+00:00",
+      "note_sha256": "399d0f457c6bb9c65defcf3c47e0750d15dad0d51af3e7f1afcbfa97629e1fc2",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-13T20:20:55+00:00",
+        "reference": "Owner decisions recorded in opencode-work RULES.md s1 item 6 and s5, ADR 0016; correction: supersedes field removed (history kept in body); Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+      },
+      "sources": {
+        "KANBAN-WORKFLOW.md": "3eea27884de589c5a9f2959b1e1e0406b7f0cef4f7b1e7301307d6a3f7592c09",
+        "RULES.md": "e01d94a242fa9ea15d747cd2b2349f863e5b35d59bc140b4a5546b7564353c33",
+        "docs/bugs/TRACKER.md": "078653de57e6bb614e3335d291ee1b3b55ac424f621be5c4d3af8134ece454af"
+      },
+      "updated": "2026-12-13",
+      "verified": "2026-12-13"
+    },
+    "lane-build-and-claims": {
+      "applied": "2026-12-13T20:20:09+00:00",
+      "note_sha256": "85e4048d986b213d5998f305f18487bd36337e2ced4c5f972586a81031ef7ab7",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-13T20:20:09+00:00",
+        "reference": "Migrated from veyra-core memories/projects/opencode-work and inbox; backed by accepted ADRs and repo files at 32f7bc5; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+      },
+      "sources": {
+        "AGENTS.md": "11467d18a72e12adebc7112cf375dc5f0616d272ecfd9bbf7abfd0c06ce92983",
+        "RULES.md": "e01d94a242fa9ea15d747cd2b2349f863e5b35d59bc140b4a5546b7564353c33",
+        "scripts/env.ps1": "7157aaef8e5b3b0e1b39745788500dbe0d20d10d1dced6cb080813c7fa48454f",
+        "xtask/src/main.rs": "f0edf2aecb459665c6b37cb443a6487a3cd04569731ee23307979da53fcca143"
+      },
+      "updated": "2026-12-13",
+      "verified": "2026-12-13"
+    },
+    "no-agent-step-limits": {
+      "applied": "2026-12-13T20:20:08+00:00",
+      "note_sha256": "e2562459503e42fc7b8b77ceddc950f5f36d3f32d5825eb594345e2b0a5205bb",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-13T20:20:08+00:00",
+        "reference": "Owner decisions recorded in opencode-work RULES.md s1 item 6 and s5, ADR 0016, cards mx9g9bnn-0-6sl97p and mx89q2wv-1w-hp9bsl; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+      },
+      "sources": {
+        ".opencode/agents/orchestrator.md": "8d2e9cb409539af095b746c5ce11f44ebda752598ec55fc25b34e69f19de3b3b"
+      },
+      "updated": "2026-12-13",
+      "verified": "2026-12-13"
+    },
+    "no-dead-controls-gate": {
+      "applied": "2026-12-13T20:20:09+00:00",
+      "note_sha256": "a98ea429a6707e92e8e04f026d8497105a54339c487a7ea6b7a71a831f909720",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-13T20:20:09+00:00",
+        "reference": "Migrated from veyra-core memories/projects/opencode-work and inbox; backed by accepted ADRs and repo files at 32f7bc5; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+      },
+      "sources": {
+        "RULES.md": "e01d94a242fa9ea15d747cd2b2349f863e5b35d59bc140b4a5546b7564353c33",
+        "crates/pdfxi-app/tests/ui_controls.rs": "c64749048866591a0a58c63f7aa993df860267107405e82c106856532b351b3a"
+      },
+      "updated": "2026-12-13",
+      "verified": "2026-12-13"
+    },
+    "packaging-and-signing": {
+      "applied": "2026-12-13T20:20:09+00:00",
+      "note_sha256": "2969102ded5d8bfd2dae01e9125d9283a13f9c737e55dcb703b11e8b3cfd8a2b",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-13T20:20:09+00:00",
+        "reference": "Migrated from veyra-core memories/projects/opencode-work and inbox; backed by accepted ADRs and repo files at 32f7bc5; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+      },
+      "sources": {
+        "RULES.md": "e01d94a242fa9ea15d747cd2b2349f863e5b35d59bc140b4a5546b7564353c33",
+        "deny.toml": "ab2d980f37b37d1c5a51df0bdb21970535976091d92d6bd0c738d22da1f5fd0e",
+        "orchestration/blockers/T-0202-code-signing.md": "d88e078f80faa603f68c3d3006801e9adca2cc6ed5441ba8f2e00629bcfa362d",
+        "orchestration/blockers/T-0262-inno-installer.md": "c84aeeb7c4f163ead37739978c492f98cfd61c916b6c3e9f861d33acee54d210",
+        "scripts/fetch-pdfium.ps1": "5889925b4eaf8f5967792f66a1fdae3ae622fcd66701de097ba3c91fb64fdb07",
+        "scripts/test-installer.ps1": "49028ddb8ec42a122384a771f78346f7f9c35809649def1cba7bc512b63bed3b"
+      },
+      "updated": "2026-12-13",
+      "verified": "2026-12-13"
+    },
+    "png-predictor-row-tags": {
+      "applied": "2026-12-13T20:20:10+00:00",
+      "note_sha256": "3a7a1d53fc854133a07fc0efb94ad32b39e8846d0c912978e6960c663edc9569",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-13T20:20:10+00:00",
+        "reference": "Red/green fixes and recorded runs in docs/evidence; migrated from veyra-core memories inbox and LESSONS.md; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+      },
+      "sources": {
+        "crates/pdfxi-core/tests/png_predictor.rs": "6c0e80e965bd3a2b107e7b02806be69623f2809d127441954de760e786484918",
+        "docs/evidence/bugs/T-0548.md": "7e0d06491593567d7faee8f5defcb4cb371e4349f09b0ca279548c1cc915c872",
+        "docs/evidence/bugs/T-0549.md": "a98a542bcced7800c796224b2e56bc17f7074ade8d531e912dc8940bc29af023"
+      },
+      "updated": "2026-12-13",
+      "verified": "2026-12-13"
+    },
+    "powershell-encoding-and-exit-codes": {
+      "applied": "2026-12-13T20:20:10+00:00",
+      "note_sha256": "ab4f159cfe49284cde231b3180baee788d586bab77efe1885fefe6cbd3232ebe",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-13T20:20:10+00:00",
+        "reference": "Red/green fixes and recorded runs in docs/evidence; migrated from veyra-core memories inbox and LESSONS.md; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+      },
+      "sources": {
+        "docs/decisions/0015-bug-004-pointer-waiver.md": "df663e28a2d58eb1e04fea5aec61ec96bf241cbbb718d93b3e258b46222750ff",
+        "docs/evidence/bugs/T-0551.md": "5a4d495044ece3c6b1328ee2755ba8da2d4f87718856885abe7027c043dd4a07",
+        "docs/evidence/qa/T-0492.md": "c2196e7aa5a46b4e205beb0cd5dcf81117f5b1bd93a8e5284d7c3d2d7b90ae22"
+      },
+      "updated": "2026-12-13",
+      "verified": "2026-12-13"
+    },
+    "real-input-human-checks": {
+      "applied": "2026-12-13T20:20:55+00:00",
+      "note_sha256": "684299e379cd54052f8bccb940685a1e5f11bc02bf58ccc0dc955274a9c152a6",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-13T20:20:55+00:00",
+        "reference": "Owner decisions recorded in opencode-work RULES.md s1 item 6 and s5, ADR 0016; correction: supersedes field removed (history kept in body); Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+      },
+      "sources": {
+        "RULES.md": "e01d94a242fa9ea15d747cd2b2349f863e5b35d59bc140b4a5546b7564353c33",
+        "docs/decisions/0015-bug-004-pointer-waiver.md": "df663e28a2d58eb1e04fea5aec61ec96bf241cbbb718d93b3e258b46222750ff",
+        "docs/decisions/0016-real-input-for-human-checks.md": "de289ef5a63d7c3ac6256e7be5b26d8540fe5835a648ef88915f0684cc70f3f2",
+        "docs/evidence/qa/TASK-038.md": "ce17f4e3d0f4902bd5aa6a256fbf19b8b07a47d31c9e9f48d1bd8b44653c5a8b",
+        "docs/testing/e2e.md": "7c446f2b2589090ad13bc643ced79436da1c0747a5e41b7c87d489919aeb08a0"
+      },
+      "updated": "2026-12-13",
+      "verified": "2026-12-13"
+    },
+    "test-reliability-lessons": {
+      "applied": "2026-12-13T20:20:56+00:00",
+      "note_sha256": "71b489996718a7abe6124de2ee15798a1c8cf319cebf79d952e23554b12d00da",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-13T20:20:56+00:00",
+        "reference": "Correction: evidence added from docs/evidence/release/T-0394.md and docs/evidence/app/T-0462.md; Copy-Item mtime downgraded to observation; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+      },
+      "sources": {
+        "docs/evidence/app/T-0462.md": "183479ff7839284b867541ca4f37b9ede27d5937c5933ae253fcb39978d92e26",
+        "docs/evidence/app/T-0498.md": "4cf5ca85e6e1f78ea4881e2850724909c759a095f0d7aad6b75350c92da254d4",
+        "docs/evidence/app/T-0501.md": "9abf5f3f0d7d3b46a13b7f8a631d4c8b90f47d35a45396c1c051ea4d62a30988"
+      },
+      "updated": "2026-12-13",
+      "verified": "2026-12-13"
+    }
+  },
+  "version": 1
+}
