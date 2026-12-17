@@ -74,8 +74,9 @@ The renderer loads PDFium from the executable's directory in release builds
 (developer builds also honour `PDFIUM_PATH` and
 `%LOCALAPPDATA%\pdfxi\pdfium\bin`). Documents larger than 2 GiB are rejected.
 
-The recorded 0.1.16 build uses a local self-signed certificate, not a
-publicly trusted publisher certificate. Windows may warn on other machines.
+The recorded 0.1.16 release build uses a local self-signed certificate, not a
+publicly trusted publisher certificate; a fresh package build on a machine
+without that certificate is unsigned. Windows may warn on other machines.
 
 The full procedure, including uninstall and the resource-compiler note, is in
 [Installing PDFXI](docs/book/src/install.md).

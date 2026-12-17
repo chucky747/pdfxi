@@ -13,7 +13,7 @@ repository live in `RULES.md`.
 4. `docs/PLAN.md`
 5. `orchestration/BOARD.md`
 6. `docs/ARCHITECTURE.md`
-7. Your lane file in `.opencode/agents/`
+7. Global subagent definitions only (this repository defines no local subagents; `.opencode/agents/` keeps only the primary orchestrator)
 
 ## Non-negotiables
 

@@ -85,7 +85,7 @@ Windows-only test failure.
 - Final Linux re-run on the fixed tree (`pdfxi3.tar.gz`, sha256
   `27b397df…`, `/home/brajam/pdfxi-platform/current3`, login shell, no
   `RUSTUP_TOOLCHAIN` override):
-  - `cargo check --workspace --all-targets` exit 0 (1m12s; 40.27s fresh re-run)
+  - `cargo check --workspace --all-targets` exit 0 (1m12s; 40.27s incremental re-run)
     — `/home/brajam/pdfxi-platform/evidence/current3-linux-check.log`.
   - `cargo test -p pdfxi-cli --test cli pages_` exit 0, 20 passed, 0 failed
     (Windows WIA tests not compiled) — `evidence/current3-pages.log`.

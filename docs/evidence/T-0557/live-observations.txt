@@ -1,0 +1,25 @@
+T-0557 shell observations from the installed-build run (2026-12-16), transcribed from the session shell output into this evidence file after review
+
+BUG-133 same-file Save As conflict:
+alpha before=bb335a4ca5217eb32ed579cc64eb319055917bb9c5594838a63afeea2797f337
+alpha after=64efc4b5f9fc5b59414bf963defac3bc135fd840a264848f16866f929c7a6651 len=92395
+alpha hash now: 64efc4b5f9fc5b59414bf963defac3bc135fd840a264848f16866f929c7a6651
+marker present: True
+len=92395
+
+BUG-134 background-tab close conflict:
+first external len=92397 sha=81602a2316d1231a173393584766601cc713ae823ef2cda983910101593b93f6
+second disk sha=bb335a4ca5217eb32ed579cc64eb319055917bb9c5594838a63afeea2797f337
+after recovery:
+first.pdf      92397 bytes sha=81602a2316d1231a173393584766601cc713ae823ef2cda983910101593b93f6
+recovered.pdf  93632 bytes sha=73bb2a1eefdd9f36f655c41b0aac559b998155a32fef86b72bd6811776fcf889
+second.pdf     92366 bytes sha=bb335a4ca5217eb32ed579cc64eb319055917bb9c5594838a63afeea2797f337
+(original fixture sha bb335a4ca5217eb32ed579cc64eb319055917bb9c5594838a63afeea2797f337)
+
+Final rebuilt package/install/shortcut observations captured by PowerShell on
+2026-12-16T20:17:59-05:00 are in final-install-hashes.txt in this directory;
+the earlier pre-BUG-141 package log is package.log (portable zip sha 6a8fab6b…,
+installer f7e67d22…). The installed final binary equals the manifest and
+release build:
+pdfxi-ui.exe sha256=df5073417c3b702c865f2bae9a06553a724585bbfb1066c9085968ac9b6b0c86
+pdfxi.exe    sha256=540067a4e051d57c8eec92562f8a56c5eae6ccd96a96a761b4e0c1383cf73e0e

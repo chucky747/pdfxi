@@ -21,7 +21,7 @@ The source of truth, in order:
    is a view made from them, not a second board.
 6. The Kanban board and `KANBAN-WORKFLOW.md` — live work, bugs and acceptance record.
    `docs/bugs/TRACKER.md` is history only.
-7. Your lane file in `.opencode/agents/`.
+7. Global subagent definitions only; this repository defines no local subagents.
 
 If these disagree, stop editing and write an ADR or a blocker. Never guess a
 public interface into existence.
@@ -40,14 +40,14 @@ public interface into existence.
   changing or finishing work, and follow it. No work without a card. Every new bug
   gets a card with a `BUG-NNN` ID before work starts. Do not track defects only in
   chat or a plan file.
-- A card moves Todo, In Progress, Review, Done. The `reviewer` subagent checks every
-  card in Review. Findings send it back to In Progress. Only the reviewer's `ACCEPT`
-  moves it to Done.
-- **Subagent model restriction.** Dispatch subagents with
-  `opencode-go/subq-savant-1.4-free`, except reviewers, which keep
-  `opencode-go/deepseek-v4.1-flash`. The owner set this split on 2026-12-06;
-  reviewers stay on deepseek. Never dispatch a Claude model as a subagent, and
-  never omit the model on a dispatch where the runtime could pick one.
+- A card moves Todo, In Progress, Review, Done. The global `Reviewer` subagent
+  checks every card in Review. Findings send it back to In Progress. Only the
+  Reviewer's `ACCEPT` moves it to Done.
+- **Global subagents only.** This repository keeps no local subagent
+  definitions; use the global subagents defined in the owner's config (for
+  example `Reviewer`, `Docs`, `Memories`, `Explore`, `general`). Omit `model`
+  on every dispatch unless the owner names one for that task; the owner's
+  Subagent models panel governs.
 
 ## 3. One workspace, no checkouts
 
@@ -176,7 +176,7 @@ Documentation ships with the code, not after it:
 - At session start, read the global `MEMORY.md` index and the current project's
   `PROJECT.md`.
 - At task end, append a short note to the memory inbox. Do not rewrite curated
-  memory unless you are the memory-librarian.
+  memory unless you are the global `Memories` subagent.
 - The memory tool semantics are `view`, `create`, `str_replace`, `insert`,
   `delete`, and `rename`, scoped to `/memories`.
 - Never store secrets, credentials, raw prompts, or full transcripts.

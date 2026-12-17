@@ -6,8 +6,8 @@ Card `mxqmg6yn-6c-km4ihr`. Date: 2026-12-16.
 
 Desktop Settings → Swarm showed `Mom PC` green and online, but
 `tools.swarm.delegate({ node: "Mom PC", ... })` failed with
-`Node MOM PC is not a Swarm node` (job `job_mxql0bef4iid4c`, recorded in
-`orchestration/blockers/T-0555.md`).
+`Node MOM PC is not a Swarm node` (job `job_mxql0bef4iid4c`, recorded on the
+T-0555 card comment `mxql1s7l-60-4k0sym`).
 
 ## Diagnosis
 
@@ -30,4 +30,6 @@ after updating the Swarm plugin, not a bad node configuration.
 - Probe job `job_mxqop5um3krax9`: completed on `MintLinux-OptiPlex-7040`.
 - Discovery job `job_mxqoqvnkuc1u11` and Linux test jobs
   `job_mxqp58m55ylenq` / `job_mxqqiai8jrv6wx` ran on Mom PC after the restart.
-- Node URL recorded in Desktop Settings; no secrets copied.
+- Node URL from Desktop Settings:
+  `https://ddbefcaad0144093.zw6rv7dyxgfp.opentunnel.xyz`; no credentials or
+  secrets copied.

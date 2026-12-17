@@ -1,0 +1,9 @@
+﻿PDFXI final installed build observation (captured 2026-12-16T20:17:59.6826404-05:00)
+INSTALLED pdfxi-ui.exe sha256=df5073417c3b702c865f2bae9a06553a724585bbfb1066c9085968ac9b6b0c86 ProductVersion=0.1.16 FileVersion=0.1.16
+INSTALLED pdfxi.exe sha256=540067a4e051d57c8eec92562f8a56c5eae6ccd96a96a761b4e0c1383cf73e0e ProductVersion= FileVersion=
+SHORTCUT C:\Users\cmabr\Desktop\PDFXI.lnk target=C:\Users\cmabr\AppData\Local\Programs\PDFXI\pdfxi-ui.exe args='' icon=,0
+MANIFEST pdfxi.exe sha256=540067a4e051d57c8eec92562f8a56c5eae6ccd96a96a761b4e0c1383cf73e0e bytes=11350016
+MANIFEST pdfxi-ui.exe sha256=df5073417c3b702c865f2bae9a06553a724585bbfb1066c9085968ac9b6b0c86 bytes=14104576
+MATCH pdfxi-ui.exe installed_equals_manifest=True
+MATCH pdfxi.exe installed_equals_manifest=True
+BUILT_RELEASE pdfxi-ui.exe sha256=df5073417c3b702c865f2bae9a06553a724585bbfb1066c9085968ac9b6b0c86

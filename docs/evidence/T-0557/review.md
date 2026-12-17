@@ -54,4 +54,24 @@ the reviewer gate.
 
 Follow-up: BUG-141 was found in this live run and fixed in T-0558. The final
 tree was rebuilt and reinstalled into `target/package-final`; its hashes and
-live check are in `docs/evidence/T-0558/review.md`.
+live check are in `docs/evidence/T-0558/review.md`. Captured command output for
+the final installed binaries and shortcut is in `final-install-hashes.txt`
+(`pdfxi-ui.exe` sha256 `df507341…` equals manifest and release build;
+`pdfxi.exe` sha256 `540067a4…`; shortcut target `%LOCALAPPDATA%\Programs\PDFXI\pdfxi-ui.exe`,
+empty arguments, icon `,0`). The earlier pre-BUG-141 `target/package-t0555`
+artifacts were removed during cleanup; its `package.log` retains the portable
+zip sha256 `6a8fab6b…` and installer sha256 `f7e67d22…`. Shell observations
+from the BUG-133/BUG-134 live checks (transcribed from the session output into
+the evidence file after review) are in `live-observations.txt`; `install.log`
+is the UTF-16 PowerShell transcript.
+
+Known limits of this check:
+- The final rebuilt binary was live-checked for BUG-141 only. The BUG-132,
+  BUG-133, BUG-134 and BUG-137 live runs above used the earlier build whose
+  only later source change was BUG-141 (plus toolchain/test-gate changes); their
+  regression tests run on the final tree in `cargo xtask verify`.
+- Real mouse and keyboard input was performed by the working agent through the
+  computer-use script, not the global `human-tester` subagent, because the
+  owner's no-subagent instruction was in force during the run (and subagent use
+  was later limited to Reviewer/Docs/Memories/Explore). `review.md` is the
+  real-input record; no separate `real-input.md` exists.

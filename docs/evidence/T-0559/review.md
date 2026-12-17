@@ -33,8 +33,9 @@ No new data-preservation defect was confirmed in this pass beyond these.
 - Suites run on the current tree (`suites.log`, all exit 0):
   - `cargo test -p pdfxi-core --lib` — 448 passed.
   - `cargo test -p pdfxi-text --lib` — 69 passed.
-  - `cargo test -p pdfxi-document` — 3 + 8 passed, 1 ignored (doc test
-    compilation entry).
+  - `cargo test -p pdfxi-document` — 3 + 8 passed, 1 ignored
+    (`session_signs_saves_reopens_and_detects_tampering`, which requires the
+    local test PFX).
   - `cargo test -p pdfxi-edit --lib` — 388 passed.
 - Live installed checks of same-file Save As conflict and background-tab
   conflict are under `docs/evidence/T-0557/`.

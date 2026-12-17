@@ -21,13 +21,14 @@ work.**
 1. **Todo → In Progress** when the work really starts. Set the assignee.
 2. **In Progress → Review** when the work is finished. First add a delivery
    comment with the file or URL, what changed, and the test results.
-3. **Run the `reviewer` subagent** as soon as the card is in Review. Give it the
-   card ID, the files and the evidence. Put its answer on the card as a comment.
+3. **Run the global `Reviewer` subagent** as soon as the card is in Review. Give
+   it the card ID, the files and the evidence. Put its answer on the card as a
+   comment.
 4. **Changes requested:** move the card back to **In Progress**, fix every
    finding, then move it to **Review** and run the reviewer again. Repeat until
    the reviewer accepts.
-5. **Review → Done** only after the reviewer ends with `ACCEPT`. The person or
-   agent who did the work cannot accept it. The reviewer is read-only, so the
+5. **Review → Done** only after the Reviewer ends with `ACCEPT`. The person or
+   agent who did the work cannot accept it. The Reviewer is read-only, so the
    orchestrator copies its answer to the card and moves the card.
 
 Work that needs the owner, such as mouse approval or a choice, stays in **Todo**.

@@ -1,0 +1,18 @@
+{
+  "id": "T-0564",
+  "lane": "integrator",
+  "title": "Remove repository-local subagent definitions; use global subagents only",
+  "priority": "P1",
+  "status": "queued",
+  "depends_on": [],
+  "owns": [
+    ".opencode/agents/",
+    "AGENTS.md",
+    "RULES.md",
+    "KANBAN-WORKFLOW.md",
+    "orchestration/tasks/T-0564.json",
+    "docs/evidence/T-0564/"
+  ],
+  "acceptance": "All repository-local subagent files under .opencode/agents are deleted, only the primary orchestrator remains, repository rules point to the global subagent definitions only, and the final check passes.",
+  "evidence": "docs/evidence/T-0564/review.md"
+}

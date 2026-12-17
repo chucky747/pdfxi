@@ -30,7 +30,7 @@ Date: 2026-12-16. Fixes BUG-139 (`mxqozli8-9-cpe7wi`) and BUG-140
   - `grep -n '^channel = "stable"' current3/rust-toolchain.toml` matched line 5.
   - Plain default cargo (no `RUSTUP_TOOLCHAIN` override, login shell):
     `env -u RUSTUP_TOOLCHAIN CARGO_TARGET_DIR=/home/brajam/pdfxi-platform/target-current3 cargo check --workspace --all-targets`
-    exit 0 (1m12s; 40.27s fresh re-run), log
+    exit 0 (1m12s; 40.27s incremental re-run), log
     `/home/brajam/pdfxi-platform/evidence/current3-linux-check.log`.
   - `cargo test -p pdfxi-cli --test cli pages_` exit 0, 20 passed, 0 failed
     (the two `#[cfg(windows)]` WIA scanner tests are not compiled on Linux);

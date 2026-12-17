@@ -1,4 +1,4 @@
-TARGET D:\Documents\opencode-work\target\integration
+﻿TARGET D:\Documents\opencode-work\target\integration
 BUILD cargo build --workspace --release
 powershell :    Compiling pdfxi-core v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-core)
 At line:1 char:83

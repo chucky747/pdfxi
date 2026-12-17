@@ -29,16 +29,20 @@ Date: 2026-12-16. Card `mxqgwosx-a-lwa0eu`. Solo review (no subagents).
   commands rather than test citations are skipped with a warning (PLAT-001
   package/install, PLAT-002 workspace check).
 - `cargo xtask docs` exit 0 (T-0556 `checks.log`).
-- `scripts/package.ps1 -Check` exit 0 (T-0557 `package.log`); fresh 0.1.16
-  portable zip sha256 `6a8fab6b…`, installer sha256 `f7e67d22…`, both match
-  their sidecars; README/FEATURES names agree.
+- `scripts/package.ps1 -OutputDir target/package-t0555` exit 0 (T-0557
+  `package.log`); fresh 0.1.16 portable zip sha256 `6a8fab6b…`, installer
+  sha256 `f7e67d22…`, both match their sidecars; README/FEATURES names agree.
+  The fresh audit package was unsigned (`SIGNING skipped` in `package.log`),
+  unlike the recorded signed 0.1.16 release build which uses a local
+  self-signed certificate.
 - `docs/evidence/T-0557/review.md` records the fresh package, install and
   desktop shortcut.
 
 ## Limits
 
 - AC-01 (fresh machine bootstrap) and AC-10 signing with a real certificate
-  are not re-proven here; the 0.1.16 build uses a local self-signed certificate
-  as documented. AC-05 performance budgets and AC-09 orchestration evidence are
-  part of the full gate, not re-run by this audit. Independent review is
-  unavailable under the no-subagent instruction.
+  are not re-proven here; the recorded 0.1.16 build uses a local self-signed
+  certificate while the fresh audit package is unsigned as noted above.
+  AC-05 performance budgets and AC-09 orchestration evidence are part of the
+  full gate, not re-run by this audit. Reviewer acceptance is recorded on the
+  card.

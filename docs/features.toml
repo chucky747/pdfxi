@@ -5741,7 +5741,7 @@ docs = [
     "crates/pdfxi-app/Cargo.toml",
 ]
 domain = "Platform"
-evidence = "docs/evidence/platform/T-0354.md"
+evidence = "docs/evidence/T-0555/macos-vm.md"
 id = "PLAT-002"
 notes = """
 PLAT-002 is the cross-platform build matrix. The supported release target
@@ -5761,7 +5761,7 @@ WIA PowerShell scanner tests are gated #[cfg(windows)].
 and docs/evidence/T-0555/macos-vm.md):
 - Linux Mint 22.2 x86_64 host (rustc/cargo 1.100.1, login shell, plain default
   cargo with no override): `cargo check --workspace --all-targets` exit 0
-  (1m12s; 40.27s fresh re-run); `cargo test -p pdfxi-cli --test cli pages_`
+  (1m12s; 40.27s incremental re-run); `cargo test -p pdfxi-cli --test cli pages_`
   exit 0 (20 passed, 0 failed; Windows WIA tests not compiled); targeted
   save_as_preserves_external_changes_to_the_open_file and
   pages_repeated_targets_do_not_expand_to_every_page each 1 passed. GTK/X11 dev
