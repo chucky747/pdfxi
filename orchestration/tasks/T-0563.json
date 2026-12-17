@@ -1,0 +1,19 @@
+{
+  "id": "T-0563",
+  "lane": "integrator",
+  "title": "Resolve PLAT-002 scope from MOM PC Linux and macOS probes",
+  "priority": "P2",
+  "status": "queued",
+  "depends_on": [],
+  "owns": [
+    "docs/features.toml",
+    "docs/PLATFORMS.md",
+    "docs/FEATURES.md",
+    "docs/evidence/T-0555/",
+    "orchestration/blockers/T-0555.md",
+    "orchestration/tasks/T-0555.json",
+    "orchestration/tasks/T-0563.json"
+  ],
+  "acceptance": "PLAT-002 notes and platform docs record the Linux host and macOS VM check results and the supported-build scope decision; status stays deferred under AC-04 unless supported desktop builds and viewer checks exist.",
+  "evidence": "docs/evidence/T-0555/macos-vm.md"
+}

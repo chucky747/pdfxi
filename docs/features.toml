@@ -5744,37 +5744,45 @@ domain = "Platform"
 evidence = "docs/evidence/platform/T-0354.md"
 id = "PLAT-002"
 notes = """
-PLAT-002 is the cross-platform build matrix. The previous Windows-hosted
---target x86_64-unknown-linux-gnu check now fails in ring's build script because
-no Linux C toolchain is on PATH, so T-0354 verifies a native Linux build in the
-installed WSL Ubuntu 24.04 against the same canonical workspace: rustc 1.100.0,
-gcc 13.3.0, `RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR=$PWD/target/linux-wsl
-cargo check --workspace --all-targets` finishes in 25.04s with EXIT 0 and no
-warnings. RUSTUP_TOOLCHAIN selects the Linux channel because rust-toolchain.toml
-pins the Windows GNU channel for the canonical host; the source tree is
-unchanged and the repository is not copied.
+PLAT-002 is the cross-platform build matrix. The supported release target
+remains Windows x86_64 GNU (0.1.16 package); the Linux and macOS rows below are
+developer source-check probes, not supported desktop builds.
 
-Portability cleanup: in pdfxi-render/src/win_print.rs the Ordering,
-CancellationToken and PageIndex imports are now #[cfg(windows)] (used only by the
-Windows implementation); in pdfxi-app/src/print.rs the backend_tests super::*,
-PathBuf and AtomicBool imports are gated with the same windows+pdfium condition
-as their only user. In pdfxi-app/Cargo.toml, pdfxi-assistant, pdfxi-convert,
-pdfxi-core, pdfxi-document, pdfxi-edit, pdfxi-forms, pdfxi-security and time are
-used only by the ui shell modules, so they are optional and enabled by ui (and
-pdfium for the convert forwarding); default-feature builds report no unused
-dependencies. cargo check -p pdfxi-app --all-features still passes.
+Earlier local Linux check: the Windows-hosted `--target x86_64-unknown-linux-gnu`
+check reaches ring's C build script without a Linux C toolchain. T-0354 verified
+a native check in installed WSL Ubuntu 24.04 (rustc 1.100.0, gcc 13.3.0):
+`RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR=$PWD/target/linux-wsl cargo check
+--workspace --all-targets` finished in 25.04s with EXIT 0. The toolchain pin is
+now portable: rust-toolchain.toml requests `stable`; Windows GNU stays selected
+by scripts/env.ps1 and the bootstrap default host (T-0556). Two Windows-only
+WIA PowerShell scanner tests are gated #[cfg(windows)].
 
-Windows gates after the change: fmt 0, clippy -D warnings 0, workspace tests
-exit 0 with 79 green suites (print test skipped).
+2026-12-16 MOM PC host probes (T-0555, docs/evidence/T-0555/linux-host-discovery.md
+and docs/evidence/T-0555/macos-vm.md):
+- Linux Mint 22.2 x86_64 host (rustc/cargo 1.100.1, login shell, plain default
+  cargo with no override): `cargo check --workspace --all-targets` exit 0
+  (1m12s; 40.27s fresh re-run); `cargo test -p pdfxi-cli --test cli pages_`
+  exit 0 (20 passed, 0 failed; Windows WIA tests not compiled); targeted
+  save_as_preserves_external_changes_to_the_open_file and
+  pages_repeated_targets_do_not_expand_to_every_page each 1 passed. GTK/X11 dev
+  headers are absent, so no Linux desktop viewer build was made.
+- Fresh macOS 14.8.9 (23J631) x86_64 VM on the same host: Xcode CLT 15.3 and
+  Rust/cargo 1.100.1 installed. Guest `cargo check --workspace --all-targets`
+  exit 0 (3m30s; one pre-existing dead_code warning); targeted session save_as
+  and CLI repeated-page/rotate tests each 1 passed; `cargo test -p pdfxi-cli
+  --test cli pages_` exit 0 (20 passed, 0 failed). No PDFium dylib, desktop
+  viewer build/run, installer or signing check was performed on macOS.
 
-No macOS host exists in this workspace and none is claimed, and no macOS
-build is offered. Linux-specific shell/registry/installer behaviour stays the
-PLAT-001/005/006 host boundary.
+Portability cleanup from T-0354 remains: platform-specific imports in
+pdfxi-render/src/win_print.rs and pdfxi-app/src/print.rs stay cfg-gated;
+pdfxi-app optional dependencies stay behind ui/pdfium features.
 
-Status: deferred. Windows (x86_64-pc-windows-msvc) is the only verified support
-target for 0.1.5. The Linux and macOS checks above are developer host probes,
-not supported builds, and no cross-platform CI runs; the local Windows gate is
-the verified one. No macOS or Linux user support is claimed.
+Scope decision (2026-12-16, card mxql0304-5r-a8w7c6): Windows
+(x86_64-pc-windows-gnu) is the only supported build and release target for
+0.1.16. Linux and macOS pass source checks and scoped tests but are not
+supported desktop builds, and no cross-platform CI or user support is claimed.
+PLAT-002 stays deferred under AC-04 until supported desktop builds and viewer
+checks exist on those platforms.
 """
 priority = "P3"
 status = "deferred"

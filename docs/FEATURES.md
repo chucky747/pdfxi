@@ -19,7 +19,8 @@ citations that resolve and are not `#[ignore]`. CI is not used; the local
 Windows gate is the verified one.
 
 The full check rejects `library`, `model` and `deferred`.
-PLAT-002 remains deferred, so [AC-04](GOAL.md) is
+PLAT-002 remains deferred after the Linux host and macOS VM source-check probes
+(see `docs/evidence/T-0555/macos-vm.md`), so [AC-04](GOAL.md) is
 [not yet met](../orchestration/blockers/T-0553.md). The
 2026-11-23 review corrected rows that overstated reachability, including
 REVIEW-001, EXPORT-006, VIEW-002, VIEW-006, VIEW-012, CREATE-007, CREATE-008,

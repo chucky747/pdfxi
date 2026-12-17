@@ -10,12 +10,21 @@ checkouts can run cargo without a Windows-only override.
 | Windows x86_64 GNU | yes | yes | canonical development host; supported release target |
 | Windows x86_64 MSVC | developer probe | not run | not a release target; no GitHub CI |
 | Linux x86_64 | native source check in WSL Ubuntu 24.04 and on Linux Mint 22.2 (MOM PC host) | local scoped tests | plain `cargo` resolves host stable; `cargo check --workspace --all-targets` and scoped CLI/document tests pass; windowing crates need GTK/X11/Wayland headers (not installed on the MOM PC host), so this is a developer source check, not a supported desktop build |
-| macOS x86_64 | fresh macOS 14 VM probe on MOM PC (in progress) | not run | no macOS host in the canonical workspace; no macOS support claimed; see T-0555 |
+| macOS x86_64 | native source check in fresh macOS 14.8.9 VM on MOM PC | local scoped tests | Xcode CLT 15.3, Rust 1.100.1; `cargo check --workspace --all-targets` exit 0; targeted session/CLI tests and `pages_` 20 passed; no PDFium dylib, desktop viewer, installer or signing check; not a supported desktop build, no macOS support claimed |
 
 Linux check result on the MOM PC host (2026-12-16): Linux Mint 22.2,
 x86_64, rustc/cargo 1.100.1, no `RUSTUP_TOOLCHAIN` override. The Windows-only
 WIA scanner tests are gated `#[cfg(windows)]`. Evidence:
 `docs/evidence/T-0555/linux-host-discovery.md` and `docs/evidence/T-0556/`.
+
+macOS check result in the MOM PC VM (2026-12-16): macOS 14.8.9 (build 23J631),
+x86_64, Xcode CLT 15.3, Rust/cargo 1.100.1. `cargo check --workspace
+--all-targets` exit 0 (3m30s, one pre-existing dead_code warning); targeted
+session save_as and CLI repeated-page/rotate tests each passed; `cargo test -p
+pdfxi-cli --test cli pages_` exit 0 (20 passed, 0 failed). No PDFium dylib,
+desktop viewer build/run, installer or signing test was performed, so this is a
+developer source probe, not a supported desktop build. Evidence:
+`docs/evidence/T-0555/macos-vm.md`.
 
 ## Local Linux check
 
