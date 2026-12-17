@@ -1,0 +1,11 @@
+{
+  "id": "T-0569",
+  "lane": "integrator",
+  "priority": "P1",
+  "status": "in-progress",
+  "title": "Windows release preflight and installer-only preparation",
+  "owns": ["orchestration/tasks/T-0569.json", "installer/pdfxi.iss", "scripts/package.ps1", "scripts/release.ps1", "scripts/tests/test-release.ps1", "docs/releases/windows.md", "docs/evidence/T-0569/", "docs/memory/", "MEMORY.md", "orchestration/blockers/T-0569.md", "orchestration/feature-updates/T-0569.toml"],
+  "depends_on": [],
+  "acceptance": "Read-only preflight, negative tests and two fresh installer-only packages with matching normalized manifests.",
+  "evidence": "docs/evidence/T-0569/review.md"
+}

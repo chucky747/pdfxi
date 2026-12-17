@@ -41,8 +41,10 @@ AppName={#MyAppName}
 AppVersion={#AppVersion}
 AppVerName={#MyAppName} {#AppVersion}
 AppPublisher=PDFXI contributors
-AppPublisherURL=https://github.com/pdfxi/pdfxi
-AppSupportURL=https://github.com/pdfxi/pdfxi/issues
+AppPublisherURL=https://github.com/chucky747/pdfxi
+AppSupportURL=https://github.com/chucky747/pdfxi/issues
+DisableWelcomePage=no
+DisableDirPage=no
 DefaultDirName={#MyDefaultDir}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
@@ -92,10 +94,8 @@ Root: HKCU; Subkey: "Software\Classes\Applications\pdfxi-ui.exe\SupportedTypes";
 Root: HKCU; Subkey: "Software\Classes\.pdf\OpenWithList\pdfxi-ui.exe"; ValueType: string; ValueName: ""; ValueData: ""; Flags: uninsdeletekey; Tasks: openwith
 
 [UninstallDelete]
-; Remove the installation directory itself (Inno otherwise leaves an empty
-; directory). Files are already removed by the uninstall log; user settings in
-; {userappdata}\PDFXI are never referenced here.
-Type: filesandordirs; Name: "{app}"
+; The uninstall log owns installed files, never documents added by the user.
+Type: dirifempty; Name: "{app}"
 
 [Run]
 Filename: "{app}\pdfxi-ui.exe"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent

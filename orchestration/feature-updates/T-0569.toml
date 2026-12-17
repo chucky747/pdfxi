@@ -1,0 +1,12 @@
+task = "T-0569"
+lane = "integrator"
+status = "implemented"
+feature_rows = ["PKG-003"]
+docs = ["docs/releases/windows.md"]
+evidence = "docs/evidence/T-0569/review.md"
+tests = ["powershell -NoProfile -File scripts/tests/test-release.ps1"]
+notes = """
+Installer-only preparation requires Inno Setup and fresh output. Uninstall
+uses dirifempty, not recursive deletion of user files. Packaging evidence
+does not replace the clean Windows production installer test in T-0570.
+"""

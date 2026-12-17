@@ -208,22 +208,22 @@
       "verified": "2026-12-17"
     },
     "packaging-and-code-signing": {
-      "applied": "2026-12-17T06:40:27+00:00",
-      "note_sha256": "d526d6439127b7dcd6b1266a06b8593ad4cff6abcca36fc2d1f4862d7814ae4f",
+      "applied": "2026-12-17T23:13:19+00:00",
+      "note_sha256": "39c0c9295eb45a82079976cce94a6051e7e51cbb4b2feeb3362bb04c182fc9e9",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-17T06:40:27+00:00",
-        "reference": "T-0567: renamed so the ID names code signing; revalidated against T-0202, package.ps1 and T-0547"
+        "recorded": "2026-12-17T23:13:19+00:00",
+        "reference": "T-0569: revalidated packaging note against current scripts/package.ps1 (-InstallerOnly) and installer/pdfxi.iss (dirifempty uninstall); no installed proof claimed"
       },
       "sources": {
         "RULES.md": "9a807b0e1a135431c4568915a9b3642a94d373bd0e63012ed5a6924588b98780",
         "deny.toml": "ab2d980f37b37d1c5a51df0bdb21970535976091d92d6bd0c738d22da1f5fd0e",
         "docs/evidence/release/T-0547.md": "eaf9a5954179756531e8dd70f0ba1cbcffb321c3f14d613e26562be977a2f6ab",
+        "installer/pdfxi.iss": "999dfa341bd10ff420649126b4a6ce3746f292a7ae3df9748d58b811f88ae860",
         "orchestration/blockers/T-0202-code-signing.md": "d88e078f80faa603f68c3d3006801e9adca2cc6ed5441ba8f2e00629bcfa362d",
-        "orchestration/blockers/T-0262-inno-installer.md": "c84aeeb7c4f163ead37739978c492f98cfd61c916b6c3e9f861d33acee54d210",
         "scripts/fetch-pdfium.ps1": "5889925b4eaf8f5967792f66a1fdae3ae622fcd66701de097ba3c91fb64fdb07",
-        "scripts/package.ps1": "63bf12f799fce4ad65cecb083c7c48b510ab95ae314fc84a4f6bf34b17ae6590",
+        "scripts/package.ps1": "4c120ac009570c644b8d08377eae82dea0b6ac4c3bc7f23e73fea7f25a58fdb2",
         "scripts/test-installer.ps1": "49028ddb8ec42a122384a771f78346f7f9c35809649def1cba7bc512b63bed3b"
       },
       "updated": "2026-12-17",

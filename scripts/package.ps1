@@ -3,7 +3,10 @@
 Produce a reproducible Windows package for PDFXI (T-0123 / AC-10).
 
 .DESCRIPTION
-Three modes, all offline and elevation-free:
+Modes (no elevation required):
+
+  -ReleaseCheck   check compiler and pinned PDFium without writing anything.
+  -InstallerOnly  locked build, fresh output, mandatory setup EXE, no archive.
 
   (default)   cargo build --workspace --release, then package.
   -SkipBuild  package the binaries already present in the release target dir.
@@ -45,6 +48,8 @@ param(
     [Parameter(ParameterSetName = 'Check')][switch]$Check,
     [Parameter(ParameterSetName = 'SkipBuild')][switch]$SkipBuild,
     [Parameter(ParameterSetName = 'SelfTest')][switch]$SelfTest,
+    [Parameter(ParameterSetName = 'ReleaseCheck')][switch]$ReleaseCheck,
+    [Parameter(ParameterSetName = 'Build')][switch]$InstallerOnly,
     [string]$TargetDir = '',
     [string]$OutputDir = '',
     [string]$PdfiumDir = '',
@@ -99,6 +104,9 @@ $script:SecretPatterns = @(
 
 # Locate Inno Setup's command-line compiler without hard-coding a drive letter.
 function Resolve-Iscc {
+    if ($env:ISCC_PATH -and !(Test-Path -LiteralPath $env:ISCC_PATH -PathType Leaf)) {
+        throw 'Invalid ISCC_PATH compiler override'
+    }
     if ($env:ISCC_PATH -and (Test-Path -LiteralPath $env:ISCC_PATH -PathType Leaf)) { return $env:ISCC_PATH }
     $command = Get-Command ISCC.exe -ErrorAction SilentlyContinue
     if ($command) { return $command.Source }
@@ -556,7 +564,7 @@ function New-ManifestFile {
     $lockHash = if (Test-Path -LiteralPath $lock -PathType Leaf) { Get-Sha256 $lock } else { 'unavailable' }
     $manifest = [ordered]@{
         schema            = 1
-        package           = 'pdfxi-portable'
+        package           = if ($InstallerOnly) { 'pdfxi-setup' } else { 'pdfxi-portable' }
         version           = Get-WorkspaceField -File 'Cargo.toml' -Section 'workspace.package' -Key 'version' -Fallback '0.0.0'
         host              = 'windows/x86_64'
         toolchain         = [ordered]@{
@@ -650,6 +658,12 @@ function New-PackageArtifacts {
     New-Item -ItemType Directory -Force -Path $PackageRoot | Out-Null
     $staging = Join-Path $PackageRoot 'staging'
     New-Staging -StagingDir $staging -ReleaseDir $ReleaseDir -PdfiumDir $PdfiumDir
+    # Signing cached Cargo outputs would contaminate later unsigned builds.
+    if ($InstallerOnly -and $env:PDFXI_SIGN_THUMBPRINT) {
+        foreach ($binary in 'pdfxi.exe','pdfxi-ui.exe') {
+            Sign-Artifact -Path (Join-Path $staging $binary)
+        }
+    }
     $json = New-ManifestFile -StagingDir $staging
     $safety = Test-PayloadSafety -StagingDir $staging
     if (-not $safety.Ok) {
@@ -666,20 +680,36 @@ function New-PackageArtifacts {
     return [pscustomobject]@{ ManifestJson = $json; Staging = $staging; Zip = $zip }
 }
 
+function Test-ReleaseTools {
+    if ($SkipViewerCheck -or $PdfiumSha256) { throw 'Release validation cannot be overridden' }
+    Assert-PdfiumPayload (Resolve-PdfiumDir $PdfiumDir) $script:PdfiumDllSha256
+    $compiler = Resolve-Iscc
+    if (!$compiler) { throw 'Missing Inno Setup 6 compiler' }
+    # ISCC writes usage to stderr and its version banner to stdout.
+    $banner = & { $ErrorActionPreference = 'Continue'; & $compiler /? 2>$null }
+    if ("$banner" -notmatch 'Inno Setup 6 Command-Line Compiler') { throw 'Expected Inno Setup 6 compiler' }
+    Write-Output "Inno Setup 6 compiler=$compiler PDFium=$script:PdfiumTag sha256=$script:PdfiumDllSha256"
+}
+
 function Invoke-Package {
     param([bool]$DoBuild)
+    if ($InstallerOnly) {
+        if (Test-Path -LiteralPath $script:PackageRoot) { throw 'Installer-only output must be a fresh path' }
+        Test-ReleaseTools
+        $null = New-Item -ItemType Directory -Path $script:PackageRoot -ErrorAction Stop
+    }
     $resolvedTarget = Resolve-TargetDir $TargetDir
     Write-Output "TARGET $resolvedTarget"
     if ($DoBuild) {
-        Write-Output 'BUILD cargo build --workspace --release'
+        Write-Output 'BUILD cargo build --locked --workspace --release'
         Push-Location $root
         try {
             # Build into the directory that is about to be packaged.
             $env:CARGO_TARGET_DIR = $resolvedTarget
-            & cargo build --workspace --release
+            & cargo build --locked --workspace --release
             if ($LASTEXITCODE -ne 0) { throw "cargo build failed with exit $LASTEXITCODE" }
-            Write-Output 'BUILD cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium'
-            & cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium
+            Write-Output 'BUILD cargo build --locked --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium'
+            & cargo build --locked --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium
             if ($LASTEXITCODE -ne 0) { throw "UI build failed with exit $LASTEXITCODE" }
         } finally { Pop-Location }
     } else {
@@ -691,25 +721,29 @@ function Invoke-Package {
             throw "release binary missing: $(Join-Path $releaseDir $binary) (omit -SkipBuild to build it)"
         }
     }
-    if ($env:PDFXI_SIGN_THUMBPRINT) {
+    if ($env:PDFXI_SIGN_THUMBPRINT -and !$InstallerOnly) {
         Write-Output "SIGNING binaries thumbprint=$($env:PDFXI_SIGN_THUMBPRINT)"
         foreach ($binary in @('pdfxi.exe', 'pdfxi-ui.exe')) {
             Sign-Artifact -Path (Join-Path $releaseDir $binary)
         }
-    } else {
+    } elseif (!$env:PDFXI_SIGN_THUMBPRINT) {
         Write-Output 'SIGNING skipped: PDFXI_SIGN_THUMBPRINT not set (unsigned build)'
     }
     Write-Output "PDFIUM $(Resolve-PdfiumDir $PdfiumDir) sha256=$(Get-PdfiumSha256 $PdfiumSha256)"
     $artifacts = New-PackageArtifacts -ReleaseDir $releaseDir -PackageRoot $script:PackageRoot `
-        -PdfiumDir $PdfiumDir -PdfiumSha256 $PdfiumSha256 -SkipViewerCheck:$SkipViewerCheck -WithArchive
+        -PdfiumDir $PdfiumDir -PdfiumSha256 $PdfiumSha256 -SkipViewerCheck:$SkipViewerCheck -WithArchive:(-not $InstallerOnly)
     Format-Result -Result (Test-PayloadSafety -StagingDir $artifacts.Staging) -Label 'SAFETY'
-    Format-Result -Result (Test-Manifest -ManifestPath (Join-Path $script:PackageRoot 'manifest.json') -StagingDir $artifacts.Staging) -Label 'MANIFEST'
-    Write-Output ("PACKAGE OK zip={0}" -f $artifacts.Zip)
-    Write-Output ("PACKAGE SHA256 {0}" -f (Get-Sha256 $artifacts.Zip))
+    $validated = Test-Manifest -ManifestPath (Join-Path $script:PackageRoot 'manifest.json') -StagingDir $artifacts.Staging
+    Format-Result -Result $validated -Label 'MANIFEST'
+    if (!$validated.Ok) { throw 'Manifest verification failed' }
+    if (!$InstallerOnly) {
+        Write-Output ("PACKAGE OK zip={0}" -f $artifacts.Zip)
+        Write-Output ("PACKAGE SHA256 {0}" -f (Get-Sha256 $artifacts.Zip))
+    }
     Write-Output ("PACKAGE ROOT {0}" -f $script:PackageRoot)
     $iscc = Resolve-Iscc
     if (-not $iscc) {
-        if ($Installer) {
+        if ($Installer -or $InstallerOnly) {
             throw 'ISCC.exe not found: install Inno Setup 6 (`winget install --id JRSoftware.InnoSetup -e`) or set ISCC_PATH, then re-run with -Installer'
         }
         Write-Output 'INSTALLER skipped: ISCC.exe not found (set ISCC_PATH or install JRSoftware.InnoSetup to build it)'
@@ -948,6 +982,7 @@ function Invoke-SelfTest {
 # --- dispatch --------------------------------------------------------------
 $script:ExitCode = 1
 try {
+    if ($ReleaseCheck) { Test-ReleaseTools; exit 0 }
     if ($SelfTest) { Invoke-SelfTest; exit $script:ExitCode }
     if ($Check)    { Invoke-Check; exit $script:ExitCode }
     if ($SkipBuild) { Invoke-Package -DoBuild $false; exit 0 }
