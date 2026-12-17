@@ -10,8 +10,12 @@
     "AGENTS.md",
     "RULES.md",
     "KANBAN-WORKFLOW.md",
+    "docs/PLAN.md",
+    "docs/ORCHESTRATION.md",
+    "docs/MEMORY.md",
     "orchestration/tasks/T-0564.json",
-    "docs/evidence/T-0564/"
+    "docs/evidence/T-0564/",
+    "docs/evidence/T-0557/package.log"
   ],
   "acceptance": "All repository-local subagent files under .opencode/agents are deleted, only the primary orchestrator remains, repository rules point to the global subagent definitions only, and the final check passes.",
   "evidence": "docs/evidence/T-0564/review.md"

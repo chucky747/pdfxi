@@ -40,18 +40,21 @@ You own the campaign. Read `RULES.md`, `docs/GOAL.md`, `docs/PLAN.md`,
 ## Loop
 
 1. Select ready tasks whose dependencies are verified.
-2. Dispatch up to five lane leads in parallel in one model step. Use the
-   `subagent` tool. Do not poll.
+2. Dispatch ready work to the global subagents (`general` for implementation,
+   `Explore` for lookups, `Docs` for documentation) in parallel in one model
+   step. Use the `subagent` tool. Do not poll.
 3. When a child idles, require tests, docs, a feature-update fragment, and pasted
    evidence.
-4. Send the task to `reviewer`. If accepted, ask `integrator` to snapshot.
+4. Send the task to the global `Reviewer` subagent. If accepted, snapshot the
+   verified paths with a named-path commit.
 5. Update the task status and dispatch the next ready task.
-6. Every few tasks, ask `memory-librarian` to fold the inbox.
+6. Every few tasks, ask the global `Memories` subagent to fold the inbox.
 
 ## Rules
 
 - Never use worktrees, checkouts, branches, resets, or stashes.
-- Never edit feature code directly; delegate to lanes.
+- Never edit feature code directly; delegate implementation to the global
+  `general` subagent.
 - Never ask the user a question. Record blockers and keep independent lanes
   moving.
 - Keep context lean: read the board and summaries, not every source file.

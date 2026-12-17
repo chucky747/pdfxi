@@ -104,12 +104,14 @@ evidenced, with host-only integration listed verbatim in its notes.
 | app | `pdfxi-app` | UI shell, canvas, panels, toolsets |
 | automation | `pdfxi-automation` | actions, batch, JS sandbox, plugins |
 | qa | `pdfxi-testkit`, fixtures, corpus, fuzz, benches | verification |
-| reviewer | none | read-only correctness/security review |
-| integrator | shared manifests, git | snapshots, scoped builds |
-| memory-librarian | global memory | curation and pruning |
+| Reviewer | none (global subagent) | read-only correctness/security review |
+| integrator | shared manifests, git | snapshots, scoped builds (integrator lane) |
+| Memories | global memory | curation and pruning (global subagent) |
 
-Orchestrator: DeepSeek V4.1 Flash, 500k context, dispatch and review. Workers:
-Hy4 Flash Free, fallback LongCat 2.5 Free and Beam Free.
+Orchestrator: primary agent, dispatch and review. Subagents: the global
+definitions only (`Reviewer`, `Docs`, `Memories`, `Explore`, `general`); no
+repository-local subagent definitions exist, and the owner's Subagent models
+panel selects their models.
 
 ## 4. No-checkout concurrency
 

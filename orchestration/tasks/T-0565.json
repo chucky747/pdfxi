@@ -1,0 +1,15 @@
+{
+  "id": "T-0565",
+  "lane": "integrator",
+  "title": "BUG-142: Save As file-name status and same-file alias tab rebinding",
+  "priority": "P3",
+  "status": "queued",
+  "depends_on": [],
+  "owns": [
+    "crates/pdfxi-app/src/shell/session.rs",
+    "docs/evidence/T-0565/",
+    "orchestration/tasks/T-0565.json"
+  ],
+  "acceptance": "Save As sets the status line to the saved file name only, and a same-file Save As through an alias keeps the tab path on the session's actual path; regression test fails before and passes after.",
+  "evidence": "docs/evidence/T-0565/review.md"
+}

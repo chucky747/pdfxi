@@ -401,16 +401,24 @@ impl PdfxiApp {
             session.save_as(path)
         };
         result?;
+        // A same-file Save As (directly or through an alias) keeps the
+        // session's existing path; bind the tab to that path so the tab key
+        // and session path never diverge.
+        let saved_path = self
+            .sessions
+            .get(&id)
+            .and_then(|session| session.path())
+            .map_or_else(|| path.to_path_buf(), Path::to_path_buf);
         if let Some(tab) = self.state.tab_mut(id) {
-            tab.replace_path(path);
+            tab.replace_path(&saved_path);
         }
         self.sync_tab_dirty(id);
         self.refresh_renderer_for_active_tab();
-        self.status = format!("Saved {}", path.display());
-        let saved_name = path.file_name().map_or_else(
-            || path.display().to_string(),
+        let saved_name = saved_path.file_name().map_or_else(
+            || saved_path.display().to_string(),
             |name| name.to_string_lossy().into_owned(),
         );
+        self.status = format!("Saved {saved_name}");
         self.notify_real_event("Document saved", &saved_name);
         self.finish_conflict_save(id);
         Ok(())
@@ -1264,6 +1272,56 @@ mod tests {
             !first_word.is_empty() && text.contains(first_word),
             "renderer text {text:?} should contain {first_word:?}"
         );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// BUG-142: Save As reports only the file name and keeps the tab bound to
+    /// the session's real path when the chosen alias resolves to the open file.
+    #[cfg(feature = "pdfium")]
+    #[test]
+    fn save_as_uses_file_name_and_keeps_alias_tab_key_on_the_open_file() {
+        let source = fixture("../../fixtures/realworld/microsoft-excel-2019-sample.pdf");
+        let dir = temp_dir("save-as-alias");
+        let target = dir.join("original.pdf");
+        std::fs::copy(&source, &target).expect("copy fixture");
+        let mut app = PdfxiApp::new();
+        assert!(matches!(
+            app.open_document(&target),
+            OpenOutcome::Opened { .. }
+        ));
+        let id = app.state().active_tab_id().expect("active tab");
+        app.set_active_document_title("Edited").expect("edit title");
+
+        let alias_dir = dir.join("sub");
+        std::fs::create_dir(&alias_dir).expect("create alias directory");
+        let alias = alias_dir.join("..").join("original.pdf");
+        app.save_active_as(&alias).expect("alias save");
+        assert_eq!(
+            app.state().tab(id).and_then(|tab| tab.path()),
+            Some(target.as_path()),
+            "same-file alias Save As must keep the open file's path key"
+        );
+        assert_eq!(
+            app.sessions.get(&id).and_then(|session| session.path()),
+            Some(target.as_path())
+        );
+        assert_eq!(app.status(), "Saved original.pdf");
+        let _ = app.open_document(&target);
+        assert_eq!(
+            app.state().tab_count(),
+            1,
+            "the original path must focus the existing tab"
+        );
+        assert_eq!(app.state().active_tab_id(), Some(id));
+
+        let other = dir.join("renamed.pdf");
+        app.save_active_as(&other).expect("save as new name");
+        assert_eq!(
+            app.state().tab(id).and_then(|tab| tab.path()),
+            Some(other.as_path())
+        );
+        assert_eq!(app.status(), "Saved renamed.pdf");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

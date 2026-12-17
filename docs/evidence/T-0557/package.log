@@ -1,4 +1,4 @@
-﻿TARGET D:\Documents\opencode-work\target\integration
+TARGET D:\Documents\opencode-work\target\integration
 BUILD cargo build --workspace --release
 powershell :    Compiling pdfxi-core v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-core)
 At line:1 char:83
@@ -141,5 +141,4 @@ ISCC Successful compile (5.593 sec). Resulting Setup program filename is:
 ISCC D:\Documents\opencode-work\target\package-t0555\pdfxi-setup-0.1.16-windows-x86_64.exe
 INSTALLER D:\Documents\opencode-work\target\package-t0555\pdfxi-setup-0.1.16-windows-x86_64.exe
 INSTALLER SHA256 f7e67d22f689822e1a08af10bc8e2f09b9dff7feae4819b69621a5fbbe331a56
-慰正条⁥硥瑩〽਍
 package exit=0

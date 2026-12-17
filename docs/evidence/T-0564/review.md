@@ -22,6 +22,12 @@ Updated repository guidance to point at global subagents only:
   model restriction replaced with global-subagents-only guidance, and the
   memory protocol pointer to the global `Memories` subagent
 - `KANBAN-WORKFLOW.md` Reviewer wording
+- `.opencode/agents/orchestrator.md` Loop and Rules now dispatch to the global
+  `general`, `Explore`, `Docs`, `Reviewer` and `Memories` subagents instead of
+  the deleted local lane leads, `reviewer`, `integrator` and `memory-librarian`
+- `docs/PLAN.md` role table and worker note, `docs/ORCHESTRATION.md` model
+  section, and `docs/MEMORY.md` memory-owner wording updated to the global
+  subagents only
 
 ## Verification
 
@@ -50,5 +56,13 @@ title        Title        primary
 `.opencode/agents/` now contains only `orchestrator.md`.
 
 `cargo xtask verify` on the final tree (exit 0, `VERIFY OK`) is recorded in
-`verify.log`. Delivery check and independent Reviewer verdict are recorded on
-the card.
+`verify.log`.
+
+## Review history
+
+The first independent Reviewer pass requested changes: the retained primary
+`orchestrator.md` still told the orchestrator to dispatch to the deleted local
+subagents, `docs/PLAN.md` still listed them, the `T-0557/package.log` mojibake
+line was still present, and this evidence file assumed the verdict up front.
+All were fixed above and in `docs/evidence/T-0557/package.log`; the re-review
+verdict is recorded on the card.

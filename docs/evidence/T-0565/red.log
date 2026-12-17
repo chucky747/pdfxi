@@ -1,0 +1,32 @@
+﻿cargo test -p pdfxi-app --features ui,pdfium --lib save_as_uses_file_name_and_keeps_alias_tab_key_on_the_open_file (pre-fix) 2026-12-16T20:29:16
+   Compiling ring v0.17.14
+   Compiling rustls v0.23.46
+   Compiling rustls-webpki v0.103.17
+   Compiling ureq v3.5.2
+   Compiling tungstenite v0.30.0
+   Compiling pdfxi-assistant v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-assistant)
+   Compiling pdfxi-app v0.1.16 (D:\Documents\opencode-work\crates\pdfxi-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 30.85s
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-app/8787d8406e6ff834\out\pdfxi_app-8787d8406e6ff834.exe)
+
+running 1 test
+test ui::shell::session::tests::save_as_uses_file_name_and_keeps_alias_tab_key_on_the_open_file ... FAILED
+
+failures:
+
+---- ui::shell::session::tests::save_as_uses_file_name_and_keeps_alias_tab_key_on_the_open_file stdout ----
+
+thread 'ui::shell::session::tests::save_as_uses_file_name_and_keeps_alias_tab_key_on_the_open_file' (5168) panicked at crates\pdfxi-app\src\shell\session.rs:1292:9:
+assertion `left == right` failed: same-file alias Save As must keep the open file's path key
+  left: Some("C:\\Users\\cmabr\\AppData\\Local\\Temp\\pdfxi-t0222-3016-save-as-alias\\sub\\..\\original.pdf")
+ right: Some("C:\\Users\\cmabr\\AppData\\Local\\Temp\\pdfxi-t0222-3016-save-as-alias\\original.pdf")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::shell::session::tests::save_as_uses_file_name_and_keeps_alias_tab_key_on_the_open_file
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1438 filtered out; finished in 0.06s
+
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+test exit=101

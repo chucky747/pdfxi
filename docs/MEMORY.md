@@ -27,15 +27,16 @@ inherits it.
 2. Load only the files needed for the task.
 3. At task end, `create /memories/inbox/<date>-<agent>-<id>.md` with a ≤10-line
    note: task, decisions, evidence, next step.
-4. The memory-librarian folds inbox notes into curated files and prunes the
-   index.
+4. The global `Memories` subagent folds inbox notes into curated files and
+   prunes the index.
 5. Never store secrets, credentials, raw prompts, or full transcripts.
 
 ## Concurrency
 
 Agents write unique inbox files. Curated files (`MEMORY.md`, `PROJECT.md`,
-`DECISIONS.md`, `LESSONS.md`) are written only by the memory-librarian. This
-avoids lost updates while preserving Anthropic's file-based model.
+`DECISIONS.md`, `LESSONS.md`) are written only by the global `Memories`
+subagent. This avoids lost updates while preserving Anthropic's file-based
+model.
 
 ## Budgets
 

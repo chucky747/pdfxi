@@ -2,17 +2,16 @@
 
 ## Model
 
-- **Orchestrator:** DeepSeek V4.1 Flash with a 500k effective context
-  (588,000 hard limit, 15% compaction buffer, ~499,800 ceiling).
-- **Lane leads:** multiple concurrent `opencode-go/hy4-flash-free` sessions.
-- **Fallbacks:** `opencode/longcat-2.5-free`, `opencode/beam-free`.
-- **Reviewer:** read-only Hy4 Flash Free.
-- **Integrator:** Hy4 Flash Free with the only git write permission.
-- **Memory-librarian:** free fallback model, memory path only.
+- **Orchestrator:** the primary `orchestrator` agent.
+- **Subagents:** global definitions only (`Reviewer`, `Docs`, `Memories`,
+  `Explore`, `general`); this repository keeps no local subagent definitions.
+  The owner's Subagent models panel selects their models.
+- **Reviewer:** read-only correctness and evidence review.
+- **Integrator lane:** named-path snapshots and shared-file updates.
 
-The orchestrator dispatches up to five lanes in parallel, in one model step,
-using the `subagent` tool. It does not poll; OpenCode wakes it when a child
-idles. It reviews evidence, asks for fixes, and dispatches the next task.
+The orchestrator dispatches ready work to global subagents in parallel, in one
+model step, using the `subagent` tool. It does not poll; OpenCode wakes it when
+a child idles. It reviews evidence, asks for fixes, and dispatches the next task.
 
 ## One canonical workspace
 
