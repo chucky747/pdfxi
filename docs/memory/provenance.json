@@ -141,6 +141,24 @@
       "updated": "2026-12-13",
       "verified": "2026-12-13"
     },
+    "installer-lab-isolation": {
+      "applied": "2026-12-18T23:17:42+00:00",
+      "note_sha256": "75afbd6d62498133e6cf0fd2e9c881e7e5b95c8d2605431c69cd286fefe9767c",
+      "origin": "observed-result",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-18T23:17:42+00:00",
+        "reference": "T-0570 rail fix source and tests pass; recapture pending"
+      },
+      "sources": {
+        "docs/evidence/T-0570/review.md": "85a19fccd7c16273ae5673d528e7733727dcf8e3548190f4f12139082f94c47a",
+        "installer/pdfxi.iss": "999dfa341bd10ff420649126b4a6ce3746f292a7ae3df9748d58b811f88ae860",
+        "scripts/installer-lab.ps1": "32cebdd9a2d83c204f8254870dbfd266a152501046942976098dc79c49305f0a",
+        "scripts/tests/test-installer-lab.ps1": "9c25f3e0005095b4ab2e2641cbf1974baa08ac073c1e0b44aa3442f9bc06b20a"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
     "kanban-board-is-work-record": {
       "applied": "2026-12-17T06:31:20+00:00",
       "note_sha256": "01041bb7cd4dd5198aa22fdefc260f1c081ef27472e43d7bf9fbfa10d7635797",
@@ -289,6 +307,22 @@
       "updated": "2026-12-13",
       "verified": "2026-12-13"
     },
+    "rail-short-window-scroll": {
+      "applied": "2026-12-18T23:17:51+00:00",
+      "note_sha256": "4c2e2dfe860c3748f3d4a9eb109cf6be3f3b3171cb98e98e0b1ab5f0ca986fc2",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-18T23:17:51+00:00",
+        "reference": "T-0570 rail ScrollArea fix and 3 passing rail tests; cargo xtask verify exit 0; host recapture pending"
+      },
+      "sources": {
+        "crates/pdfxi-app/src/shell/rail.rs": "e4dac7473ed5dd75aaf3b14ac72f5e652ba8cdaea58a8305d861c42c66146bb2",
+        "docs/evidence/T-0570/review.md": "85a19fccd7c16273ae5673d528e7733727dcf8e3548190f4f12139082f94c47a"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
     "real-input-human-checks": {
       "applied": "2026-12-17T06:31:20+00:00",
       "note_sha256": "f0c4a7582a45f549de09d78b6d5d626a0a4270eddce3a778a85012a41dd77c07",
@@ -304,6 +338,23 @@
         "docs/decisions/0016-real-input-for-human-checks.md": "de289ef5a63d7c3ac6256e7be5b26d8540fe5835a648ef88915f0684cc70f3f2",
         "docs/evidence/qa/TASK-038.md": "ce17f4e3d0f4902bd5aa6a256fbf19b8b07a47d31c9e9f48d1bd8b44653c5a8b",
         "docs/testing/e2e.md": "7c446f2b2589090ad13bc643ced79436da1c0747a5e41b7c87d489919aeb08a0"
+      },
+      "updated": "2026-12-17",
+      "verified": "2026-12-17"
+    },
+    "release-preflight": {
+      "applied": "2026-12-18T00:38:40+00:00",
+      "note_sha256": "53b445a622c5e147ee1ce9eca968995aa19eed262c21a3cff03a22768bb41e74",
+      "origin": "observed-result",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-18T00:38:40+00:00",
+        "reference": "T-0569: revalidated release preflight after release-notes and release-materials checks were added (exact version header, notices, lock digest, crate inventory, PDFium pin, license inventory); 123 PASS in target/integration/T0569-materials.log; frozen payload B audited; no live release proof"
+      },
+      "sources": {
+        "docs/releases/windows.md": "24d29b2bd142d7980e28aca97318be86f0962de5f62aa10f4f247c149161b426",
+        "scripts/release.ps1": "e442553e92e5ca4c0dd6bc9efeaefea4c8b0cee962c40a2651729281ae6b4697",
+        "scripts/tests/test-release.ps1": "8298b0a1c2c2490c1fd48dabc475c0d47dbb75c78daa37920b377ff5146d2180"
       },
       "updated": "2026-12-17",
       "verified": "2026-12-17"

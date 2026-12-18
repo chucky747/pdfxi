@@ -5,32 +5,81 @@ use crate::ui::{AppCommand, PdfxiApp};
 
 use super::capabilities::rail_items;
 
+/// Test-only: id under which the drawn rail scroll metrics are recorded.
+#[cfg(test)]
+const RAIL_METRICS_ID: &str = "pdfxi.shell.rail_metrics";
+
+/// Test-only: the rail's scroll viewport and the height of its content.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug)]
+struct RailMetrics {
+    /// The visible part of the rail scroll area.
+    viewport: egui::Rect,
+    /// The laid-out logo and item column size.
+    content_size: egui::Vec2,
+}
+
 impl PdfxiApp {
     /// Draw the rail: logo, enabled navigation items, AI Assistant last.
+    ///
+    /// The rail scrolls vertically when the window is short enough that the
+    /// items no longer fit. At the minimum supported window height the bottom
+    /// entries (Comments and AI Assistant) must stay reachable by wheel, drag
+    /// and keyboard focus instead of being clipped off the bottom edge.
     pub(crate) fn rail_ui(&mut self, ui: &mut egui::Ui, palette: Palette) {
-        ui.vertical_centered(|ui| {
-            let (logo, _) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::hover());
-            ui.painter().rect_filled(logo, 8.0, palette.accent);
-            icon(
-                ui.painter(),
-                logo.shrink(6.5),
-                Icon::File,
-                egui::Color32::WHITE,
-            );
-            ui.add_space(12.0);
+        let output = egui::ScrollArea::vertical()
+            .id_salt("shell_rail_scroll")
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    let (logo, _) =
+                        ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::hover());
+                    ui.painter().rect_filled(logo, 8.0, palette.accent);
+                    icon(
+                        ui.painter(),
+                        logo.shrink(6.5),
+                        Icon::File,
+                        egui::Color32::WHITE,
+                    );
+                    ui.add_space(12.0);
 
-            for item in rail_items(self.capabilities) {
-                let selected = self.active_rail == item;
-                let badge = if item == super::capabilities::RailItem::Comments {
-                    self.comments_badge()
-                } else {
-                    None
-                };
-                if rail_item(ui, palette, item.icon(), item.label(), selected, badge).clicked() {
-                    self.dispatch(AppCommand::ShowRail(item), Some(ui.ctx()));
-                }
-                ui.add_space(4.0);
-            }
+                    for item in rail_items(self.capabilities) {
+                        let selected = self.active_rail == item;
+                        let badge = if item == super::capabilities::RailItem::Comments {
+                            self.comments_badge()
+                        } else {
+                            None
+                        };
+                        let response =
+                            rail_item(ui, palette, item.icon(), item.label(), selected, badge);
+                        if response.gained_focus() {
+                            response.scroll_to_me(Some(egui::Align::Center));
+                        }
+                        if response.clicked() {
+                            self.dispatch(AppCommand::ShowRail(item), Some(ui.ctx()));
+                        }
+                        ui.add_space(4.0);
+                    }
+                });
+            });
+
+        #[cfg(not(test))]
+        let _ = output;
+
+        #[cfg(test)]
+        ui.ctx().data_mut(|data| {
+            let inner = output.inner_rect;
+            let viewport = egui::Rect::from_min_size(
+                inner.min,
+                egui::vec2(inner.width(), inner.height().min(output.content_size.y)),
+            );
+            data.insert_temp(
+                egui::Id::new(RAIL_METRICS_ID),
+                RailMetrics {
+                    viewport,
+                    content_size: output.content_size,
+                },
+            );
         });
     }
 }
@@ -121,8 +170,138 @@ mod tests {
     use super::*;
     use crate::design::{ThemeMode, contrast_ratio};
     use crate::ui::shell::widgets::tests::{draw_scene_scaled, pixel, write_bmp};
+    use crate::ui::{Capabilities, Capability};
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
     use std::cell::Cell;
     use std::path::PathBuf;
+
+    fn rail_metrics(harness: &Harness<'_, PdfxiApp>) -> RailMetrics {
+        harness
+            .ctx
+            .data(|data| data.get_temp::<RailMetrics>(egui::Id::new(RAIL_METRICS_ID)))
+            .expect("the rail records its scroll metrics")
+    }
+
+    fn rail_item_rect(
+        harness: &Harness<'_, PdfxiApp>,
+        label: &str,
+        rail: egui::Rect,
+    ) -> egui::Rect {
+        harness
+            .query_all_by_label(label)
+            .map(|node| node.rect())
+            .find(|rect| rail.contains_rect(*rect) || rect.center().x <= rail.right())
+            .unwrap_or_else(|| panic!("the rail has a {label:?} entry"))
+    }
+
+    fn rail_wheel(harness: &mut Harness<'_, PdfxiApp>, at: egui::Pos2, lines: f32) {
+        harness.event(egui::Event::PointerMoved(at));
+        harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, -lines),
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+
+    /// At the tall and short window heights the rail must keep the bottom
+    /// entries visible, not clip them off: wheel and keyboard focus both reach
+    /// Comments and AI Assistant with the complete 56x50 item inside the rail
+    /// viewport.
+    #[test]
+    fn rail_scrolls_to_the_bottom_entries_at_short_and_minimum_heights() {
+        for height in [512.0_f32, crate::ui::MIN_WINDOW[1]] {
+            let mut app = PdfxiApp::new();
+            app.capabilities = Capabilities::available()
+                .with(Capability::Shared)
+                .with(Capability::AiAssistant);
+            app.state.open_tab("rail-scroll-test.pdf");
+            let mut harness = Harness::builder()
+                .with_size(egui::vec2(crate::ui::MIN_WINDOW[0], height))
+                .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+            harness.run_steps(3);
+
+            let metrics = rail_metrics(&harness);
+            assert!(
+                metrics.content_size.y > metrics.viewport.height() + 0.5,
+                "{height}: all eight entries must overflow this rail: {:?} in {:?}",
+                metrics.content_size,
+                metrics.viewport
+            );
+            let rail = egui::Rect::from_min_size(
+                egui::pos2(0.0, metrics.viewport.top()),
+                egui::vec2(metrics::RAIL, metrics.viewport.height()),
+            );
+            let home = rail_item_rect(&harness, "Home", rail);
+            assert!(
+                metrics.viewport.contains_rect(home),
+                "{height}: Home must start fully visible: {home:?} vs {:?}",
+                metrics.viewport
+            );
+            let assistant = rail_item_rect(&harness, "AI Assistant", rail);
+            assert!(
+                !metrics.viewport.contains_rect(assistant),
+                "{height}: AI Assistant must start below the clipped rail: {assistant:?} vs {:?}",
+                metrics.viewport
+            );
+
+            let wheel_at = metrics.viewport.center();
+            let mut steps = 0;
+            while !metrics
+                .viewport
+                .contains_rect(rail_item_rect(&harness, "AI Assistant", rail))
+                && steps < 100
+            {
+                rail_wheel(&mut harness, wheel_at, 1.0);
+                harness.run_steps(1);
+                steps += 1;
+            }
+            assert!(
+                steps > 0 && steps < 100,
+                "{height}: wheel must reach the bottom of the rail"
+            );
+            for label in ["Comments", "AI Assistant"] {
+                let rect = rail_item_rect(&harness, label, rail);
+                assert!(
+                    metrics.viewport.contains_rect(rect),
+                    "{height}: {label} must be fully visible after wheel scrolling: {rect:?} vs {:?}",
+                    metrics.viewport
+                );
+                assert!(
+                    rect.left() >= metrics.viewport.left() - 0.5
+                        && rect.right() <= metrics.viewport.right() + 0.5,
+                    "{height}: {label} must not be clipped horizontally: {rect:?} vs {:?}",
+                    metrics.viewport
+                );
+            }
+
+            // Scroll back to the top, then let keyboard focus reveal the
+            // bottom entry once.
+            let mut steps = 0;
+            while !metrics
+                .viewport
+                .contains_rect(rail_item_rect(&harness, "Home", rail))
+                && steps < 100
+            {
+                rail_wheel(&mut harness, wheel_at, -1.0);
+                harness.run_steps(1);
+                steps += 1;
+            }
+            assert!(steps < 100, "{height}: wheel must return to the top");
+            let assistant_node = harness
+                .query_all_by_label("AI Assistant")
+                .find(|node| node.rect().center().x <= rail.right())
+                .expect("the rail has an AI Assistant entry");
+            assistant_node.focus();
+            harness.run_steps(4);
+            let focused = rail_item_rect(&harness, "AI Assistant", rail);
+            assert!(
+                metrics.viewport.contains_rect(focused),
+                "{height}: focusing AI Assistant must scroll it fully into view: {focused:?} vs {:?}",
+                metrics.viewport
+            );
+        }
+    }
 
     /// BUG-074 review/BUG-115: a focused rail destination must paint a visible
     /// ring, not only take keyboard focus invisibly. The item is 56 points

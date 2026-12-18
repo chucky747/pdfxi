@@ -53,13 +53,39 @@ function Assert-Qualification($Proof,$Sha,$Digest) {
 }
 
 function Read-DraftState($Tag,$Expected,$Body,[bool]$Draft) {
-    $json = & gh.exe release view $Tag --repo github.com/chucky747/pdfxi --json databaseId,tagName,isDraft,isPrerelease,body,assets,url
-    if ($LASTEXITCODE) { throw 'Release read failed' }
-    $state = $json | ConvertFrom-Json
-    if ($state.tagName -cne $Tag -or $state.isDraft -isnot [bool] -or $state.isDraft -ne $Draft -or
-        $state.isPrerelease -ne $false -or $state.body.Trim() -cne $Body.Trim() -or
-        $state.assets.Count -ne $Expected.Count -or "$($state.databaseId)" -notmatch '^\d+$') {
+    # gh writes UTF-8 JSON. Windows PowerShell decodes native stdout using
+    # the console code page, which can otherwise corrupt non-ASCII notes.
+    $previousEncoding = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        $json = & gh.exe release view $Tag --repo github.com/chucky747/pdfxi --json databaseId,tagName,isDraft,isPrerelease,body,assets,url
+        if ($LASTEXITCODE) { throw 'Release read failed' }
+    } finally {
+        [Console]::OutputEncoding = $previousEncoding
+    }
+    # PowerShell can unwrap singleton arrays or coerce 0 to false. Check the
+    # JSON root before conversion and scalar types before comparing values.
+    $text = ($json -join "`n").Trim()
+    if (!$text.StartsWith('{')) { throw 'Unexpected release state: expected one object' }
+    try { $state = ConvertFrom-Json -InputObject $text -ErrorAction Stop }
+    catch { throw 'Unexpected release state: invalid JSON' }
+    if ($state.tagName -isnot [string] -or $state.tagName -cne $Tag -or
+        $state.isDraft -isnot [bool] -or $state.isDraft -ne $Draft -or
+        $state.isPrerelease -isnot [bool] -or $state.isPrerelease -or
+        $state.body -isnot [string] -or $state.body.Trim() -cne $Body.Trim() -or
+        (!$Draft -and $state.url -isnot [string]) -or
+        ($state.databaseId -isnot [int] -and $state.databaseId -isnot [long]) -or
+        $state.databaseId -le 0 -or $state.assets -isnot [array] -or
+        $state.assets.Count -ne $Expected.Count) {
         throw 'Unexpected release state, notes or asset count'
+    }
+    foreach ($asset in $state.assets) {
+        if ($asset -isnot [System.Management.Automation.PSCustomObject] -or
+            $asset.state -isnot [string] -or $asset.state -cne 'uploaded' -or
+            $asset.name -isnot [string] -or [string]::IsNullOrWhiteSpace($asset.name) -or
+            $asset.digest -isnot [string] -or $asset.digest -cnotmatch '\Asha256:[0-9a-f]{64}\z') {
+            throw 'Invalid release asset metadata'
+        }
     }
     foreach ($key in $Expected.Keys) {
         $match = @($state.assets | Where-Object { $_.name -ceq $key })
@@ -95,8 +121,7 @@ function Publish-VerifiedDraft {
         (Get-Content -Raw -LiteralPath (Join-Path $dir "$name.sha256")).Trim() -cne "$ApprovedSha256  $name") {
         throw 'Approval does not match installer and sidecar'
     }
-    $notes = Get-Content -Raw -Encoding UTF8 -LiteralPath "docs/releases/$version.md"
-    if (!$notes.Trim()) { throw 'Empty release notes' }
+    $notes = Read-ReleaseNotes $PWD.Path $version
     Assert-Tag $tag $sha
     & cargo xtask goal-verify --all
     if ($LASTEXITCODE) { throw 'Full release verification failed' }
@@ -149,7 +174,63 @@ function Read-Releases {
     return @{Access='public'; Tags=$tags}
 }
 
-function Assert-Payload([string]$Directory,[string]$Version) {
+function Read-ReleaseNotes($Root,$Version) {
+    $path = Join-Path $Root "docs/releases/$Version.md"
+    if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing release notes: $Version" }
+    $notes = Get-Content -Raw -Encoding UTF8 -LiteralPath $path
+    $parts = $notes -split '\r?\n',2
+    if ($parts.Count -ne 2 -or $parts[0].Trim() -cne "# PDFXI $Version release notes" -or
+        [string]::IsNullOrWhiteSpace($parts[1])) { throw "Invalid release notes: $Version" }
+    return $notes
+}
+
+function Assert-ReleaseMaterials($Root,$Stage,$Data) {
+    foreach ($src in 'LICENSE','NOTICE','README.md','docs/THIRD_PARTY.md','deny.toml') {
+        $original = Join-Path $Root $src
+        $copy = Join-Path $Stage (Split-Path $src -Leaf)
+        if (!(Test-Path -LiteralPath $copy -PathType Leaf) -or !(Get-Item -LiteralPath $copy).Length -or
+            (Get-FileHash -LiteralPath $copy).Hash -ne (Get-FileHash -LiteralPath $original).Hash) {
+            throw "Missing or inconsistent release material: $src"
+        }
+    }
+    $lock = Join-Path $Root 'Cargo.lock'
+    if ($Data.cargo_lock_sha256 -isnot [string] -or $Data.cargo_lock_sha256 -ne (Get-FileHash -LiteralPath $lock).Hash) {
+        throw 'Wrong Cargo.lock digest'
+    }
+    $packages = (Get-Content -Raw -LiteralPath $lock) -split '(?m)^\[\[package\]\]\s*$'
+    $index = 0
+    foreach ($package in ($packages | Select-Object -Skip 1)) {
+        if ($package -cnotmatch '(?m)^name = "([^"]+)"\r?\nversion = "([^"]+)"' -or
+            $Data.crates -isnot [array] -or $Data.crates[$index] -isnot [string] -or
+            $Data.crates[$index] -cne "$($Matches[1])@$($Matches[2])") { throw 'Wrong crate inventory' }
+        $index++
+    }
+    if (!$index -or $Data.crates.Count -ne $index) { throw 'Wrong crate inventory length' }
+
+    # Independent pins derived from the checksum-verified chromium/8165 distribution.
+    $pin = '31d249b8535dd5f351ae7f4b714dc4bb1d76b6069b321a309bc99271dd65f566'
+    $fields = @{tag='chromium/8165';dll='pdfium.dll';licences='pdfium-licenses\'}
+    foreach ($key in $fields.Keys) {
+        if ($Data.pdfium.$key -isnot [string] -or $Data.pdfium.$key -cne $fields[$key]) { throw "PDFium pin: $key" }
+    }
+    if ($Data.pdfium.sha256 -isnot [string] -or $Data.pdfium.sha256 -ne $pin -or
+        (Get-FileHash -LiteralPath (Join-Path $Stage 'pdfium.dll')).Hash -ne $pin) { throw 'PDFium pin: DLL digest' }
+    $folder = Join-Path $Stage 'pdfium-licenses'
+    if (!(Test-Path -LiteralPath $folder -PathType Container)) { throw 'Missing PDFium license inventory' }
+    [string[]]$names = @(Get-ChildItem -LiteralPath $folder -Force -File | ForEach-Object Name)
+    [Array]::Sort($names,[StringComparer]::Ordinal)
+    $lines = foreach ($name in $names) {
+        $hash = (Get-FileHash -LiteralPath (Join-Path $folder $name)).Hash.ToLowerInvariant()
+        "${name}:$hash`n"
+    }
+    $stream = [IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes(($lines -join '')))
+    try { $inventory = (Get-FileHash -InputStream $stream).Hash } finally { $stream.Dispose() }
+    if ($inventory -ne '87e3d3842b9e58964225d1a5753defbc78d90f8a821025dd8e59e83986e202eb') {
+        throw 'Wrong PDFium license inventory'
+    }
+}
+
+function Assert-Payload([string]$Directory,[string]$Version,[string]$Root=$PWD.Path) {
     $stage = Join-Path $Directory staging
     $manifest = Join-Path $Directory manifest.json
     $data = Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json
@@ -174,6 +255,7 @@ function Assert-Payload([string]$Directory,[string]$Version) {
     foreach ($name in 'pdfxi.exe','pdfxi-ui.exe','pdfium.dll','NOTICE','LICENSE','THIRD_PARTY.md') {
         if (!$paths.ContainsKey($name)) { throw "Missing $name" }
     }
+    Assert-ReleaseMaterials $Root $stage $data
 }
 
 if ($MyInvocation.InvocationName -eq '.') { return }

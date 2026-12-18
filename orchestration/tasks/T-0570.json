@@ -1,0 +1,11 @@
+{
+  "id": "T-0570",
+  "lane": "integrator",
+  "priority": "P1",
+  "status": "in-progress",
+  "title": "Prepare isolated Windows tests and qualify the exact production installer",
+  "owns": ["orchestration/tasks/T-0570.json", "scripts/installer-lab.ps1", "scripts/tests/test-installer-lab.ps1", "crates/pdfxi-app/src/shell/rail.rs", "docs/evidence/T-0570/", "orchestration/blockers/T-0570.md", "orchestration/feature-updates/T-0570.toml"],
+  "depends_on": [],
+  "acceptance": "Preparation is independent. Final qualification requires T-0569 verification and all plan item 3 checks on this Windows 11 x64 host per owner instruction 2026-12-18, with verified backup/restore of the owner's prior installation and data, zero skips and visual evidence; clean non-administrator guest conditions are a stated limit.",
+  "evidence": "docs/evidence/T-0570/review.md"
+}

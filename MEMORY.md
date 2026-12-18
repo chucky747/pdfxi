@@ -38,3 +38,9 @@ This short index points to durable, source-backed project decisions shared by Co
 - [Test reliability: observe owned handles, share global-name generators, no dual-use sentinels](docs/memory/test-reliability-lessons.md)
 
 - [Packaging: pinned PDFium beside the exe, per-user Inno installer, locally self-signed since 0.1.5; public trust still open](docs/memory/packaging-and-code-signing.md)
+
+- [Anonymous release listing never proves availability; promote only an approved verified draft](docs/memory/release-preflight.md)
+
+- [Installer lab: pinned transfer and read-only guest checks; synthetic tests; no installed proof yet](docs/memory/installer-lab-isolation.md)
+
+- [Short-window shell rail needs a vertical scroll area and viewport-based test](docs/memory/rail-short-window-scroll.md)
