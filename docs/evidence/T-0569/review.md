@@ -329,3 +329,41 @@ No remote writes. `orchestration/blockers/T-0569.md` records resolution.
 This unblocks private-draft verification but does not by itself accept T-0569
 or authorize publication; existing review corrections and final clean gates
 remain.
+
+### 2026-12-18 - Final clean candidate b26b42d and authenticated preflight
+
+Clean `main` at `b26b42d1dd44c80ea5c4b46374f1fa29ecc51bb0` (the T-0570
+rail-scroll fix and current release docs/tests committed) passed the
+authenticated read-only preflight. With the installed GitHub CLI directory
+(`C:\Program Files\GitHub CLI`) on this session's PATH, `powershell -NoProfile
+-File scripts/release.ps1` exited 0 and reported:
+
+```text
+Version=0.1.16 commit=b26b42d1dd44c80ea5c4b46374f1fa29ecc51bb0 branch=main dirty=False
+rustc 1.100.0 (0ef1bc386 2026-11-09)
+cargo 1.100.0 (3acc79c0c 2026-11-05)
+FreeGiB=159 signingRequested=False
+GitHub=authenticated collision=False remoteMain=3a608c4c2fefdea3f62070dfadfc56a36cbf29cf	refs/heads/main
+DRY RUN: local preparation eligible; no changes
+```
+
+Log: `target/integration/T0570-b26b42d-preflight-auth.log`. Without the
+GitHub CLI directory on the launched shell's PATH, the same preflight reported
+`GitHub=public` and `Drafts=unknown` (`T0570-b26b42d-preflight.log`); adding
+the installed CLI directory made the authenticated release list visible. No
+remote write occurred.
+
+Two fresh `-Prepare` runs from that clean commit exited 0:
+`target/integration/T0570-b26b42d-A.log` and `T0570-b26b42d-B.log`. Both
+reported `MANIFEST ... hashes_verified=30`, `NotSigned` for setup, CLI and
+viewer, and the same manifest SHA-256
+`cf2e0ed41d2307f9984df4f2e733020b05b439bb020da2c7fcf93ddc40896def`
+(31 files under `staging` including `manifest.json`; all 30 payload SHA-256
+values matched between runs and no difference was found). The setup wrappers
+again differed because Inno embeds per-run metadata:
+A `32df28890bd7b6fc2de25ba1629ae7ac566042453214a951f86dd918b934ccda`,
+B `c90211b38ff80695112ca2d396df1d7aa54bd8c865e7377d4223b9e7f7a45782`
+(12,645,770 bytes, matching sidecar). A was removed after comparison. **B is
+the frozen candidate** at `target/integration/T0570-b26b42d-B` for T-0570 host
+testing. `cargo xtask goal-verify --all` remains blocked by deferred
+`PLAT-002` and no publication is authorized.
