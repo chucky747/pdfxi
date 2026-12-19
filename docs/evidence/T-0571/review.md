@@ -118,3 +118,14 @@ Current qualification gates (unresolved, not waived):
 No library code changed; the publication guard is Windows PowerShell 5.1
 (+ reused Windows GNU Rust, Inno Setup, PDFium cache) and `cargo xtask verify`
 is the final project check.
+
+## Independent review
+
+Independent Reviewer checked commits `18161ae` and `bd232fa` (evidence logs,
+49 synthetic test checks, fail-closed behavior, runbook, notes, scope, blockers)
+and returned **ACCEPT**. Non-blocking follow-ups recorded for T-0572: reconcile
+the older `release.ps1 -Publish` section in `docs/releases/windows.md`, state
+that the approved commit must already be on `origin/main` before tag/Assert-Tag,
+optional dirty-tree/branch/unknown-asset test additions, and the pre-existing
+`pdfxi-app` dead-code warning in the final verify log. Card `mxs56ryn-6-qecmuk`
+moved to Done after independent acceptance.
