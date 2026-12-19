@@ -308,25 +308,25 @@
       "verified": "2026-12-13"
     },
     "publication-safeguards": {
-      "applied": "2026-12-19T01:11:51+00:00",
-      "note_sha256": "9d249f382f94373cbe6b137e3ff3b9f16f1f4afc180b584afa3e6e4b4f753090",
-      "origin": "observed-result",
+      "applied": "2026-12-19T19:35:15+00:00",
+      "note_sha256": "2a5044871b5cd4fb58c69455abc56d53cf93bf38001ae4b626d4ac569d412ea4",
+      "origin": "user-instruction",
       "review": {
-        "basis": "observed-result",
-        "recorded": "2026-12-19T01:11:51+00:00",
-        "reference": "T-0574: refreshed publication safeguards after T-0573 docs/tests and source hash update"
+        "basis": "user-instruction",
+        "recorded": "2026-12-19T19:35:15+00:00",
+        "reference": "Owner direction 2026-12-19: remove 24-hour fuzz test; no tests longer than one hour; T-0572 source/docs re-read"
       },
       "sources": {
-        "docs/evidence/T-0571/review.md": "73f777d47b5ec72b495d0b243e2d719e1af751c74757dd95fde373733a2673f4",
         "docs/evidence/T-0573/review.md": "72428adf337c56752719dc405dec1dbde7574a1c2c346f5cec6bab06b920c077",
-        "docs/releases/publication.md": "17383da61fd4a06c56cac748657d0bc44747bc40f0e220736a813650aaebba3e",
-        "docs/releases/windows.md": "db2331df5d49d74916124d663fe014100f3923dfa5a20cd3ec7aea07f1db662e",
+        "docs/releases/publication.md": "671522bbdacff8970e7fc612742b286bd5c02832d92b12cb9a06bf298673a8b5",
+        "docs/releases/windows.md": "8d7d48da0bdc091ff43f8f25ab257701def185361247124e11c7186b438e0e93",
         "orchestration/blockers/T-0571.md": "76381bbb631de9e3edb341ebd258466dfd134e227e79e7668aaf8bdf7f7bcc0f",
-        "scripts/publish.ps1": "158087b89b5025c6fad7ce1b0d65cfb7657f204fab499da87f965e6cf7610084",
-        "scripts/tests/test-publish.ps1": "364a137156eff6b5a4152b8f7905ed1c75c88fc8194b8c2bc38f16eeab66d3db"
+        "orchestration/blockers/T-0572.md": "fb0d0fad4bdcdc2281c5b59387987624dc9f063dea72c684e05b0d35e9f8c363",
+        "scripts/publish.ps1": "6c086c1241d6430219d6ed3145827ef211ee3fc8d0ce407e8fc15598102df514",
+        "scripts/tests/test-publish.ps1": "ae545dde0d189fbe9d45a9b9668112299c99de1d7d7815d7e7f24868850d07d8"
       },
-      "updated": "2026-12-18",
-      "verified": "2026-12-18"
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
     },
     "rail-short-window-scroll": {
       "applied": "2026-12-19T00:06:46+00:00",
@@ -364,26 +364,25 @@
       "verified": "2026-12-17"
     },
     "release-preflight": {
-      "applied": "2026-12-19T01:11:50+00:00",
-      "note_sha256": "1d738f48c8237d8cd6a4d47d9d38f62a642ea41113cd2f6a8bcbc5bf0df1becc",
-      "origin": "observed-result",
+      "applied": "2026-12-19T19:35:16+00:00",
+      "note_sha256": "838d2c15b8e28b2a3732a46fb3f2ce1bc14c2873de81172a01650f92ef96835b",
+      "origin": "user-instruction",
       "review": {
-        "basis": "observed-result",
-        "recorded": "2026-12-19T01:11:50+00:00",
-        "reference": "T-0574: refreshed T-0573 accepted publication guard docs/tests and superseded legacy release.ps1 -Publish"
+        "basis": "user-instruction",
+        "recorded": "2026-12-19T19:35:16+00:00",
+        "reference": "Owner direction 2026-12-19: remove 24-hour fuzz test; no tests longer than one hour; T-0572 source/docs re-read"
       },
       "sources": {
-        "docs/evidence/T-0570/review.md": "57c18467aca488468c913977fe178e5c1adc6f64169c5bfffa52f9e98ced3d6b",
-        "docs/evidence/T-0573/review.md": "72428adf337c56752719dc405dec1dbde7574a1c2c346f5cec6bab06b920c077",
-        "docs/releases/publication.md": "17383da61fd4a06c56cac748657d0bc44747bc40f0e220736a813650aaebba3e",
-        "docs/releases/windows.md": "db2331df5d49d74916124d663fe014100f3923dfa5a20cd3ec7aea07f1db662e",
-        "scripts/publish.ps1": "158087b89b5025c6fad7ce1b0d65cfb7657f204fab499da87f965e6cf7610084",
-        "scripts/release.ps1": "e442553e92e5ca4c0dd6bc9efeaefea4c8b0cee962c40a2651729281ae6b4697",
-        "scripts/tests/test-publish.ps1": "364a137156eff6b5a4152b8f7905ed1c75c88fc8194b8c2bc38f16eeab66d3db",
-        "scripts/tests/test-release.ps1": "8298b0a1c2c2490c1fd48dabc475c0d47dbb75c78daa37920b377ff5146d2180"
+        "docs/releases/publication.md": "671522bbdacff8970e7fc612742b286bd5c02832d92b12cb9a06bf298673a8b5",
+        "docs/releases/windows.md": "8d7d48da0bdc091ff43f8f25ab257701def185361247124e11c7186b438e0e93",
+        "orchestration/blockers/T-0572.md": "fb0d0fad4bdcdc2281c5b59387987624dc9f063dea72c684e05b0d35e9f8c363",
+        "scripts/publish.ps1": "6c086c1241d6430219d6ed3145827ef211ee3fc8d0ce407e8fc15598102df514",
+        "scripts/release.ps1": "8cf2efe0c714d42c0449b425e2ade64d9e32083b7d3a83d96622c5191684a8ee",
+        "scripts/tests/test-publish.ps1": "ae545dde0d189fbe9d45a9b9668112299c99de1d7d7815d7e7f24868850d07d8",
+        "scripts/tests/test-release.ps1": "61bf739185cd4bf33f87813681babe4641a3517daf0658c649c8b88df97f4f15"
       },
-      "updated": "2026-12-18",
-      "verified": "2026-12-18"
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
     },
     "test-reliability-lessons": {
       "applied": "2026-12-13T20:20:56+00:00",
