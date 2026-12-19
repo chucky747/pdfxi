@@ -1,0 +1,8 @@
+task = "T-0574"
+lane = "integrator"
+status = "implemented"
+feature_rows = ["PKG-003"]
+docs = ["docs/memory/release-preflight.md", "docs/memory/publication-safeguards.md"]
+tests = ["python repo_memory.py check ."]
+evidence = "docs/evidence/T-0574/review.md"
+notes = "Refreshed release-preflight and publication-safeguards memory notes via reviewed repo_memory propose/apply: release.ps1 -Publish marked legacy/superseded, publish.ps1 documented as single guard, origin/main prerequisite and manifestSha256 binding recorded, current 45-pass tests and open gates reflected, source hashes updated. repo_memory check exit 0 with 21 notes, 0 findings, 0 source_changed; cargo xtask verify exit 0. No GitHub writes."

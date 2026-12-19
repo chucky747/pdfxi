@@ -1,0 +1,11 @@
+{
+  "id": "T-0574",
+  "lane": "integrator",
+  "priority": "P1",
+  "status": "in-progress",
+  "title": "Refresh release publication memory notes",
+  "owns": ["orchestration/tasks/T-0574.json", "docs/memory/release-preflight.md", "docs/memory/publication-safeguards.md", "docs/memory/provenance.json", "MEMORY.md", "docs/evidence/T-0574/review.md", "orchestration/feature-updates/T-0574.toml"],
+  "depends_on": ["T-0573"],
+  "acceptance": "reviewed repo_memory.py propose/apply/check refresh both notes (no hand edits): release-preflight no longer claims release.ps1 -Publish is the promotion writer and describes publish.ps1 as the single guard; publication-safeguards reflects T-0573 docs/tests and current source hashes; check exits 0 with 0 findings and 0 source_changed; evidence and feature update recorded; no GitHub writes.",
+  "evidence": "docs/evidence/T-0574/review.md"
+}

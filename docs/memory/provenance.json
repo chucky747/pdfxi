@@ -308,20 +308,22 @@
       "verified": "2026-12-13"
     },
     "publication-safeguards": {
-      "applied": "2026-12-19T00:34:27+00:00",
-      "note_sha256": "18a92540e7f969e8489b0771f3b870e41b11937f9716d9d160601ab3800fe2d5",
+      "applied": "2026-12-19T01:11:51+00:00",
+      "note_sha256": "9d249f382f94373cbe6b137e3ff3b9f16f1f4afc180b584afa3e6e4b4f753090",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-19T00:34:27+00:00",
-        "reference": "T-0571 publication guard 37 PASS fake GitHub tests and blocker record; no real writes"
+        "recorded": "2026-12-19T01:11:51+00:00",
+        "reference": "T-0574: refreshed publication safeguards after T-0573 docs/tests and source hash update"
       },
       "sources": {
-        "docs/evidence/T-0571/review.md": "13efb17aaeadbfe3ff81b71f206b787372b0dac380b07b9240d70f72774537f4",
-        "docs/releases/publication.md": "f6cc8f4fb850f74ee16f477a466c6f47d492ae7b8b7c5629c1f071b2996cd653",
+        "docs/evidence/T-0571/review.md": "73f777d47b5ec72b495d0b243e2d719e1af751c74757dd95fde373733a2673f4",
+        "docs/evidence/T-0573/review.md": "72428adf337c56752719dc405dec1dbde7574a1c2c346f5cec6bab06b920c077",
+        "docs/releases/publication.md": "17383da61fd4a06c56cac748657d0bc44747bc40f0e220736a813650aaebba3e",
+        "docs/releases/windows.md": "db2331df5d49d74916124d663fe014100f3923dfa5a20cd3ec7aea07f1db662e",
         "orchestration/blockers/T-0571.md": "76381bbb631de9e3edb341ebd258466dfd134e227e79e7668aaf8bdf7f7bcc0f",
         "scripts/publish.ps1": "158087b89b5025c6fad7ce1b0d65cfb7657f204fab499da87f965e6cf7610084",
-        "scripts/tests/test-publish.ps1": "438953d490e105028db6063a442383dd3f9a2865f1a53b4cea64d7dd859b6894"
+        "scripts/tests/test-publish.ps1": "364a137156eff6b5a4152b8f7905ed1c75c88fc8194b8c2bc38f16eeab66d3db"
       },
       "updated": "2026-12-18",
       "verified": "2026-12-18"
@@ -362,18 +364,22 @@
       "verified": "2026-12-17"
     },
     "release-preflight": {
-      "applied": "2026-12-19T00:06:47+00:00",
-      "note_sha256": "a0db2397cf79a2430423ba2aaed05b26542f2ece72366a369af8f213e929ad3f",
+      "applied": "2026-12-19T01:11:50+00:00",
+      "note_sha256": "1d738f48c8237d8cd6a4d47d9d38f62a642ea41113cd2f6a8bcbc5bf0df1becc",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-19T00:06:47+00:00",
-        "reference": "T-0569 clean b26b42d verified candidate and Reviewer ACCEPT; publication blocked"
+        "recorded": "2026-12-19T01:11:50+00:00",
+        "reference": "T-0574: refreshed T-0573 accepted publication guard docs/tests and superseded legacy release.ps1 -Publish"
       },
       "sources": {
         "docs/evidence/T-0570/review.md": "57c18467aca488468c913977fe178e5c1adc6f64169c5bfffa52f9e98ced3d6b",
-        "docs/releases/windows.md": "24d29b2bd142d7980e28aca97318be86f0962de5f62aa10f4f247c149161b426",
+        "docs/evidence/T-0573/review.md": "72428adf337c56752719dc405dec1dbde7574a1c2c346f5cec6bab06b920c077",
+        "docs/releases/publication.md": "17383da61fd4a06c56cac748657d0bc44747bc40f0e220736a813650aaebba3e",
+        "docs/releases/windows.md": "db2331df5d49d74916124d663fe014100f3923dfa5a20cd3ec7aea07f1db662e",
+        "scripts/publish.ps1": "158087b89b5025c6fad7ce1b0d65cfb7657f204fab499da87f965e6cf7610084",
         "scripts/release.ps1": "e442553e92e5ca4c0dd6bc9efeaefea4c8b0cee962c40a2651729281ae6b4697",
+        "scripts/tests/test-publish.ps1": "364a137156eff6b5a4152b8f7905ed1c75c88fc8194b8c2bc38f16eeab66d3db",
         "scripts/tests/test-release.ps1": "8298b0a1c2c2490c1fd48dabc475c0d47dbb75c78daa37920b377ff5146d2180"
       },
       "updated": "2026-12-18",
