@@ -10,7 +10,8 @@
 //! functions. When `cargo fuzz` and nightly are unavailable, the
 //! `fuzz_smoke` example and the `tests/fuzz_smoke.rs` integration test exercise
 //! the exact same functions over committed seeds and seeded pseudo-random
-//! input. See `fuzz/README.md` for both run modes and the 24-hour release rule.
+//! input. See `fuzz/README.md` for both run modes and the bounded release fuzz
+//! smoke rule (under one hour total).
 
 use std::collections::BTreeMap;
 

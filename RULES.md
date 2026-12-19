@@ -109,8 +109,10 @@ git branch <new-branch>
 - Fast tests: deterministic, no network, no GUI, no sleeps, under 90 seconds
   total. Heavy tests are feature-gated or in the `full` profile.
 - Use `cargo nextest` when available; `cargo test` is the fallback.
-- Fuzz targets: parser, filters, content streams, forms, crypto. A release
-  requires a clean 24-hour fuzz run.
+- Fuzz targets: parser, filters, content streams, forms, crypto, redaction and
+  edit. A release requires a clean bounded fuzz smoke run of every target
+  (whole run under one hour) and `fuzz: PASS` evidence; the former 24-hour
+  campaign duration was removed by owner direction on 2026-12-19.
 - Security-sensitive code gets a reviewer and a negative test.
 - Every completed viewer build must leave a working desktop shortcut to that
   build. After building, run `scripts/install.ps1 -DesktopShortcut` (or the

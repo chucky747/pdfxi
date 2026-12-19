@@ -89,8 +89,10 @@ All commands used the final files and final clean commit `6b3f942`.
   `crypto` 241,712; `redaction` 20,405; `edit` 118,587, each window 30 s
   (redaction log 52 s) and exit 0, zero crash artifacts
   (`target/integration/T0572-6b3f942-fuzz-smoke-final-summary.txt`,
-  `...-fuzz-smoke/`). The whole bounded run stayed under six minutes; no test
-  run exceeded one hour.
+  `...-fuzz-smoke/`). The first parser wrapper invocation hit its 60 s wrapper
+  timeout while compiling (`summary.log` `EXIT=124`); parser was rerun after
+  the build and finished 41,956 runs with exit 0 (`parser-final.txt`). The
+  whole bounded run stayed under six minutes; no test run exceeded one hour.
 
 ## Exact-candidate Windows host qualification
 
@@ -108,7 +110,19 @@ All host checks used frozen candidate `6b3f942-B` (EXE SHA-256 `e6cc47e6...`).
   processes remained. Raw screenshots were captured in scratch
   `target/tmp/T0572-human-final2` and removed after review because they contain
   the local account path; no visual/UX change was made by this task (the visual
-  baseline remains T-0570's accepted screenshots).
+  baseline remains T-0570's accepted screenshots). Itemized interactive results:
+  1. installer SHA-256 exact; 2. manifest SHA-256 exact; 3-6. welcome,
+     per-user destination, additional tasks, Cancel-once exit confirmation;
+  7-9. Ready, installing progress, finish; 10-14. installed files, version
+     0.1.16, desktop shortcut target, Start Menu viewer/uninstaller shortcuts,
+     HKCU uninstall entry; 15. PDFium loaded from install directory with a
+     document open; 16-17. clean Home via shortcut launch; 18-20. open
+     `original.pdf`, drag-select text, add highlight; 21-23. Save As
+     `edited.pdf`, reopen persists highlight, original hash unchanged; 24.
+     light theme readable; 25-27. narrow 1200x768 scrollable rail, Comments
+     reachable, AI Assistant reachable; 28-29. uninstall confirm/success;
+  30-34. program files, shortcuts, HKCU key removed, synthetic documents and
+     settings preserved, zero processes. All 30 checks PASS; no FAIL or SKIP.
 - **Silent lifecycle** using `scripts/installer-lab.ps1` pinned to the candidate
   manifest and installer hash:
   - `T0572-6b3f942-host-silent.log`: silent per-user setup exit 0; Inno log
@@ -142,3 +156,27 @@ All host checks used frozen candidate `6b3f942-B` (EXE SHA-256 `e6cc47e6...`).
   binding. This evidence does not claim publication or a downloaded release.
 - No library/UI source code was changed; the final clean check is
   `cargo xtask verify` (part of the passing local CI above).
+
+## Independent review and follow-up
+
+Independent Reviewer returned **CHANGES REQUESTED** on 2026-12-19 because the
+card acceptance (publish exact draft and verify download) is not met while
+`cargo xtask goal-verify --all` exits 1 on `PLAT-002`; the Reviewer confirmed
+the owner-directed bounded-fuzz change, execution-policy fix, UI-smoke fixes and
+exact-candidate evidence are honest and do not weaken unrelated gates. It asked
+for the following non-blocking items before closure:
+- stale 24-hour wording in `RULES.md` and `crates/pdfxi-testkit/src/fuzz.rs`,
+  and the wrong RULES section citation in `docs/book/src/security.md` — updated
+  in the follow-up commit (candidate staging inputs unchanged);
+- privacy-bearing raw captures and scratch under `target/tmp/T0572-human*` —
+  removed after review;
+- parser fuzz timeout disclosure — added above; the A/B manifest comparison was
+  computed in-session before A removal and the retained A log records only the
+  A installer hash (low-traceability limitation, disclosed);
+- itemized interactive pass list — added above;
+- authenticated preflight/draft visibility, public signing trust and
+  AC-10/no-archive remain open owner/publication dependencies in
+  `orchestration/blockers/T-0572.md`.
+
+T-0572 remains In Progress and is **not** marked Done or accepted; no tag,
+draft, release, archive or remote write occurred.

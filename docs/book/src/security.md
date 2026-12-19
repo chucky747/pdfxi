@@ -276,7 +276,7 @@ it performs ([T-0237](../../evidence/hardening/T-0237.md)).
   and no target panics or uses `unsafe`. The committed deterministic smoke runner
   runs them in the fast suite; a clean bounded smoke run of every target (under
   one hour total) is a release requirement, not something this build records
-  ([fuzz/README.md](../../../fuzz/README.md), [RULES §8](../../../RULES.md)).
+  ([fuzz/README.md](../../../fuzz/README.md), [RULES.md](../../../RULES.md)).
 - **Input size cap.** A document larger than 2 GiB is rejected before loading,
   in the viewer and in the renderer, so a hostile or accidental huge file cannot
   cause an unbounded whole-file allocation
