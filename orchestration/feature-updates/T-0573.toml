@@ -1,6 +1,6 @@
 task = "T-0573"
 lane = "integrator"
-status = "implemented"
+status = "verified"
 feature_rows = ["PKG-003"]
 docs = ["docs/releases/windows.md", "docs/releases/publication.md"]
 tests = ["powershell -NoProfile -File scripts/tests/test-publish.ps1"]

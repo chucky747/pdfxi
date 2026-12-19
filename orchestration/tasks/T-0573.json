@@ -2,7 +2,7 @@
   "id": "T-0573",
   "lane": "integrator",
   "priority": "P1",
-  "status": "in-progress",
+  "status": "verified",
   "title": "Reconcile publication docs and strengthen release guard tests",
   "owns": ["orchestration/tasks/T-0573.json", "docs/releases/windows.md", "docs/releases/publication.md", "scripts/tests/test-publish.ps1", "docs/evidence/T-0573/review.md", "orchestration/feature-updates/T-0573.toml"],
   "depends_on": ["T-0571"],

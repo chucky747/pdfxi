@@ -54,3 +54,24 @@ exit 0, VERIFY OK (target/integration/T0573-verify.log)
    unexpected-draft-asset/non-draft metadata test cases are added; 45 PASS.
 4. Pre-existing `pdfxi-app` test-only warning in `cargo xtask verify` remains
    recorded under T-0571; no Rust was changed here.
+
+## Required regression check and independent review
+
+The card description also requested the existing release suite on the final
+files:
+
+```text
+powershell -NoProfile -File scripts/tests/test-release.ps1
+exit 0, 123 PASS (target/integration/T0573-release-tests.log)
+```
+
+`scripts/release.ps1` and `scripts/tests/test-release.ps1` were unchanged.
+
+Independent Reviewer checked commit `674ac77ca26df70911d5dfda76ea3a1a313f01a1`
+and returned **ACCEPT** with no blocking defects: legacy `-Publish` path
+superseded in docs, `origin/main` requirement documented, all eight new
+fake-CLI negative cases and cited logs verified, no real GitHub writes/tags,
+and no secrets/user paths. Non-blocking follow-up: refresh the reviewed memory
+notes `release-preflight` and `publication-safeguards` whose source hashes moved
+with this work (handled separately after card acceptance). Card
+`mxtpjxqz-4d-zdcfg6` moved to Done after independent acceptance.
