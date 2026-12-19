@@ -2,7 +2,7 @@
   "id": "T-0570",
   "lane": "integrator",
   "priority": "P1",
-  "status": "in-progress",
+  "status": "verified",
   "title": "Prepare isolated Windows tests and qualify the exact production installer",
   "owns": ["orchestration/tasks/T-0570.json", "scripts/installer-lab.ps1", "scripts/tests/test-installer-lab.ps1", "crates/pdfxi-app/src/shell/rail.rs", "docs/evidence/T-0570/", "orchestration/blockers/T-0570.md", "orchestration/feature-updates/T-0570.toml"],
   "depends_on": [],

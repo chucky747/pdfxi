@@ -1,6 +1,6 @@
 task = "T-0570"
 lane = "integrator"
-status = "in-progress"
+status = "verified"
 feature_rows = ["PKG-003"]
 docs = ["docs/evidence/T-0570/review.md"]
 tests = ["powershell -NoProfile -File scripts/tests/test-installer-lab.ps1"]
