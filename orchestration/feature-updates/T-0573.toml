@@ -1,0 +1,8 @@
+task = "T-0573"
+lane = "integrator"
+status = "implemented"
+feature_rows = ["PKG-003"]
+docs = ["docs/releases/windows.md", "docs/releases/publication.md"]
+tests = ["powershell -NoProfile -File scripts/tests/test-publish.ps1"]
+evidence = "docs/evidence/T-0573/review.md"
+notes = "Closed T-0571 Reviewer follow-ups: windows.md now supersedes legacy release.ps1 -Publish in favour of scripts/publish.ps1; publication.md requires approved commit already on origin/main; test-publish.ps1 adds dirty tree, wrong origin/branch, wrong remote main, unexpected draft asset, wrong notes, prerelease draft and already-published cases (45 PASS). cargo xtask verify exit 0. No GitHub writes; publication remains blocked on T-0572 prerequisites."

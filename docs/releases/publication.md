@@ -44,7 +44,9 @@ not public trust; disclose the actual status and expected Windows warning.
 Run from the repository root in Windows PowerShell 5.1. Confirm:
 
 1. Clean `main` at the intended commit, origin
-   `https://github.com/chucky747/pdfxi(.git)` and a reachable remote `main`.
+   `https://github.com/chucky747/pdfxi(.git)`, and the approved commit
+   already pushed to `origin/main` (push only where authorized). The
+   publication guard refuses if remote `main` differs from the approved commit.
 2. Windows GNU Rust/Cargo stable, MinGW, Inno Setup 6 (`ISCC.exe` or
    `ISCC_PATH`), pinned PDFium `chromium/8165` and at least 50 GiB free.
 3. `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -ReleaseCheck`.
@@ -116,22 +118,29 @@ Before any tag or draft is created, the final clean commit must have:
 }
 ```
 
-`scripts/publish.ps1` requires `manifestSha256` in addition to the release
-fields used by `scripts/release.ps1`. Missing, mistyped, skipped or short
-fuzz records are rejected before any GitHub write. The published notes,
-license inventory and reproducibility result must match the frozen candidate;
-a failed check stops publication rather than being relabelled.
+`scripts/publish.ps1` requires `manifestSha256` in addition to the commit,
+installer, verification, fuzz, CI, legal, reproducibility and review fields.
+Missing, mistyped, skipped or short fuzz records are rejected before any
+GitHub write. The published notes, license inventory and reproducibility
+result must match the frozen candidate; a failed check stops publication
+rather than being relabelled.
 
-Only after those gates pass, create the annotated version tag on the approved
-commit and push that exact tag to `origin` (never force-push or move a tag):
+Only after those gates pass **and** the approved commit is already on
+`origin/main`, create the annotated version tag on that commit and push the
+exact tag to `origin` (never force-push or move a tag). Verify the remote
+branch first:
 
 ```powershell
+git ls-remote origin refs/heads/main
+# Must print the approved commit followed by refs/heads/main.
 git tag -a v0.1.16 -m "PDFXI 0.1.16" <approved-commit>
 git push origin v0.1.16
 ```
 
-Record the local and peeled remote tag SHA; they must equal the approved
-commit. Do not create a tag to unblock a script.
+Record the local and peeled remote tag SHA; they must equal both the approved
+commit and `origin/main`. Do not create a tag to unblock a script; the
+publication guard requires matching remote `main`, local tag and peeled remote
+tag values.
 
 ## Dry-run, draft preparation and explicit publication
 

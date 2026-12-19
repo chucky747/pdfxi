@@ -1,0 +1,11 @@
+{
+  "id": "T-0573",
+  "lane": "integrator",
+  "priority": "P1",
+  "status": "in-progress",
+  "title": "Reconcile publication docs and strengthen release guard tests",
+  "owns": ["orchestration/tasks/T-0573.json", "docs/releases/windows.md", "docs/releases/publication.md", "scripts/tests/test-publish.ps1", "docs/evidence/T-0573/review.md", "orchestration/feature-updates/T-0573.toml"],
+  "depends_on": ["T-0571"],
+  "acceptance": "Reviewer follow-ups closed: one documented publication guard (publish.ps1) with legacy release.ps1 -Publish explicitly superseded, approved commit required on origin/main before tag checks, and fake-GitHub negative tests cover dirty tree, wrong origin/branch, unexpected draft asset and non-draft/prerelease draft metadata; tests and cargo xtask verify pass; no GitHub writes.",
+  "evidence": "docs/evidence/T-0573/review.md"
+}

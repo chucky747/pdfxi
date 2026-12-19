@@ -112,16 +112,17 @@ class FakeCli {
                 }
                 return 0;
             }
-            if (command == "remote get-url origin") { Console.WriteLine("https://github.com/chucky747/pdfxi.git"); return 0; }
-            if (command == "branch --show-current") { Console.WriteLine("main"); return 0; }
+            if (command == "remote get-url origin") { Console.WriteLine(scenario == "wrong-origin" ? "https://github.com/other/pdfxi.git" : "https://github.com/chucky747/pdfxi.git"); return 0; }
+            if (command == "branch --show-current") { Console.WriteLine(scenario == "wrong-branch" ? "feature" : "main"); return 0; }
             if (command == "status --porcelain --untracked-files=all" || command == "--no-optional-locks status --porcelain --untracked-files=all") {
                 if (scenario == "dirty") Console.WriteLine(" M source.rs");
                 return 0;
             }
             if (command == "ls-remote origin refs/heads/main refs/tags/v1.2.3 refs/tags/v1.2.3^{}") {
                 string head = new string('1', 40);
+                string main = scenario == "wrong-main" ? new string('2', 40) : head;
                 string tag = scenario == "wrong-tag" ? new string('0', 40) : head;
-                Console.WriteLine(head + "\trefs/heads/main");
+                Console.WriteLine(main + "\trefs/heads/main");
                 Console.WriteLine(tag + "\trefs/tags/v1.2.3^{}");
                 return 0;
             }
@@ -157,7 +158,7 @@ class FakeCli {
             bool draft = File.ReadAllText("release_draft").Trim() == "true";
             string url = File.Exists("release_url") ? File.ReadAllText("release_url").Trim() : "";
             Console.WriteLine("{\"databaseId\":10,\"tagName\":\"v1.2.3\",\"isDraft\":" + (draft ? "true" : "false") +
-                ",\"isPrerelease\":false,\"body\":\"" + Esc(File.ReadAllText("release_body")) +
+                ",\"isPrerelease\":" + (scenario == "prerelease" ? "true" : "false") + ",\"body\":\"" + Esc(File.ReadAllText("release_body")) +
                 "\",\"assets\":" + AssetState("assets") + ",\"url\":\"" + Esc(url) + "\"}");
             return 0;
         }
@@ -402,6 +403,61 @@ class FakeCli {
         Check ($r.Code -ne 0) 'wrong commit should fail'
         Assert-CleanRun $r 'Commit does not match HEAD' 'commit-mismatch'
         'PASS wrong commit cannot publish'
+
+        # Working tree, origin, branch and remote-main mismatches make no writes.
+        Clear-State
+        $r = Run-Publish DryRun 'dirty'
+        Check ($r.Code -ne 0) 'dirty working tree should fail'
+        Assert-CleanRun $r 'Dirty working tree' 'dirty'
+        Check ((Count-Writes (Read-Calls)) -eq 0) 'dirty tree wrote'
+        'PASS dirty working tree cannot publish'
+        Clear-State
+        $r = Run-Publish DryRun 'wrong-origin'
+        Check ($r.Code -ne 0) 'wrong origin should fail'
+        Assert-CleanRun $r 'Unexpected origin' 'wrong-origin'
+        Check ((Count-Writes (Read-Calls)) -eq 0) 'wrong origin wrote'
+        'PASS wrong origin cannot publish'
+        Clear-State
+        $r = Run-Publish DryRun 'wrong-branch'
+        Check ($r.Code -ne 0) 'wrong branch should fail'
+        Assert-CleanRun $r 'Use main' 'wrong-branch'
+        Check ((Count-Writes (Read-Calls)) -eq 0) 'wrong branch wrote'
+        'PASS wrong branch cannot publish'
+        Clear-State
+        $r = Run-Publish DryRun 'wrong-main'
+        Check ($r.Code -ne 0) 'wrong remote main should fail'
+        Assert-CleanRun $r 'matching main and peeled annotated tag' 'wrong-main'
+        Check ((Count-Writes (Read-Calls)) -eq 0) 'wrong remote main wrote'
+        'PASS remote main mismatch cannot publish'
+
+        # Unexpected draft asset, wrong notes, prerelease and already-published state fail closed.
+        Set-ExactDraft
+        [IO.File]::WriteAllText("$temp/assets/extra.txt", "uploaded`nsha256:$('5'*64)`n", [Text.UTF8Encoding]::new($false))
+        $r = Run-Publish DryRun 'normal'
+        Check ($r.Code -ne 0) 'unexpected draft asset should fail'
+        Assert-CleanRun $r 'Unexpected draft asset: extra\.txt' 'draft-extra'
+        Check ((Count-Writes (Read-Calls)) -eq 0) 'unexpected draft asset wrote'
+        'PASS unexpected draft asset cannot publish'
+        Set-ExactDraft
+        [IO.File]::WriteAllText("$temp/release_body", 'wrong notes', [Text.UTF8Encoding]::new($false))
+        $r = Run-Publish DryRun 'normal'
+        Check ($r.Code -ne 0) 'wrong draft notes should fail'
+        Assert-CleanRun $r 'Unexpected draft metadata or notes' 'draft-notes'
+        Check ((Count-Writes (Read-Calls)) -eq 0) 'wrong draft notes wrote'
+        'PASS wrong draft notes cannot publish'
+        Set-ExactDraft
+        $r = Run-Publish DryRun 'prerelease'
+        Check ($r.Code -ne 0) 'prerelease draft should fail'
+        Assert-CleanRun $r 'Unexpected draft metadata or notes' 'draft-prerelease'
+        Check ((Count-Writes (Read-Calls)) -eq 0) 'prerelease draft wrote'
+        'PASS prerelease draft metadata cannot publish'
+        Set-ExactDraft
+        [IO.File]::WriteAllText("$temp/release_draft", 'false', [Text.UTF8Encoding]::new($false))
+        $r = Run-Publish DryRun 'normal'
+        Check ($r.Code -ne 0) 'published release dry-run should fail'
+        Assert-CleanRun $r 'Release already published' 'published-dryrun'
+        Check ((Count-Writes (Read-Calls)) -eq 0) 'published release wrote'
+        'PASS already-published release refuses publication'
 
         # Partial upload failure then idempotent resume.
         Clear-State

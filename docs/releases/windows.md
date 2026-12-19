@@ -42,46 +42,31 @@ The uninstaller uses its installation log and only removes an empty program
 folder; additional documents should survive. Check this on disposable Windows
 before publication. Preparation alone is not release approval.
 
-## Promote a qualified draft
+## Publish a qualified release
 
-This is separate from building. Never use it to create a tag or upload an
-untested build. It requires an authenticated GitHub CLI, a matching annotated
-tag on local and remote `main`, reviewed `docs/releases/<version>.md`, and an
-existing private draft with exactly the three named assets. Do not run it
-without explicit approval for that commit, digest and signing status.
+Packaging and publication are separate. The only supported promotion guard is
+`scripts/publish.ps1`, documented in
+[Publication safeguards, recovery and rollback](publication.md). It defaults to
+read-only `-Mode DryRun`, creates or resumes one private draft with exactly the
+three named assets in `-Mode Draft`, and promotes an exact verified draft in
+`-Mode Publish` only with explicit approval for the exact commit, installer
+digest, manifest digest and signing status.
 
-```powershell
-powershell -NoProfile -File scripts/release.ps1 -Publish -Commit $sha -OutputDir $candidate -Qualification $reviewedRecord -ApprovedSha256 $approvedDigest
-```
+The legacy `scripts/release.ps1 -Publish` option is superseded and must not be
+used for public release. It does not require the manifest-bound qualification
+record, full clean-source verification, or the guarded three-asset draft
+verification in `scripts/publish.ps1`. Use `scripts/publish.ps1 -Mode DryRun`
+first, then `-Mode Draft`, then `-Mode Publish` only after every gate and
+explicit approval. The approved commit must already be on `origin/main` before
+the tag and publication checks can pass.
 
-`$candidate` is the preserved preparation directory. `$approvedDigest` is
-the lowercase 64-character SHA-256 of the approved setup file. The reviewed
-JSON record must bind `commit` and `installer` to those exact inputs and
-record integer `skips` (zero), `fuzzHours` (at least 24), `review` (ACCEPT)
-and `windows`, `fuzz`, `ci`, `legal`, `reproducible` (each PASS). It is a
-summary, not independent proof. Check original evidence before authorizing.
-Do not supply this record while a release requirement is unresolved.
-
-The command reruns full verification and checks the draft's notes, hashes
-and downloaded bytes before promoting that draft. On a timeout, inspect
-GitHub first. Never retry a published version or change a published tag.
-
-Each release read must return one JSON object. Draft and prerelease flags
-must be booleans, the release ID a positive integer, and assets an array
-with the exact names and `sha256:` digests (64 lowercase hexadecimal digits).
-Missing or mistyped fields cannot stand in for these values. A failed
-readback after promotion does not undo publication. Inspect the release
-before taking any further action.
-
-The CLI contract was checked against GitHub CLI 2.108.0 for Windows.
+The GitHub CLI contract was checked against GitHub CLI 2.108.0 for Windows.
 `gh release view --json` must expose `databaseId` (numeric, not the opaque
-`id`), `tagName`, `isDraft`, `isPrerelease`, `body`, `assets` and `url`.
-Only assets in the `uploaded` state with a non-null digest qualify. If a
-client omits these fields, stop rather than assuming an upload succeeded.
-The script reads the CLI's UTF-8 JSON even on older Windows console encodings.
+`id`), `tagName`, `isDraft`, `isPrerelease`, `body`, `assets` and `url`. Only
+assets in the `uploaded` state with a non-null `sha256:` digest qualify. A
+missing or mistyped field stops the command rather than assuming success.
 
-Before publication or promotion, both commands re-verify the repository
-notices, lockfile crate inventory, PDFium pin, license files and a
-versioned `docs/releases/<version>.md` whose heading matches the version.
-A missing or inconsistent material stops the command without downloading
-or writing anything.
+Never upload an archive, move or force-push a published tag, or overwrite a
+published release asset. Draft recovery, uncertain PATCH handling and rollback
+with a new patch version are documented in
+[Publication safeguards, recovery and rollback](publication.md).
