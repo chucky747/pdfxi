@@ -1,0 +1,11 @@
+{
+  "id": "T-0572",
+  "lane": "integrator",
+  "priority": "P1",
+  "status": "in-progress",
+  "title": "Publish approved GitHub release and test download",
+  "owns": ["orchestration/tasks/T-0572.json", "docs/evidence/T-0572/", "orchestration/feature-updates/T-0572.toml", "orchestration/blockers/T-0572.md"],
+  "depends_on": ["T-0569", "T-0570", "T-0571", "T-0573", "T-0574"],
+  "acceptance": "With explicit owner approval and all mandatory gates passing on the final commit, verify immutable tag, versioned notes, EXE/checksum/manifest, publish only the exact approved installer-only draft, verify release URL and downloaded installer, record zero-skip evidence; never upload archive or weaken gates.",
+  "evidence": "docs/evidence/T-0572/review.md"
+}
