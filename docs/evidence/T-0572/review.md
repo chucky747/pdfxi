@@ -1,0 +1,144 @@
+# T-0572 - Verified release preparation and host qualification; publication blocked by PLAT-002
+
+Status: **In Progress, not published.** The owner approved publication of the
+PDFXI 0.1.16 Windows x64 installer-only target on 2026-12-19, but the
+mandatory `cargo xtask goal-verify --all` gate still exits 1 on deferred
+`PLAT-002` (macOS and Linux desktop builds). No tag, draft, release, archive or
+remote write was created.
+
+## Final source and candidate
+
+- Final clean source commit: `6b3f942ad94a4110315bf869301593511c6a17d9`
+  (follows `de11045` memory/blocker refresh and `c16c73f` bounded-fuzz/docs and
+  smoke-harness fixes; `2115d86` fixed the three serde_json advisories).
+- Two fresh preparations from `6b3f942` exited 0
+  (`target/integration/T0572-6b3f942-A.log`, `-B.log`,
+  `-preflight.log`). Their normalized manifests and all staging hashes match:
+  `03a8ed4bd62cf531036a9afaee92717a8cff9f149f42130068a8e8b8f8cfb773`
+  (30 payload files, no ZIP). A was removed (46,184,758 bytes); B is frozen at
+  `target/integration/T0572-6b3f942-B`.
+- Frozen B installer:
+  `pdfxi-setup-0.1.16-windows-x86_64.exe`, 12,647,175 bytes, SHA-256
+  `e6cc47e6e2fadf5fca7549cddc85c27f10b9a9b12c913d201449905096dbb8c5`,
+  sidecar matches, signature `NotSigned`.
+- Staged hashes: `pdfxi-ui.exe`
+  `c0d06e68d2e370a2e4d71d49ed4c8536e238911c949969a432e17426b24127c5`,
+  `pdfxi.exe`
+  `bb715763a83720d1071909589b6ee71200a29d2b858a17e39ea74afe48cf3ad2`,
+  `pdfium.dll`
+  `31d249b8535dd5f351ae7f4b714dc4bb1d76b6069b321a309bc99271dd65f566`,
+  `README.md`
+  `9c45d6fa170eb436bf2d79e236d0f66e6c08a4b1ff884671ec5ce9c24c0d8683`.
+- Root entries are only `staging/`, the setup EXE, its `.sha256` and
+  `manifest.json`.
+
+## Changes made in this pass
+
+- `c16c73f`: owner direction 2026-12-19 ("remove this 24 hour fuzz test" and
+  "no tests longer than an hour") removed the 24-hour duration from
+  `scripts/publish.ps1`, `scripts/release.ps1`, release docs, README, testing,
+  book and fuzz README; `fuzz: PASS` remains required and the bounded smoke
+  evidence replaces the campaign. Fixed `-ExecutionPolicy Bypass` before
+  `-File` in release docs/scripts named by the docs policy check. `c16c73f`
+  also added the UI smoke framework-chrome predicate and self-test.
+- `de11045`: refreshed `docs/memory/publication-safeguards.md` and
+  `docs/memory/release-preflight.md` through the reviewed `repo_memory.py`
+  `save` path (`repo_memory.py check .` exit 0, count 21, findings 0,
+  source_changed 0; `target/integration/T0572-memory-check.log`). Recorded
+  `orchestration/blockers/T-0572.md`.
+- `6b3f942`: force `--dark` for the UI smoke selection fixture, because a saved
+  light theme or the host system theme made the whole screenshot white and
+  broke `Get-PageWhiteBounds`. This is an upstream test-harness fix; the UI
+  smoke passed in the synthetic light profile before commit
+  (`target/integration/T0572-ui-smoke-lightprofile.log`, 33 PASS / 0 FAIL /
+  0 SKIP, 70 s) and again in full CI after commit.
+
+## Test and CI evidence
+
+All commands used the final files and final clean commit `6b3f942`.
+
+- Full local CI:
+  `cargo xtask ci` exit 0 in 509 s
+  (`target/integration/T0572-6b3f942-ci.log`; `target/ci/ci-report.md`
+  status PASS). It includes:
+  - `cargo xtask verify` -> `VERIFY OK` (fmt, clippy, workspace/UI/PDFium tests,
+    docs, feature matrix 146 rows / 142 verified);
+  - `cargo deny check` exit 0 (advisories, bans, licenses, sources ok);
+  - `cargo xtask docs` -> `DOCS OK`;
+  - `cargo xtask bench` -> `BENCH OK`;
+  - `test-portable-install.ps1` 18 PASS / 0 FAIL;
+  - `test-installer.ps1` 26 assertions passed / 0 failed, including
+    `UI SMOKE PASS: passes=33 failures=0 skips=0`;
+  - e2e smoke: 14 PASS, 0 FAIL, 2 expected capability SKIPs
+    (`pointer_input_unavailable`, `shared_folder_unavailable`);
+  - NVDA screen-reader smoke: 14 checks PASS
+    (`target/tmp/screen-reader-ci/screen-reader.log`);
+  - signature check skipped (`PDFXI_SIGN_THUMBPRINT` not set, unsigned build).
+- `cargo xtask goal-verify --all` exit 1 on final clean commit
+  (`target/integration/T0572-6b3f942-goal-verify.log`):
+  `unfinished feature: PLAT-002 (macOS and Linux desktop builds) status=deferred`.
+- Release guard tests after the owner-directed change:
+  `scripts/tests/test-publish.ps1` 44 PASS
+  (`target/integration/T0572-publish-tests.log`);
+  `scripts/tests/test-release.ps1` 122 PASS
+  (`target/integration/T0572-release-tests.log`);
+  `scripts/ui-smoke.ps1 -SelfTest` 4 PASS / 0 FAIL / 1 expected forced skip
+  (`target/integration/T0572-ui-smoke-selftest.log`, exit 2).
+- Bounded fuzz smoke on `6b3f942` via WSL Ubuntu 24.04 nightly + cargo-fuzz:
+  `parser` 41,956 runs; `filters` 293,248; `content` 261,689; `forms` 65,354;
+  `crypto` 241,712; `redaction` 20,405; `edit` 118,587, each window 30 s
+  (redaction log 52 s) and exit 0, zero crash artifacts
+  (`target/integration/T0572-6b3f942-fuzz-smoke-final-summary.txt`,
+  `...-fuzz-smoke/`). The whole bounded run stayed under six minutes; no test
+  run exceeded one hour.
+
+## Exact-candidate Windows host qualification
+
+All host checks used frozen candidate `6b3f942-B` (EXE SHA-256 `e6cc47e6...`).
+
+- **Interactive human-tester**, real mouse/keyboard: 30 PASS / 0 FAIL / 0 SKIP.
+  Verified candidate hashes; welcome, per-user destination, additional tasks,
+  Cancel, full install progress/finish; version 0.1.16, desktop and Start Menu
+  shortcut targets, HKCU uninstall entry, PDFium loaded from the install
+  directory; shortcut launch; clean Home; open synthetic `original.pdf`, text
+  selection, highlight, Save As `edited.pdf`, reopen persists highlight with
+  `original.pdf` unchanged; light theme; narrow 1200x768 scrolling rail with
+  Comments and AI Assistant reachable; interactive uninstall removed program,
+  shortcuts and registry while preserving synthetic documents/settings; zero
+  processes remained. Raw screenshots were captured in scratch
+  `target/tmp/T0572-human-final2` and removed after review because they contain
+  the local account path; no visual/UX change was made by this task (the visual
+  baseline remains T-0570's accepted screenshots).
+- **Silent lifecycle** using `scripts/installer-lab.ps1` pinned to the candidate
+  manifest and installer hash:
+  - `T0572-6b3f942-host-silent.log`: silent per-user setup exit 0; Inno log
+    `...-host-inno.log`.
+  - `T0572-6b3f942-host-installed.log`: `Verified Installed ...` exit 0.
+  - Added synthetic `keep.pdf`; `T0572-6b3f942-host-baseline.log`:
+    `PreservedHash=BC4DE68D7C1BD4262D7D13670F64FE64A788E88C825735063C1CC27495F02C32`.
+  - Same-version reinstall exit 0 (`...-host-reinstall.log`); `-Phase Upgraded`
+    exit 0 (`...-host-upgraded.log`) with the same preservation hash and no
+    duplicate registration/shortcuts.
+  - Silent uninstaller exit 0 (`...-host-uninstall.log`); `-Phase Uninstalled`
+    exit 0 (`...-host-uninstalled.log`) with `keep.pdf` and synthetic
+    documents/settings intact and no payload, shortcut or registry residue.
+- **Owner state protection:** backup was verified before removal, then restored
+  after all tests (`target/integration/T0572-host-restore3.log`):
+  `RESTORE VERIFIED checked=41 mismatches=0`, registry export hash exact
+  `1AE5B577A1EE5C2D2CDD6B21049E51DD8B8CC3F279ED318DBBE456BA8183F0F9`,
+  app 33 / roaming 4 / menu 3 files, processes=0, owner backup and synthetic
+  docs removed. Live recheck confirmed 33/4/3 files, original desktop shortcut,
+  original `PDFXI 0.1.16` HKCU entry, zero processes and no smoke shortcut.
+
+## Publication status and unresolved gates
+
+- `scripts/publish.ps1` is the only documented publication guard. It requires
+  `cargo xtask goal-verify --all` exit 0 and a matching annotated tag before
+  draft/publish; that check exits 1 on `PLAT-002`. No tag or remote write was
+  attempted; no `v0.1.16` draft or release exists.
+- Remaining dependencies are recorded in `orchestration/blockers/T-0572.md`:
+  deferred `PLAT-002`/AC-04, public signing trust (`NotSigned`),
+  AC-10 portable-archive versus no-archive scope, and the exact approved target
+  binding. This evidence does not claim publication or a downloaded release.
+- No library/UI source code was changed; the final clean check is
+  `cargo xtask verify` (part of the passing local CI above).

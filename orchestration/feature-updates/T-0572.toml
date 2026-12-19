@@ -1,0 +1,8 @@
+task = "T-0572"
+lane = "integrator"
+status = "in-progress"
+feature_rows = ["PKG-003"]
+docs = ["docs/evidence/T-0572/review.md", "docs/releases/publication.md", "docs/releases/windows.md", "docs/releases/0.1.16.md"]
+tests = ["cargo xtask ci", "cargo xtask goal-verify --all", "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/test-publish.ps1", "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/test-release.ps1"]
+evidence = "docs/evidence/T-0572/review.md"
+notes = "Final candidate 6b3f942-B (EXE e6cc47e6..., manifest 03a8ed4b..., NotSigned) host-qualified: human-tester 30 PASS/0 FAIL/0 SKIP, silent lifecycle Installed/Upgraded/Uninstalled exit 0 with preservation hash, owner state restored byte-identical. Owner-directed removal of the 24-hour fuzz duration (c16c73f) and UI smoke light-theme fix (6b3f942); full local CI passed in 509 s (UI smoke 33/0/0, installer 26/0, e2e 14 PASS/2 expected skips, NVDA 14 checks), bounded fuzz smoke all 7 targets exit 0 with 0 crash artifacts, test-publish 44 PASS, test-release 122 PASS. No tag/draft/release/remote write: publication remains blocked by deferred PLAT-002 / cargo xtask goal-verify --all exit 1, plus signed/public-trust and AC-10/no-archive scope limits."
