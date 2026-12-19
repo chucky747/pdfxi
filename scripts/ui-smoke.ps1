@@ -1276,7 +1276,10 @@ try {
 try {
     $selection = Join-Path $OutDir 'selection-content.pdf'
     New-SelectionPdf -Path $selection
-    Start-SmokeUi -Arguments @($selection) -Tag 'selection'
+    # Get-PageWhiteBounds finds the white page against the dark shell theme.
+    # Force dark for this fixture so a saved light theme or the host's system
+    # theme cannot make the whole window white and break the drag bounds.
+    Start-SmokeUi -Arguments @('--dark', $selection) -Tag 'selection'
     Assert-TreePattern -Label 'selection fixture opened' -Pattern 'selection-content' | Out-Null
     Shot -Name '07-selection-before' | Out-Null
     $bounds = Get-PageWhiteBounds -Png (Join-Path $OutDir '07-selection-before.png')
