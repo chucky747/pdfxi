@@ -2,9 +2,9 @@
   "id": "T-0571",
   "lane": "integrator",
   "priority": "P1",
-  "status": "todo",
+  "status": "in-progress",
   "title": "Release safeguards and recovery",
-  "owns": ["orchestration/tasks/T-0571.json", "scripts/publish.ps1", "scripts/tests/test-publish.ps1", "docs/releases/publication.md", "README.md", "docs/book/src/install.md", "docs/evidence/T-0571/", "orchestration/blockers/T-0571.md", "orchestration/feature-updates/T-0571.toml"],
+  "owns": ["orchestration/tasks/T-0571.json", "scripts/publish.ps1", "scripts/tests/test-publish.ps1", "docs/releases/publication.md", "docs/releases/0.1.16.md", "README.md", "docs/book/src/install.md", "docs/evidence/T-0571/", "orchestration/blockers/T-0571.md", "orchestration/feature-updates/T-0571.toml"],
   "depends_on": ["T-0569", "T-0570"],
   "acceptance": "Dry run and failure cases cannot publish. Final commit requires accepted Windows evidence, full verification, CI and fuzz qualification.",
   "evidence": "docs/evidence/T-0571/review.md"

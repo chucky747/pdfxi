@@ -1,0 +1,8 @@
+task = "T-0571"
+lane = "integrator"
+status = "in-progress"
+feature_rows = ["PKG-003"]
+docs = ["docs/releases/publication.md", "docs/releases/0.1.16.md", "README.md", "docs/book/src/install.md"]
+tests = ["powershell -NoProfile -File scripts/tests/test-publish.ps1", "powershell -NoProfile -File scripts/tests/test-release.ps1"]
+evidence = "docs/evidence/T-0571/review.md"
+notes = "Release safeguards implemented in scripts/publish.ps1 (DryRun/Draft/Publish, strict qualification incl manifestSha256, material/notes/lock/PDFium/license checks, idempotent private draft/recovery, no automatic retries, exact draft download/PATCH verification, least privilege/no credentials in logs); runbook, 0.1.16 notes, README and install guide updated. test-publish 37 PASS, test-release 123 PASS; no real GitHub writes. Final tag/publication blocked by deferred PLAT-002, absent 24h fuzz/CI qualification, need fresh candidate after README change and absent explicit approval; see orchestration/blockers/T-0571.md."

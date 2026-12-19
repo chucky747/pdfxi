@@ -1,18 +1,34 @@
 # Installing PDFXI
 
-PDFXI `0.1.16` is a Windows x64 build. Two delivery forms exist: a per-user
-Inno Setup installer and a portable zip. The installer and PDFXI executables use a local
-self-signed certificate; read [Signing and trust](#signing-and-trust) before you
-run one.
+PDFXI `0.1.16` is a Windows x64 build. The published delivery form is the
+per-user Inno Setup installer. A GitHub release contains only the installer,
+its `.sha256` sidecar and the sanitized `manifest.json`; no portable archive or
+other-OS asset is uploaded. Read [Signing and trust](#signing-and-trust) and
+[Publication safeguards and recovery](../../releases/publication.md) before
+running or distributing a build.
 
 ## Installer
 
-The installer is built by `scripts/package.ps1` when Inno Setup 6's `ISCC.exe`
-is available. The output is:
+The installer-only candidate is built by `scripts/release.ps1 -Prepare` from a
+clean pinned commit with Inno Setup 6's `ISCC.exe` and the locked toolchain.
+The output directory contains:
 
 ```text
-target/package/pdfxi-setup-0.1.16-windows-x86_64.exe
+pdfxi-setup-0.1.16-windows-x86_64.exe
+pdfxi-setup-0.1.16-windows-x86_64.exe.sha256
+manifest.json
+staging\   (private; never upload or redistribute)
 ```
+
+Verify a download before running it:
+
+```powershell
+Get-FileHash .\pdfxi-setup-0.1.16-windows-x86_64.exe -Algorithm SHA256
+Get-Content .\pdfxi-setup-0.1.16-windows-x86_64.exe.sha256
+```
+
+The two hashes must match, the sidecar must name the installer, and
+`manifest.json` must match the `staging\manifest.json` in the frozen candidate.
 
 It installs **for the current user only** (`PrivilegesRequired=lowest`): no
 elevation, no UAC prompt, no machine-wide files.
@@ -27,17 +43,19 @@ elevation, no UAC prompt, no machine-wide files.
 - After installation the viewer can be launched from the wizard or the
   shortcut.
 
-The installed payload is the same as the portable archive: `pdfxi-ui.exe`,
-`pdfxi.exe`, `pdfium.dll`, `pdfium-licenses\`, `LICENSE`, `NOTICE`,
-`README.md`, `THIRD_PARTY.md`, `deny.toml`, `manifest.json`, and `install.ps1`.
+The installed payload is the same file set staged by the release build:
+`pdfxi-ui.exe`, `pdfxi.exe`, `pdfium.dll`, `pdfium-licenses\`, `LICENSE`,
+`NOTICE`, `README.md`, `THIRD_PARTY.md`, `deny.toml`, `manifest.json`, and
+`install.ps1`.
 
 ### Uninstall
 
 Use **Settings > Apps > PDFXI > Uninstall**, the Start Menu uninstall entry, or
 `unins000.exe` in the installation directory. The uninstaller removes the
-application directory and the shortcuts it created. It does **not** remove
-`%APPDATA%\PDFXI`, so viewer settings survive a reinstall. Delete that folder
-yourself to reset the viewer.
+application payload and the shortcuts it created. It uses `dirifempty` for the
+application folder, so other files you placed there survive; it does **not**
+remove `%APPDATA%\PDFXI`, so viewer settings survive a reinstall. Delete that
+folder yourself to reset the viewer.
 
 If an older uninstaller is broken (the 0.1.2 setup's uninstaller exits 1 after a
 portable overlay), run the checked-in recovery script:
@@ -50,31 +68,21 @@ It removes only `%LOCALAPPDATA%\Programs\PDFXI`, the matching HKCU uninstall
 entry, and shortcuts that point into that directory. Add `-RemoveSettings` to
 delete `%APPDATA%\PDFXI` as well.
 
-## Portable zip
+## Local packaging and release scope
 
-The portable archive is:
+The developer command `scripts/package.ps1` can still create a local portable
+zip for development:
 
 ```text
 target/package/pdfxi-portable-0.1.16-windows-x86_64.zip
 ```
 
-It contains the viewer, the CLI, the pinned `pdfium.dll` with its licences, the
-notices, `install.ps1`, and a SHA-256 `manifest.json`. Extract it anywhere and
-run `pdfxi-ui.exe`; keep `pdfium.dll` and `pdfium-licenses\` next to the
-executable.
-
-The bundled `install.ps1` copies the payload to a directory and creates a Start
-Menu group **PDFXI** with viewer and CLI shortcuts, without elevation or
-registry writes. It also removes the pre-0.1.5 root-level links that pointed at
-the same target, so setup and portable installs no longer duplicate entries:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 `
-    -TargetDir "$env:LOCALAPPDATA\Programs\PDFXI" -DesktopShortcut
-```
-
-`-NoShortcut` skips the Start Menu links. The script installs only the explicit
-payload allowlist and copies `pdfium.dll` only from the extracted archive.
+That archive is a development convenience only. **Never upload it or any other
+archive to a GitHub release.** The approved release scope is Windows x64
+installer-only: the setup EXE, its `.sha256` sidecar and `manifest.json`.
+Release creation, approval, draft recovery and rollback are documented in
+[Publication safeguards and recovery](../../releases/publication.md) and
+[Release preparation](../../releases/windows.md).
 
 ## Where PDFium comes from
 
@@ -109,22 +117,27 @@ library.
 
 ## Signing and trust
 
-Release binaries and the setup executable are signed with a **local self-signed
-certificate** generated on the build machine (`CN=PDFXI Local Build, O=PDFXI`).
-`scripts/new-signing-cert.ps1` creates it and `scripts/trust-signing-cert.ps1`
-trusts it in the current user's Root and TrustedPublisher stores, so the
-signature verifies on this machine.
+A freshly prepared build without a signing certificate is **unsigned**
+(`NotSigned`). To request signing, set `PDFXI_SIGN_THUMBPRINT` to a certificate
+thumbprint in the current user's certificate store before preparation; signing
+or verification failure stops the build. The repository also includes
+`scripts/new-signing-cert.ps1` and `scripts/trust-signing-cert.ps1` for a local
+self-signed development certificate (`CN=PDFXI Local Build, O=PDFXI`).
 
-- This is a local publisher, **not a publicly trusted one**. Other machines do
-  not trust the certificate, and Windows SmartScreen can still warn there.
-- A public OV/EV code-signing certificate is still required for distribution;
+- A local self-signed publisher is **not a publicly trusted one**. Other
+  machines do not trust the certificate, and Windows SmartScreen can still warn
+  there.
+- A public OV/EV code-signing certificate is still required for public trust;
   see `orchestration/blockers/T-0202-code-signing.md`.
-- The setup executable is signed too, before its `.sha256` sidecar is written.
+- Published release notes must state the actual signing status; never imply
+  public trust or that Windows will not warn.
 - `pdfium.dll` stays unsigned by design; it is shipped byte-identical to the
   pinned upstream archive.
 
 Verify a download against the `.sha256` sidecar or `manifest.json`, and check
-`Get-AuthenticodeSignature` for `Valid` after trusting the certificate.
+`Get-AuthenticodeSignature` to see the recorded status (`Valid` only when the
+signing certificate is trusted on that machine; otherwise `NotSigned` or an
+untrusted-certificate status).
 
 ## Build from source
 
@@ -140,7 +153,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-pdfium.ps1
 cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium
 cargo build --release -p pdfxi-cli
 
-# 3. Package (portable zip, and the installer when ISCC.exe exists)
+# 3. Developer local package (creates a local zip; not a GitHub release asset)
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -SkipBuild
 ```
 

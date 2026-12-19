@@ -1,0 +1,229 @@
+# Publication safeguards, recovery and rollback
+
+This is the release manager's runbook for publishing PDFXI. Packaging is
+separate from publication: a prepared installer is provisional until every
+qualification gate passes and the owner explicitly approves the exact commit,
+installer SHA-256 and signing status. Never publish automatically from `main`,
+create a release implied by a tag push, overwrite a published asset, or move a
+published tag.
+
+## Approved distribution scope
+
+PDFXI 0.1.16 is a **Windows x64** release. The GitHub release contains exactly
+three named assets from the frozen preparation directory:
+
+```text
+pdfxi-setup-0.1.16-windows-x86_64.exe
+pdfxi-setup-0.1.16-windows-x86_64.exe.sha256
+manifest.json
+```
+
+No portable archive (`*.zip`) and no other operating-system asset is uploaded
+or produced by the GitHub release process. The installer is per user
+(`PrivilegesRequired=lowest`, HKCU uninstall entry). Signing status follows the
+preparation: `NotSigned` without a valid certificate or locally trusted
+self-signed when `PDFXI_SIGN_THUMBPRINT` is supplied. A local certificate is
+not public trust; disclose the actual status and expected Windows warning.
+
+## Credentials and least privilege
+
+- Authenticate the GitHub CLI in the current user's keyring (`gh auth login`);
+  `scripts/publish.ps1` never reads, prints or passes a token. Do not put a
+  token in a URL, argument, script log or chat.
+- The authenticated account needs repository content write (`push`) for the
+  target repository. Publisher administration or organization admin is not
+  required; the script checks only `.permissions.push`.
+- Make the GitHub CLI directory available on the shell PATH before running
+  release scripts (`gh --version` should resolve). Use `gh auth status` to
+  inspect the account without printing the token.
+- CI and local scripts must not log environment secrets. Release logs contain
+  command outputs, hashes and counts only.
+
+## Prerequisites
+
+Run from the repository root in Windows PowerShell 5.1. Confirm:
+
+1. Clean `main` at the intended commit, origin
+   `https://github.com/chucky747/pdfxi(.git)` and a reachable remote `main`.
+2. Windows GNU Rust/Cargo stable, MinGW, Inno Setup 6 (`ISCC.exe` or
+   `ISCC_PATH`), pinned PDFium `chromium/8165` and at least 50 GiB free.
+3. `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -ReleaseCheck`.
+4. `docs/releases/<version>.md` exists with first line exactly
+   `# PDFXI <version> release notes` and a non-empty body. The version matches
+   `Cargo.toml`'s `[workspace.package] version`.
+5. `LICENSE`, `NOTICE`, `README.md`, `docs/THIRD_PARTY.md`, `deny.toml`,
+   `Cargo.lock` and the `pdfium-licenses\` inventory are current. The release
+   material check pins the lock digest, every locked crate, the PDFium DLL and
+   the sorted license inventory; a mismatch fails closed.
+6. `gh --version` works and `gh auth status` shows the intended account.
+
+## Preparation and freezing the candidate
+
+Run the read-only preflight first:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release.ps1
+```
+
+Require `dirty=False`, `GitHub=authenticated`, `collision=False` and the
+expected commit. The preflight creates nothing. Then build two fresh
+installer-only preparations from that exact commit:
+
+```powershell
+$sha = git rev-parse HEAD
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release.ps1 -Prepare -Commit $sha -OutputDir "target/integration/release-$sha-A"
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release.ps1 -Prepare -Commit $sha -OutputDir "target/integration/release-$sha-B"
+```
+
+Both runs must verify 30 payload hashes, emit `PREPARED`, and produce the same
+`manifest.json` SHA-256. Inno wrapper EXEs may differ in timestamp/metadata; do
+not substitute one for the other. Keep the B EXE, sidecar and sanitized
+manifest, record their SHA-256 values, and check the signature status. The
+directory must contain only `staging/`, the setup EXE, its sidecar and
+`manifest.json`; any `*.zip` or unexpected root file is rejected. Never upload
+the private `staging/` directory.
+
+## Qualification before tagging or publication
+
+Before any tag or draft is created, the final clean commit must have:
+
+- `cargo xtask verify` exit 0 (formatting, clippy with warnings denied,
+  workspace/UI/PDFium tests, documentation and feature verification).
+- `cargo xtask goal-verify --all` exit 0 on the clean worktree. Do not weaken
+  AC-04 or bypass a deferred row (currently PLAT-002 is a release blocker).
+- Clean 24-hour fuzz evidence for the relevant parsers/filters/forms/crypto and
+  required CI runs on the final commit, recorded with commands, durations,
+  counts and logs. A qualification JSON field is a summary, not proof: inspect
+  the original logs before approving.
+- Legal/license inventory check and accepted Windows installer qualification
+  on the exact frozen EXE (`docs/evidence/T-0570/review.md` for the current
+  host runbook), including independent Reviewer acceptance.
+- A reviewed qualification JSON record binding the exact inputs:
+
+```json
+{
+  "commit": "<40-hex commit>",
+  "installer": "<64-hex setup EXE SHA-256>",
+  "manifestSha256": "<64-hex manifest SHA-256>",
+  "windows": "PASS",
+  "fuzz": "PASS",
+  "fuzzHours": 24,
+  "ci": "PASS",
+  "legal": "PASS",
+  "reproducible": "PASS",
+  "skips": 0,
+  "review": "ACCEPT"
+}
+```
+
+`scripts/publish.ps1` requires `manifestSha256` in addition to the release
+fields used by `scripts/release.ps1`. Missing, mistyped, skipped or short
+fuzz records are rejected before any GitHub write. The published notes,
+license inventory and reproducibility result must match the frozen candidate;
+a failed check stops publication rather than being relabelled.
+
+Only after those gates pass, create the annotated version tag on the approved
+commit and push that exact tag to `origin` (never force-push or move a tag):
+
+```powershell
+git tag -a v0.1.16 -m "PDFXI 0.1.16" <approved-commit>
+git push origin v0.1.16
+```
+
+Record the local and peeled remote tag SHA; they must equal the approved
+commit. Do not create a tag to unblock a script.
+
+## Dry-run, draft preparation and explicit publication
+
+`scripts/publish.ps1` is the release guard for the final draft workflow. It
+accepts one explicit mode and the frozen candidate inputs:
+
+```powershell
+$candidate = "target/integration/release-$sha-B"
+$qualification = "path/to/reviewed-qualification.json"
+$digest = (Get-Content -Raw "$candidate/pdfxi-setup-0.1.16-windows-x86_64.exe.sha256").Split(' ')[0]
+
+# Read-only: verifies source, payload, notes, materials, tag, qualification, auth and draft; writes nothing.
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/publish.ps1 -Mode DryRun -Commit $sha -OutputDir $candidate -Qualification $qualification -ApprovedSha256 $digest
+
+# Create a private draft or resume an incomplete one. Still not published.
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/publish.ps1 -Mode Draft -Commit $sha -OutputDir $candidate -Qualification $qualification -ApprovedSha256 $digest
+
+# Promote the exact verified draft only after explicit owner approval.
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/publish.ps1 -Mode Publish -Commit $sha -OutputDir $candidate -Qualification $qualification -ApprovedSha256 $digest
+```
+
+`-Mode DryRun` makes no GitHub writes: no draft creation, asset upload,
+download, PATCH, tag or file edit. It fails if the release is already public.
+`-Mode Draft` creates at most one private draft (`gh release create --draft
+--verify-tag`, no upload globs), uploads the three named assets individually
+and reads back that all three are `uploaded` with exact `sha256:` digests. It
+never promotes. `-Mode Publish` requires a pre-existing draft with exactly
+those three uploaded assets, downloads all three to a temporary directory and
+matches local hashes, rechecks the peeled tag, clean HEAD and draft identity,
+then PATCHes only that draft ID to `draft=false` and verifies the public tag,
+asset hashes and release URL.
+
+Approval is explicit and target-specific: record the approved commit, installer
+digest, manifest digest, signing status, qualification evidence and owner
+approval before running `-Mode Publish`. A qualification summary without
+original evidence is never approval.
+
+## Draft recovery and rollback
+
+- **Failed create or partial upload:** the script never retries a write
+  automatically. It reports `Draft creation status unknown` or
+  `Draft upload status unknown for <name>; inspect before retrying`. Inspect
+  the private draft on GitHub first. Rerunning `-Mode Draft` is idempotent:
+  assets already `uploaded` with the expected digest are skipped, missing or
+  mismatched known assets are re-uploaded only while the release is still a
+  draft (with `--clobber`), and any unknown asset or non-draft state fails
+  closed. Rerun until `DRAFT VERIFIED`.
+- **Unexpected asset, wrong notes or wrong tag:** stop. Never upload a glob or
+  extra file and never patch metadata to hide a mismatch. If a draft is wrong
+  and unpublished, delete only that private draft and the unpublished tag with
+  explicit cleanup approval, then recreate from the frozen candidate; record
+  the reason and hashes. Do not move a tag that has been used as evidence.
+- **Lost/uncertain PATCH response (`Publication status unknown`):** inspect
+  GitHub before any retry. If the release is still a draft, rerun
+  `-Mode Publish` with the same approval after checking source/tag/digests. If
+  it is already public, do not retry, overwrite or delete it; inspect the
+  public release URL and assets instead. Duplicate publication is refused by
+  design.
+- **Defect discovered after publication:** never overwrite assets, delete or
+  move the published tag, or reuse the version. Record the defect and publish
+  a new patch version through the full process. Users recover by uninstalling
+  the affected build and installing the prior or fixed release after
+  verifying its published SHA-256; viewer settings in `%APPDATA%\PDFXI` and
+  user documents are left in place by uninstall. Add an advisory note to the
+  affected release page if the owner approves it.
+- **Local rollback:** restore the previous verified installer from its release
+  URL/digest; uninstall the current per-user build first if replacing it, or
+  install a new patch. The uninstaller preserves user documents and settings;
+  do not manually delete `%APPDATA%\PDFXI` unless the owner asks to reset
+  settings.
+
+## Final verification after publication
+
+Use the release URL and public (not authenticated-only) download:
+
+1. Confirm the release is public, not draft, not prerelease, and its tag peels
+   to the approved commit.
+2. Compare the three asset digests with the frozen candidate and download all
+   three again; the sidecar must name the installer, the manifest must match
+   its staging copy, and no extra asset or archive may be present.
+3. Run the downloaded setup EXE on a clean host/guest, complete the shortcut
+   launch, PDF open/edit/Save As/reopen and uninstall checks, and make the
+   release page screenshots/evidence auditable.
+4. Record release URL, tag SHA, asset digests, commands, exit codes and logs on
+   the release card and close only after independent Reviewer acceptance.
+
+## Current open gates for 0.1.16
+
+At T-0571 handoff the safeguards are implemented and tested with synthetic
+GitHub responses, but the real release remains intentionally unpublished:
+`docs/releases/0.1.16.md` now exists, while `cargo xtask goal-verify --all`
+still fails on deferred PLAT-002, clean 24-hour fuzz evidence and required CI
+on the final commit are not present, and explicit publication approval has not
+been given. Record any unresolved gate in `orchestration/blockers/T-0571.md`
+and never clear, weaken or rename it to make publication pass.

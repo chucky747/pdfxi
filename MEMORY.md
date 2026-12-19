@@ -44,3 +44,5 @@ This short index points to durable, source-backed project decisions shared by Co
 - [Installer lab: pinned transfer and read-only guest checks; synthetic tests; no installed proof yet](docs/memory/installer-lab-isolation.md)
 
 - [Short-window shell rail needs a vertical scroll area and viewport-based test](docs/memory/rail-short-window-scroll.md)
+
+- [Publication guard: dry-run default, manifest-bound qualification, idempotent draft recovery, no retry after publish](docs/memory/publication-safeguards.md)

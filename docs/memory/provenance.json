@@ -307,6 +307,25 @@
       "updated": "2026-12-13",
       "verified": "2026-12-13"
     },
+    "publication-safeguards": {
+      "applied": "2026-12-19T00:34:27+00:00",
+      "note_sha256": "18a92540e7f969e8489b0771f3b870e41b11937f9716d9d160601ab3800fe2d5",
+      "origin": "observed-result",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-19T00:34:27+00:00",
+        "reference": "T-0571 publication guard 37 PASS fake GitHub tests and blocker record; no real writes"
+      },
+      "sources": {
+        "docs/evidence/T-0571/review.md": "13efb17aaeadbfe3ff81b71f206b787372b0dac380b07b9240d70f72774537f4",
+        "docs/releases/publication.md": "f6cc8f4fb850f74ee16f477a466c6f47d492ae7b8b7c5629c1f071b2996cd653",
+        "orchestration/blockers/T-0571.md": "76381bbb631de9e3edb341ebd258466dfd134e227e79e7668aaf8bdf7f7bcc0f",
+        "scripts/publish.ps1": "158087b89b5025c6fad7ce1b0d65cfb7657f204fab499da87f965e6cf7610084",
+        "scripts/tests/test-publish.ps1": "438953d490e105028db6063a442383dd3f9a2865f1a53b4cea64d7dd859b6894"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
+    },
     "rail-short-window-scroll": {
       "applied": "2026-12-19T00:06:46+00:00",
       "note_sha256": "d2eaccf510ae99b752da71602cde6e1a3695c87f5e8a4f3182b7fe1b8c51af9f",

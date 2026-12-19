@@ -37,49 +37,80 @@ What works end to end today:
   `create text`, `create image`, `repair`, `export tagged`, `preflight`, and
   `marks`.
 - **Packaging**: a GUI-subsystem executable with icon, version resource, and
-  DPI manifest; pinned PDFium bundled next to the executable; a portable zip
-  and a per-user Inno Setup installer with an uninstall entry.
+  DPI manifest; pinned PDFium bundled next to the executable; a per-user Inno
+  Setup installer with an uninstall entry. GitHub release publication is
+  installer-only (no archive asset).
 
 Check the `host` and `notes` fields in the matrix before relying on a
 capability. A command-line feature may have no viewer control.
 
 ## Install and run (Windows, user scope)
 
+A published Windows release uses the installer-only preparation process in
+[Release preparation](docs/releases/windows.md). At GitHub publication the
+release contains exactly the setup executable, its `.sha256` sidecar and the
+sanitized `manifest.json`; no portable archive or other-OS asset is uploaded.
+Every publication requires the safeguards in
+[Publication safeguards and recovery](docs/releases/publication.md): complete
+verification, accepted Windows installer evidence, 24-hour fuzz evidence,
+required CI and explicit owner approval.
+
+To install a published release, download the setup EXE, sidecar and manifest,
+verify the hash, and run the per-user installer:
+
+```powershell
+Get-FileHash .\pdfxi-setup-0.1.16-windows-x86_64.exe -Algorithm SHA256
+Get-Content .\pdfxi-setup-0.1.16-windows-x86_64.exe.sha256
+.\pdfxi-setup-0.1.16-windows-x86_64.exe
+```
+
+For local development, prepare PDFium and the release binaries with the
+locked toolchain, then run the installer-only release preparation:
+
 ```powershell
 # Pinned PDFium for tests and packaging
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-pdfium.ps1
 
-# Viewer and CLI
-cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium
-cargo build --release -p pdfxi-cli
+# Read-only release preflight (requires clean main and Inno Setup 6)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release.ps1
 
-# Portable zip, plus the installer when Inno Setup's ISCC.exe is available
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -SkipBuild
+# After checking the displayed commit, build an installer-only candidate:
+$sha = git rev-parse HEAD
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release.ps1 -Prepare -Commit $sha -OutputDir "target/integration/release-$sha"
 ```
 
-Artefacts are written under `target/package/`:
+The prepared directory contains:
 
 - `pdfxi-setup-0.1.16-windows-x86_64.exe` - per-user installer;
-- `pdfxi-portable-0.1.16-windows-x86_64.zip` - portable payload.
+- `pdfxi-setup-0.1.16-windows-x86_64.exe.sha256` - installer checksum;
+- `manifest.json` - sanitized payload manifest matching `staging\`.
 
-See the [0.1.16 build record](docs/evidence/release/T-0547.md).
+See the [0.1.16 host qualification evidence](docs/evidence/T-0570/review.md)
+for the current installer test record; this is preparation evidence, not
+publication approval.
 
 The installer needs no elevation and creates a Start Menu group, an optional
-desktop icon, and an uninstall entry under
-`HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall`. The portable
-archive can be extracted and run directly; keep `pdfium.dll` next to
-`pdfxi-ui.exe`.
+desktop icon, and a per-user uninstall entry under
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall`. Uninstall removes
+the application payload and shortcuts while preserving user documents and
+`%APPDATA%\PDFXI` settings; other files left in the application folder also
+survive. The developer `scripts/package.ps1` also creates a local portable zip
+for development, but that archive is never uploaded to GitHub and is not part
+of the approved release scope.
 
 The renderer loads PDFium from the executable's directory in release builds
 (developer builds also honour `PDFIUM_PATH` and
 `%LOCALAPPDATA%\pdfxi\pdfium\bin`). Documents larger than 2 GiB are rejected.
 
-The recorded 0.1.16 release build uses a local self-signed certificate, not a
-publicly trusted publisher certificate; a fresh package build on a machine
-without that certificate is unsigned. Windows may warn on other machines.
+A freshly prepared unsigned build reports `NotSigned`. A locally generated
+self-signed certificate is not a publicly trusted publisher certificate, and
+Windows may warn on other machines; a public OV/EV certificate remains a
+separate requirement. Published release notes state the actual signature
+status.
 
-The full procedure, including uninstall and the resource-compiler note, is in
-[Installing PDFXI](docs/book/src/install.md).
+The full procedure, including uninstall and recovery, is in
+[Installing PDFXI](docs/book/src/install.md) and
+[Publication safeguards and recovery](docs/releases/publication.md).
 
 ### Using the viewer
 
