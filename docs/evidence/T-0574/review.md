@@ -46,3 +46,15 @@ The repo memory check was 4 warnings before this refresh (`publication-safeguard
 3 sources changed, `release-preflight` windows.md changed); it is now clean.
 No real GitHub write, tag, draft, release or archive occurred. T-0572 remains
 Todo awaiting explicit owner approval and the final qualification gates.
+
+## Independent review
+
+Independent Reviewer checked commit `05532a635909a3bdce3c5a0f72bb1ea9610d7045`
+and returned **ACCEPT** with no blocking defects. Verified note content versus
+current docs/tests, provenance note/source hashes against
+`target/integration/T0574-memory-check.log`, clean summary (count 21, findings
+0, source_changed 0, unrecorded 0, pending_generation null), `VERIFY OK` in
+`target/integration/T0574-verify.log`, intact blocker record, no `v0.1.16` tag
+and no GitHub write. Reviewer noted the task status would flip to verified in
+this post-ACCEPT commit and that read-only review relied on the helper's hash
+check output. Card `mxtq0dtn-4o-4zzczz` moved to Done after acceptance.

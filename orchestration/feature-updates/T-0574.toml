@@ -1,6 +1,6 @@
 task = "T-0574"
 lane = "integrator"
-status = "implemented"
+status = "verified"
 feature_rows = ["PKG-003"]
 docs = ["docs/memory/release-preflight.md", "docs/memory/publication-safeguards.md"]
 tests = ["python repo_memory.py check ."]

@@ -2,7 +2,7 @@
   "id": "T-0574",
   "lane": "integrator",
   "priority": "P1",
-  "status": "in-progress",
+  "status": "verified",
   "title": "Refresh release publication memory notes",
   "owns": ["orchestration/tasks/T-0574.json", "docs/memory/release-preflight.md", "docs/memory/publication-safeguards.md", "docs/memory/provenance.json", "MEMORY.md", "docs/evidence/T-0574/review.md", "orchestration/feature-updates/T-0574.toml"],
   "depends_on": ["T-0573"],
