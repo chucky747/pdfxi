@@ -90,11 +90,19 @@ exit 0, 123 PASS (target/integration/T0571-release-tests.log)
 rule in the production script fixture. Real repository materials/notes checks
 for a final candidate are required after the T-0571 documentation changes.
 
-## Current qualification gates (unresolved, not waived)
+Real repository clean-commit dry run (`18161ae`): `powershell -NoProfile -File
+scripts/release.ps1` exited 0 with authenticated GitHub access, no collision,
+`dirty=False` and `DRY RUN: local preparation eligible; no changes`
+(`target/integration/T0571-preflight.log`). Remote refs remained unchanged
+(main `3a608c4…`; tags `v0.1.2`, `v0.1.1`, `v0.1.0`; no `v0.1.16` tag/draft or
+release created). `Read-ReleaseNotes` accepted `docs/releases/0.1.16.md`
+(heading `# PDFXI 0.1.16 release notes`, 3,410 characters).
+
+Current qualification gates (unresolved, not waived):
 
 - `cargo xtask goal-verify --all` still fails on deferred `PLAT-002` in this
-  workspace; no release tag may be created until it passes on the final clean
-  commit.
+  workspace (`target/integration/T0571-goal-verify.log`, exit 1); no release
+  tag may be created until it passes on the final clean commit.
 - Clean 24-hour fuzz evidence and required CI qualification on the final commit
   are not present. Qualification JSON values are summaries, not proof.
 - The T-0571 documentation changes alter `README.md`, which is copied into the
