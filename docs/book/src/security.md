@@ -274,8 +274,8 @@ it performs ([T-0237](../../evidence/hardening/T-0237.md)).
   same entry points: `parser`, `filters`, `content`, `forms`, `crypto`,
   `redaction` and `edit`. Inputs are capped at 16 KiB, decompression at 64 KiB,
   and no target panics or uses `unsafe`. The committed deterministic smoke runner
-  runs them in the fast suite; a clean 24-hour run of every target is a release
-  requirement, not something this build records
+  runs them in the fast suite; a clean bounded smoke run of every target (under
+  one hour total) is a release requirement, not something this build records
   ([fuzz/README.md](../../../fuzz/README.md), [RULES §8](../../../RULES.md)).
 - **Input size cap.** A document larger than 2 GiB is rejected before loading,
   in the viewer and in the renderer, so a hostile or accidental huge file cannot

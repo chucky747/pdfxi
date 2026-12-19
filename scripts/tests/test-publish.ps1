@@ -19,7 +19,7 @@ $digest = '2' * 64
 $manifest = '3' * 64
 $proof = @{
     commit=$sha; installer=$digest; manifestSha256=$manifest
-    skips=0; fuzzHours=24; fuzz='PASS'; windows='PASS'; ci='PASS'
+    skips=0; fuzz='PASS'; windows='PASS'; ci='PASS'
     legal='PASS'; reproducible='PASS'; review='ACCEPT'
 }
 Assert-QualificationRecord $proof $sha $digest $manifest
@@ -31,8 +31,8 @@ foreach ($key in $proof.Keys) {
 }
 $bad = $proof.Clone(); $bad.skips = 1
 Reject { Assert-QualificationRecord $bad $sha $digest $manifest } 'Invalid qualification'
-$bad = $proof.Clone(); $bad.fuzzHours = 23
-Reject { Assert-QualificationRecord $bad $sha $digest $manifest } 'Invalid qualification'
+$bad = $proof.Clone(); $bad.fuzz = 'SKIP'
+Reject { Assert-QualificationRecord $bad $sha $digest $manifest } 'Missing qualification: fuzz'
 $bad = $proof.Clone(); $bad.ci = 'SKIP'
 Reject { Assert-QualificationRecord $bad $sha $digest $manifest } 'Missing qualification: ci'
 $bad = $proof.Clone(); $bad.manifestSha256 = '4' * 64
@@ -250,7 +250,7 @@ class FakeCli {
     $manifestHash = (Get-FileHash "$temp/candidate/manifest.json").Hash.ToLowerInvariant()
     $sidecarHash = (Get-FileHash "$temp/candidate/$name.sha256").Hash.ToLowerInvariant()
     $proof = @{
-        commit=$sha; installer=$digest; manifestSha256=$manifestHash; skips=0; fuzzHours=24
+        commit=$sha; installer=$digest; manifestSha256=$manifestHash; skips=0
         fuzz='PASS'; windows='PASS'; ci='PASS'; legal='PASS'; reproducible='PASS'; review='ACCEPT'
     }
     $proofJson = $proof | ConvertTo-Json
@@ -291,7 +291,7 @@ class FakeCli {
         $argsList = @('-Mode',$Mode,'-Commit',$Commit,'-OutputDir',"$temp/candidate",'-Qualification',"$temp/proof.json",'-ApprovedSha256',$Approved)
         $output = & {
             $ErrorActionPreference = 'Continue'
-            & "$PSHOME/powershell.exe" -NoProfile -File scripts/publish.ps1 @argsList 2>&1 | ForEach-Object { $_.ToString() }
+            & "$PSHOME/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File scripts/publish.ps1 @argsList 2>&1 | ForEach-Object { $_.ToString() }
         }
         $code = $LASTEXITCODE
         $script:allOutput += $output

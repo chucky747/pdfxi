@@ -7,7 +7,7 @@ for the toolchain and `scripts/fetch-pdfium.ps1` for the pinned PDFium build.
 Use `ISCC_PATH` if the Inno compiler is not in a standard location.
 
 ```powershell
-powershell -NoProfile -File scripts/release.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release.ps1
 ```
 
 This checks the working tree, tools, PDFium, local and remote tags, and
@@ -20,7 +20,7 @@ After checking the displayed commit, pin that full SHA for the build:
 
 ```powershell
 $sha = git rev-parse HEAD
-powershell -NoProfile -File scripts/release.ps1 -Prepare -Commit $sha -OutputDir "target/integration/setup-$sha"
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release.ps1 -Prepare -Commit $sha -OutputDir "target/integration/setup-$sha"
 ```
 
 Use a new path for each run. The builder refuses existing directories and

@@ -74,18 +74,21 @@ cargo +nightly fuzz run edit -- fuzz/corpus/edit
 
 ## Release requirement
 
-Per `RULES.md` and `docs/TESTING.md`, a release requires a **clean 24-hour
-fuzz run** with no panics on the malformed corpus. Run each target for a full
-day on the fuzz host and archive the logs plus the crash/leak counts as
-evidence before tagging a release:
+Per `docs/TESTING.md` and the owner direction of 2026-12-19, a release requires
+a **clean bounded fuzz smoke run** with no panics on the malformed corpus. The
+former 24-hour campaign is not required, and no test run may exceed one hour.
+Run each target for a bounded window on the fuzz host and archive the logs plus
+the crash/leak counts as evidence before tagging a release:
 
 ```powershell
-cargo +nightly fuzz run parser -- -max_total_time=86400 -max_len=16384 -rss_limit_mb=2048
+cargo +nightly fuzz run parser -- -max_total_time=30 -max_len=16384 -rss_limit_mb=2048
 ```
 
-Repeat for `filters`, `content`, `forms`, `crypto`, `redaction`, and `edit`. Any
-crash, hang, OOM, or sanitizer finding blocks the release and needs a
-regression test.
+Repeat for `filters`, `content`, `forms`, `crypto`, `redaction`, and `edit`.
+The seven 30-second windows finish in under five minutes; a longer bounded
+run is fine as long as the whole test run stays under one hour. Any crash,
+hang, OOM, or sanitizer finding blocks the release and needs a regression
+test.
 
 ## Corpus policy
 

@@ -54,9 +54,8 @@ function Assert-QualificationRecord($Proof, [string]$Sha, [string]$Digest, [stri
         $Proof.manifestSha256 -isnot [string] -or $Proof.manifestSha256 -cnotmatch '^[0-9a-f]{64}$' -or
         $Proof.manifestSha256 -cne $ManifestDigest -or
         $Proof.review -isnot [string] -or $Proof.review -cne 'ACCEPT' -or
-        !($Proof.skips -is [int] -or $Proof.skips -is [long]) -or $Proof.skips -ne 0 -or
-        !($Proof.fuzzHours -is [int] -or $Proof.fuzzHours -is [long]) -or $Proof.fuzzHours -lt 24) {
-        throw 'Invalid qualification, manifest binding, digest, duration or skip count'
+        !($Proof.skips -is [int] -or $Proof.skips -is [long]) -or $Proof.skips -ne 0) {
+        throw 'Invalid qualification, manifest binding, digest or skip count'
     }
 }
 

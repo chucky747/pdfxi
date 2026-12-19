@@ -15,7 +15,7 @@ if ($iss -match 'Type:\s*(filesandordirs|files);.*\{app\}' -or
 $sha = '1' * 40
 $digest = '2' * 64
 $proof = @{
-    commit=$sha; installer=$digest; skips=0; fuzzHours=24; fuzz='PASS'
+    commit=$sha; installer=$digest; skips=0; fuzz='PASS'
     windows='PASS'; ci='PASS'; legal='PASS'; reproducible='PASS'; review='ACCEPT'
 }
 Assert-Qualification $proof $sha $digest
@@ -114,7 +114,7 @@ try {
     $null = mkdir $temp
     Set-Content "$temp/keep.txt" 'preserve'
     function FailPackage([string[]]$Options, [string]$Message) {
-        $result = & powershell.exe -NoProfile -File scripts/package.ps1 @Options
+        $result = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 @Options
         if (!$LASTEXITCODE -or "$result" -notmatch $Message) { throw "$Message expected: $result" }
         "PASS rejected $Message"
     }
@@ -287,7 +287,7 @@ class FakeCli {
             $opts = @('-Publish','-Commit',$sha,'-OutputDir',$temp,'-Qualification',"$temp/proof.json",'-ApprovedSha256',$digest)
         }
         $lines = & { $ErrorActionPreference='Continue'
-            & "$PSHOME/powershell.exe" -NoProfile -File scripts/release.ps1 @opts 2>&1 | ForEach-Object { $_.ToString() }
+            & "$PSHOME/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File scripts/release.ps1 @opts 2>&1 | ForEach-Object { $_.ToString() }
         }
         $code = $LASTEXITCODE
         $calls = @(Get-Content "$temp/calls")

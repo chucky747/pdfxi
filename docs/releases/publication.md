@@ -93,10 +93,12 @@ Before any tag or draft is created, the final clean commit must have:
   workspace/UI/PDFium tests, documentation and feature verification).
 - `cargo xtask goal-verify --all` exit 0 on the clean worktree. Do not weaken
   AC-04 or bypass a deferred row (currently PLAT-002 is a release blocker).
-- Clean 24-hour fuzz evidence for the relevant parsers/filters/forms/crypto and
-  required CI runs on the final commit, recorded with commands, durations,
-  counts and logs. A qualification JSON field is a summary, not proof: inspect
-  the original logs before approving.
+- Fuzz evidence from the deterministic fuzz smoke suite and a bounded libFuzzer
+  smoke run of the relevant parsers/filters/forms/crypto (under one hour total),
+  plus required CI runs on the final commit, recorded with commands, durations,
+  counts and logs. The owner removed the former 24-hour campaign requirement on
+  2026-12-19; no test run may exceed one hour. A qualification JSON field is a
+  summary, not proof: inspect the original logs before approving.
 - Legal/license inventory check and accepted Windows installer qualification
   on the exact frozen EXE (`docs/evidence/T-0570/review.md` for the current
   host runbook), including independent Reviewer acceptance.
@@ -109,7 +111,6 @@ Before any tag or draft is created, the final clean commit must have:
   "manifestSha256": "<64-hex manifest SHA-256>",
   "windows": "PASS",
   "fuzz": "PASS",
-  "fuzzHours": 24,
   "ci": "PASS",
   "legal": "PASS",
   "reproducible": "PASS",
@@ -120,10 +121,10 @@ Before any tag or draft is created, the final clean commit must have:
 
 `scripts/publish.ps1` requires `manifestSha256` in addition to the commit,
 installer, verification, fuzz, CI, legal, reproducibility and review fields.
-Missing, mistyped, skipped or short fuzz records are rejected before any
-GitHub write. The published notes, license inventory and reproducibility
-result must match the frozen candidate; a failed check stops publication
-rather than being relabelled.
+Missing, mistyped or skipped fuzz records are rejected before any GitHub
+write. The published notes, license inventory and reproducibility result must
+match the frozen candidate; a failed check stops publication rather than being
+relabelled.
 
 Only after those gates pass **and** the approved commit is already on
 `origin/main`, create the annotated version tag on that commit and push the
@@ -232,7 +233,9 @@ Use the release URL and public (not authenticated-only) download:
 At T-0571 handoff the safeguards are implemented and tested with synthetic
 GitHub responses, but the real release remains intentionally unpublished:
 `docs/releases/0.1.16.md` now exists, while `cargo xtask goal-verify --all`
-still fails on deferred PLAT-002, clean 24-hour fuzz evidence and required CI
-on the final commit are not present, and explicit publication approval has not
-been given. Record any unresolved gate in `orchestration/blockers/T-0571.md`
-and never clear, weaken or rename it to make publication pass.
+still fails on deferred PLAT-002 and required CI on the final commit is not
+present in that historical record. The owner approved publication for the
+0.1.16 Windows x64 installer-only target on 2026-12-19 and removed the 24-hour
+fuzz campaign requirement; the current gate status and any unresolved blocker
+are recorded in `orchestration/blockers/T-0572.md`. Record any unresolved gate
+there and never clear, weaken or rename it to make publication pass.

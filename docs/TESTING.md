@@ -9,7 +9,7 @@
 | Doc tests | rustdoc | < 30 s | Public examples compile |
 | Full | `--profile full` | < 15 min | Corpus subsets, OCR, render |
 | Nightly | Local scheduled run | < 2 h | veraPDF, fuzz, mutation, full corpus |
-| Release | Local release run | 24 h fuzz | No panics on malformed corpus |
+| Release | Local release run | < 1 h per test run | Bounded fuzz smoke; no panics on malformed corpus |
 
 ## Local CI
 
@@ -34,9 +34,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/register-local-ci.ps
 ```
 
 Use `-Remove` to unregister it, `-TaskName` to choose another name, and `-At`
-to change the start time. The job runs `cargo xtask ci`; the 24-hour fuzz and
-mutation campaigns remain explicit blocked items until the host toolchain can
-run them.
+to change the start time. The job runs `cargo xtask ci`; mutation campaigns
+remain explicit blocked items until the host toolchain can run them. Fuzz smoke
+runs are bounded so no test run exceeds one hour.
 
 ## End-to-end journeys (TASK-005)
 

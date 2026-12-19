@@ -139,7 +139,7 @@ compaction ceiling is ~499,800 tokens.
 
 Fast tests under 90 seconds; full under 15 minutes; nightly corpus/fuzz.
 Property tests for round-trips; golden render tests with SSIM; CLI tests;
-`egui_kittest` UI tests; veraPDF as an oracle; 24-hour fuzz before release.
+`egui_kittest` UI tests; veraPDF as an oracle; bounded fuzz smoke (under one hour) before release.
 Benchmarks gate >10% regressions. See `docs/TESTING.md`.
 
 ## 7. Risks and mitigations

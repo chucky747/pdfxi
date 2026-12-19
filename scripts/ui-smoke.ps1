@@ -768,11 +768,35 @@ if ($ClipboardSelfTest) {
     if ($selfTestResult -eq $true) { exit 0 } else { exit 1 }
 }
 
+function Test-PdfxiFrameworkChromeBounds {
+    param([double]$Width, [double]$Height)
+    # egui draws its scrollbar and panel-resize chrome as a thin bar with an
+    # empty accessible name (around 9 physical pixels wide at 150% DPI). Skip
+    # only that thin, long shape plus the tiny corner squares, never a
+    # normal-sized app control.
+    if ($Width -le 0 -or $Height -le 0) { return $false }
+    if ($Width -le 4 -or $Height -le 4) { return $true }
+    return (($Width -le 16 -and $Height -ge 24) -or ($Height -le 16 -and $Width -ge 24))
+}
+
 if ($SelfTest) {
     # Deterministic, viewer-free check of the ABORTED -> SKIP -> exit 2 path.
     # Real-Chord's env hook returns ABORTED without sending keys, so this proves
     # the skip summary and exit code rather than merely setting a counter.
     . (Join-Path $PSScriptRoot 'ui-harness.ps1')
+    $chromeCases = @(
+        @{ Width = 9; Height = 330; Expected = $true; Label = 'vertical scrollbar' }
+        @{ Width = 741; Height = 9; Expected = $true; Label = 'horizontal scrollbar' }
+        @{ Width = 3; Height = 3; Expected = $true; Label = 'tiny framework corner' }
+        @{ Width = 80; Height = 24; Expected = $false; Label = 'ordinary button' }
+    )
+    foreach ($case in $chromeCases) {
+        if ((Test-PdfxiFrameworkChromeBounds -Width $case.Width -Height $case.Height) -eq $case.Expected) {
+            Write-SmokePass "framework chrome bounds: $($case.Label)"
+        } else {
+            Write-SmokeFail "framework chrome bounds: $($case.Label)"
+        }
+    }
     $env:PDFXI_UI_SMOKE_FORCE_CHORD_ABORT = '1'
     try {
         $chord = Real-Chord -Vk 0x11, 0x43
@@ -907,7 +931,8 @@ function Assert-NoUnnamedControls {
                 # chrome, not a button or field: the scroll area's content and
                 # every app control are still checked below and above.
                 $bounds = $current.BoundingRectangle
-                if (-not $bounds.IsEmpty -and ($bounds.Width -le 4 -or $bounds.Height -le 4)) {
+                if (-not $bounds.IsEmpty -and
+                    (Test-PdfxiFrameworkChromeBounds -Width $bounds.Width -Height $bounds.Height)) {
                     continue
                 }
                 # egui 0.33 gives a floating Window a private drag handle with no

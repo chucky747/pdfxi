@@ -52,8 +52,8 @@ release contains exactly the setup executable, its `.sha256` sidecar and the
 sanitized `manifest.json`; no portable archive or other-OS asset is uploaded.
 Every publication requires the safeguards in
 [Publication safeguards and recovery](docs/releases/publication.md): complete
-verification, accepted Windows installer evidence, 24-hour fuzz evidence,
-required CI and explicit owner approval.
+verification, accepted Windows installer evidence, fuzz evidence, required CI
+and explicit owner approval.
 
 To install a published release, download the setup EXE, sidecar and manifest,
 verify the hash, and run the per-user installer:
