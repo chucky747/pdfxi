@@ -212,7 +212,7 @@ or profile names remain in `docs/evidence/T-0570/screenshots/`.
   Version was confirmed by setup text and script; main UI showed no version
   label. No errors.
 - Runtime check while viewer open:
-  `Viewer=C:\Users\cmabr\AppData\Local\Programs\PDFXI\pdfxi-ui.exe version=0.1.16 PDFium=C:\Users\cmabr\AppData\Local\Programs\PDFXI\pdfium.dll receipt=38212:639332274756761838`
+  `Viewer=C:\Users\<owner>\AppData\Local\Programs\PDFXI\pdfxi-ui.exe version=0.1.16 PDFium=C:\Users\<owner>\AppData\Local\Programs\PDFXI\pdfium.dll receipt=38212:639332274756761838`
   followed by `Verified Running file, shortcut and registration state for
   ad6ec...` (exit 0; script was run with `-AuthorizedHost`).
 
@@ -339,7 +339,7 @@ lab (38,427,713 bytes). Owner manifest is `pdfxi-portable` 0.1.16, desktop
 target restored, three Start Menu items, four roaming files, uninstall key
 present, no candidate processes.
 
-### Remaining
+### Remaining (before the fixed-candidate host run)
 
 The owner-directed host test is recorded; T-0570 is not yet qualified because
 the old frozen candidate's narrow 1200×768 layout clipped bottom left-rail
@@ -373,3 +373,168 @@ Evidence run: `cargo fmt --all -- --check` exit 0; `cargo test -p pdfxi-app
 candidate must still be built from the committed fix, installed on the
 authorized host and visually recaptured; the previous `d96820f-B` screenshots
 remain historical evidence only.
+
+## 2026-12-18 — Fixed candidate b26b42d-B host qualification
+
+T-0569 verified its preparation and negative tests first. Commit `b26b42d`
+contains the rail fix and the current release scripts. Two fresh
+installer-only preparations from that clean commit exited 0 with identical
+30-payload manifests
+`cf2e0ed41d2307f9984df4f2e733020b05b439bb020da2c7fcf93ddc40896def`;
+preparation A (`32df2889…`) was removed and preparation B is frozen at
+`target/integration/T0570-b26b42d-B`. The exact installer tested here is
+`pdfxi-setup-0.1.16-windows-x86_64.exe`, 12,645,770 bytes, SHA-256
+`c90211b38ff80695112ca2d396df1d7aa54bd8c865e7377d4223b9e7f7a45782`,
+sidecar match, `NotSigned` (setup, CLI and viewer). Logs:
+`target/integration/T0570-b26b42d-preflight-auth.log`,
+`T0570-b26b42d-A.log`, `T0570-b26b42d-B.log`.
+
+### Backup and restoration
+
+Before testing, backed up the owner installation, roaming configuration,
+desktop and Start Menu shortcuts and exported the HKCU uninstall key to
+`target/integration/T0570-owner-backup3` (42 files, 38,415,480 bytes; SHA-256
+manifest `T0570-owner-backup3.sha256`). All captured viewer data came from a
+clean synthetic profile with `%APPDATA%\PDFXI` held aside and synthetic
+`MyDocuments\PDFXI-Lab\original.pdf` created from
+`fixtures/authoring/authoring-annotations.pdf` (1,268 bytes, SHA-256
+`622BE80417755211F3564C855CE891DE5662B90A58480C9687C5315F61ACEC5D`).
+
+After the tests, restored the owner files and registry from backup3 and
+verified every file against the backup manifest and the exported uninstall key
+byte-for-byte against the original export. `target/integration/T0570-host3-restore.log`:
+
+```text
+RESTORE3 VERIFIED checked=41 mismatches=0
+registryExact=True backupHash=1AE5B577A1EE5C2D2CDD6B21049E51DD8B8CC3F279ED318DBBE456BA8183F0F9 restoredHash=1AE5B577A1EE5C2D2CDD6B21049E51DD8B8CC3F279ED318DBBE456BA8183F0F9
+manifestPackage=pdfxi-portable version=0.1.16
+desktopTarget=C:\Users\<owner>\AppData\Local\Programs\PDFXI\pdfxi-ui.exe
+appFiles=33 roamingFiles=4 menuFiles=3
+registryDisplay=PDFXI 0.1.16 registryVersion=0.1.16 installLocation=C:\Users\<owner>\AppData\Local\Programs\PDFXI\
+processes=0
+```
+
+The synthetic `PDFXI-Lab` documents, held owner copy, temporary legacy
+shortcut hold, raw screenshot folder and backup directory were removed after
+verification. (The owner path in the restore log was replaced with `<owner>`
+above for this committed evidence; the log in `target/integration` contains
+the host path.)
+
+### Human-tester real-input run on exact candidate B
+
+The `human-tester` agent used real mouse and keyboard on the fixed candidate
+(host Windows 11 x64, 3840x2160 primary at 150% scaling plus 1920x1080
+secondary) and reported **PASS 23 / FAIL 0 / SKIP 0**. The EXE was checked as
+SHA-256 `c90211b3…5782` before use; no rebuild occurred. The workstation locked
+twice mid-run and foreground-stealing windows interrupted some steps, all
+retried successfully.
+
+- Interactive setup: Welcome; Cancel confirmation (old install untouched);
+  relaunch, default Destination, desktop shortcut checked, Ready, Installing
+  progress and Finish; no setup errors. Setup ran to completion and created
+  `PDFXI.lnk`.
+- Viewer via desktop shortcut: Home empty with no owner recent entries; opened
+  synthetic `original.pdf`; dragged text selection and applied Highlight
+  (Comments badge 2→3, modified tab); saved `edited.pdf` (2,528 bytes, SHA-256
+  `00A2C0FCE5A9DA9D97BF8F491E6B1D3EC282A633541B721C6F3B0D897DF39671`);
+  reopened `edited.pdf` with highlight retained and reopened `original.pdf`
+  unchanged (badge 2).
+- Light theme: switched with the sun/moon control; readable light surfaces and
+  controls.
+- Keyboard focus: visible rounded focus ring on the Assistant entry; a UIA
+  Tab log traversed shell controls and wrapped without trap.
+- Narrow layout retest at exactly 1200×768 physical (800×512 logical):
+  `host3-viewer-narrow-top.png` shows the rail at top with a visible slim
+  vertical scrollbar thumb; after wheel scrolling
+  `host3-viewer-narrow-scrolled.png` shows the fully readable `Comments`
+  label and `AI Assistant` entry, thumb moved to the bottom, wheel clamped at
+  the end, and keyboard focus reached all seven rail entries with the last
+  item's bottom at 738 px inside the 768 px window.
+- Setup validation error: invalid destination `C:\invalid<PDFXI` showed the
+  clear folder-name character error; dismissed without changing the installed
+  app.
+- Interactive uninstall: confirmation dialog (No default) and success finish
+  dialog captured; install folder, desktop shortcut, uninstall registry key
+  and processes were removed, while synthetic documents/profile remained.
+  Uninstall progress did not appear long enough to capture (completion under
+  one second); recorded as an observation limit, not as a captured state.
+  `unins000.exe` launched from Explorer raised a UAC prompt; the same Start
+  Menu uninstall shortcut was driven from the elevated agent shell with real
+  input. Per-user install logs confirm `Administrative install mode: No` and
+  `Install mode root key: HKEY_CURRENT_USER`.
+
+Retained synthetic screenshots are in `docs/evidence/T-0570/screenshots/`
+with prefix `host3-` (20 files: installer welcome, destination, additional
+tasks, cancel, ready, progress, finish, setup error, uninstall confirm/finish,
+viewer home-empty, open, after-edit, after-save, reopened-edited,
+reopened-original, light, keyboard-focus, narrow-top, narrow-scrolled). Raw
+screenshots were window-cropped; installer destination/ready/progress path
+fields were blacked out to remove owner path text; no owner desktop, recent
+entries or profile paths remain. Raw scratch captures were removed.
+
+### Visual review of host3 captures (2026-12-18)
+
+| Item | Result | Observation |
+| --- | --- | --- |
+| Welcome | PASS | Clear heading, body, illustration, Next/Cancel aligned. |
+| Destination | PASS | Default destination field, Browse button, disk-space note; owner path redacted. |
+| Additional tasks | PASS | Desktop shortcut checked, Open with unchecked by design, labels readable. |
+| Cancel confirmation | PASS | Centered Exit Setup modal, clear question, Yes/No, background intact. |
+| Ready to install | PASS | Summary box aligned, destination/task labels, Install/Cancel visible; path redacted. |
+| Progress | PASS | Installing label, shortcut step, green progress bar, Cancel; path redacted. |
+| Finish | PASS | Completion heading/body, Launch PDFXI control visible, Finish button visible. |
+| Setup validation error | PASS | Warning icon and clear invalid-character message over Destination. |
+| Uninstall confirm/finish | PASS | Clear confirmation with default focus on No; success message with OK. Uninstall progress instant, stated observation limit. |
+| Viewer Home/empty | PASS | Clean synthetic profile, centered Open a PDF, Ctrl+O hint, rails/tools legible; no owner recent entries. |
+| Viewer open/edit/save/reopen | PASS | Annotated page readable, selection highlight and badge increment, saved edited.pdf, reopened edited retains highlight, original unchanged. |
+| Light theme | PASS | White surfaces, dark text, red accents and buttons readable. |
+| Keyboard focus | PASS | Rounded focus ring on Assistant entry; Tab traversal logged without trap. |
+| Narrow layout | PASS | At 1200×768: scrollbar cue visible at top; after wheel/focus scroll, Comments and AI Assistant fully readable and reachable, no clipping; source regression test covers 800×512/800×400. |
+| Typography/spacing/contrast | PASS (captured states) | Installer native styling aligned; viewer dark/light controls legible at 150% scaling. |
+| Normal 100% DPI | STATED LIMIT | Host fixed at 150% scaling; 100% DPI capture unavailable without changing owner display settings. |
+| Uninstall progress window | STATED LIMIT | Removed in under one second; could not be captured. |
+
+### Silent lifecycle and Running checks on exact candidate B
+
+All commands used the frozen B EXE and pinned manifest. Logs are in
+`target/integration/` with prefix `T0570-host3-`.
+
+- `T0570-host3-silent.log`: silent setup with `/VERYSILENT
+  /SUPPRESSMSGBOXES /NORESTART /TASKS=desktopicon`, exit 0. `-Phase Installed`
+  exited 0 (`Verified Installed file, shortcut and registration state for
+  c90211b3…`, `T0570-host3-installed.log`), checking every installed manifest
+  file including CLI, viewer and PDFium, registration and three shortcuts.
+- `-Phase Launch -AuthorizedHost` exited 0 with
+  `LaunchReceipt=27260:639332352205596980` (`T0570-host3-launch.log`). With the
+  installed viewer opened on synthetic `original.pdf` via Ctrl+O, `-Phase
+  Running -AuthorizedHost` exited 0 (`T0570-host3-running.log`):
+  `Viewer=C:\Users\<owner>\AppData\Local\Programs\PDFXI\pdfxi-ui.exe version=0.1.16 PDFium=C:\Users\<owner>\AppData\Local\Programs\PDFXI\pdfium.dll receipt=27260:639332352205596980`.
+  This proves version 0.1.16, desktop shortcut launch, same process identity
+  and exactly one loaded PDFium from the install directory. (A first launch on
+  Home without an open document has no loaded PDFium, so Running correctly
+  rejects it until a PDF is open as documented.)
+- Added synthetic `keep.pdf` and captured Baseline `PreservedHash=3C830FD3D578E33629FC98C7F522915B043129379726FC80D1C81CD938F33D18`
+  (`T0570-host3-baseline.log`). Silent same-version reinstall
+  (`T0570-host3-reinstall.log`) exit 0; `-Phase Upgraded` exited 0 with the
+  same preservation hash and no duplicate registration/shortcuts
+  (`T0570-host3-upgraded.log`). Silent uninstall (`T0570-host3-uninstall.log`)
+  exit 0; `-Phase Uninstalled` exited 0 with `keep.pdf` and synthetic
+  documents/settings intact and no payload, shortcut or registry residue
+  (`T0570-host3-uninstalled.log`). Inno reported `Failed to delete directory
+  (145)` only because the intentionally retained `keep.pdf` makes `{app}`
+  non-empty, which is the safe `dirifempty` behavior.
+- No viewer processes remained; no owner documents, settings or installation
+  remain exchanged after restore.
+
+### Remaining after fixed-candidate host test
+
+T-0570's plan item 3 host evidence now covers exact frozen candidate B with
+zero skips, source-level regression tests, real-input capture, visual review
+and byte-identical owner restoration. Normal 100% DPI, instant uninstall
+progress capture and clean non-administrator guest conditions remain stated
+limits. T-0569 is independently accepted (Done). T-0570 is ready for
+independent review; T-0571/T-0572 remain open. Full release qualification
+still lacks clean 24-hour fuzz evidence, required CI, `docs/releases/0.1.16.md`,
+passing `cargo xtask goal-verify --all` (PLAT-002 deferred), a trusted signing
+decision and explicit publication approval. No GitHub writes or publication
+occurred.

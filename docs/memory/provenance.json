@@ -142,16 +142,16 @@
       "verified": "2026-12-13"
     },
     "installer-lab-isolation": {
-      "applied": "2026-12-18T23:17:42+00:00",
-      "note_sha256": "75afbd6d62498133e6cf0fd2e9c881e7e5b95c8d2605431c69cd286fefe9767c",
+      "applied": "2026-12-19T00:06:46+00:00",
+      "note_sha256": "b3573123432bf1196e71d1eae2e381489c7f3d5d6bf0c4eb77d1df84e2320893",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-18T23:17:42+00:00",
-        "reference": "T-0570 rail fix source and tests pass; recapture pending"
+        "recorded": "2026-12-19T00:06:46+00:00",
+        "reference": "T-0570 fixed candidate b26b42d host test and owner restore record"
       },
       "sources": {
-        "docs/evidence/T-0570/review.md": "85a19fccd7c16273ae5673d528e7733727dcf8e3548190f4f12139082f94c47a",
+        "docs/evidence/T-0570/review.md": "57c18467aca488468c913977fe178e5c1adc6f64169c5bfffa52f9e98ced3d6b",
         "installer/pdfxi.iss": "999dfa341bd10ff420649126b4a6ce3746f292a7ae3df9748d58b811f88ae860",
         "scripts/installer-lab.ps1": "32cebdd9a2d83c204f8254870dbfd266a152501046942976098dc79c49305f0a",
         "scripts/tests/test-installer-lab.ps1": "9c25f3e0005095b4ab2e2641cbf1974baa08ac073c1e0b44aa3442f9bc06b20a"
@@ -308,17 +308,17 @@
       "verified": "2026-12-13"
     },
     "rail-short-window-scroll": {
-      "applied": "2026-12-18T23:17:51+00:00",
-      "note_sha256": "4c2e2dfe860c3748f3d4a9eb109cf6be3f3b3171cb98e98e0b1ab5f0ca986fc2",
+      "applied": "2026-12-19T00:06:46+00:00",
+      "note_sha256": "d2eaccf510ae99b752da71602cde6e1a3695c87f5e8a4f3182b7fe1b8c51af9f",
       "origin": "tested-lesson",
       "review": {
         "basis": "tested-lesson",
-        "recorded": "2026-12-18T23:17:51+00:00",
-        "reference": "T-0570 rail ScrollArea fix and 3 passing rail tests; cargo xtask verify exit 0; host recapture pending"
+        "recorded": "2026-12-19T00:06:46+00:00",
+        "reference": "T-0570 host narrow-layout retest passed on b26b42d-B"
       },
       "sources": {
         "crates/pdfxi-app/src/shell/rail.rs": "e4dac7473ed5dd75aaf3b14ac72f5e652ba8cdaea58a8305d861c42c66146bb2",
-        "docs/evidence/T-0570/review.md": "85a19fccd7c16273ae5673d528e7733727dcf8e3548190f4f12139082f94c47a"
+        "docs/evidence/T-0570/review.md": "57c18467aca488468c913977fe178e5c1adc6f64169c5bfffa52f9e98ced3d6b"
       },
       "updated": "2026-12-18",
       "verified": "2026-12-18"
@@ -343,21 +343,22 @@
       "verified": "2026-12-17"
     },
     "release-preflight": {
-      "applied": "2026-12-18T00:38:40+00:00",
-      "note_sha256": "53b445a622c5e147ee1ce9eca968995aa19eed262c21a3cff03a22768bb41e74",
+      "applied": "2026-12-19T00:06:47+00:00",
+      "note_sha256": "a0db2397cf79a2430423ba2aaed05b26542f2ece72366a369af8f213e929ad3f",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-18T00:38:40+00:00",
-        "reference": "T-0569: revalidated release preflight after release-notes and release-materials checks were added (exact version header, notices, lock digest, crate inventory, PDFium pin, license inventory); 123 PASS in target/integration/T0569-materials.log; frozen payload B audited; no live release proof"
+        "recorded": "2026-12-19T00:06:47+00:00",
+        "reference": "T-0569 clean b26b42d verified candidate and Reviewer ACCEPT; publication blocked"
       },
       "sources": {
+        "docs/evidence/T-0570/review.md": "57c18467aca488468c913977fe178e5c1adc6f64169c5bfffa52f9e98ced3d6b",
         "docs/releases/windows.md": "24d29b2bd142d7980e28aca97318be86f0962de5f62aa10f4f247c149161b426",
         "scripts/release.ps1": "e442553e92e5ca4c0dd6bc9efeaefea4c8b0cee962c40a2651729281ae6b4697",
         "scripts/tests/test-release.ps1": "8298b0a1c2c2490c1fd48dabc475c0d47dbb75c78daa37920b377ff5146d2180"
       },
-      "updated": "2026-12-17",
-      "verified": "2026-12-17"
+      "updated": "2026-12-18",
+      "verified": "2026-12-18"
     },
     "test-reliability-lessons": {
       "applied": "2026-12-13T20:20:56+00:00",
