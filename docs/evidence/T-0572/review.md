@@ -1,226 +1,213 @@
-# T-0572 - Owner decision 2 implemented; fresh candidate qualification and publication outstanding
+# T-0572 — Published PDFXI 0.1.16 Windows x64 release and download verification
 
-Status: **In Progress, not published (updated 2026-12-19).** The owner
-approved publication of the PDFXI 0.1.16 Windows x64 installer-only target on
-2026-12-19 and then selected option 2: explicitly change/waive the AC-04
-`PLAT-002` requirement and the guard's matching check, and decide the signing
-and AC-10/no-archive scope, with the MOM PC VM as the only external test
-resource. Those changes are implemented below. No tag, draft, release, archive
-or remote write was created. The prior `6b3f942` candidate qualification is
-historical and superseded for publication because requirement/docs/guard/source
-files changed.
+Status: **Published and download-verified on 2026-12-20.** The GitHub release
+`https://github.com/chucky747/pdfxi/releases/tag/v0.1.16` is public (id
+`489822340`, tag `v0.1.16` peels to `586313869ba66b29d68490b82f80b8ad63504955`)
+with exactly three assets. Final independent Reviewer acceptance of this
+evidence record is pending.
 
-## Owner decision 2 changes (2026-12-19)
+## Owner decision and requirement changes
 
-- **ADR 0020** (`docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md`):
-  Windows x86_64 GNU is the only supported release target; external test
-  resources are limited to this Windows 11 x64 host and the MOM PC VM.
-- **AC-04 / `PLAT-002`**: `PLAT-002` stays `deferred` (P3), explicitly waived
-  as a release gate by ADR 0020; `xtask goal-verify --all` and milestone gates
-  accept a deferred P3 row only when its notes cite an existing ADR in
-  `docs/decisions/`. Unwaived deferred rows and P0/P1/P2 deferred rows still
-  fail. `xtask` unit test `deferred_parity_requires_a_p3_row_citing_an_existing_adr`
-  exercises valid, missing, nonexistent-ADR and wrong-status cases.
-- **Signing**: 0.1.16 is published `NotSigned` with disclosed SmartScreen
-  warning; a local self-signed certificate is not public trust.
-  `scripts/publish.ps1` now requires the qualification `signing` field to equal
-  the installer's actual Authenticode status.
-- **AC-10 / no archive**: approved distribution is installer-only (setup EXE,
-  `.sha256` sidecar, sanitized `manifest.json`); no portable archive/ZIP is
-  produced, staged or uploaded.
-- Updated docs/tests: `docs/GOAL.md` AC-04/AC-10, `docs/PLAN.md`,
-  `docs/FEATURES.md`, `docs/PLATFORMS.md`, `docs/ASSUMPTIONS.md`,
-  `docs/TESTING.md`, `docs/features.toml` (PLAT-002 notes/docs), release docs,
-  `README.md`, `docs/book/src/install.md`, `scripts/publish.ps1`,
-  `scripts/tests/test-publish.ps1`.
+Owner decision 2026-12-19 (option 2, recorded in
+`docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md` and
+reviewed memory note `windows-x64-release-scope-and-plat-002-waiver`):
+explicitly change/waive the AC-04 `PLAT-002` requirement and the publication
+guard's matching check, and decide signing and AC-10/no-archive scope, with the
+test-resource boundary: "We have the VM to test on MOM pc and that;s it. Build
+requirements around that." The owner approval to publish the 0.1.16 Windows x64
+installer-only release is recorded in `orchestration/blockers/T-0572.md`.
 
-Dirty-tree validation before the final clean commit:
-- `cargo xtask goal-verify --all --allow-dirty` exit 0 -> `VERIFY OK`,
-  `GOAL VERIFIED: 637e09d...` (`target/integration/T0572-owner2-goal-verify-dirty.log`).
-- `cargo test -p xtask` 47 passed (`target/integration/T0572-owner2-xtask-tests.log`
-  to be captured with final logs).
-- `cargo xtask features verify` -> `FEATURES OK: 146 rows, 142 verified (58 gui,
-  84 cli)`; `cargo xtask docs` -> `DOCS OK`.
-- `scripts/tests/test-publish.ps1` exit 0 including new signing-binding direct
-  and runtime tests; `scripts/tests/test-release.ps1` exit 0 122 PASS
-  (`target/integration/T0572-ownerc2-release-tests.log`).
+Implemented in clean commit `586313869ba66b29d68490b82f80b8ad63504955`:
 
-## Earlier candidate and qualification (historical, superseded)
+- **ADR 0020:** Windows x86_64 GNU is the only supported release target;
+  external test resources are the Windows 11 x64 host and the MOM PC VM; no
+  additional host, hosted CI, Windows Sandbox or clean non-administrator guest
+  is required. `PLAT-002` remains honestly `deferred` (P3), waived as a release
+  gate under ADR 0020, never relabelled `verified`/`replaced`.
+- **Guard (`xtask/src/main.rs`):** `goal-verify --all` and milestone gates
+  accept a deferred P3 row only when its notes cite an existing ADR under
+  `docs/decisions/`; P0/P1/P2 and unwaived deferred rows still fail. Unit test
+  `deferred_parity_requires_a_p3_row_citing_an_existing_adr` covers valid,
+  missing, nonexistent-ADR and wrong-priority/status cases. All other
+  verification and feature gates were unchanged.
+- **Signing:** 0.1.16 is published `NotSigned`; no public-trust certificate is
+  available and local self-signed certificates are not public trust. Release
+  notes and docs disclose the expected SmartScreen warning.
+  `scripts/publish.ps1` binds the qualification `signing` field to the
+  installer's actual Authenticode status in addition to the existing
+  `NotSigned`/matching-thumbprint checks; `test-publish.ps1` covers the binding.
+- **AC-10 / no archive:** approved distribution is installer-only: setup EXE,
+  `.sha256` sidecar and sanitized `manifest.json`; no portable archive or ZIP is
+  produced, staged or uploaded. `docs/GOAL.md` AC-10, docs and guard tests are
+  aligned. `docs/releases/publication.md` was later corrected after publication
+  to remove stale "clean host/guest" wording that contradicted ADR 0020.
 
-The following evidence for source commit
-`6b3f942ad94a4110315bf869301593511c6a17d9` and candidate
-`target/integration/T0572-6b3f942-B` was valid at that commit but is not a
-publication candidate after the owner-decision changes above:
+Documentation and tests updated: `docs/GOAL.md`, `docs/PLAN.md`,
+`docs/FEATURES.md`, `docs/PLATFORMS.md`, `docs/ASSUMPTIONS.md`,
+`docs/TESTING.md`, `docs/features.toml` (PLAT-002 notes/docs), release docs,
+`README.md`, `docs/book/src/install.md`, `scripts/publish.ps1`,
+`scripts/tests/test-publish.ps1`, `xtask/src/main.rs`, ADR 0020, memory notes
+(22 notes; `repo_memory.py check .` exit 0, `count=22 findings=[] source_changed=0`).
 
-- Final source commit: `6b3f942ad94a4110315bf869301593511c6a17d9`
-  (follows `de11045` memory/blocker refresh and `c16c73f` bounded-fuzz/docs and
-  smoke-harness fixes; `2115d86` fixed the three serde_json advisories).
-- Two fresh preparations from `6b3f942` exited 0
-  (`target/integration/T0572-6b3f942-A.log`, `-B.log`,
-  `-preflight.log`). Their normalized manifests and all staging hashes match:
-  `03a8ed4bd62cf531036a9afaee92717a8cff9f149f42130068a8e8b8f8cfb773`
-  (30 payload files, no ZIP). A was removed (46,184,758 bytes); B is frozen at
-  `target/integration/T0572-6b3f942-B`.
-- Frozen B installer:
-  `pdfxi-setup-0.1.16-windows-x86_64.exe`, 12,647,175 bytes, SHA-256
-  `e6cc47e6e2fadf5fca7549cddc85c27f10b9a9b12c913d201449905096dbb8c5`,
-  sidecar matches, signature `NotSigned`.
+## Clean-commit gates (commit `586313869ba66b29d68490b82f80b8ad63504955`)
+
+- `cargo xtask goal-verify --all` exit 0:
+  `VERIFY OK`, `FEATURES OK: 146 rows, 142 verified (58 gui, 84 cli)`,
+  `GOAL VERIFIED: 586313869ba66b29d68490b82f80b8ad63504955 unix=1797750096`
+  (`target/integration/T0572-5863138-goal-verify.log`).
+- Full local CI `cargo xtask ci` exit 0 in 510 s
+  (`target/integration/T0572-5863138-ci.log`; `target/ci/ci-report.md` PASS):
+  verify, deny (advisories/bans/licenses/sources ok), docs, bench, portable
+  install, installer-test 26 assertions (UI smoke 33 PASS / 0 FAIL / 0 SKIP),
+  e2e smoke 14 PASS / 2 expected capability SKIPs, NVDA screen-reader 14
+  checks PASS, Authenticode check skipped unsigned.
+- Bounded WSL Ubuntu 24.04 nightly + cargo-fuzz smoke on the clean commit, all
+  seven targets exit 0, 0 crash artifacts, 3m41s total
+  (`target/integration/T0572-5863138-fuzz-smoke/`): parser 90,003 runs; filters
+  550,751; content 689,667; forms 70,479; crypto 453,992; redaction 288,278;
+  edit 255,273. Each window `-max_total_time=30 -max_len=16384 -timeout=5
+  -rss_limit_mb=2048`; whole run under one hour.
+- `scripts/tests/test-publish.ps1` exit 0, 47 PASS
+  (`target/integration/T0572-5863138-publish-tests.log`);
+  `scripts/tests/test-release.ps1` exit 0, 122 PASS
+  (`target/integration/T0572-5863138-release-tests.log`).
+- `repo_memory.py check .` exit 0 (`T0572-5863138-memory-check.log`).
+- Authenticated preflight (`gh.exe` 2.108.0 account chucky747) exit 0:
+  `dirty=False`, `GitHub=authenticated collision=False`, Inno Setup 6.7.3,
+  PDFium pinned, 50+ GiB free, `DRY RUN: local preparation eligible; no changes`
+  (`T0572-5863138-preflight.log`).
+
+## Exact frozen candidate
+
+Two fresh preparations from clean commit `5863138...` both exited 0
+(`target/integration/T0572-5863138-A.log`, `-B.log`), with identical manifest
+SHA-256 `98d23a5bc57f6988c74d221089bfa146351272faf5355bea695b802a394123ea`
+(30 manifest entries; 31 staging files including `manifest.json`; no ZIP;
+payload diff 0). A was removed (46,183,983 bytes) after comparison; superseded
+candidate `T0572-6b3f942-B` was removed (46,184,758 bytes). B is frozen at
+`target/integration/T0572-5863138-B` and was live re-hashed after host testing
+(`target/integration/T0572-5863138-candidate-check.log`):
+
+- Installer `pdfxi-setup-0.1.16-windows-x86_64.exe`, 12,645,848 bytes, SHA-256
+  `88c664a55d92a7cbf6341a465489776f29086ccd98c75415aad8eea19ded4813`;
+  sidecar matches; `NotSigned`.
+- Root entries only `staging/`, EXE, `.sha256`, `manifest.json`; ZIP count 0.
 - Staged hashes: `pdfxi-ui.exe`
-  `c0d06e68d2e370a2e4d71d49ed4c8536e238911c949969a432e17426b24127c5`,
+  `01d8bbbef66f46d70d4d2df4e49ea34c5150707302ee4ecdd8aab17863918c79`,
   `pdfxi.exe`
   `bb715763a83720d1071909589b6ee71200a29d2b858a17e39ea74afe48cf3ad2`,
   `pdfium.dll`
   `31d249b8535dd5f351ae7f4b714dc4bb1d76b6069b321a309bc99271dd65f566`,
   `README.md`
-  `9c45d6fa170eb436bf2d79e236d0f66e6c08a4b1ff884671ec5ce9c24c0d8683`.
-- Root entries are only `staging/`, the setup EXE, its `.sha256` and
-  `manifest.json`.
+  `40586e4fc79e5d46d36e31d5244472051b796b5007025d4b8cc457157d113440`.
 
-## Changes made in this pass
+## Exact-candidate host qualification (2026-12-20)
 
-- `c16c73f`: owner direction 2026-12-19 ("remove this 24 hour fuzz test" and
-  "no tests longer than an hour") removed the 24-hour duration from
-  `scripts/publish.ps1`, `scripts/release.ps1`, release docs, README, testing,
-  book and fuzz README; `fuzz: PASS` remains required and the bounded smoke
-  evidence replaces the campaign. Fixed `-ExecutionPolicy Bypass` before
-  `-File` in release docs/scripts named by the docs policy check. `c16c73f`
-  also added the UI smoke framework-chrome predicate and self-test.
-- `de11045`: refreshed `docs/memory/publication-safeguards.md` and
-  `docs/memory/release-preflight.md` through the reviewed `repo_memory.py`
-  `save` path (`repo_memory.py check .` exit 0, count 21, findings 0,
-  source_changed 0; `target/integration/T0572-memory-check.log`). Recorded
-  `orchestration/blockers/T-0572.md`.
-- `6b3f942`: force `--dark` for the UI smoke selection fixture, because a saved
-  light theme or the host system theme made the whole screenshot white and
-  broke `Get-PageWhiteBounds`. This is an upstream test-harness fix; the UI
-  smoke passed in the synthetic light profile before commit
-  (`target/integration/T0572-ui-smoke-lightprofile.log`, 33 PASS / 0 FAIL /
-  0 SKIP, 70 s) and again in full CI after commit.
+- **Interactive human-tester (real mouse/keyboard via computer-use).**
+  First pass: 7 PASS / 1 FAIL / 0 SKIP. The sole FAIL was a pre-existing Start
+  Menu `PDFXI CLI.lnk` dated 2026-12-16; the current installer `[Icons]` creates
+  only `PDFXI.lnk` and `Uninstall PDFXI.lnk`, so that legacy shortcut was not
+  owned by the uninstaller (same legacy file documented and set aside in
+  T-0570). It was moved to temporary hold; follow-up interactive install +
+  uninstall **PASS** removing every candidate shortcut, app dir and HKCU key
+  while preserving synthetic documents/settings. Interactive checks confirmed
+  candidate hashes/signature, wizard pages, Cancel confirmation, installed
+  0.1.16 version/shortcuts/registry, shortcut launch, PDFium loaded only from
+  install dir, open synthetic `original.pdf`, text selection/highlight, Save As
+  `edited.pdf`, reopen persisted highlight with original hash
+  `66ac010cefc9420188edc0e840e87b52c58aeef8278965027804bf6675c494d4`
+  unchanged, light theme and narrow rail scroll to Comments/AI Assistant.
+  Observed pre-existing UI anomalies (non-blocking; no UI source changed, T-0570
+  visual baseline remains): Save button center clicks ignored (Enter saved),
+  rail wheel also scrolled document, document text clipped at narrow width by
+  Tools panel, Light radio only hit on circle. Full report:
+  `target/integration/T0572-5863138-human-tester.log`.
+- **Silent lifecycle** using `scripts/installer-lab.ps1` pinned to this exact
+  candidate (`target/integration/T0572-5863138-host-*.log`,
+  `T0572-5863138-silent-lifecycle.log`): silent install exit 0; Installed exit
+  0; synthetic `keep.pdf` added; Baseline
+  `FACAD5DD6C502818BF665DD9EA5C61A2EA50521C9D3B3BE96FB3EE76521477E1`;
+  same-version reinstall exit 0; Upgraded exit 0 with same preservation hash
+  and no duplicate registration/shortcuts; silent uninstall exit 0;
+  Uninstalled exit 0 with synthetic `keep.pdf`/documents/settings intact and no
+  payload/shortcut/registry residue.
+- **Owner state protection.** Backup before testing: 41 files (app 33, roaming
+  4, menu 3, desktop 1) plus HKCU uninstall export, registry hash
+  `1AE5B577A1EE5C2D2CDD6B21049E51DD8B8CC3F279ED318DBBE456BA8183F0F9`
+  (`T0572-5863138-owner-backup.log`). Restore after testing:
+  `RESTORE VERIFIED checked=41 mismatches=0`, registryExact=True same hash,
+  appFiles=33 roamingFiles=4 menuFiles=3, original desktop target, processes 0,
+  owner backup removed and synthetic docs removed (`T0572-5863138-owner-restore.log`);
+  live recheck confirmed 33/4/3 files, registry present, no lab folder.
 
-## Test and CI evidence
+## Pre-publication independent review and publication
 
-All commands used the final files and final clean commit `6b3f942`.
+The independent Reviewer reviewed commit `5863138`, ADR 0020, xtask waiver,
+signing/archive guards, clean logs, candidate directory and host evidence, and
+returned **ACCEPT** for the qualification record with no blocking defects
+(non-blocking follow-ups: fix stale `publication.md` clean-host/guest line,
+append final evidence, update board, refresh memory counts). Qualification JSON
+`target/integration/T0572-5863138-qualification.json` binds commit `5863138...`,
+installer `88c664a5...`, manifest `98d23a5b...`, `signing: NotSigned`,
+windows/fuzz/ci/legal/reproducible PASS, skips 0, review ACCEPT.
 
-- Full local CI:
-  `cargo xtask ci` exit 0 in 509 s
-  (`target/integration/T0572-6b3f942-ci.log`; `target/ci/ci-report.md`
-  status PASS). It includes:
-  - `cargo xtask verify` -> `VERIFY OK` (fmt, clippy, workspace/UI/PDFium tests,
-    docs, feature matrix 146 rows / 142 verified);
-  - `cargo deny check` exit 0 (advisories, bans, licenses, sources ok);
-  - `cargo xtask docs` -> `DOCS OK`;
-  - `cargo xtask bench` -> `BENCH OK`;
-  - `test-portable-install.ps1` 18 PASS / 0 FAIL;
-  - `test-installer.ps1` 26 assertions passed / 0 failed, including
-    `UI SMOKE PASS: passes=33 failures=0 skips=0`;
-  - e2e smoke: 14 PASS, 0 FAIL, 2 expected capability SKIPs
-    (`pointer_input_unavailable`, `shared_folder_unavailable`);
-  - NVDA screen-reader smoke: 14 checks PASS
-    (`target/tmp/screen-reader-ci/screen-reader.log`);
-  - signature check skipped (`PDFXI_SIGN_THUMBPRINT` not set, unsigned build).
-- `cargo xtask goal-verify --all` exit 1 on final clean commit
-  (`target/integration/T0572-6b3f942-goal-verify.log`):
-  `unfinished feature: PLAT-002 (macOS and Linux desktop builds) status=deferred`.
-- Release guard tests after the owner-directed change:
-  `scripts/tests/test-publish.ps1` 44 PASS
-  (`target/integration/T0572-publish-tests.log`);
-  `scripts/tests/test-release.ps1` 122 PASS
-  (`target/integration/T0572-release-tests.log`);
-  `scripts/ui-smoke.ps1 -SelfTest` 4 PASS / 0 FAIL / 1 expected forced skip
-  (`target/integration/T0572-ui-smoke-selftest.log`, exit 2).
-- Bounded fuzz smoke on `6b3f942` via WSL Ubuntu 24.04 nightly + cargo-fuzz:
-  `parser` 41,956 runs; `filters` 293,248; `content` 261,689; `forms` 65,354;
-  `crypto` 241,712; `redaction` 20,405; `edit` 118,587, each window 30 s
-  (redaction log 52 s) and exit 0, zero crash artifacts
-  (`target/integration/T0572-6b3f942-fuzz-smoke-final-summary.txt`,
-  `...-fuzz-smoke/`). The first parser wrapper invocation hit its 60 s wrapper
-  timeout while compiling (`summary.log` `EXIT=124`); parser was rerun after
-  the build and finished 41,956 runs with exit 0 (`parser-final.txt`). The
-  whole bounded run stayed under six minutes; no test run exceeded one hour.
+Publication actions:
 
-## Exact-candidate Windows host qualification
+- Pushed `main` fast-forward `3a608c4..5863138` to
+  `https://github.com/chucky747/pdfxi.git` (remote main equals `5863138...`).
+- Created annotated tag `v0.1.16` (`04e03cafa20be474ccc0a94f675c2f6fcfbd00a9`)
+  and pushed it; peeled remote tag = `586313869ba66b29d68490b82f80b8ad63504955`.
+- `scripts/publish.ps1`:
+  - `-Mode DryRun` exit 0, no writes: `DRY RUN: draft missing for v0.1.16`.
+  - `-Mode Draft` exit 0: `DRAFT VERIFIED tag=v0.1.16 id=489822340 assets=3`.
+  - `-Mode Publish` exit 0: promoted exact draft id 489822340; printed
+    `https://github.com/chucky747/pdfxi/releases/tag/v0.1.16`.
+  Logs: `T0572-5863138-publish-dryrun.log`, `-publish-draft.log`,
+  `T0572-5863138-publish.log`.
+- Public API/HTML verification (`T0572-5863138-release-verify.log`):
+  `isDraft=false`, `isPrerelease=false`, tag `v0.1.16`, 3 uploaded assets:
+  EXE `sha256:88c664a5...` 12,645,848 bytes, sidecar
+  `sha256:90d05a28afebe7097dd2178f60ad76cfbce3da3318de03e69120d1c7326a199f`
+  104 bytes (line names the exact EXE SHA-256), manifest
+  `sha256:98d23a5b...` 32,186 bytes; body equals `docs/releases/0.1.16.md`.
+  Public release HTML contains release notes, `NotSigned`, no-archive text;
+  public expanded-assets page lists all three download links.
+- Unauthenticated public `curl.exe` download of all three assets matched frozen
+  candidate B byte-for-byte; downloaded EXE signature `NotSigned`.
 
-All host checks used frozen candidate `6b3f942-B` (EXE SHA-256 `e6cc47e6...`).
+## Public downloaded-EXE verification and restore
 
-- **Interactive human-tester**, real mouse/keyboard: 30 PASS / 0 FAIL / 0 SKIP.
-  Verified candidate hashes; welcome, per-user destination, additional tasks,
-  Cancel, full install progress/finish; version 0.1.16, desktop and Start Menu
-  shortcut targets, HKCU uninstall entry, PDFium loaded from the install
-  directory; shortcut launch; clean Home; open synthetic `original.pdf`, text
-  selection, highlight, Save As `edited.pdf`, reopen persists highlight with
-  `original.pdf` unchanged; light theme; narrow 1200x768 scrolling rail with
-  Comments and AI Assistant reachable; interactive uninstall removed program,
-  shortcuts and registry while preserving synthetic documents/settings; zero
-  processes remained. Raw screenshots were captured in scratch
-  `target/tmp/T0572-human-final2` and removed after review because they contain
-  the local account path; no visual/UX change was made by this task (the visual
-  baseline remains T-0570's accepted screenshots). Itemized interactive results:
-  1. installer SHA-256 exact; 2. manifest SHA-256 exact; 3-6. welcome,
-     per-user destination, additional tasks, Cancel-once exit confirmation;
-  7-9. Ready, installing progress, finish; 10-14. installed files, version
-     0.1.16, desktop shortcut target, Start Menu viewer/uninstaller shortcuts,
-     HKCU uninstall entry; 15. PDFium loaded from install directory with a
-     document open; 16-17. clean Home via shortcut launch; 18-20. open
-     `original.pdf`, drag-select text, add highlight; 21-23. Save As
-     `edited.pdf`, reopen persists highlight, original hash unchanged; 24.
-     light theme readable; 25-27. narrow 1200x768 scrollable rail, Comments
-     reachable, AI Assistant reachable; 28-29. uninstall confirm/success;
-  30-34. program files, shortcuts, HKCU key removed, synthetic documents and
-     settings preserved, zero processes. All 30 checks PASS; no FAIL or SKIP.
-- **Silent lifecycle** using `scripts/installer-lab.ps1` pinned to the candidate
-  manifest and installer hash:
-  - `T0572-6b3f942-host-silent.log`: silent per-user setup exit 0; Inno log
-    `...-host-inno.log`.
-  - `T0572-6b3f942-host-installed.log`: `Verified Installed ...` exit 0.
-  - Added synthetic `keep.pdf`; `T0572-6b3f942-host-baseline.log`:
-    `PreservedHash=BC4DE68D7C1BD4262D7D13670F64FE64A788E88C825735063C1CC27495F02C32`.
-  - Same-version reinstall exit 0 (`...-host-reinstall.log`); `-Phase Upgraded`
-    exit 0 (`...-host-upgraded.log`) with the same preservation hash and no
-    duplicate registration/shortcuts.
-  - Silent uninstaller exit 0 (`...-host-uninstall.log`); `-Phase Uninstalled`
-    exit 0 (`...-host-uninstalled.log`) with `keep.pdf` and synthetic
-    documents/settings intact and no payload, shortcut or registry residue.
-- **Owner state protection:** backup was verified before removal, then restored
-  after all tests (`target/integration/T0572-host-restore3.log`):
-  `RESTORE VERIFIED checked=41 mismatches=0`, registry export hash exact
-  `1AE5B577A1EE5C2D2CDD6B21049E51DD8B8CC3F279ED318DBBE456BA8183F0F9`,
-  app 33 / roaming 4 / menu 3 files, processes=0, owner backup and synthetic
-  docs removed. Live recheck confirmed 33/4/3 files, original desktop shortcut,
-  original `PDFXI 0.1.16` HKCU entry, zero processes and no smoke shortcut.
+Real-input human-tester qualification using the **publicly downloaded** EXE
+(6 PASS / 0 FAIL / 0 SKIP; `T0572-5863138-download-test.log`): verified
+downloaded hashes and signature; normal interactive wizard installed per-user;
+desktop shortcut launched viewer 0.1.16; opened synthetic `original.pdf`,
+drag-selected/highlighted text, saved `edited.pdf` via Ctrl+Shift+S (Enter),
+reopened and confirmed highlight persisted with original hash unchanged
+(`66ac010c...c494d4`); interactive uninstall removed app dir, desktop/menu
+shortcuts and HKCU key while preserving synthetic original/edited documents and
+`%APPDATA%\PDFXI` settings; zero processes remained. Screenshots were captured
+in scratch and removed after review (`target/tmp` downloads/captures removed,
+12,678,138 + 2,313,425 bytes).
+A second owner backup (41 files, same registry hash) was restored after the
+download test: `T0572-final-owner-restore.log` -> `RESTORE VERIFIED
+checked=41 mismatches=0`, registryExact=True, 33/4/3 files, processes 0, backup
+and synthetic docs removed; live recheck confirmed original owner state and no
+lab folder.
 
-## Publication status and unresolved gates
+## Result and follow-ups
 
-- `scripts/publish.ps1` is the only documented publication guard. It requires
-  `cargo xtask goal-verify --all` exit 0 and a matching annotated tag before
-  draft/publish; that check exits 1 on `PLAT-002`. No tag or remote write was
-  attempted; no `v0.1.16` draft or release exists.
-- Remaining dependencies are recorded in `orchestration/blockers/T-0572.md`:
-  deferred `PLAT-002`/AC-04, public signing trust (`NotSigned`),
-  AC-10 portable-archive versus no-archive scope, and the exact approved target
-  binding. This evidence does not claim publication or a downloaded release.
-- No library/UI source code was changed; the final clean check is
-  `cargo xtask verify` (part of the passing local CI above).
-
-## Independent review and follow-up
-
-Independent Reviewer returned **CHANGES REQUESTED** on 2026-12-19 because the
-card acceptance (publish exact draft and verify download) is not met while
-`cargo xtask goal-verify --all` exits 1 on `PLAT-002`; the Reviewer confirmed
-the owner-directed bounded-fuzz change, execution-policy fix, UI-smoke fixes and
-exact-candidate evidence are honest and do not weaken unrelated gates. It asked
-for the following non-blocking items before closure:
-- stale 24-hour wording in `RULES.md` and `crates/pdfxi-testkit/src/fuzz.rs`,
-  and the wrong RULES section citation in `docs/book/src/security.md` — updated
-  in the follow-up commit (candidate staging inputs unchanged);
-- privacy-bearing raw captures and scratch under `target/tmp/T0572-human*` —
-  removed after review;
-- parser fuzz timeout disclosure — added above; the A/B manifest comparison was
-  computed in-session before A removal and the retained A log records only the
-  A installer hash (low-traceability limitation, disclosed);
-- itemized interactive pass list — added above;
-- authenticated preflight/draft visibility, public signing trust and
-  AC-10/no-archive remain open owner/publication dependencies in
-  `orchestration/blockers/T-0572.md`.
-
-T-0572 remains In Progress and is **not** marked Done or accepted; no tag,
-draft, release, archive or remote write occurred.
+- Published release URL:
+  `https://github.com/chucky747/pdfxi/releases/tag/v0.1.16` (public, non-draft,
+  non-prerelease); 3 assets only; installer SHA-256
+  `88c664a55d92a7cbf6341a465489776f29086ccd98c75415aad8eea19ded4813`;
+  manifest SHA-256
+  `98d23a5bc57f6988c74d221089bfa146351272faf5355bea695b802a394123ea`;
+  signing `NotSigned` with disclosure. No archive produced, staged or uploaded.
+- Post-publication evidence commit corrects `docs/releases/publication.md`
+  clean-host/guest wording to the ADR 0020 test boundary and refreshes memory
+  notes with 47 PASS publish tests; non-blocking legacy-shortcut observation
+  remains documented as pre-existing (not candidate-owned).
+- Owner state remained protected throughout; all created scratch, downloads,
+  screenshots, backups and WSL fuzz scratch were removed after verification.
+- This record does not itself claim card Done; final independent Reviewer
+  acceptance of the published/downloaded outcome is required.

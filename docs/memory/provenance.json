@@ -309,26 +309,26 @@
       "verified": "2026-12-13"
     },
     "publication-safeguards": {
-      "applied": "2026-12-20T01:57:37+00:00",
-      "note_sha256": "4d7ae3e7d4b5a344f5470f4074ae1df1ffe372ebc05ba9506e07d640e8e3945a",
+      "applied": "2026-12-20T08:25:36+00:00",
+      "note_sha256": "83165222ca1403652c80965859312a4fe750b0af7d9e35029c42011c8e46e464",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-20T01:57:37+00:00",
-        "reference": "T-0572 owner decision 2026-12-19 (ADR 0020): revalidated memory against current sources and refreshed release guard evidence"
+        "recorded": "2026-12-20T08:25:36+00:00",
+        "reference": "T-0572 post-publication 0.1.16 download verification and runbook correction; publish tests 47 PASS, release 122 PASS"
       },
       "sources": {
         "docs/GOAL.md": "723775e8be2f8331caee9d89ef81768ec4c8b125475ba5b776af0976984c1410",
         "docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md": "5a1500f7f0446ff0bf160340c3323357942c499e0be3aa977eee781f8705fd46",
-        "docs/releases/publication.md": "157c1d4755dd4f2567b533aec093d0a2a1796573c2001769d31c83890812c8b5",
+        "docs/releases/publication.md": "656c7594ffc4f1a49f772cc796141135b7d13fd23fd997c165db84325ac1c59b",
         "docs/releases/windows.md": "06259a41aa02a8329de8ac666214893d84d2d28c0c5db6c71e05d976677d4f90",
         "orchestration/blockers/T-0571.md": "76381bbb631de9e3edb341ebd258466dfd134e227e79e7668aaf8bdf7f7bcc0f",
-        "orchestration/blockers/T-0572.md": "92b5e2cbb02cdfd21095d080d67f16e86c44710e90df7dcb55b3e2cf0d30c64e",
+        "orchestration/blockers/T-0572.md": "237e8a31aabeedd821a1f0ffd9f134ed2c7a36d5f76b59dcbe10e6a00442b7cf",
         "scripts/publish.ps1": "a15f4308dfec76935dcd9bc5e8db43be644a97cf029e3dd3d390e5c4640e0229",
         "scripts/tests/test-publish.ps1": "52fd3cd8d4b082173b318f2e496213d81c55189113c65b4f958f411c917c3695"
       },
-      "updated": "2026-12-19",
-      "verified": "2026-12-19"
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
     },
     "rail-short-window-scroll": {
       "applied": "2026-12-19T00:06:46+00:00",
@@ -366,26 +366,26 @@
       "verified": "2026-12-19"
     },
     "release-preflight": {
-      "applied": "2026-12-20T01:57:37+00:00",
-      "note_sha256": "3ebd8f186a34966388962e7b673d023b2d2c1409a0486dffae7327204012a523",
+      "applied": "2026-12-20T08:25:36+00:00",
+      "note_sha256": "521a9ae5cc47101dc72da13d3ba6575f96ab4988e95638cb302585290c6192d9",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-20T01:57:37+00:00",
-        "reference": "T-0572 owner decision 2026-12-19 (ADR 0020): revalidated memory against current sources and refreshed release guard evidence"
+        "recorded": "2026-12-20T08:25:36+00:00",
+        "reference": "T-0572 post-publication 0.1.16 download verification and runbook correction; publish tests 47 PASS, release 122 PASS"
       },
       "sources": {
         "docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md": "5a1500f7f0446ff0bf160340c3323357942c499e0be3aa977eee781f8705fd46",
-        "docs/releases/publication.md": "157c1d4755dd4f2567b533aec093d0a2a1796573c2001769d31c83890812c8b5",
+        "docs/releases/publication.md": "656c7594ffc4f1a49f772cc796141135b7d13fd23fd997c165db84325ac1c59b",
         "docs/releases/windows.md": "06259a41aa02a8329de8ac666214893d84d2d28c0c5db6c71e05d976677d4f90",
-        "orchestration/blockers/T-0572.md": "92b5e2cbb02cdfd21095d080d67f16e86c44710e90df7dcb55b3e2cf0d30c64e",
+        "orchestration/blockers/T-0572.md": "237e8a31aabeedd821a1f0ffd9f134ed2c7a36d5f76b59dcbe10e6a00442b7cf",
         "scripts/publish.ps1": "a15f4308dfec76935dcd9bc5e8db43be644a97cf029e3dd3d390e5c4640e0229",
         "scripts/release.ps1": "8cf2efe0c714d42c0449b425e2ade64d9e32083b7d3a83d96622c5191684a8ee",
         "scripts/tests/test-publish.ps1": "52fd3cd8d4b082173b318f2e496213d81c55189113c65b4f958f411c917c3695",
         "scripts/tests/test-release.ps1": "61bf739185cd4bf33f87813681babe4641a3517daf0658c649c8b88df97f4f15"
       },
-      "updated": "2026-12-19",
-      "verified": "2026-12-19"
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
     },
     "test-reliability-lessons": {
       "applied": "2026-12-13T20:20:56+00:00",
@@ -405,13 +405,13 @@
       "verified": "2026-12-13"
     },
     "windows-x64-release-scope-and-plat-002-waiver": {
-      "applied": "2026-12-20T01:55:11+00:00",
-      "note_sha256": "a38909860c4bf715dfb27851d444f21e09e7d256add1558faf24ce0453118fdc",
-      "origin": "user-instruction",
+      "applied": "2026-12-20T08:25:36+00:00",
+      "note_sha256": "8c73696e2dcb3236172877c7bf98624f243d7bd72df2d70a2983f0b8ba3240a5",
+      "origin": "observed-result",
       "review": {
-        "basis": "user-instruction",
-        "recorded": "2026-12-20T01:55:11+00:00",
-        "reference": "Owner direction 2026-12-19: option 2, explicitly change/waive the AC-04 PLAT-002 requirement and guard check, decide signing and AC-10/no-archive scope, MOM PC VM test boundary (card mxs56uk4-8-ghhwh9)"
+        "basis": "observed-result",
+        "recorded": "2026-12-20T08:25:36+00:00",
+        "reference": "T-0572 post-publication 0.1.16 download verification and runbook correction; publish tests 47 PASS, release 122 PASS"
       },
       "sources": {
         "docs/GOAL.md": "723775e8be2f8331caee9d89ef81768ec4c8b125475ba5b776af0976984c1410",
@@ -419,12 +419,12 @@
         "docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md": "5a1500f7f0446ff0bf160340c3323357942c499e0be3aa977eee781f8705fd46",
         "docs/features.toml": "e778a751a07d025389a3f8cc8be63609314703498aa47a2bc38f37e4b43d4c63",
         "docs/releases/0.1.16.md": "4119f2185c88169bf2a8ea99460276b491e9330172421714942a716762054d8b",
-        "docs/releases/publication.md": "157c1d4755dd4f2567b533aec093d0a2a1796573c2001769d31c83890812c8b5",
+        "docs/releases/publication.md": "656c7594ffc4f1a49f772cc796141135b7d13fd23fd997c165db84325ac1c59b",
         "scripts/publish.ps1": "a15f4308dfec76935dcd9bc5e8db43be644a97cf029e3dd3d390e5c4640e0229",
         "xtask/src/main.rs": "504d26cfc3d27ae2cde320ec71950da85837a08c2539ddfabb3e69e98a49e999"
       },
-      "updated": "2026-12-19",
-      "verified": "2026-12-19"
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
     }
   },
   "version": 1

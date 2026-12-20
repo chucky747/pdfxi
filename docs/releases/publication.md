@@ -237,9 +237,11 @@ Use the release URL and public (not authenticated-only) download:
 2. Compare the three asset digests with the frozen candidate and download all
    three again; the sidecar must name the installer, the manifest must match
    its staging copy, and no extra asset or archive may be present.
-3. Run the downloaded setup EXE on a clean host/guest, complete the shortcut
-   launch, PDF open/edit/Save As/reopen and uninstall checks, and make the
-   release page screenshots/evidence auditable.
+3. Run the downloaded setup EXE on this authorized Windows 11 x64 host (owner
+   test boundary: Windows x64 host and MOM PC VM only; no additional clean
+   host/guest required), complete the shortcut launch, PDF
+   open/edit/Save As/reopen and uninstall checks, and make the release page
+   screenshots/evidence auditable.
 4. Record release URL, tag SHA, asset digests, commands, exit codes and logs on
    the release card and close only after independent Reviewer acceptance.
 
