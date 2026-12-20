@@ -160,6 +160,28 @@
       "updated": "2026-12-18",
       "verified": "2026-12-18"
     },
+    "interfence-agent-skills-installed": {
+      "applied": "2026-12-20T23:23:47+00:00",
+      "note_sha256": "5fcf482d32abf0eb650bd475aa19f5f01dadc49b4a3716f4a6092db31ef4b7bb",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-20T23:23:47+00:00",
+        "reference": "User request 2026-12-20: install only these nine skills from https://github.com/jtmb/interfence-engine/tree/main/.agents/skills in this project"
+      },
+      "sources": {
+        ".opencode/skills/brandkit/SKILL.md": "b0c4837e1bd140ca816ae54948754ddd2ac1e2a4d3619363777a80caf00b2ede",
+        ".opencode/skills/brutalist-skill/SKILL.md": "fffbaac8597f07679e9d87145533567658aedba3b5eca6f16a7075a333048caa",
+        ".opencode/skills/gpt-tasteskill/SKILL.md": "2e64c269953f2656c21bf5a0fa6b4568e82fe0c72b36e8f84758e090349966a5",
+        ".opencode/skills/image-to-code-skill/SKILL.md": "4c060a8064a8b13380bc2ef3d6e6a1d0b1e316aa093cd9807d0ce9e4eeb037fa",
+        ".opencode/skills/output-skill/SKILL.md": "e5bf48b1ae561511439cf71672209a10a88cee0968cc925909ff861dfa0a96a7",
+        ".opencode/skills/redesign-skill/SKILL.md": "98ad3e5b051bfb71b2795f7e8a6aa0d32b51ee095606c098a4b2822ac07926c9",
+        ".opencode/skills/soft-skill/SKILL.md": "e1e32f5e2d420872c6c7332b53d5ff7721946766b78c4822b424c2d512c8fdbc",
+        ".opencode/skills/stitch-skill/SKILL.md": "1cd55cf8643f3828bc9a3aaadb5da97ee28f98f745b7071d7e217ffeab92fd2a"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
     "kanban-board-is-work-record": {
       "applied": "2026-12-20T01:57:37+00:00",
       "note_sha256": "a7bb26934bfc01193d6c677ee8f94dac033f382ffa17d3aeda68c3771bf5c9b9",

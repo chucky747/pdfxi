@@ -48,3 +48,5 @@ This short index points to durable, source-backed project decisions shared by Co
 - [Publication guard: dry-run default, manifest-bound qualification, idempotent draft recovery, no retry after publish](docs/memory/publication-safeguards.md)
 
 - [Windows x64 is the only release target; PLAT-002 waived under ADR 0020 with MOM PC VM test boundary, NotSigned and no-archive scope](docs/memory/windows-x64-release-scope-and-plat-002-waiver.md)
+
+- [Nine interfence-engine design skills installed project-locally under .opencode/skills](docs/memory/interfence-agent-skills-installed.md)

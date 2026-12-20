@@ -1,0 +1,11 @@
+{
+  "id": "T-0575",
+  "lane": "integrator",
+  "priority": "P2",
+  "status": "in-progress",
+  "title": "Install selected interfence-engine skills in project",
+  "owns": [".opencode/skills/", "orchestration/tasks/T-0575.json", "docs/evidence/T-0575/", "docs/memory/interfence-agent-skills-installed.md", "docs/memory/provenance.json", "MEMORY.md"],
+  "depends_on": [],
+  "acceptance": "Only brandkit, brutalist-skill, gpt-tasteskill, image-to-code-skill, output-skill, redesign-skill, soft-skill, stitch-skill and taste-skill are downloaded from jtmb/interfence-engine .agents/skills at a recorded commit into .opencode/skills with all their files and verified hashes; no other remote skills are installed; portability/safety audit passes (or violations are patched/documented) per global rules; structure/frontmatter and OpenCode skill loading are verified; evidence and reviewed memory recorded; scratch removed; independent Reviewer ACCEPT before Done.",
+  "evidence": "docs/evidence/T-0575/review.md"
+}
