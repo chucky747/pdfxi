@@ -1,10 +1,12 @@
 # T-0572 — Published PDFXI 0.1.16 Windows x64 release and download verification
 
-Status: **Published and download-verified on 2026-12-20.** The GitHub release
+Status: **Published, download-verified and independently ACCEPTed on
+2026-12-20.** The GitHub release
 `https://github.com/chucky747/pdfxi/releases/tag/v0.1.16` is public (id
 `489822340`, tag `v0.1.16` peels to `586313869ba66b29d68490b82f80b8ad63504955`)
 with exactly three assets. Final independent Reviewer acceptance of this
-evidence record is pending.
+evidence record and the published/downloaded outcome was granted after the
+scratch-cleanup fix; T-0572 moved to Done and its claim was released.
 
 ## Owner decision and requirement changes
 
@@ -209,5 +211,12 @@ lab folder.
   remains documented as pre-existing (not candidate-owned).
 - Owner state remained protected throughout; all created scratch, downloads,
   screenshots, backups and WSL fuzz scratch were removed after verification.
-- This record does not itself claim card Done; final independent Reviewer
-  acceptance of the published/downloaded outcome is required.
+- This record now claims card completion only after the independent Reviewer's
+  final **ACCEPT** on 2026-12-20, which verified the published release and
+  downloaded-EXE evidence and confirmed a one-time CHANGES REQUESTED finding
+  (nine residual gitignored `target/tmp/T0572-*` scratch scripts) was fixed by
+  deleting all of them with no tracked file, tag, candidate or release change.
+  T-0572 moved to Done; `orchestration/tasks/T-0572.json` was marked `verified`
+  in commit `907cf90` and claim `T-0572` was released via
+  `cargo xtask release T-0572`. No further open gate or owner dependency
+  remains for T-0572.
