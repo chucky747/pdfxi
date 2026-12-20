@@ -2,7 +2,7 @@
   "id": "T-0572",
   "lane": "integrator",
   "priority": "P1",
-  "status": "in-progress",
+  "status": "verified",
   "title": "Publish approved GitHub release and test download",
   "owns": ["orchestration/tasks/T-0572.json", "Cargo.lock", "crates/pdfxi-testkit/src/fuzz.rs", "docs/GOAL.md", "docs/PLAN.md", "docs/FEATURES.md", "docs/PLATFORMS.md", "docs/ASSUMPTIONS.md", "docs/features.toml", "docs/decisions/", "xtask/", "MEMORY.md", "docs/releases/windows.md", "docs/releases/publication.md", "docs/releases/0.1.16.md", "README.md", "docs/TESTING.md", "docs/book/src/security.md", "docs/book/src/install.md", "fuzz/README.md", "scripts/release.ps1", "scripts/publish.ps1", "scripts/tests/test-publish.ps1", "scripts/tests/test-release.ps1", "scripts/ui-smoke.ps1", "scripts/ui-harness.ps1", "docs/memory/", "docs/evidence/T-0572/", "orchestration/feature-updates/T-0572.toml", "orchestration/blockers/T-0572.md"],
   "depends_on": ["T-0569", "T-0570", "T-0571", "T-0573", "T-0574"],
