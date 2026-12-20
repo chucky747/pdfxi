@@ -1,7 +1,8 @@
 # T-0575 — Install selected interfence-engine skills in project
 
-Status: installed and verified on 2026-12-20; independent Reviewer portability
-finding in this evidence file fixed, re-review requested.
+Status: installed, verified and independently ACCEPTed on 2026-12-20; a
+Reviewer portability finding in this evidence file was fixed before final
+ACCEPT (verdict recorded on card `mxwgz1w5-0-aovzd9`).
 
 ## Source and scope
 
