@@ -1,7 +1,7 @@
 # T-0575 — Install selected interfence-engine skills in project
 
-Status: installed and verified on 2026-12-20; independent Reviewer acceptance
-pending.
+Status: installed and verified on 2026-12-20; independent Reviewer portability
+finding in this evidence file fixed, re-review requested.
 
 ## Source and scope
 
@@ -44,9 +44,10 @@ taste-skill/SKILL.md         21140 bytes sha256=a23a9e4e74a87e3f458d53cbff60adbc
   files, scripts, binaries, symlinks or other remote skills.
 - Each `SKILL.md` has valid UTF-8 and frontmatter with non-empty `name:` and
   `description:`; OpenCode IDs come from the directory names.
-- Scan for `C:\`, `C:/`, `/home/`, `/Users/`, `\\wsl`, `chmod `, `python3`,
-  `py -`, `bun `, `powershell`, `pwsh `, `git clone`, `git checkout`,
-  `api_key`, `api-key`, `secret=`, `password=` found 0 hits.
+- Scan for Windows drive/UNC paths, absolute user-home paths, WSL paths,
+  permission-changing commands, hard-coded interpreter/package-manager
+  invocations, shell-specific commands, clone/checkout commands, and
+  credential/secret terms found 0 hits.
 - No helper scripts or runtime dependencies are shipped. Text-only mentions
   such as `npm install` in frontend guidance and simulated Python
   randomization in `gpt-tasteskill` are instructional prose, not executed
@@ -67,8 +68,8 @@ skills list: `brandkit`, `brutalist-skill`, `gpt-tasteskill`,
 `image-to-code-skill`, `output-skill`, `redesign-skill`, `soft-skill`,
 `stitch-skill`, `taste-skill`. No restart or reload was required.
 
-Scratch download directory under `C:\Users\cmabr\AppData\Local\Temp\opencode\T0575-skills-download`
-was removed after verification.
+The scratch download directory under the session temp root subdirectory
+`opencode/T0575-skills-download` was removed after verification.
 
 ## Documentation and feature matrix
 
