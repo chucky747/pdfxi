@@ -3,9 +3,14 @@
 PDFXI `0.1.16` is a Windows x64 build. The published delivery form is the
 per-user Inno Setup installer. A GitHub release contains only the installer,
 its `.sha256` sidecar and the sanitized `manifest.json`; no portable archive or
-other-OS asset is uploaded. Read [Signing and trust](#signing-and-trust) and
+other-OS asset is produced, staged or uploaded. The 0.1.16 release is published
+`NotSigned` (no publicly trusted certificate is available), so Windows may
+warn; verify the sidecar before running it. Read
+[Signing and trust](#signing-and-trust) and
 [Publication safeguards and recovery](../../releases/publication.md) before
-running or distributing a build.
+running or distributing a build. Owner decision 2026-12-19
+([ADR 0020](../../decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md))
+limits external test resources to the Windows 11 x64 host and the MOM PC VM.
 
 ## Installer
 
@@ -118,11 +123,13 @@ library.
 ## Signing and trust
 
 A freshly prepared build without a signing certificate is **unsigned**
-(`NotSigned`). To request signing, set `PDFXI_SIGN_THUMBPRINT` to a certificate
-thumbprint in the current user's certificate store before preparation; signing
-or verification failure stops the build. The repository also includes
-`scripts/new-signing-cert.ps1` and `scripts/trust-signing-cert.ps1` for a local
-self-signed development certificate (`CN=PDFXI Local Build, O=PDFXI`).
+(`NotSigned`). **The 0.1.16 release is published `NotSigned`**: no publicly
+trusted code-signing certificate is available. To request signing, set
+`PDFXI_SIGN_THUMBPRINT` to a certificate thumbprint in the current user's
+certificate store before preparation; signing or verification failure stops the
+build. The repository also includes `scripts/new-signing-cert.ps1` and
+`scripts/trust-signing-cert.ps1` for a local self-signed development certificate
+(`CN=PDFXI Local Build, O=PDFXI`).
 
 - A local self-signed publisher is **not a publicly trusted one**. Other
   machines do not trust the certificate, and Windows SmartScreen can still warn

@@ -5734,6 +5734,7 @@ title = "Windows desktop application"
 [[feature]]
 docs = [
     "docs/PLATFORMS.md",
+    "docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md",
     "docs/evidence/platform-check.md",
     "docs/evidence/platform/T-0354.md",
     "crates/pdfxi-render/src/win_print.rs",
@@ -5781,8 +5782,11 @@ Scope decision (2026-12-16, card mxql0304-5r-a8w7c6): Windows
 (x86_64-pc-windows-gnu) is the only supported build and release target for
 0.1.16. Linux and macOS pass source checks and scoped tests but are not
 supported desktop builds, and no cross-platform CI or user support is claimed.
-PLAT-002 stays deferred under AC-04 until supported desktop builds and viewer
-checks exist on those platforms.
+Owner waiver (2026-12-19, ADR 0020): with the Windows x64 host and the MOM PC
+VM as the available test resources, PLAT-002 is explicitly waived as a 0.1.16
+release gate and stays `deferred`; `cargo xtask goal-verify --all` accepts this
+P3 row because its notes cite ADR 0020. No supported macOS or Linux desktop
+build, installer or user support is claimed.
 """
 priority = "P3"
 status = "deferred"

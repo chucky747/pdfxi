@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"release-preflight","title":"Anonymous release listing never proves availability; publish only an approved verified draft","tags":["release","github","preflight","draft","promotion","scripts","decision"],"kind":"decision","updated":"2026-12-19","verified":"2026-12-19","sources":["scripts/release.ps1","scripts/tests/test-release.ps1","scripts/publish.ps1","scripts/tests/test-publish.ps1","docs/releases/windows.md","docs/releases/publication.md","orchestration/blockers/T-0572.md"],"origin":"observed-result","review":{"basis":"observed-result","reference":"T-0572: owner direction removed the 24-hour fuzz duration; release guard, docs and tests re-read against current sources; release tests 122 PASS and publish tests 44 PASS","reviewedAt":"2026-12-19"},"claims":[{"id":"drafts-invisible-to-anonymous-listing","type":"observation","status":"active","evidence":["scripts/release.ps1","docs/releases/windows.md"]},{"id":"preflight-read-only-provisional","type":"decision","status":"active","evidence":["scripts/release.ps1","docs/releases/windows.md","docs/releases/publication.md"]},{"id":"legacy-release-publish-superseded","type":"decision","status":"active","evidence":["docs/releases/windows.md","docs/releases/publication.md","scripts/publish.ps1","docs/evidence/T-0573/review.md"]},{"id":"promotion-requires-explicit-approval","type":"decision","status":"active","evidence":["docs/releases/publication.md","scripts/publish.ps1","docs/releases/windows.md"]},{"id":"qualification-record-is-summary-not-proof","type":"observation","status":"active","evidence":["scripts/publish.ps1","scripts/release.ps1","docs/releases/publication.md"]},{"id":"promotion-patches-only-verified-draft","type":"observation","status":"active","evidence":["scripts/publish.ps1","scripts/tests/test-publish.ps1"]},{"id":"unknown-publication-status-inspect-before-retry","type":"decision","status":"active","evidence":["scripts/publish.ps1","docs/releases/publication.md"]},{"id":"release-tests-fake-github","type":"observation","status":"active","evidence":["scripts/tests/test-release.ps1","scripts/tests/test-publish.ps1","docs/evidence/T-0573/review.md"]},{"id":"final-release-gates-not-relabelled","type":"observation","status":"active","evidence":["docs/releases/publication.md","orchestration/blockers/T-0572.md","docs/evidence/T-0573/review.md"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"release-preflight","title":"Anonymous release listing never proves availability; publish only an approved verified draft","tags":["release","github","preflight","draft","promotion","scripts","decision"],"kind":"decision","updated":"2026-12-19","verified":"2026-12-19","sources":["scripts/release.ps1","scripts/tests/test-release.ps1","scripts/publish.ps1","scripts/tests/test-publish.ps1","docs/releases/windows.md","docs/releases/publication.md","orchestration/blockers/T-0572.md","docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md"],"origin":"observed-result","review":{"basis":"observed-result","reference":"T-0572: owner direction removed the 24-hour fuzz duration; release guard, docs and tests re-read against current sources; release tests 122 PASS and publish tests 44 PASS","reviewedAt":"2026-12-19"},"claims":[{"id":"drafts-invisible-to-anonymous-listing","type":"observation","status":"active","evidence":["scripts/release.ps1","docs/releases/windows.md"]},{"id":"preflight-read-only-provisional","type":"decision","status":"active","evidence":["scripts/release.ps1","docs/releases/windows.md","docs/releases/publication.md"]},{"id":"legacy-release-publish-superseded","type":"decision","status":"active","evidence":["docs/releases/windows.md","docs/releases/publication.md","scripts/publish.ps1","docs/evidence/T-0573/review.md"]},{"id":"promotion-requires-explicit-approval","type":"decision","status":"active","evidence":["docs/releases/publication.md","scripts/publish.ps1","docs/releases/windows.md"]},{"id":"qualification-record-is-summary-not-proof","type":"observation","status":"active","evidence":["scripts/publish.ps1","scripts/release.ps1","docs/releases/publication.md"]},{"id":"promotion-patches-only-verified-draft","type":"observation","status":"active","evidence":["scripts/publish.ps1","scripts/tests/test-publish.ps1"]},{"id":"unknown-publication-status-inspect-before-retry","type":"decision","status":"active","evidence":["scripts/publish.ps1","docs/releases/publication.md"]},{"id":"release-tests-fake-github","type":"observation","status":"active","evidence":["scripts/tests/test-release.ps1","scripts/tests/test-publish.ps1","docs/evidence/T-0573/review.md"]},{"id":"final-release-gates-not-relabelled","type":"observation","status":"active","evidence":["docs/releases/publication.md","orchestration/blockers/T-0572.md","docs/evidence/T-0573/review.md"]},{"id":"distribution-scope-notsigned-no-archive","type":"decision","status":"active","evidence":["docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md","docs/releases/0.1.16.md","docs/GOAL.md"]}]}
 ---
 
 The release scripts separate checking, building and publication.
@@ -11,13 +11,12 @@ with explicit `DryRun` (default), `Draft` and `Publish` modes. Preflight checks
 the clean `main` checkout, origin, tools, tags and GitHub releases; it never
 builds, tags or publishes.
 
-Anonymous access never proves availability. Without an authenticated `gh.exe`
-the preflight reads only the public GitHub release list, and drafts (including
-the one that may later be promoted) are invisible there. An empty or
-non-matching public list therefore says nothing about whether a draft exists or
-a version is free; the script prints `Drafts=unknown`. An API failure is an
-error, not an empty list. A local build is still possible with anonymous
-access, but its version is provisional. Authenticate GitHub CLI to see drafts.
+Anonymous access never proves availability. Without authenticated `gh.exe`,
+preflight sees only public releases; drafts are invisible and it prints
+`Drafts=unknown`. An empty or non-matching public list proves nothing about a
+draft or version availability; an API failure is an error, not an empty list.
+Local builds remain possible but provisional; authenticate GitHub CLI to see
+drafts.
 
 Promotion is a separate, explicitly approved step, not part of building:
 
@@ -31,60 +30,55 @@ Promotion is a separate, explicitly approved step, not part of building:
   manifest SHA-256 and signing status. The approved commit must be on
   `origin/main` before tag and publication checks pass.
 - The qualification JSON is a summary, not independent proof: it must bind
-  `commit`, `installer` and `manifestSha256` to those inputs and record integer
-  `skips` (0), `review` ACCEPT and `windows`, `fuzz`, `ci`, `legal`,
+  `commit`, `installer`, `manifestSha256` and `signing` (equal to the installer's
+  actual Authenticode status; `NotSigned` for 0.1.16) to those inputs and record
+  integer `skips` (0), `review` ACCEPT and `windows`, `fuzz`, `ci`, `legal`,
   `reproducible` each PASS. The owner directed on 2026-12-19 that the 24-hour
   fuzz duration is removed and no test run may exceed one hour; the record no
   longer has a `fuzzHours` requirement, but fuzz PASS evidence from the
   deterministic smoke suite and a bounded libFuzzer smoke run is still
   required. Check the original evidence before authorizing.
+- Owner decision 2026-12-19 (ADR 0020) limits the release to Windows x64 with
+  the Windows 11 x64 host and MOM PC VM as the only test resources. `PLAT-002`
+  stays deferred (P3) and is waived as a release gate through its ADR citation;
+  `goal-verify --all` accepts only such an existing-ADR P3 waiver. Approved
+  distribution is installer-only with no archive produced, staged or uploaded.
 
-`scripts/publish.ps1` re-verifies payload, notes, tag, draft state and
-downloaded bytes, and PATCHes only the exact draft ID it verified; it never
-creates a release or tag, uploads an archive, or moves a published tag.
-`DryRun` makes no writes; `Draft` creates/resumes one private draft with the
-three explicit assets idempotently; `Publish` promotes an exact verified draft
-only with approval. If a PATCH or upload result is uncertain, publication
-status is unknown: inspect GitHub first, and never retry a published version or
-change a published tag. Uncertain writes are never retried automatically.
+`scripts/publish.ps1` re-verifies payload, notes, tag, draft and downloaded
+bytes and PATCHes only the exact draft ID; it never creates a release/tag,
+uploads an archive or moves a published tag. `DryRun` writes nothing; `Draft`
+resumes one private draft with the three explicit assets idempotently;
+`Publish` promotes an exact verified draft only with approval. Uncertain writes
+report unknown status: inspect GitHub, never auto-retry, and never retry a
+published version.
 
-`scripts/tests/test-release.ps1` drives an unmodified copy of `release.ps1` in a
-synthetic layout with simulated Git and build gates and a compiled fake
-`gh.exe` that logs every call: 122 PASS
-(`target/integration/T0572-release-tests.log`).
-`scripts/tests/test-publish.ps1` exercises `publish.ps1` with fake
-`gh`/`git`/`cargo` and a temporary candidate: 44 PASS
-(`target/integration/T0572-publish-tests.log`), covering dry-run zero writes;
+`scripts/tests/test-release.ps1` drives `release.ps1` in a synthetic layout
+with simulated Git/build gates and a fake `gh.exe`: 122 PASS
+(`T0572-owner2-release-tests.log`). `scripts/tests/test-publish.ps1` exercises
+`publish.ps1` with fake `gh`/`git`/`cargo` and a temporary candidate: 47 PASS
+(`T0572-owner2-publish-tests.log`), covering dry-run zero writes;
 permission/network; wrong commit/tag/origin/branch/remote main; dirty tree;
-skipped/failed verification; hash/manifest mismatches; missing/wrong notes;
-licence inventory/archive exclusion; partial upload/resume; corrupt download;
-unexpected draft asset; wrong notes/prerelease/already-published metadata;
-publish-once; lost/failed PATCH and duplicate-publication refusal. These are
-synthetic tests, not live proof. Release reads require one JSON object,
-boolean flags, a positive integer ID and assets with scalar names/canonical
-SHA-256 digests; GitHub CLI 2.108.0 exports asset state and nullable digest;
-require uploaded state and real SHA-256. Read gh JSON as UTF-8.
+failed verification; hash/manifest/signing-status mismatches; notes; licence
+inventory/archive exclusion; partial upload/resume; corrupt download;
+unexpected draft asset; metadata failures; publish-once; lost PATCH and
+duplicate-publication refusal. Synthetic tests are not live proof. Release
+reads require one JSON object, typed flags/ID/assets with uploaded state and
+real `sha256:` digest, UTF-8 decoded; GitHub CLI 2.108.0 exports nullable
+digest.
 
-Publication also re-checks repository materials. `Read-ReleaseNotes` requires
-`docs/releases/<version>.md` whose first line is exactly
-`# PDFXI <version> release notes` and whose body is non-empty;
-`docs/releases/0.1.16.md` now exists. Material checks compare staged LICENSE,
-NOTICE, README.md, docs/THIRD_PARTY.md and deny.toml with the repository, verify
-the pinned Cargo.lock digest and ordered crate list (one `name@version` per
-entry, 572 at this revision), and check the PDFium pin (`chromium/8165`, DLL
-name/SHA-256, `pdfium-licenses\` and sorted 19-file `name:hash` inventory). A
-read-only audit of historical frozen payload B
-(`target/integration/T0570-b26b42d-B`, recorded in
-`docs/evidence/T-0569/review.md`) matched those materials. T-0571 and T-0572
-changed README.md, so that candidate is historical for commit `b26b42d`; a
-fresh final commit/candidate and host qualification are required.
+Publication re-checks repository materials: notes must start exactly
+`# PDFXI <version> release notes` with a non-empty body; LICENSE, NOTICE,
+README.md, docs/THIRD_PARTY.md and deny.toml must match; Cargo.lock digest/572
+crate list and the PDFium `chromium/8165` DLL/SHA-256 plus sorted 19-file
+licence inventory are pinned. Historical `b26b42d` payload audit is in
+`docs/evidence/T-0569/review.md`; later README edits make it historical.
 
-T-0569 was accepted on clean commit `b26b42d` (evidence commit `4ea8de5`):
-authenticated preflight, two fresh preparations with identical manifest
-`cf2e0ed4...`, frozen `NotSigned` candidate `c90211b3...`, and 123 PASS release
-tests. Final release remains blocked by deferred PLAT-002 (`cargo xtask
-goal-verify --all` fails), final clean-commit CI and bounded fuzz evidence, a
-fresh candidate after README edits, approval bound to the exact final
-commit/digests/signing status (the 2026-12-19 approval is not a gate waiver),
-public signing trust and the AC-10/no-archive distinction;
-`orchestration/blockers/T-0572.md` records them without relabelling.
+T-0569 was accepted on clean `b26b42d` with identical manifest `cf2e0ed4...`,
+frozen `NotSigned` `c90211b3...` and 123 release tests. On 2026-12-19 the owner
+decision (ADR 0020) settled PLAT-002 through its existing ADR citation,
+`NotSigned` disclosure and installer-only/no-archive scope; the `6b3f942`
+candidate is historical. A fresh clean commit, A/B products, host
+qualification, CI/bounded fuzz and exact approval binding are still required;
+see `orchestration/blockers/T-0572.md`.
+
+Revalidated 2026-12-19 against release scripts, docs and ADR 0020; qualification now requires the `signing` field and installer-only scope.

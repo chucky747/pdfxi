@@ -1,14 +1,58 @@
-# T-0572 - Verified release preparation and host qualification; publication blocked by PLAT-002
+# T-0572 - Owner decision 2 implemented; fresh candidate qualification and publication outstanding
 
-Status: **In Progress, not published.** The owner approved publication of the
-PDFXI 0.1.16 Windows x64 installer-only target on 2026-12-19, but the
-mandatory `cargo xtask goal-verify --all` gate still exits 1 on deferred
-`PLAT-002` (macOS and Linux desktop builds). No tag, draft, release, archive or
-remote write was created.
+Status: **In Progress, not published (updated 2026-12-19).** The owner
+approved publication of the PDFXI 0.1.16 Windows x64 installer-only target on
+2026-12-19 and then selected option 2: explicitly change/waive the AC-04
+`PLAT-002` requirement and the guard's matching check, and decide the signing
+and AC-10/no-archive scope, with the MOM PC VM as the only external test
+resource. Those changes are implemented below. No tag, draft, release, archive
+or remote write was created. The prior `6b3f942` candidate qualification is
+historical and superseded for publication because requirement/docs/guard/source
+files changed.
 
-## Final source and candidate
+## Owner decision 2 changes (2026-12-19)
 
-- Final clean source commit: `6b3f942ad94a4110315bf869301593511c6a17d9`
+- **ADR 0020** (`docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md`):
+  Windows x86_64 GNU is the only supported release target; external test
+  resources are limited to this Windows 11 x64 host and the MOM PC VM.
+- **AC-04 / `PLAT-002`**: `PLAT-002` stays `deferred` (P3), explicitly waived
+  as a release gate by ADR 0020; `xtask goal-verify --all` and milestone gates
+  accept a deferred P3 row only when its notes cite an existing ADR in
+  `docs/decisions/`. Unwaived deferred rows and P0/P1/P2 deferred rows still
+  fail. `xtask` unit test `deferred_parity_requires_a_p3_row_citing_an_existing_adr`
+  exercises valid, missing, nonexistent-ADR and wrong-status cases.
+- **Signing**: 0.1.16 is published `NotSigned` with disclosed SmartScreen
+  warning; a local self-signed certificate is not public trust.
+  `scripts/publish.ps1` now requires the qualification `signing` field to equal
+  the installer's actual Authenticode status.
+- **AC-10 / no archive**: approved distribution is installer-only (setup EXE,
+  `.sha256` sidecar, sanitized `manifest.json`); no portable archive/ZIP is
+  produced, staged or uploaded.
+- Updated docs/tests: `docs/GOAL.md` AC-04/AC-10, `docs/PLAN.md`,
+  `docs/FEATURES.md`, `docs/PLATFORMS.md`, `docs/ASSUMPTIONS.md`,
+  `docs/TESTING.md`, `docs/features.toml` (PLAT-002 notes/docs), release docs,
+  `README.md`, `docs/book/src/install.md`, `scripts/publish.ps1`,
+  `scripts/tests/test-publish.ps1`.
+
+Dirty-tree validation before the final clean commit:
+- `cargo xtask goal-verify --all --allow-dirty` exit 0 -> `VERIFY OK`,
+  `GOAL VERIFIED: 637e09d...` (`target/integration/T0572-owner2-goal-verify-dirty.log`).
+- `cargo test -p xtask` 47 passed (`target/integration/T0572-owner2-xtask-tests.log`
+  to be captured with final logs).
+- `cargo xtask features verify` -> `FEATURES OK: 146 rows, 142 verified (58 gui,
+  84 cli)`; `cargo xtask docs` -> `DOCS OK`.
+- `scripts/tests/test-publish.ps1` exit 0 including new signing-binding direct
+  and runtime tests; `scripts/tests/test-release.ps1` exit 0 122 PASS
+  (`target/integration/T0572-ownerc2-release-tests.log`).
+
+## Earlier candidate and qualification (historical, superseded)
+
+The following evidence for source commit
+`6b3f942ad94a4110315bf869301593511c6a17d9` and candidate
+`target/integration/T0572-6b3f942-B` was valid at that commit but is not a
+publication candidate after the owner-decision changes above:
+
+- Final source commit: `6b3f942ad94a4110315bf869301593511c6a17d9`
   (follows `de11045` memory/blocker refresh and `c16c73f` bounded-fuzz/docs and
   smoke-harness fixes; `2115d86` fixed the three serde_json advisories).
 - Two fresh preparations from `6b3f942` exited 0

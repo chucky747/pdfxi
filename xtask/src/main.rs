@@ -457,7 +457,8 @@ fn signature_check() -> Result<()> {
 
 fn milestone_required_rows(milestone: &str) -> Option<&'static [&'static str]> {
     // Milestone gates mirror docs/PLAN.md. They are a subset of the full
-    // matrix: `goal-verify --all` still requires every row.
+    // matrix: `goal-verify --all` still requires every row to be verified,
+    // replaced, or a P3 deferred row waived by an existing ADR.
     match milestone {
         "M0" => Some(&[]),
         "M1" => Some(&[
@@ -600,6 +601,45 @@ fn meets_parity(status: &str) -> bool {
     matches!(status, "verified" | "replaced")
 }
 
+/// Extract the first four-digit `ADR NNNN` reference from a feature row note.
+fn cited_adr_number(notes: &str) -> Option<String> {
+    for (index, _) in notes.match_indices("ADR ") {
+        let rest = &notes[index + 4..];
+        let digits: String = rest
+            .chars()
+            .take(4)
+            .take_while(|character| character.is_ascii_digit())
+            .collect();
+        if digits.len() == 4 {
+            return Some(digits);
+        }
+    }
+    None
+}
+
+/// Whether `docs/decisions/` contains a markdown ADR numbered `NNNN`.
+fn adr_document_exists(number: &str) -> bool {
+    let prefix = format!("{number}-");
+    let Ok(entries) = fs::read_dir(root().join("docs/decisions")) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let path = entry.path();
+        entry.file_name().to_string_lossy().starts_with(&prefix)
+            && path.extension().and_then(|value| value.to_str()) == Some("md")
+    })
+}
+
+/// AC-04 owner waiver: a P3 `deferred` row whose notes cite an existing ADR.
+/// The row keeps its honest `deferred` status.
+fn deferred_waiver_adr(row: &FeatureRow) -> Option<String> {
+    if row.priority != "P3" || row.status != "deferred" {
+        return None;
+    }
+    let number = cited_adr_number(&row.notes)?;
+    adr_document_exists(&number).then_some(number)
+}
+
 fn goal_verify(milestone: Option<&str>, all: bool, allow_dirty: bool) -> Result<()> {
     if !all && milestone.is_none() {
         bail!("pass --milestone M0 or --all");
@@ -624,14 +664,15 @@ fn goal_verify(milestone: Option<&str>, all: bool, allow_dirty: bool) -> Result<
             .iter()
             .copied()
             .filter(|id| {
-                !rows
-                    .iter()
-                    .any(|row| row.id == *id && meets_parity(&row.status))
+                !rows.iter().any(|row| {
+                    row.id == *id
+                        && (meets_parity(&row.status) || deferred_waiver_adr(row).is_some())
+                })
             })
             .collect();
         if !missing.is_empty() {
             bail!(
-                "{} requires these feature rows to be verified: {}",
+                "{} requires these feature rows to be verified, replaced or waived by an existing ADR: {}",
                 milestone,
                 missing.join(", ")
             );
@@ -648,11 +689,12 @@ fn goal_verify(milestone: Option<&str>, all: bool, allow_dirty: bool) -> Result<
         return Ok(());
     }
 
-    // Full goal: every feature must be verified or have a documented replacement.
+    // Full goal: every feature must be verified, replaced, or a P3 deferred
+    // row whose notes cite an existing ADR recording the owner waiver.
     let rows = load_features()?;
     let unfinished: Vec<&FeatureRow> = rows
         .iter()
-        .filter(|row| !meets_parity(&row.status))
+        .filter(|row| !meets_parity(&row.status) && deferred_waiver_adr(row).is_none())
         .collect();
     if !unfinished.is_empty() {
         for row in unfinished.iter().take(20) {
@@ -662,7 +704,7 @@ fn goal_verify(milestone: Option<&str>, all: bool, allow_dirty: bool) -> Result<
             );
         }
         bail!(
-            "{} feature rows are not verified or replaced",
+            "{} feature rows are not verified, replaced or waived by an existing ADR",
             unfinished.len()
         );
     }
@@ -673,8 +715,11 @@ fn goal_verify(milestone: Option<&str>, all: bool, allow_dirty: bool) -> Result<
                 row.id
             );
         }
-        if row.status == "deferred" && row.notes.trim().is_empty() {
-            bail!("deferred feature {} needs a note and ADR reference", row.id);
+        if row.status == "deferred" && deferred_waiver_adr(row).is_none() {
+            bail!(
+                "deferred feature {} needs a P3 row, a note and an existing ADR reference",
+                row.id
+            );
         }
     }
 
@@ -1944,6 +1989,47 @@ mod tests {
         ] {
             assert!(!meets_parity(status), "{status}");
         }
+    }
+
+    #[test]
+    fn deferred_parity_requires_a_p3_row_citing_an_existing_adr() {
+        let row = |priority: &str, status: &str, notes: &str| FeatureRow {
+            id: "TEST-001".to_owned(),
+            domain: "Platform".to_owned(),
+            title: "Test".to_owned(),
+            priority: priority.to_owned(),
+            status: status.to_owned(),
+            host: String::new(),
+            tests: Vec::new(),
+            docs: None,
+            evidence: String::new(),
+            notes: notes.to_owned(),
+        };
+        assert_eq!(
+            cited_adr_number("Owner waiver (ADR 0020) applies."),
+            Some("0020".to_owned())
+        );
+        assert_eq!(cited_adr_number("ADR 20 is too short"), None);
+        assert_eq!(
+            deferred_waiver_adr(&row("P3", "deferred", "Waived by ADR 0020.")),
+            Some("0020".to_owned())
+        );
+        assert_eq!(
+            deferred_waiver_adr(&row("P2", "deferred", "Waived by ADR 0020.")),
+            None
+        );
+        assert_eq!(
+            deferred_waiver_adr(&row("P3", "verified", "Waived by ADR 0020.")),
+            None
+        );
+        assert_eq!(
+            deferred_waiver_adr(&row("P3", "deferred", "Deferred, no ADR.")),
+            None
+        );
+        assert_eq!(
+            deferred_waiver_adr(&row("P3", "deferred", "Waived by ADR 9999.")),
+            None
+        );
     }
 
     /// The Kanban rules must exist, or the goal check fails.

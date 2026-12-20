@@ -17,21 +17,21 @@
       "verified": "2026-12-13"
     },
     "build-cleanup-rules": {
-      "applied": "2026-12-17T06:31:20+00:00",
-      "note_sha256": "55b8bdf74ec5f1df48d76416a9b38d9b11c7f6e63915e7acaf8d1b022be6efa0",
+      "applied": "2026-12-20T01:57:37+00:00",
+      "note_sha256": "73f6a4d9b2132d6091c2fe28f0abeff57e82cefbe90ee2fcdcb4a53569d95b02",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-17T06:31:20+00:00",
-        "reference": "T-0567: revalidated nine notes against current sources; corrected packaging/signing and feature-status claims"
+        "recorded": "2026-12-20T01:57:37+00:00",
+        "reference": "T-0572 owner decision 2026-12-19 (ADR 0020): revalidated memory against current sources and refreshed release guard evidence"
       },
       "sources": {
-        "RULES.md": "9a807b0e1a135431c4568915a9b3642a94d373bd0e63012ed5a6924588b98780",
+        "RULES.md": "0d0c2f4375fd419b348a4cf95c3f044f47851aefc82f5ce16d3f0ea05cdb756a",
         "docs/evidence/qa/T-0492.md": "c2196e7aa5a46b4e205beb0cd5dcf81117f5b1bd93a8e5284d7c3d2d7b90ae22",
         "scripts/clean-target.ps1": "96339fde70dd42a998b53c934163fd330c67e5d7c8f7e4ab8a832f51d3913f40"
       },
-      "updated": "2026-12-17",
-      "verified": "2026-12-17"
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
     },
     "document-session-write-path": {
       "applied": "2026-12-13T20:20:09+00:00",
@@ -70,41 +70,42 @@
       "verified": "2026-12-13"
     },
     "fail-closed-security-boundary": {
-      "applied": "2026-12-17T06:31:20+00:00",
-      "note_sha256": "69bb3b66b68d3ee3b99f139c0c9b2604c35503828b496eeca7a1cee12906b7c8",
+      "applied": "2026-12-20T01:57:37+00:00",
+      "note_sha256": "2cbb4a546be46e039cc1c5cd02cc472ef63100cd4138d404e22cce105bee84e6",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-17T06:31:20+00:00",
-        "reference": "T-0567: revalidated nine notes against current sources; corrected packaging/signing and feature-status claims"
+        "recorded": "2026-12-20T01:57:37+00:00",
+        "reference": "T-0572 owner decision 2026-12-19 (ADR 0020): revalidated memory against current sources and refreshed release guard evidence"
       },
       "sources": {
-        "RULES.md": "9a807b0e1a135431c4568915a9b3642a94d373bd0e63012ed5a6924588b98780",
+        "RULES.md": "0d0c2f4375fd419b348a4cf95c3f044f47851aefc82f5ce16d3f0ea05cdb756a",
         "crates/pdfxi-edit/src/redact_document.rs": "6b68f492e78e1702216d78057c23ced6fab1362555541fe5db374433a6e47f5c",
         "crates/pdfxi-security/src/sanitize_verified.rs": "82db8e4455ed510ae9476c8302aa2710b797b52eba4565c2a635c64cb1b0ba14",
         "docs/decisions/0010-document-session-and-write-path.md": "c2cc2bac622f2735211186fa56070114704566a53667fc6ccbbb71e14b0b572c"
       },
-      "updated": "2026-12-17",
-      "verified": "2026-12-17"
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
     },
     "feature-status-honesty": {
-      "applied": "2026-12-17T08:11:32+00:00",
-      "note_sha256": "7068d3f97472b0876b752b04a01044611d6b0f5c6f64b90d862ef78b03a2e758",
+      "applied": "2026-12-20T01:57:37+00:00",
+      "note_sha256": "123d414312c4819714dbccaf0e39b61d588bccdf72a6266dd63321027c07a694",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-17T08:11:32+00:00",
-        "reference": "T-0567: Reviewer-requested wording on AC-04 parity and unreachable deferred checks"
+        "recorded": "2026-12-20T01:57:37+00:00",
+        "reference": "T-0572 owner decision 2026-12-19 (ADR 0020): revalidated memory against current sources and refreshed release guard evidence"
       },
       "sources": {
-        "docs/GOAL.md": "f50acb9e55152735c7da6b5a78bd063ffff10de6b73a4d025ebaa02fd7c0bf16",
+        "docs/GOAL.md": "723775e8be2f8331caee9d89ef81768ec4c8b125475ba5b776af0976984c1410",
         "docs/decisions/0009-feature-status-honesty.md": "6d48c6eb446e59cc8e1520caad5a0ca5a264ce1b1fdd43ed6ca22dfb6f208ea2",
+        "docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md": "5a1500f7f0446ff0bf160340c3323357942c499e0be3aa977eee781f8705fd46",
         "docs/evidence/release/T-0262.md": "4f7d3ab52169af9fb0a336f500b95f22a861502286b0d9ada1f6b598c5f3101b",
-        "docs/features.toml": "8e0beaf5fdb3b5a9246df3712647b7e8f5f7868529f4122b4f4d588cc1f80c29",
-        "xtask/src/main.rs": "ebf6784a3e213e7c85074056faf2ddee9ae8f79b2b8e7e4ca4f8a19609d7e727"
+        "docs/features.toml": "e778a751a07d025389a3f8cc8be63609314703498aa47a2bc38f37e4b43d4c63",
+        "xtask/src/main.rs": "504d26cfc3d27ae2cde320ec71950da85837a08c2539ddfabb3e69e98a49e999"
       },
-      "updated": "2026-12-17",
-      "verified": "2026-12-17"
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
     },
     "fuzz-bench-host-limits": {
       "applied": "2026-12-13T20:20:10+00:00",
@@ -125,21 +126,21 @@
       "verified": "2026-12-13"
     },
     "host-temp-execution-redirect": {
-      "applied": "2026-12-13T20:20:10+00:00",
-      "note_sha256": "4b367ead8127bb2dd0a802b62fb986289ede1c7a88e428ec48f5e1d93813ab7f",
-      "origin": "tested-lesson",
+      "applied": "2026-12-20T01:57:37+00:00",
+      "note_sha256": "f415bbda57bb569549f463a5bf92fd7831a05819b3385f4d1083db63b3bb1d31",
+      "origin": "observed-result",
       "review": {
-        "basis": "tested-lesson",
-        "recorded": "2026-12-13T20:20:10+00:00",
-        "reference": "Red/green fixes and recorded runs in docs/evidence; migrated from veyra-core memories inbox and LESSONS.md; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+        "basis": "observed-result",
+        "recorded": "2026-12-20T01:57:37+00:00",
+        "reference": "T-0572 owner decision 2026-12-19 (ADR 0020): revalidated memory against current sources and refreshed release guard evidence"
       },
       "sources": {
-        "docs/ASSUMPTIONS.md": "6db5b67127f17b9fbdec84b7c80be8841f66a6da8ffb6fdc24f6961604d564bb",
+        "docs/ASSUMPTIONS.md": "1b2d59c0dd8b6464af950e6c4d0de0272dead816ef51922ec022c668bf074d66",
         "orchestration/blockers/T-0262-inno-installer.md": "c84aeeb7c4f163ead37739978c492f98cfd61c916b6c3e9f861d33acee54d210",
         "scripts/test-installer.ps1": "49028ddb8ec42a122384a771f78346f7f9c35809649def1cba7bc512b63bed3b"
       },
-      "updated": "2026-12-13",
-      "verified": "2026-12-13"
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
     },
     "installer-lab-isolation": {
       "applied": "2026-12-19T00:06:46+00:00",
@@ -160,39 +161,39 @@
       "verified": "2026-12-18"
     },
     "kanban-board-is-work-record": {
-      "applied": "2026-12-17T06:31:20+00:00",
-      "note_sha256": "01041bb7cd4dd5198aa22fdefc260f1c081ef27472e43d7bf9fbfa10d7635797",
+      "applied": "2026-12-20T01:57:37+00:00",
+      "note_sha256": "a7bb26934bfc01193d6c677ee8f94dac033f382ffa17d3aeda68c3771bf5c9b9",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-17T06:31:20+00:00",
-        "reference": "T-0567: revalidated nine notes against current sources; corrected packaging/signing and feature-status claims"
+        "recorded": "2026-12-20T01:57:37+00:00",
+        "reference": "T-0572 owner decision 2026-12-19 (ADR 0020): revalidated memory against current sources and refreshed release guard evidence"
       },
       "sources": {
         "KANBAN-WORKFLOW.md": "4296c6ecb4a7ff4ae948d1008f1684438ff9828d8d137bca3cec0a647f3dcb88",
-        "RULES.md": "9a807b0e1a135431c4568915a9b3642a94d373bd0e63012ed5a6924588b98780",
+        "RULES.md": "0d0c2f4375fd419b348a4cf95c3f044f47851aefc82f5ce16d3f0ea05cdb756a",
         "docs/bugs/TRACKER.md": "078653de57e6bb614e3335d291ee1b3b55ac424f621be5c4d3af8134ece454af"
       },
-      "updated": "2026-12-17",
-      "verified": "2026-12-17"
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
     },
     "lane-build-and-claims": {
-      "applied": "2026-12-17T06:31:20+00:00",
-      "note_sha256": "f3375ac98da6bf11d2fa5908bcbc366597a8efb7a7bcb6cb0d143003b95e5076",
+      "applied": "2026-12-20T01:57:37+00:00",
+      "note_sha256": "5a46158663b4903bc6730368296ed5785ba7648157e4ccfdba03e97e754b269d",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-17T06:31:20+00:00",
-        "reference": "T-0567: revalidated nine notes against current sources; corrected packaging/signing and feature-status claims"
+        "recorded": "2026-12-20T01:57:37+00:00",
+        "reference": "T-0572 owner decision 2026-12-19 (ADR 0020): revalidated memory against current sources and refreshed release guard evidence"
       },
       "sources": {
         "AGENTS.md": "3311ad07cda8164d9e59c8502cf2783c937f1e8e0d128ad1916255d208b81cb9",
-        "RULES.md": "9a807b0e1a135431c4568915a9b3642a94d373bd0e63012ed5a6924588b98780",
+        "RULES.md": "0d0c2f4375fd419b348a4cf95c3f044f47851aefc82f5ce16d3f0ea05cdb756a",
         "scripts/env.ps1": "5f70c3c824f254f5877b8027f20c9a333f19b964e90a163c67ef6daed84468a7",
-        "xtask/src/main.rs": "ebf6784a3e213e7c85074056faf2ddee9ae8f79b2b8e7e4ca4f8a19609d7e727"
+        "xtask/src/main.rs": "504d26cfc3d27ae2cde320ec71950da85837a08c2539ddfabb3e69e98a49e999"
       },
-      "updated": "2026-12-17",
-      "verified": "2026-12-17"
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
     },
     "no-agent-step-limits": {
       "applied": "2026-12-17T06:31:20+00:00",
@@ -210,42 +211,42 @@
       "verified": "2026-12-17"
     },
     "no-dead-controls-gate": {
-      "applied": "2026-12-17T06:31:20+00:00",
-      "note_sha256": "dd77c3097349c9ab8cf1c19c1aa7eb4633e160f5f676ff9ace57f758b138f81f",
+      "applied": "2026-12-20T01:57:37+00:00",
+      "note_sha256": "96e121b1599cef2468972713a5afce10c2e5a1793ac30bb879291ca2cfbb3646",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-17T06:31:20+00:00",
-        "reference": "T-0567: revalidated nine notes against current sources; corrected packaging/signing and feature-status claims"
+        "recorded": "2026-12-20T01:57:37+00:00",
+        "reference": "T-0572 owner decision 2026-12-19 (ADR 0020): revalidated memory against current sources and refreshed release guard evidence"
       },
       "sources": {
-        "RULES.md": "9a807b0e1a135431c4568915a9b3642a94d373bd0e63012ed5a6924588b98780",
+        "RULES.md": "0d0c2f4375fd419b348a4cf95c3f044f47851aefc82f5ce16d3f0ea05cdb756a",
         "crates/pdfxi-app/tests/ui_controls.rs": "c64749048866591a0a58c63f7aa993df860267107405e82c106856532b351b3a"
       },
-      "updated": "2026-12-17",
-      "verified": "2026-12-17"
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
     },
     "packaging-and-code-signing": {
-      "applied": "2026-12-17T23:13:19+00:00",
-      "note_sha256": "39c0c9295eb45a82079976cce94a6051e7e51cbb4b2feeb3362bb04c182fc9e9",
+      "applied": "2026-12-20T01:57:37+00:00",
+      "note_sha256": "7d6a4d0786a6f20f24f66c610e00717ec8b27c62f9457598b6f9813e30ee5bfc",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-17T23:13:19+00:00",
-        "reference": "T-0569: revalidated packaging note against current scripts/package.ps1 (-InstallerOnly) and installer/pdfxi.iss (dirifempty uninstall); no installed proof claimed"
+        "recorded": "2026-12-20T01:57:37+00:00",
+        "reference": "T-0572 owner decision 2026-12-19 (ADR 0020): revalidated memory against current sources and refreshed release guard evidence"
       },
       "sources": {
-        "RULES.md": "9a807b0e1a135431c4568915a9b3642a94d373bd0e63012ed5a6924588b98780",
+        "RULES.md": "0d0c2f4375fd419b348a4cf95c3f044f47851aefc82f5ce16d3f0ea05cdb756a",
         "deny.toml": "ab2d980f37b37d1c5a51df0bdb21970535976091d92d6bd0c738d22da1f5fd0e",
-        "docs/evidence/release/T-0547.md": "eaf9a5954179756531e8dd70f0ba1cbcffb321c3f14d613e26562be977a2f6ab",
+        "docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md": "5a1500f7f0446ff0bf160340c3323357942c499e0be3aa977eee781f8705fd46",
+        "docs/releases/0.1.16.md": "4119f2185c88169bf2a8ea99460276b491e9330172421714942a716762054d8b",
         "installer/pdfxi.iss": "999dfa341bd10ff420649126b4a6ce3746f292a7ae3df9748d58b811f88ae860",
-        "orchestration/blockers/T-0202-code-signing.md": "d88e078f80faa603f68c3d3006801e9adca2cc6ed5441ba8f2e00629bcfa362d",
         "scripts/fetch-pdfium.ps1": "5889925b4eaf8f5967792f66a1fdae3ae622fcd66701de097ba3c91fb64fdb07",
         "scripts/package.ps1": "4c120ac009570c644b8d08377eae82dea0b6ac4c3bc7f23e73fea7f25a58fdb2",
         "scripts/test-installer.ps1": "49028ddb8ec42a122384a771f78346f7f9c35809649def1cba7bc512b63bed3b"
       },
-      "updated": "2026-12-17",
-      "verified": "2026-12-17"
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
     },
     "packaging-and-signing": {
       "applied": "2026-12-17T06:31:20+00:00",
@@ -308,22 +309,23 @@
       "verified": "2026-12-13"
     },
     "publication-safeguards": {
-      "applied": "2026-12-19T19:35:15+00:00",
-      "note_sha256": "2a5044871b5cd4fb58c69455abc56d53cf93bf38001ae4b626d4ac569d412ea4",
-      "origin": "user-instruction",
+      "applied": "2026-12-20T01:57:37+00:00",
+      "note_sha256": "4d7ae3e7d4b5a344f5470f4074ae1df1ffe372ebc05ba9506e07d640e8e3945a",
+      "origin": "observed-result",
       "review": {
-        "basis": "user-instruction",
-        "recorded": "2026-12-19T19:35:15+00:00",
-        "reference": "Owner direction 2026-12-19: remove 24-hour fuzz test; no tests longer than one hour; T-0572 source/docs re-read"
+        "basis": "observed-result",
+        "recorded": "2026-12-20T01:57:37+00:00",
+        "reference": "T-0572 owner decision 2026-12-19 (ADR 0020): revalidated memory against current sources and refreshed release guard evidence"
       },
       "sources": {
-        "docs/evidence/T-0573/review.md": "72428adf337c56752719dc405dec1dbde7574a1c2c346f5cec6bab06b920c077",
-        "docs/releases/publication.md": "671522bbdacff8970e7fc612742b286bd5c02832d92b12cb9a06bf298673a8b5",
-        "docs/releases/windows.md": "8d7d48da0bdc091ff43f8f25ab257701def185361247124e11c7186b438e0e93",
+        "docs/GOAL.md": "723775e8be2f8331caee9d89ef81768ec4c8b125475ba5b776af0976984c1410",
+        "docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md": "5a1500f7f0446ff0bf160340c3323357942c499e0be3aa977eee781f8705fd46",
+        "docs/releases/publication.md": "157c1d4755dd4f2567b533aec093d0a2a1796573c2001769d31c83890812c8b5",
+        "docs/releases/windows.md": "06259a41aa02a8329de8ac666214893d84d2d28c0c5db6c71e05d976677d4f90",
         "orchestration/blockers/T-0571.md": "76381bbb631de9e3edb341ebd258466dfd134e227e79e7668aaf8bdf7f7bcc0f",
-        "orchestration/blockers/T-0572.md": "fb0d0fad4bdcdc2281c5b59387987624dc9f063dea72c684e05b0d35e9f8c363",
-        "scripts/publish.ps1": "6c086c1241d6430219d6ed3145827ef211ee3fc8d0ce407e8fc15598102df514",
-        "scripts/tests/test-publish.ps1": "ae545dde0d189fbe9d45a9b9668112299c99de1d7d7815d7e7f24868850d07d8"
+        "orchestration/blockers/T-0572.md": "92b5e2cbb02cdfd21095d080d67f16e86c44710e90df7dcb55b3e2cf0d30c64e",
+        "scripts/publish.ps1": "a15f4308dfec76935dcd9bc5e8db43be644a97cf029e3dd3d390e5c4640e0229",
+        "scripts/tests/test-publish.ps1": "52fd3cd8d4b082173b318f2e496213d81c55189113c65b4f958f411c917c3695"
       },
       "updated": "2026-12-19",
       "verified": "2026-12-19"
@@ -345,40 +347,41 @@
       "verified": "2026-12-18"
     },
     "real-input-human-checks": {
-      "applied": "2026-12-17T06:31:20+00:00",
-      "note_sha256": "f0c4a7582a45f549de09d78b6d5d626a0a4270eddce3a778a85012a41dd77c07",
+      "applied": "2026-12-20T01:57:37+00:00",
+      "note_sha256": "b67a656d564c4714313dad4b942e1e39d9122ffcabcd898578d4c81941f0a9e2",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-17T06:31:20+00:00",
-        "reference": "T-0567: revalidated nine notes against current sources; corrected packaging/signing and feature-status claims"
+        "recorded": "2026-12-20T01:57:37+00:00",
+        "reference": "T-0572 owner decision 2026-12-19 (ADR 0020): revalidated memory against current sources and refreshed release guard evidence"
       },
       "sources": {
-        "RULES.md": "9a807b0e1a135431c4568915a9b3642a94d373bd0e63012ed5a6924588b98780",
+        "RULES.md": "0d0c2f4375fd419b348a4cf95c3f044f47851aefc82f5ce16d3f0ea05cdb756a",
         "docs/decisions/0015-bug-004-pointer-waiver.md": "df663e28a2d58eb1e04fea5aec61ec96bf241cbbb718d93b3e258b46222750ff",
         "docs/decisions/0016-real-input-for-human-checks.md": "de289ef5a63d7c3ac6256e7be5b26d8540fe5835a648ef88915f0684cc70f3f2",
         "docs/evidence/qa/TASK-038.md": "ce17f4e3d0f4902bd5aa6a256fbf19b8b07a47d31c9e9f48d1bd8b44653c5a8b",
         "docs/testing/e2e.md": "7c446f2b2589090ad13bc643ced79436da1c0747a5e41b7c87d489919aeb08a0"
       },
-      "updated": "2026-12-17",
-      "verified": "2026-12-17"
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
     },
     "release-preflight": {
-      "applied": "2026-12-19T19:35:16+00:00",
-      "note_sha256": "838d2c15b8e28b2a3732a46fb3f2ce1bc14c2873de81172a01650f92ef96835b",
-      "origin": "user-instruction",
+      "applied": "2026-12-20T01:57:37+00:00",
+      "note_sha256": "3ebd8f186a34966388962e7b673d023b2d2c1409a0486dffae7327204012a523",
+      "origin": "observed-result",
       "review": {
-        "basis": "user-instruction",
-        "recorded": "2026-12-19T19:35:16+00:00",
-        "reference": "Owner direction 2026-12-19: remove 24-hour fuzz test; no tests longer than one hour; T-0572 source/docs re-read"
+        "basis": "observed-result",
+        "recorded": "2026-12-20T01:57:37+00:00",
+        "reference": "T-0572 owner decision 2026-12-19 (ADR 0020): revalidated memory against current sources and refreshed release guard evidence"
       },
       "sources": {
-        "docs/releases/publication.md": "671522bbdacff8970e7fc612742b286bd5c02832d92b12cb9a06bf298673a8b5",
-        "docs/releases/windows.md": "8d7d48da0bdc091ff43f8f25ab257701def185361247124e11c7186b438e0e93",
-        "orchestration/blockers/T-0572.md": "fb0d0fad4bdcdc2281c5b59387987624dc9f063dea72c684e05b0d35e9f8c363",
-        "scripts/publish.ps1": "6c086c1241d6430219d6ed3145827ef211ee3fc8d0ce407e8fc15598102df514",
+        "docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md": "5a1500f7f0446ff0bf160340c3323357942c499e0be3aa977eee781f8705fd46",
+        "docs/releases/publication.md": "157c1d4755dd4f2567b533aec093d0a2a1796573c2001769d31c83890812c8b5",
+        "docs/releases/windows.md": "06259a41aa02a8329de8ac666214893d84d2d28c0c5db6c71e05d976677d4f90",
+        "orchestration/blockers/T-0572.md": "92b5e2cbb02cdfd21095d080d67f16e86c44710e90df7dcb55b3e2cf0d30c64e",
+        "scripts/publish.ps1": "a15f4308dfec76935dcd9bc5e8db43be644a97cf029e3dd3d390e5c4640e0229",
         "scripts/release.ps1": "8cf2efe0c714d42c0449b425e2ade64d9e32083b7d3a83d96622c5191684a8ee",
-        "scripts/tests/test-publish.ps1": "ae545dde0d189fbe9d45a9b9668112299c99de1d7d7815d7e7f24868850d07d8",
+        "scripts/tests/test-publish.ps1": "52fd3cd8d4b082173b318f2e496213d81c55189113c65b4f958f411c917c3695",
         "scripts/tests/test-release.ps1": "61bf739185cd4bf33f87813681babe4641a3517daf0658c649c8b88df97f4f15"
       },
       "updated": "2026-12-19",
@@ -400,6 +403,28 @@
       },
       "updated": "2026-12-13",
       "verified": "2026-12-13"
+    },
+    "windows-x64-release-scope-and-plat-002-waiver": {
+      "applied": "2026-12-20T01:55:11+00:00",
+      "note_sha256": "a38909860c4bf715dfb27851d444f21e09e7d256add1558faf24ce0453118fdc",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-20T01:55:11+00:00",
+        "reference": "Owner direction 2026-12-19: option 2, explicitly change/waive the AC-04 PLAT-002 requirement and guard check, decide signing and AC-10/no-archive scope, MOM PC VM test boundary (card mxs56uk4-8-ghhwh9)"
+      },
+      "sources": {
+        "docs/GOAL.md": "723775e8be2f8331caee9d89ef81768ec4c8b125475ba5b776af0976984c1410",
+        "docs/PLATFORMS.md": "94f5d381e907240d2cd7330e4097ca86ea6706dc6b2d623e912eaab6ccb72148",
+        "docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md": "5a1500f7f0446ff0bf160340c3323357942c499e0be3aa977eee781f8705fd46",
+        "docs/features.toml": "e778a751a07d025389a3f8cc8be63609314703498aa47a2bc38f37e4b43d4c63",
+        "docs/releases/0.1.16.md": "4119f2185c88169bf2a8ea99460276b491e9330172421714942a716762054d8b",
+        "docs/releases/publication.md": "157c1d4755dd4f2567b533aec093d0a2a1796573c2001769d31c83890812c8b5",
+        "scripts/publish.ps1": "a15f4308dfec76935dcd9bc5e8db43be644a97cf029e3dd3d390e5c4640e0229",
+        "xtask/src/main.rs": "504d26cfc3d27ae2cde320ec71950da85837a08c2539ddfabb3e69e98a49e999"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
     }
   },
   "version": 1

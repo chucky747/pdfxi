@@ -19,10 +19,14 @@ capability runs on real document bytes and an end user can reach it through the
 viewer or the CLI. `library` means a tested byte-level implementation with no
 caller; `model` means an in-memory model, plan, or host-boundary stub.
 
-Windows x64 is the supported release target. macOS and Linux builds
-(PLAT-002) remain deferred. Full verification requires every row to be
-verified or replaced under [AC-04](docs/GOAL.md). See the
-[remaining platform work](orchestration/blockers/T-0553.md).
+Windows x64 is the supported release target. By owner decision 2026-12-19
+([ADR 0020](docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md)),
+external test resources are limited to the Windows 11 x64 host and the MOM PC
+VM; macOS and Linux builds (PLAT-002) remain deferred as P3 source-check
+probes and are waived as a release gate under that ADR. Under
+[AC-04](docs/GOAL.md), `goal-verify --all` accepts a deferred P3 row whose
+notes cite an existing owner-waiver ADR; every other row stays verified or
+replaced. See the [remaining platform work](orchestration/blockers/T-0553.md).
 
 What works end to end today:
 
@@ -49,8 +53,8 @@ capability. A command-line feature may have no viewer control.
 A published Windows release uses the installer-only preparation process in
 [Release preparation](docs/releases/windows.md). At GitHub publication the
 release contains exactly the setup executable, its `.sha256` sidecar and the
-sanitized `manifest.json`; no portable archive or other-OS asset is uploaded.
-Every publication requires the safeguards in
+sanitized `manifest.json`; no portable archive or other-OS asset is produced,
+staged or uploaded. Every publication requires the safeguards in
 [Publication safeguards and recovery](docs/releases/publication.md): complete
 verification, accepted Windows installer evidence, fuzz evidence, required CI
 and explicit owner approval.
@@ -102,11 +106,12 @@ The renderer loads PDFium from the executable's directory in release builds
 (developer builds also honour `PDFIUM_PATH` and
 `%LOCALAPPDATA%\pdfxi\pdfium\bin`). Documents larger than 2 GiB are rejected.
 
-A freshly prepared unsigned build reports `NotSigned`. A locally generated
-self-signed certificate is not a publicly trusted publisher certificate, and
-Windows may warn on other machines; a public OV/EV certificate remains a
-separate requirement. Published release notes state the actual signature
-status.
+PDFXI 0.1.16 is published `NotSigned`: no publicly trusted code-signing
+certificate is available, and a locally generated self-signed certificate is
+not a publicly trusted publisher certificate. Windows SmartScreen may warn on
+other machines; verify the downloaded installer against its `.sha256` sidecar
+and `manifest.json` before running it. Published release notes state the actual
+signature status (`NotSigned`).
 
 The full procedure, including uninstall and recovery, is in
 [Installing PDFXI](docs/book/src/install.md) and
@@ -148,7 +153,8 @@ tests, the `ui,pdfium` application tests, the PDFium render tests, rustdoc, and
 the documentation check. It also fails when a cited feature test does not
 exist. It requires PDFium; `scripts/fetch-pdfium.ps1` installs the pinned copy.
 
-`cargo xtask goal-verify --all` checks the integrated workspace. See the
+`cargo xtask goal-verify --all` checks the integrated workspace, including the
+ADR-backed P3 waiver for `PLAT-002` under [AC-04](docs/GOAL.md). See the
 platform exception under [Status](#status) before interpreting its result.
 
 The project is developed by an asynchronous multi-agent orchestra in one

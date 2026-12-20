@@ -32,8 +32,19 @@ and SHA-256 from `PREPARED` with the installer test results.
 
 `PDFXI_SIGN_THUMBPRINT` requests signing from the current user's certificate
 store; signing or verification failure stops preparation. Without it, expect
-`NotSigned`. A locally trusted self-signed build is not publicly trusted.
-Windows may warn. Never disable Windows protection to run a build.
+`NotSigned`. **For 0.1.16 the published release is `NotSigned`**: no
+publicly trusted certificate is available, and a locally trusted self-signed
+build is not public trust. Windows SmartScreen may warn; the release notes
+state the actual status. Never disable Windows protection to run a build.
+
+Owner decision 2026-12-19
+([ADR 0020](../decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md)):
+Windows x86_64 GNU is the only supported release target; external test
+resources are the Windows 11 x64 host and the MOM PC VM. `PLAT-002`
+(macOS/Linux desktop builds) stays `deferred` (P3) and is waived as a release
+gate; `cargo xtask goal-verify --all` accepts it through the ADR citation.
+Distribution is installer-only: no portable archive is produced, staged or
+uploaded.
 
 Compare `manifest.json` hashes between two unsigned runs. The installer
 itself can differ because Inno embeds build times. Signed binaries may

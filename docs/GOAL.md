@@ -45,8 +45,14 @@ software, or a secret.
 ### AC-04 — Feature parity
 
 Every row in `docs/features.toml` is `verified` or `replaced` with a local
-functional equivalent. No P0, P1, or P2 row may be deferred without an ADR.
-`docs/FEATURES.md` and the generated matrix agree.
+functional equivalent, except a `deferred` P3 row whose notes cite an existing
+ADR in `docs/decisions/` recording an explicit owner waiver. No P0, P1, or P2
+row may be deferred without such an ADR. By owner decision 2026-12-19
+([ADR 0020](decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md)),
+Windows x86_64 GNU is the only supported release target and external test
+resources are limited to the Windows x64 host and the MOM PC VM; `PLAT-002`
+(macOS/Linux desktop builds) stays `deferred` under that waiver. `docs/FEATURES.md`
+and the generated matrix agree.
 
 ### AC-05 — Performance
 
@@ -78,9 +84,16 @@ or stash violation exists in the audit log. The worktree is clean.
 
 ### AC-10 — Packaging and legal
 
-A reproducible Windows package (portable archive and installer) is produced.
-`LICENSE`, `NOTICE`, `deny.toml`, third-party notices, and the clean-room audit
-are complete.
+A reproducible Windows x64 installer (`pdfxi-setup-0.1.16-windows-x86_64.exe`)
+with its `.sha256` sidecar and sanitized `manifest.json` is produced. The
+approved 0.1.16 distribution is installer-only: no portable archive or ZIP is
+produced, staged or uploaded (owner decision 2026-12-19,
+[ADR 0020](decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md)).
+The installer is published `NotSigned` because no public-trust code-signing
+certificate is available; a locally self-signed certificate is not public trust
+and every release discloses the actual signing status and expected Windows
+warning. `LICENSE`, `NOTICE`, `deny.toml`, third-party notices, and the
+clean-room audit are complete.
 
 ## Campaigns
 

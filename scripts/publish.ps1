@@ -43,7 +43,7 @@ function Invoke-Gh {
     return @{ ExitCode = $code; Lines = $lines }
 }
 
-function Assert-QualificationRecord($Proof, [string]$Sha, [string]$Digest, [string]$ManifestDigest) {
+function Assert-QualificationRecord($Proof, [string]$Sha, [string]$Digest, [string]$ManifestDigest, [string]$Signing = 'NotSigned') {
     foreach ($field in 'windows','fuzz','ci','legal','reproducible') {
         if ($Proof.$field -isnot [string] -or $Proof.$field -cne 'PASS') {
             throw "Missing qualification: $field"
@@ -53,9 +53,11 @@ function Assert-QualificationRecord($Proof, [string]$Sha, [string]$Digest, [stri
         $Proof.installer -isnot [string] -or $Proof.installer -cne $Digest -or
         $Proof.manifestSha256 -isnot [string] -or $Proof.manifestSha256 -cnotmatch '^[0-9a-f]{64}$' -or
         $Proof.manifestSha256 -cne $ManifestDigest -or
+        $Proof.signing -isnot [string] -or $Proof.signing -cne $Signing -or
+        $Signing -cnotin @('NotSigned','Valid') -or
         $Proof.review -isnot [string] -or $Proof.review -cne 'ACCEPT' -or
         !($Proof.skips -is [int] -or $Proof.skips -is [long]) -or $Proof.skips -ne 0) {
-        throw 'Invalid qualification, manifest binding, digest or skip count'
+        throw 'Invalid qualification, manifest binding, signing status, digest or skip count'
     }
 }
 
@@ -329,8 +331,8 @@ function Invoke-Publication {
     if ($package.InstallerHash -cne $ApprovedSha256) {
         throw 'Approval does not match installer'
     }
-    Assert-QualificationRecord $proof $sha $ApprovedSha256 $package.ManifestHash
     $signature = (Get-AuthenticodeSignature -LiteralPath $package.Installer).Status.ToString()
+    Assert-QualificationRecord $proof $sha $ApprovedSha256 $package.ManifestHash $signature
     "Signature=$signature installer=$($package.Name) sha256=$ApprovedSha256 manifest=$($package.ManifestHash)"
     if ($env:PDFXI_SIGN_THUMBPRINT) {
         $sig = Get-AuthenticodeSignature -LiteralPath $package.Installer

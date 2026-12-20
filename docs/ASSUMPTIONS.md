@@ -4,7 +4,9 @@ Decisions made without blocking the user. Replace with an ADR when they become
 cross-cutting.
 
 1. **Windows-first.** The development host is Windows 11 x64. macOS/Linux support
-   follows after M5.
+   follows after M5. Owner decision 2026-12-19 (ADR 0020) limits the 0.1.16
+   release to Windows x64 with the MOM PC VM as the only external test
+   resource and waives deferred PLAT-002 as a release gate.
 2. **GNU bootstrap on this host.** MSVC Build Tools require an elevated install,
    which is unavailable in the autonomous shell. The workspace pins
    `stable-x86_64-pc-windows-gnu` and a user-local WinLibs MinGW toolchain.

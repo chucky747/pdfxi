@@ -18,11 +18,14 @@ needs an existing repository evidence path, a `gui`/`cli` host, and test
 citations that resolve and are not `#[ignore]`. CI is not used; the local
 Windows gate is the verified one.
 
-The full check rejects `library`, `model` and `deferred`.
-PLAT-002 remains deferred after the Linux host and macOS VM source-check probes
-(see `docs/evidence/T-0555/macos-vm.md`), so [AC-04](GOAL.md) is
-[not yet met](../orchestration/blockers/T-0553.md). The
-2026-11-23 review corrected rows that overstated reachability, including
+The full check rejects `library`, `model` and `deferred` rows unless a
+`deferred` P3 row's notes cite an existing ADR in `docs/decisions/` recording
+an owner waiver. `PLAT-002` remains `deferred` after the Linux host and macOS
+VM source-check probes (see `docs/evidence/T-0555/macos-vm.md`); by owner
+decision 2026-12-19 ([ADR 0020](decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md)),
+Windows x64 is the only supported release target with the Windows x64 host and
+MOM PC VM as the available test resources, and AC-04 is satisfied under that
+waiver. The 2026-11-23 review corrected rows that overstated reachability, including
 REVIEW-001, EXPORT-006, VIEW-002, VIEW-006, VIEW-012, CREATE-007, CREATE-008,
 STD-007, ACCESS-006, REVIEW-007, AUTO-008, SEC-003 and PLAT-002. `ACCESS-007`
 is new: canvas text and choice widgets now accept AccessKit `SetValue`.
@@ -52,7 +55,7 @@ Task-oriented M2 chapters live in the [mdBook](book/src/README.md):
 | `library` | Real byte-level implementation with tests, but no GUI or CLI caller |
 | `model` | In-memory model, plan, contract or host-boundary stub, or reachable only with demo data |
 | `replaced` | Adobe cloud/proprietary behavior replaced by a local equivalent |
-| `deferred` | P3 only, with a note and an ADR |
+| `deferred` | P3 only, with a note citing an existing ADR waiver |
 
 ## Domains
 
@@ -81,7 +84,9 @@ Task-oriented M2 chapters live in the [mdBook](book/src/README.md):
    - a documentation path in `docs`
    - an evidence path or command in `evidence`
 2. P0, P1, and P2 rows cannot be `deferred`. If a dependency is unavailable,
-   implement a local equivalent and mark it `replaced`.
+   implement a local equivalent and mark it `replaced`. A P3 row may stay
+   `deferred` only when its notes cite an existing owner-waiver ADR in
+   `docs/decisions/` (`PLAT-002` cites ADR 0020).
 3. Retired Adobe services map to local equivalents:
    - FormsCentral: local form distribution and response store.
    - EchoSign: local PKI signature workflow with audit trail.
@@ -100,4 +105,5 @@ cargo xtask goal-verify --all
 ```
 
 `features verify` validates schema, unique IDs, priority/status values, and
-evidence requirements. The full check accepts only verified or replaced rows.
+evidence requirements. The full check accepts verified and replaced rows, plus
+deferred P3 rows whose notes cite an existing owner-waiver ADR.

@@ -9,8 +9,11 @@ published tag.
 
 ## Approved distribution scope
 
-PDFXI 0.1.16 is a **Windows x64** release. The GitHub release contains exactly
-three named assets from the frozen preparation directory:
+PDFXI 0.1.16 is a **Windows x64** release. By owner decision 2026-12-19
+([ADR 0020](../decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md)),
+Windows x86_64 GNU is the only supported target and external test resources are
+limited to the Windows 11 x64 host and the MOM PC VM. The GitHub release
+contains exactly three named assets from the frozen preparation directory:
 
 ```text
 pdfxi-setup-0.1.16-windows-x86_64.exe
@@ -18,12 +21,14 @@ pdfxi-setup-0.1.16-windows-x86_64.exe.sha256
 manifest.json
 ```
 
-No portable archive (`*.zip`) and no other operating-system asset is uploaded
-or produced by the GitHub release process. The installer is per user
-(`PrivilegesRequired=lowest`, HKCU uninstall entry). Signing status follows the
-preparation: `NotSigned` without a valid certificate or locally trusted
-self-signed when `PDFXI_SIGN_THUMBPRINT` is supplied. A local certificate is
-not public trust; disclose the actual status and expected Windows warning.
+No portable archive (`*.zip`) and no other operating-system asset is produced,
+staged or uploaded by the approved release process. The installer is per user
+(`PrivilegesRequired=lowest`, HKCU uninstall entry). **The 0.1.16 release is
+published `NotSigned`**: no publicly trusted code-signing certificate is
+available, and a locally self-signed development certificate is not public
+trust. Release notes and the approval record state `NotSigned` and disclose the
+expected Windows SmartScreen warning. If `PDFXI_SIGN_THUMBPRINT` is supplied,
+the guard instead requires a `Valid` signature with that exact thumbprint.
 
 ## Credentials and least privilege
 
@@ -91,8 +96,14 @@ Before any tag or draft is created, the final clean commit must have:
 
 - `cargo xtask verify` exit 0 (formatting, clippy with warnings denied,
   workspace/UI/PDFium tests, documentation and feature verification).
-- `cargo xtask goal-verify --all` exit 0 on the clean worktree. Do not weaken
-  AC-04 or bypass a deferred row (currently PLAT-002 is a release blocker).
+- `cargo xtask goal-verify --all` exit 0 on the clean worktree. AC-04 accepts a
+  `deferred` P3 row only when its notes cite an existing ADR in
+  `docs/decisions/` recording an owner waiver. Owner decision 2026-12-19
+  ([ADR 0020](../decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md))
+  waives the unsupported macOS/Linux desktop-build requirement (`PLAT-002`,
+  which stays `deferred`) around the Windows x64 target and MOM PC VM test
+  boundary. Do not relabel a row, weaken another gate or bypass an ADR-backed
+  check.
 - Fuzz evidence from the deterministic fuzz smoke suite and a bounded libFuzzer
   smoke run of the relevant parsers/filters/forms/crypto (under one hour total),
   plus required CI runs on the final commit, recorded with commands, durations,
@@ -101,7 +112,9 @@ Before any tag or draft is created, the final clean commit must have:
   summary, not proof: inspect the original logs before approving.
 - Legal/license inventory check and accepted Windows installer qualification
   on the exact frozen EXE (`docs/evidence/T-0570/review.md` for the current
-  host runbook), including independent Reviewer acceptance.
+  host runbook), including independent Reviewer acceptance. Qualification runs
+  on the Windows 11 x64 host; the MOM PC VM is the only external test host and
+  no additional host or clean non-administrator guest is required.
 - A reviewed qualification JSON record binding the exact inputs:
 
 ```json
@@ -109,6 +122,7 @@ Before any tag or draft is created, the final clean commit must have:
   "commit": "<40-hex commit>",
   "installer": "<64-hex setup EXE SHA-256>",
   "manifestSha256": "<64-hex manifest SHA-256>",
+  "signing": "NotSigned",
   "windows": "PASS",
   "fuzz": "PASS",
   "ci": "PASS",
@@ -119,12 +133,13 @@ Before any tag or draft is created, the final clean commit must have:
 }
 ```
 
-`scripts/publish.ps1` requires `manifestSha256` in addition to the commit,
-installer, verification, fuzz, CI, legal, reproducibility and review fields.
-Missing, mistyped or skipped fuzz records are rejected before any GitHub
-write. The published notes, license inventory and reproducibility result must
-match the frozen candidate; a failed check stops publication rather than being
-relabelled.
+`scripts/publish.ps1` requires `manifestSha256` and `signing` in addition to
+the commit, installer, verification, fuzz, CI, legal, reproducibility and
+review fields, and verifies `signing` equals the installer's actual Authenticode
+status (`NotSigned` for 0.1.16 without a trusted certificate). Missing, mistyped
+or skipped fuzz records are rejected before any GitHub write. The published
+notes, license inventory and reproducibility result must match the frozen
+candidate; a failed check stops publication rather than being relabelled.
 
 Only after those gates pass **and** the approved commit is already on
 `origin/main`, create the annotated version tag on that commit and push the
@@ -228,14 +243,14 @@ Use the release URL and public (not authenticated-only) download:
 4. Record release URL, tag SHA, asset digests, commands, exit codes and logs on
    the release card and close only after independent Reviewer acceptance.
 
-## Current open gates for 0.1.16
+## Current gates for 0.1.16
 
-At T-0571 handoff the safeguards are implemented and tested with synthetic
-GitHub responses, but the real release remains intentionally unpublished:
-`docs/releases/0.1.16.md` now exists, while `cargo xtask goal-verify --all`
-still fails on deferred PLAT-002 and required CI on the final commit is not
-present in that historical record. The owner approved publication for the
-0.1.16 Windows x64 installer-only target on 2026-12-19 and removed the 24-hour
-fuzz campaign requirement; the current gate status and any unresolved blocker
-are recorded in `orchestration/blockers/T-0572.md`. Record any unresolved gate
-there and never clear, weaken or rename it to make publication pass.
+Owner decision 2026-12-19 ([ADR 0020](../decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md))
+resolved the former policy gates: AC-04/`PLAT-002` is waived as a release gate
+while remaining honestly `deferred` (P3) with ADR-backed note, the release is
+published `NotSigned` with disclosure, and the approved distribution is
+installer-only with no archive produced, staged or uploaded. `docs/releases/0.1.16.md`
+exists and state any remaining final-candidate qualification, exact
+commit/installer/manifest/signing binding or unresolved dependency in
+`orchestration/blockers/T-0572.md`. Record any unresolved gate there and never
+clear, weaken or rename it to make publication pass.

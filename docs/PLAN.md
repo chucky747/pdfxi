@@ -8,6 +8,15 @@ boundaries; `orchestration/BOARD.md` is live state.
 
 - Name: PDFXI. Clean-room; no Adobe code, assets, services, or trademarks.
 - Windows first, then macOS/Linux.
+- Release scope (owner decision 2026-12-19, ADR 0020): Windows x86_64 GNU is the
+  only supported build and release target for 0.1.16. External test-host
+  capacity is limited to the Windows 11 x64 host and the MOM PC VM; no
+  additional hosts, hosted CI, Windows Sandbox or clean non-administrator guest
+  are required. `PLAT-002` (macOS/Linux desktop builds) stays deferred as a P3
+  source-probe row, explicitly waived as a release gate under ADR 0020.
+  The 0.1.16 installer is published `NotSigned` with disclosed SmartScreen
+  warning (no public-trust certificate is available), and distribution is
+  installer-only with no portable archive produced, staged or uploaded.
 - Rust 2024, pinned stable toolchain, rustfmt, clippy.
 - Core: `pdfxi-core` owns the object model and parser; `pdfxi-render` wraps
   PDFium for fidelity; `pdfxi-edit` owns content and page mutation.
@@ -85,7 +94,7 @@ the authoritative live state.
 | M4 | open | standards rows STD-005..STD-010 and EXPORT-008 in progress |
 | M5 | open | CREATE-010 package assembly, export rows, PLAT-003/PLAT-004 |
 | M6 | open | VIEW-013/VIEW-015 and ACCESS-001 in progress |
-| M7 | open | PLAT-002 cross-platform evidence, then `goal-verify --all` |
+| M7 | open | Windows x64 release qualification, installer-only evidence, then `goal-verify --all` (PLAT-002 P3 waiver recorded in ADR 0020) |
 
 Row verification follows `docs/ASSUMPTIONS.md` item 12: a row is verified when
 every library-level capability it names is implemented, tested, documented, and

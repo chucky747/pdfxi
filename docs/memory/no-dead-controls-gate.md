@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"no-dead-controls-gate","title":"No dead controls: every enabled control dispatches a proven AppCommand","tags":["migrated-memory","ui","gate","testing","app"],"kind":"decision","updated":"2026-12-17","verified":"2026-12-17","sources":["crates/pdfxi-app/tests/ui_controls.rs","RULES.md"],"origin":"unknown","review":{"basis":"unknown","reference":"T-0212 gate as implemented in crates/pdfxi-app/tests/ui_controls.rs; migrated from veyra-core memories/projects/opencode-work DECISIONS.md, PROJECT.md, LESSONS.md and inbox T-0504/T-0510 notes","reviewedAt":"2026-12-17"},"claims":[{"id":"enabled-control-routes-appcommand","type":"decision","status":"active","evidence":["crates/pdfxi-app/tests/ui_controls.rs"]},{"id":"allowlist-fixed-at-two","type":"observation","status":"active","evidence":["crates/pdfxi-app/tests/ui_controls.rs"]},{"id":"scanner-matches-literal-patterns","type":"tested-lesson","status":"active","evidence":["crates/pdfxi-app/tests/ui_controls.rs"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"no-dead-controls-gate","title":"No dead controls: every enabled control dispatches a proven AppCommand","tags":["migrated-memory","ui","gate","testing","app"],"kind":"decision","updated":"2026-12-19","verified":"2026-12-19","sources":["crates/pdfxi-app/tests/ui_controls.rs","RULES.md"],"origin":"unknown","review":{"basis":"unknown","reference":"T-0212 gate as implemented in crates/pdfxi-app/tests/ui_controls.rs; migrated from veyra-core memories/projects/opencode-work DECISIONS.md, PROJECT.md, LESSONS.md and inbox T-0504/T-0510 notes","reviewedAt":"2026-12-17"},"claims":[{"id":"enabled-control-routes-appcommand","type":"decision","status":"active","evidence":["crates/pdfxi-app/tests/ui_controls.rs"]},{"id":"allowlist-fixed-at-two","type":"observation","status":"active","evidence":["crates/pdfxi-app/tests/ui_controls.rs"]},{"id":"scanner-matches-literal-patterns","type":"tested-lesson","status":"active","evidence":["crates/pdfxi-app/tests/ui_controls.rs"]}]}
 ---
 
 Every enabled control's click must route through `AppCommand` dispatch. A
@@ -27,3 +27,5 @@ a commandless button.
 
 Migrated on 2026-12-13 from the old memory store; the allowlist and pattern
 list were re-read in `ui_controls.rs` at commit `32f7bc5`.
+
+Revalidated on 2026-12-19 against `RULES.md`, `crates/pdfxi-app/tests/ui_controls.rs` and ADR 0009/0020; the no-dead-controls rule is unchanged.

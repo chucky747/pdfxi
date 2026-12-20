@@ -27,6 +27,15 @@ installed viewer, and the Authenticode check when
 `PDFXI_SIGN_THUMBPRINT` is set. It writes `target/ci/ci-report.md` and exits
 non-zero on the first failed step.
 
+Owner decision 2026-12-19 ([ADR 0020](decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md)):
+qualification runs on this Windows 11 x64 host; the MOM PC VM is the only
+available external test host. Do not add requirements for additional hosts,
+hosted CI, Windows Sandbox or a clean non-administrator guest. `PLAT-002`
+(macOS/Linux desktop builds) stays `deferred` (P3) and is waived as a release
+gate under ADR 0020; no macOS/Linux desktop build or user support is claimed.
+For 0.1.16 the installer is `NotSigned` and distribution is installer-only:
+no portable archive is produced, staged or uploaded.
+
 The nightly tier is opt-in. Register a Windows Task Scheduler job with:
 
 ```powershell

@@ -18,7 +18,7 @@ $sha = '1' * 40
 $digest = '2' * 64
 $manifest = '3' * 64
 $proof = @{
-    commit=$sha; installer=$digest; manifestSha256=$manifest
+    commit=$sha; installer=$digest; manifestSha256=$manifest; signing='NotSigned'
     skips=0; fuzz='PASS'; windows='PASS'; ci='PASS'
     legal='PASS'; reproducible='PASS'; review='ACCEPT'
 }
@@ -37,6 +37,8 @@ $bad = $proof.Clone(); $bad.ci = 'SKIP'
 Reject { Assert-QualificationRecord $bad $sha $digest $manifest } 'Missing qualification: ci'
 $bad = $proof.Clone(); $bad.manifestSha256 = '4' * 64
 Reject { Assert-QualificationRecord $bad $sha $digest $manifest } 'Invalid qualification'
+$bad = $proof.Clone(); $bad.signing = 'Valid'
+Reject { Assert-QualificationRecord $bad $sha $digest $manifest } 'Invalid qualification.*signing status'
 
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('pdfxi-publish-test-' + [guid]::NewGuid())
 $oldPath = $env:PATH
@@ -250,7 +252,7 @@ class FakeCli {
     $manifestHash = (Get-FileHash "$temp/candidate/manifest.json").Hash.ToLowerInvariant()
     $sidecarHash = (Get-FileHash "$temp/candidate/$name.sha256").Hash.ToLowerInvariant()
     $proof = @{
-        commit=$sha; installer=$digest; manifestSha256=$manifestHash; skips=0
+        commit=$sha; installer=$digest; manifestSha256=$manifestHash; signing='NotSigned'; skips=0
         fuzz='PASS'; windows='PASS'; ci='PASS'; legal='PASS'; reproducible='PASS'; review='ACCEPT'
     }
     $proofJson = $proof | ConvertTo-Json
@@ -377,6 +379,15 @@ class FakeCli {
         $proof.manifestSha256 = $manifestHash
         [IO.File]::WriteAllText("$temp/proof.json", ($proof | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
         'PASS mismatched manifest qualification cannot publish'
+        $proof.signing = 'Valid'
+        [IO.File]::WriteAllText("$temp/proof.json", ($proof | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+        $r = Run-Publish DryRun
+        Check ($r.Code -ne 0) 'signing mismatch should fail'
+        Assert-CleanRun $r 'Invalid qualification.*signing status' 'signing-mismatch'
+        Check ((Count-Writes (Read-Calls)) -eq 0) 'signing mismatch wrote'
+        $proof.signing = 'NotSigned'
+        [IO.File]::WriteAllText("$temp/proof.json", ($proof | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+        'PASS qualification signing status bound to installer'
         Move-Item "$temp/docs/releases/1.2.3.md" "$temp/saved-notes"
         $r = Run-Publish DryRun
         Check ($r.Code -ne 0) 'missing notes should fail'

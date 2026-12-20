@@ -57,3 +57,12 @@ host-agnostic library contracts. PLAT-002 is delivered as the cross-platform
 build matrix above plus the local cross-target check. Windows-specific
 registry, shell, and single-instance behaviour stays a host boundary and is
 listed verbatim in the affected row notes.
+
+Owner decision 2026-12-19 ([ADR 0020](decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md)):
+Windows x86_64 GNU is the only supported release target. The MOM PC VM (plus
+this Windows 11 x64 host) is the only external test resource; no requirement
+may depend on additional hosts, hosted CI, Windows Sandbox or a clean
+non-administrator guest. `PLAT-002` stays `deferred` (P3) and is explicitly
+waived as a release gate; `cargo xtask goal-verify --all` accepts a deferred P3
+row only when its notes cite an existing ADR under `docs/decisions/`. No
+macOS or Linux desktop build, installer or user support is claimed.

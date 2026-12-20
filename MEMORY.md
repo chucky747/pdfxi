@@ -46,3 +46,5 @@ This short index points to durable, source-backed project decisions shared by Co
 - [Short-window shell rail needs a vertical scroll area and viewport-based test](docs/memory/rail-short-window-scroll.md)
 
 - [Publication guard: dry-run default, manifest-bound qualification, idempotent draft recovery, no retry after publish](docs/memory/publication-safeguards.md)
+
+- [Windows x64 is the only release target; PLAT-002 waived under ADR 0020 with MOM PC VM test boundary, NotSigned and no-archive scope](docs/memory/windows-x64-release-scope-and-plat-002-waiver.md)

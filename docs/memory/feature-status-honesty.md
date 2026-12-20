@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"feature-status-honesty","title":"Feature rows are verified only when a GUI or CLI caller works on real PDFs (ADR 0009)","tags":["migrated-memory","adr","features","verification","honesty"],"kind":"decision","updated":"2026-12-17","verified":"2026-12-17","sources":["docs/decisions/0009-feature-status-honesty.md","docs/GOAL.md","docs/features.toml","docs/evidence/release/T-0262.md","xtask/src/main.rs"],"origin":"unknown","review":{"basis":"unknown","reference":"Accepted ADR 0009 (2026-11-20) and the T-0262 promotion record; migrated from veyra-core memories/projects/opencode-work DECISIONS.md and LESSONS.md","reviewedAt":"2026-12-17"},"claims":[{"id":"seven-tracking-statuses","type":"decision","status":"active","evidence":["xtask/src/main.rs","docs/decisions/0009-feature-status-honesty.md"]},{"id":"goal-verify-red-until-done","type":"decision","status":"active","evidence":["docs/GOAL.md","docs/decisions/0009-feature-status-honesty.md","xtask/src/main.rs"]},{"id":"promote-only-with-existing-evidence","type":"decision","status":"active","evidence":["docs/evidence/release/T-0262.md","docs/features.toml"]},{"id":"rename-test-update-citation","type":"tested-lesson","status":"active","evidence":["xtask/src/main.rs","docs/features.toml"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"feature-status-honesty","title":"Feature rows are verified only when a GUI or CLI caller works on real PDFs (ADR 0009)","tags":["migrated-memory","adr","features","verification","honesty"],"kind":"decision","updated":"2026-12-19","verified":"2026-12-19","sources":["docs/decisions/0009-feature-status-honesty.md","docs/GOAL.md","docs/features.toml","docs/evidence/release/T-0262.md","xtask/src/main.rs","docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md"],"origin":"unknown","review":{"basis":"unknown","reference":"Accepted ADR 0009 (2026-11-20) and the T-0262 promotion record; migrated from veyra-core memories/projects/opencode-work DECISIONS.md and LESSONS.md","reviewedAt":"2026-12-17"},"claims":[{"id":"seven-tracking-statuses","type":"decision","status":"active","evidence":["xtask/src/main.rs","docs/decisions/0009-feature-status-honesty.md"]},{"id":"promote-only-with-existing-evidence","type":"decision","status":"active","evidence":["docs/evidence/release/T-0262.md","docs/features.toml"]},{"id":"rename-test-update-citation","type":"tested-lesson","status":"active","evidence":["xtask/src/main.rs","docs/features.toml"]},{"id":"goal-verify-parity-or-recorded-waiver","type":"decision","status":"active","evidence":["docs/GOAL.md","xtask/src/main.rs","docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md"]},{"id":"deferred-p3-row-needs-existing-adr","type":"decision","status":"active","evidence":["xtask/src/main.rs","docs/features.toml"]}]}
 ---
 
 ADR 0009 (accepted 2026-11-20) fixes what a row in `docs/features.toml` may
@@ -10,23 +10,28 @@ real PDF bytes. `library` and `model` are honest not-done statuses, even when
 the code is complete. `replaced` records a documented replacement, and
 `deferred` is an accepted tracking status like the others.
 
-Only `verified` and `replaced` meet parity (`meets_parity`, AC-04), and
-`cargo xtask goal-verify --all` fails until every row does; `meets_parity`
-excludes every `deferred` row. That red result is intended. Record its output;
-never suppress it, weaken acceptance criterion AC-04, or promote a row to turn
-a gate green. A "GOAL VERIFIED" report from before ADR 0009 does not count as
+Only `verified` and `replaced` meet parity (`meets_parity`, AC-04). Since the
+owner decision of 2026-12-19 (ADR 0020), `cargo xtask goal-verify --all` and
+milestone gates also accept a `deferred` P3 row only when its notes cite an
+existing ADR under `docs/decisions/` recording the owner waiver; `PLAT-002` is
+the active case. Every unwaived `deferred` row, a deferred row citing a missing
+ADR, and every P0/P1/P2 deferred row still fail. Record a red result honestly;
+never suppress it, weaken another gate, relabel a row or promote a row to turn
+a check green. A "GOAL VERIFIED" report from before ADR 0009 does not count as
 proof.
 
-AC-04 (`docs/GOAL.md`) requires every row, including P3, to be `verified` or
-`replaced`. The additional ADR requirement for P0/P1/P2 deferrals creates no
-exception to parity. In `xtask/src/main.rs`, the parity failure returns before
-the later deferred-priority and note checks can run. A deferred P3 row therefore
-still fails `goal-verify --all`.
+AC-04 (`docs/GOAL.md`) requires every row to be `verified` or `replaced`,
+except an ADR-backed P3 `deferred` row. In `xtask/src/main.rs`, the waiver
+filter runs before the remaining deferred-priority and note checks; an unwaived
+deferred row or a P0/P1/P2 deferred row still fails. The unit test
+`deferred_parity_requires_a_p3_row_citing_an_existing_adr` covers the rule.
 
 Promotion rule (T-0262, `docs/evidence/release/T-0262.md`): a row moves to
 `verified` only when its tests, docs and evidence already exist and a GUI/CLI
 caller exercises it on real bytes. Evidence is never back-filled to justify a
 promotion; VIEW-009, VIEW-011 and PLAT-002 were deliberately left unpromoted.
+PLAT-002 stays `deferred` under ADR 0020; it is waived as a release gate, never
+promoted to `verified` or `replaced`.
 
 Why: before ADR 0009, 137 of 140 rows were marked `verified`, but a sampled
 review estimated only about 15% were usable by an end user.
@@ -41,3 +46,5 @@ DECISIONS.md, LESSONS.md, PROJECT.md); facts re-checked against the ADR at
 commit `32f7bc5` and against `xtask/src/main.rs` and `docs/GOAL.md` on
 2026-12-17. Counts there (54/145 verified at 2026-11-21) are dated history, not
 current state.
+
+Revalidated on 2026-12-19 against `docs/GOAL.md`, `docs/features.toml`, `xtask/src/main.rs` and ADR 0020; the ADR-backed P3 waiver is now part of the full and milestone gates.
