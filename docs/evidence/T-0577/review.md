@@ -2,8 +2,9 @@
 
 Date: 2026-12-20
 Card: `mxwjfkpn-m-5dwi0f` (Design audit D-06), epic `mxwjes9q-c-v559og`
-Status: **pending independent Review** (worker evidence; no Reviewer
-acceptance is claimed here)
+Status: **ACCEPTed by the independent Reviewer on 2026-12-21 (UTC)** for final
+commit `20b965b1fd1422c3ad826f29e4ce9a1697474821`; the acceptance is recorded on
+card `mxwjfkpn-m-5dwi0f`. No further claims are made here.
 
 ## What changed
 
@@ -163,6 +164,12 @@ Pre-commit `cargo xtask docs` after the corrections: `DOCS OK` (mdbook is not
 installed, so the book build is skipped with its warning). The exact exit
 statuses of the final runs are confirmed in the session report after the
 commit; a failing check is fixed in source and rerun rather than waived.
+
+Closure rerun on the ACCEPT commit: the same three checks were rerun and
+logged as `target/integration/T0577-closure-goal-verify.log`,
+`target/integration/T0577-closure-docs.log` and
+`target/integration/T0577-closure-memory-check.log`; those logs hold the exact
+outputs.
 
 ## Notes and limits
 
