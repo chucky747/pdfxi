@@ -136,8 +136,8 @@ WCAG 2.1 relative luminance; the unit tests enforce every floor.
 | Paper accent on paper | 5.27 | 5.69 | 3 |
 | Paper ink on highlight | 13.32 | 12.35 | (kept) |
 
-Accent saturation (HSV): light 75.8%, dark 62.7%, hover 75.3%/63.4%,
-pressed 75.4%/62.9% - all below the 80% shell limit. These match the DESIGN.md
+Accent saturation (HSV): idle light 75.8% / dark 62.7%, hover 75.6% / 55.6%,
+pressed 76.3% / 63.4% - all below the 80% shell limit. These match the DESIGN.md
 documented intent (light text on panel 16.2, muted 6.0, control edge 3.95,
 accent 4.95, ring 3.28, on-accent 5.16; dark 14.9, 6.4, 4.5, 4.60, 3.23, 4.92;
 paper ink 16.3/15.4; selection outline 4.21/3.92).
@@ -201,8 +201,13 @@ were converted from the harness BMP frames to PNG under
 | `light-document.png` / `dark-document.png` | 1920x1200 | 1280x800 pt at 150% DPI, open document |
 | `light-chrome-1280.png` / `dark-chrome-1280.png` | 1920x1200 | 1280x800 pt at 150% DPI |
 | `light-chrome-400.png` / `dark-chrome-400.png` | 1200x600 | 800x400 pt minimum window at 150% DPI |
-| `light-chrome-800.png` / `dark-chrome-800.png` | 1200x900 | 800x600 pt narrow at 150% DPI |
+| `light-chrome-800.png` / `dark-chrome-800.png` | 1200x900 | 800x600 pt at 150% DPI (DESIGN.md 8.1 Minimum class) |
 | `light-chrome-2x.png` / `dark-chrome-2x.png` | 2560x1600 | 1280x800 pt at 200% DPI |
+
+The 800x600 frame is the Minimum viewport class (800-991 pt), not Narrow
+(992-1279 pt in DESIGN.md 8.1). The DESIGN.md 8.2 reference point 1200x768
+physical (800x512 pt at 150%) sits between the 800x400 and 800x600 captures,
+so it is bracketed by them rather than captured exactly.
 
 Inspected with vision: light-home, dark-home, light-document, dark-document,
 light-chrome-400, dark-chrome-400, light-chrome-800 and dark-chrome-2x (8 of
@@ -219,8 +224,8 @@ Observed:
 - Minimum window (800x400, 150%): icon-only toolbar, warm chrome, visible warm
   scrollbars in the rail and pages panel; the right-edge document clipping is
   the pre-existing D-03 responsive issue, not introduced here.
-- Narrow 800x600 and 2x DPI: tokens stay coherent, selection outline and soft
-  fill read on thumbnails, text is legible at both scales.
+- Minimum-class 800x600 and 2x DPI: tokens stay coherent, selection outline
+  and soft fill read on thumbnails, text is legible at both scales.
 - Home mark, rail mark and title mark show the subtle inner bezel rim without
   looking glossy.
 
@@ -238,7 +243,8 @@ left as is.
 - `crates/pdfxi-app/src/shell/edit_tool.rs` is exclusively claimed by T-0558,
   so it was not edited here. It still paints a cool Adobe-style blue
   (`Color32::from_rgb(0, 122, 204)`, around line 899) and a white stroke; those
-  should become palette tokens when T-0558 releases the file.
+  should become palette tokens when T-0558 releases the file. Carried to
+  follow-up card `mxxiioii-y-5nnpxj` pending the T-0558 claim.
 - The E-signed chip green and the signature ink colours in `signing.rs` /
   `signature_place.rs`, the search/annotation highlight overlays in
   `document_view.rs` / `comments.rs` and the form field ink in `forms.rs` are
@@ -303,5 +309,20 @@ a failure is fixed in source on a follow-up commit, never waived.
 
 ## Status
 
-Work complete, evidence above. **Pending independent Review** - this document
-does not claim Reviewer acceptance.
+**Independent Reviewer ACCEPT on 2026-12-21** (session
+`ses_d664bc587ffer64r1Qqoc9LON0`) with non-blocking suggestions only. No code
+change was made for this acceptance.
+
+Non-blocking suggestions recorded on the card:
+
+- The thumbnail corner radius `3.0` in `side_panel.rs` is a one-off outside the
+  token scale; carried to D-05 (component polish).
+- The cool Adobe-style literal in `edit_tool.rs` is carried to follow-up card
+  `mxxiioii-y-5nnpxj` pending the T-0558 claim.
+- The dark disabled-fill cue measures 1.104:1 against the idle surface, just
+  over the 1.10 test floor; noted as a tight margin, not a failure (the
+  DESIGN.md 3.6 neutral disabled tokens are fixed).
+- The stray empty untracked `+\` directory at the repository root was removed
+  during closure.
+- Documentation and cleanup observations from the Reviewer were addressed in
+  this closure pass (saturation figures, viewport-class label, ACCEPT record).

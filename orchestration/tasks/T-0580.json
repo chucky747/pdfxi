@@ -2,7 +2,7 @@
   "id": "T-0580",
   "lane": "integrator",
   "priority": "P1",
-  "status": "in-progress",
+  "status": "verified",
   "title": "Implement D-02 palette, accent and surface materiality",
   "owns": [
     "orchestration/tasks/T-0580.json",
