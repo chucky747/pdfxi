@@ -1,0 +1,11 @@
+{
+  "id": "T-0576",
+  "lane": "integrator",
+  "priority": "P1",
+  "status": "in-progress",
+  "title": "Audit current design with design skills and scaffold refinement subtasks",
+  "owns": ["RULES.md", "docs/design/DESIGN_AUDIT.md", "docs/evidence/T-0576/", "docs/memory/frontend-design-skills-mandatory.md", "docs/memory/provenance.json", "MEMORY.md", "orchestration/tasks/T-0576.json"],
+  "depends_on": [],
+  "acceptance": "Audit the current PDFXI viewer design using taste-skill, stitch-skill, soft-skill and redesign-skill; record findings in docs/design/DESIGN_AUDIT.md and scaffold them as subtasks under epic mxwjes9q-c-v559og with a blocking mockup-displayed-for-acceptance gate before implementation; add the four mandatory frontend design skills and mockup gate to RULES.md; record reviewed memory; run checks and pass independent Review on the RULES/audit subtask.",
+  "evidence": "docs/evidence/T-0576/review.md"
+}

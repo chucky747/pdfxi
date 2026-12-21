@@ -214,3 +214,19 @@ A task is verified only when all of the following are true:
 - Adobe is a trademark of Adobe Inc. PDFXI is not affiliated with Adobe.
 - All dependencies must pass the license allowlist in `deny.toml`.
 - Bundled PDFium, Tesseract, and other third-party components require notices.
+
+## 13. Front-end design skills
+
+Any front-end, UI, or mockup work in this project must use these four project
+skills together:
+
+- `taste-skill`
+- `stitch-skill`
+- `soft-skill`
+- `redesign-skill`
+
+Load and follow them before designing, auditing, or changing any front end,
+including the native viewer shell, web pages, components, and mockups. Adapt
+web-only rules to the existing stack (PDFXI's viewer is egui/eframe) without
+migrating frameworks. Before implementing any redesign, a mockup must be
+displayed and accepted by the owner; no implementation starts until then.

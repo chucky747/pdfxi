@@ -17,21 +17,21 @@
       "verified": "2026-12-13"
     },
     "build-cleanup-rules": {
-      "applied": "2026-12-20T01:57:37+00:00",
-      "note_sha256": "73f6a4d9b2132d6091c2fe28f0abeff57e82cefbe90ee2fcdcb4a53569d95b02",
+      "applied": "2026-12-21T00:33:58+00:00",
+      "note_sha256": "c3e3349737f0a54ee27b90ac9291c59bf1938540f884ea1fbf4e60510cb505ab",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-20T01:57:37+00:00",
-        "reference": "T-0572 owner decision 2026-12-19 (ADR 0020): revalidated memory against current sources and refreshed release guard evidence"
+        "recorded": "2026-12-21T00:33:58+00:00",
+        "reference": "T-0576: RULES.md section 13 mandatory frontend design skills and mockup acceptance; existing notes revalidated"
       },
       "sources": {
-        "RULES.md": "0d0c2f4375fd419b348a4cf95c3f044f47851aefc82f5ce16d3f0ea05cdb756a",
+        "RULES.md": "92d8788b176a89f14f6a0c81f57202fe9176bccbf0076c90d867406b4b4111d4",
         "docs/evidence/qa/T-0492.md": "c2196e7aa5a46b4e205beb0cd5dcf81117f5b1bd93a8e5284d7c3d2d7b90ae22",
         "scripts/clean-target.ps1": "96339fde70dd42a998b53c934163fd330c67e5d7c8f7e4ab8a832f51d3913f40"
       },
-      "updated": "2026-12-19",
-      "verified": "2026-12-19"
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
     },
     "document-session-write-path": {
       "applied": "2026-12-13T20:20:09+00:00",
@@ -70,22 +70,22 @@
       "verified": "2026-12-13"
     },
     "fail-closed-security-boundary": {
-      "applied": "2026-12-20T01:57:37+00:00",
-      "note_sha256": "2cbb4a546be46e039cc1c5cd02cc472ef63100cd4138d404e22cce105bee84e6",
+      "applied": "2026-12-21T00:33:58+00:00",
+      "note_sha256": "1c0e30486f15c471739579f6083a9f5869be69dc9abd42e4faf50f2b70b66a86",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-20T01:57:37+00:00",
-        "reference": "T-0572 owner decision 2026-12-19 (ADR 0020): revalidated memory against current sources and refreshed release guard evidence"
+        "recorded": "2026-12-21T00:33:58+00:00",
+        "reference": "T-0576: RULES.md section 13 mandatory frontend design skills and mockup acceptance; existing notes revalidated"
       },
       "sources": {
-        "RULES.md": "0d0c2f4375fd419b348a4cf95c3f044f47851aefc82f5ce16d3f0ea05cdb756a",
+        "RULES.md": "92d8788b176a89f14f6a0c81f57202fe9176bccbf0076c90d867406b4b4111d4",
         "crates/pdfxi-edit/src/redact_document.rs": "6b68f492e78e1702216d78057c23ced6fab1362555541fe5db374433a6e47f5c",
         "crates/pdfxi-security/src/sanitize_verified.rs": "82db8e4455ed510ae9476c8302aa2710b797b52eba4565c2a635c64cb1b0ba14",
         "docs/decisions/0010-document-session-and-write-path.md": "c2cc2bac622f2735211186fa56070114704566a53667fc6ccbbb71e14b0b572c"
       },
-      "updated": "2026-12-19",
-      "verified": "2026-12-19"
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
     },
     "feature-status-honesty": {
       "applied": "2026-12-20T01:57:37+00:00",
@@ -106,6 +106,22 @@
       },
       "updated": "2026-12-19",
       "verified": "2026-12-19"
+    },
+    "frontend-design-skills-mandatory": {
+      "applied": "2026-12-21T00:30:32+00:00",
+      "note_sha256": "14cfe68558a4a8a1dd86bb3eda7b19fb7af4aeda2ba9a9f856325d9b62e14972",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-21T00:30:32+00:00",
+        "reference": "User request 2026-12-20: audit design with taste-skill, stitch-skill, soft-skill, redesign-skill; scaffold subtasks; mockup acceptance before implementation; add skills to RULES.md for frontend design"
+      },
+      "sources": {
+        "RULES.md": "92d8788b176a89f14f6a0c81f57202fe9176bccbf0076c90d867406b4b4111d4",
+        "docs/design/DESIGN_AUDIT.md": "e2283493fc322f92effa35887867e19d40b3192deee530849e5daafd0897371d"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
     },
     "fuzz-bench-host-limits": {
       "applied": "2026-12-13T20:20:10+00:00",
@@ -183,39 +199,39 @@
       "verified": "2026-12-20"
     },
     "kanban-board-is-work-record": {
-      "applied": "2026-12-20T01:57:37+00:00",
-      "note_sha256": "a7bb26934bfc01193d6c677ee8f94dac033f382ffa17d3aeda68c3771bf5c9b9",
+      "applied": "2026-12-21T00:33:58+00:00",
+      "note_sha256": "b979f79ff446b628f6e4c978ef51545216647a9cb51d1964324c953cdd468ef8",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-20T01:57:37+00:00",
-        "reference": "T-0572 owner decision 2026-12-19 (ADR 0020): revalidated memory against current sources and refreshed release guard evidence"
+        "recorded": "2026-12-21T00:33:58+00:00",
+        "reference": "T-0576: RULES.md section 13 mandatory frontend design skills and mockup acceptance; existing notes revalidated"
       },
       "sources": {
         "KANBAN-WORKFLOW.md": "4296c6ecb4a7ff4ae948d1008f1684438ff9828d8d137bca3cec0a647f3dcb88",
-        "RULES.md": "0d0c2f4375fd419b348a4cf95c3f044f47851aefc82f5ce16d3f0ea05cdb756a",
+        "RULES.md": "92d8788b176a89f14f6a0c81f57202fe9176bccbf0076c90d867406b4b4111d4",
         "docs/bugs/TRACKER.md": "078653de57e6bb614e3335d291ee1b3b55ac424f621be5c4d3af8134ece454af"
       },
-      "updated": "2026-12-19",
-      "verified": "2026-12-19"
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
     },
     "lane-build-and-claims": {
-      "applied": "2026-12-20T01:57:37+00:00",
-      "note_sha256": "5a46158663b4903bc6730368296ed5785ba7648157e4ccfdba03e97e754b269d",
+      "applied": "2026-12-21T00:33:58+00:00",
+      "note_sha256": "38f9e116fac6186f447ec6cac00811858ac138a07ca47864dcd23bc080f36f6f",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-20T01:57:37+00:00",
-        "reference": "T-0572 owner decision 2026-12-19 (ADR 0020): revalidated memory against current sources and refreshed release guard evidence"
+        "recorded": "2026-12-21T00:33:58+00:00",
+        "reference": "T-0576: RULES.md section 13 mandatory frontend design skills and mockup acceptance; existing notes revalidated"
       },
       "sources": {
         "AGENTS.md": "3311ad07cda8164d9e59c8502cf2783c937f1e8e0d128ad1916255d208b81cb9",
-        "RULES.md": "0d0c2f4375fd419b348a4cf95c3f044f47851aefc82f5ce16d3f0ea05cdb756a",
+        "RULES.md": "92d8788b176a89f14f6a0c81f57202fe9176bccbf0076c90d867406b4b4111d4",
         "scripts/env.ps1": "5f70c3c824f254f5877b8027f20c9a333f19b964e90a163c67ef6daed84468a7",
         "xtask/src/main.rs": "504d26cfc3d27ae2cde320ec71950da85837a08c2539ddfabb3e69e98a49e999"
       },
-      "updated": "2026-12-19",
-      "verified": "2026-12-19"
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
     },
     "no-agent-step-limits": {
       "applied": "2026-12-17T06:31:20+00:00",
@@ -233,32 +249,32 @@
       "verified": "2026-12-17"
     },
     "no-dead-controls-gate": {
-      "applied": "2026-12-20T01:57:37+00:00",
-      "note_sha256": "96e121b1599cef2468972713a5afce10c2e5a1793ac30bb879291ca2cfbb3646",
+      "applied": "2026-12-21T00:33:58+00:00",
+      "note_sha256": "85ac8125f8264a77951184e21cc8ac74cdfb914e15e159b6c0b74755d5e3ed92",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-20T01:57:37+00:00",
-        "reference": "T-0572 owner decision 2026-12-19 (ADR 0020): revalidated memory against current sources and refreshed release guard evidence"
+        "recorded": "2026-12-21T00:33:58+00:00",
+        "reference": "T-0576: RULES.md section 13 mandatory frontend design skills and mockup acceptance; existing notes revalidated"
       },
       "sources": {
-        "RULES.md": "0d0c2f4375fd419b348a4cf95c3f044f47851aefc82f5ce16d3f0ea05cdb756a",
+        "RULES.md": "92d8788b176a89f14f6a0c81f57202fe9176bccbf0076c90d867406b4b4111d4",
         "crates/pdfxi-app/tests/ui_controls.rs": "c64749048866591a0a58c63f7aa993df860267107405e82c106856532b351b3a"
       },
-      "updated": "2026-12-19",
-      "verified": "2026-12-19"
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
     },
     "packaging-and-code-signing": {
-      "applied": "2026-12-20T01:57:37+00:00",
-      "note_sha256": "7d6a4d0786a6f20f24f66c610e00717ec8b27c62f9457598b6f9813e30ee5bfc",
+      "applied": "2026-12-21T00:33:58+00:00",
+      "note_sha256": "021b30b5da0e8f44f4ee57027f317f65e8917fd8ae954c8094f7220d68c0e630",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-20T01:57:37+00:00",
-        "reference": "T-0572 owner decision 2026-12-19 (ADR 0020): revalidated memory against current sources and refreshed release guard evidence"
+        "recorded": "2026-12-21T00:33:58+00:00",
+        "reference": "T-0576: RULES.md section 13 mandatory frontend design skills and mockup acceptance; existing notes revalidated"
       },
       "sources": {
-        "RULES.md": "0d0c2f4375fd419b348a4cf95c3f044f47851aefc82f5ce16d3f0ea05cdb756a",
+        "RULES.md": "92d8788b176a89f14f6a0c81f57202fe9176bccbf0076c90d867406b4b4111d4",
         "deny.toml": "ab2d980f37b37d1c5a51df0bdb21970535976091d92d6bd0c738d22da1f5fd0e",
         "docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md": "5a1500f7f0446ff0bf160340c3323357942c499e0be3aa977eee781f8705fd46",
         "docs/releases/0.1.16.md": "4119f2185c88169bf2a8ea99460276b491e9330172421714942a716762054d8b",
@@ -267,8 +283,8 @@
         "scripts/package.ps1": "4c120ac009570c644b8d08377eae82dea0b6ac4c3bc7f23e73fea7f25a58fdb2",
         "scripts/test-installer.ps1": "49028ddb8ec42a122384a771f78346f7f9c35809649def1cba7bc512b63bed3b"
       },
-      "updated": "2026-12-19",
-      "verified": "2026-12-19"
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
     },
     "packaging-and-signing": {
       "applied": "2026-12-17T06:31:20+00:00",
@@ -369,23 +385,23 @@
       "verified": "2026-12-18"
     },
     "real-input-human-checks": {
-      "applied": "2026-12-20T01:57:37+00:00",
-      "note_sha256": "b67a656d564c4714313dad4b942e1e39d9122ffcabcd898578d4c81941f0a9e2",
+      "applied": "2026-12-21T00:33:58+00:00",
+      "note_sha256": "6ea4c27f4ea086049ebc104d82395c17f8152c7372657f00b9f11d483c62f41d",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-20T01:57:37+00:00",
-        "reference": "T-0572 owner decision 2026-12-19 (ADR 0020): revalidated memory against current sources and refreshed release guard evidence"
+        "recorded": "2026-12-21T00:33:58+00:00",
+        "reference": "T-0576: RULES.md section 13 mandatory frontend design skills and mockup acceptance; existing notes revalidated"
       },
       "sources": {
-        "RULES.md": "0d0c2f4375fd419b348a4cf95c3f044f47851aefc82f5ce16d3f0ea05cdb756a",
+        "RULES.md": "92d8788b176a89f14f6a0c81f57202fe9176bccbf0076c90d867406b4b4111d4",
         "docs/decisions/0015-bug-004-pointer-waiver.md": "df663e28a2d58eb1e04fea5aec61ec96bf241cbbb718d93b3e258b46222750ff",
         "docs/decisions/0016-real-input-for-human-checks.md": "de289ef5a63d7c3ac6256e7be5b26d8540fe5835a648ef88915f0684cc70f3f2",
         "docs/evidence/qa/TASK-038.md": "ce17f4e3d0f4902bd5aa6a256fbf19b8b07a47d31c9e9f48d1bd8b44653c5a8b",
         "docs/testing/e2e.md": "7c446f2b2589090ad13bc643ced79436da1c0747a5e41b7c87d489919aeb08a0"
       },
-      "updated": "2026-12-19",
-      "verified": "2026-12-19"
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
     },
     "release-preflight": {
       "applied": "2026-12-20T08:40:18+00:00",
