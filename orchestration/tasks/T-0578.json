@@ -2,7 +2,7 @@
   "id": "T-0578",
   "lane": "integrator",
   "priority": "P1",
-  "status": "in-progress",
+  "status": "verified",
   "title": "Create redesign mockups for owner acceptance",
   "owns": [
     "orchestration/tasks/T-0578.json",

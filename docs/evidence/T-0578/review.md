@@ -6,11 +6,11 @@ Kanban card: `mxwjfkr0-p-pb26ej` - Mockup gate: display redesign mockup for owne
 Epic: `mxwjes9q-c-v559og` - PDFXI design audit and frontend refinement
 Depends on: T-0577 (target `docs/design/DESIGN.md` authored and UI review reconciled)
 
-Status: **owner accepted the displayed mockup on 2026-12-21.** The Reviewer's
-CHANGES REQUESTED findings are fixed in the follow-up commit (dark pressed
-contrast, narrow accessible names, chart marker, gallery grid, this checklist
-evidence). D-01 through D-05 may now start under their own cards; this task
-stays in Review until the Reviewer accepts it.
+Status: **independent Reviewer ACCEPT on 2026-12-21.** The owner accepted the
+displayed mockup on 2026-12-21, and the Reviewer re-reviewed the fixes commit
+`3099151` (dark pressed contrast, narrow accessible names, chart marker,
+gallery grid, this checklist evidence) and returned ACCEPT. D-01 through D-05
+may start under their own cards; this card is Done.
 
 ## What was built
 
@@ -302,9 +302,9 @@ Run in this repository. Exit statuses are 0 unless stated.
 
 | Check | Command | Log | Result |
 | --- | --- | --- | --- |
-| Docs links | `cargo xtask docs` | `target/integration/T0578-final-docs.log` | `DOCS OK` (mdbook not installed; book build skipped as in the existing environment), exit 0 |
-| Goal contract | `cargo xtask goal-verify --all` | `target/integration/T0578-final-goal-verify.log` | `GOAL VERIFIED: d6d00ffe12e4d671e063284f85e949696da80479` on the clean commit `d6d00ff`; the follow-up commit reruns the same check and the log holds the fresh run |
-| Memory | `python <opencode config>/plugins/project-memory/scripts/repo_memory.py check .` | `target/integration/T0578-final-memory-check.log` | `review_required=0`, `findings: []`, exit 0 |
+| Docs links | `cargo xtask docs` | `target/integration/T0578-T0579-closure-docs.log` | `DOCS OK` (mdbook not installed; book build skipped as in the existing environment), exit 0 |
+| Goal contract | `cargo xtask goal-verify --all` | `target/integration/T0578-T0579-closure-goal-verify.log` | `GOAL VERIFIED` on the closure HEAD after T-0578 and T-0579 were marked verified; the log holds the fresh run and its exact SHA |
+| Memory | `python <opencode config>/plugins/project-memory/scripts/repo_memory.py check .` | `target/integration/T0578-T0579-closure-memory-check.log` | `count=25`, `findings: []`, `source_changed=0`, exit 0 |
 
 Visual review: every state was rendered in headless Chrome at its target
 viewport and inspected with vision against DESIGN.md (layout, contrast,
@@ -324,4 +324,5 @@ All captures use synthetic data only.
   indicator and inline error banner are specified for implementation by
   DESIGN.md 6.1, 6.10 and 6.11. Adding them was optional and was not done to
   keep the set focused.
-- Owner acceptance is recorded above; independent Review is a separate gate.
+- Owner acceptance and independent Review are both recorded above (Reviewer
+  ACCEPT 2026-12-21).
