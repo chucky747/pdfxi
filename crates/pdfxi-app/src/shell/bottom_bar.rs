@@ -21,6 +21,28 @@ const ROOM_FOR_COUNT: f32 = 280.0;
 /// Space kept free above the More menu, including its own frame.
 const MENU_MARGIN: f32 = space::S40;
 
+/// Whether a status message reports a failure, so it paints danger.
+///
+/// The shell keeps the status as plain text (there is no typed severity), so
+/// this is a deliberately conservative match on the wording the error paths
+/// use. Anything unrecognised stays in the muted secondary colour.
+#[must_use]
+pub(crate) fn status_is_error(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    [
+        "could not",
+        "cannot ",
+        "error",
+        "failed",
+        "invalid ",
+        "render error",
+    ]
+    .iter()
+    .any(|prefix| lower.starts_with(prefix))
+        || lower.contains(" failed")
+        || lower.contains(": error")
+}
+
 /// Icons the bottom bar paints, shared with the chrome icon-uniqueness test so
 /// a duplicate cannot hide behind a literal.
 pub(crate) const ICON_PREVIOUS_PAGE: Icon = Icon::ChevronLeft;
@@ -33,10 +55,13 @@ pub(crate) const ICON_PRESENT: Icon = Icon::Present;
 impl PdfxiApp {
     /// Draw the one-line status message reported by the last action.
     ///
-    /// DESIGN.md 9.2: a status message slides 8 pt and fades over m-slow. A new
-    /// message retriggers the animation; reduced motion sets it to m-instant.
+    /// DESIGN.md 9.2: a status message slides 8 pt and fades over m-slow. The
+    /// row is a fixed 24 pt allocation; the slide is a paint offset of the text
+    /// inside it, never a layout change, so nothing below moves per frame. The
+    /// text is the muted secondary colour, and a recognised failure is danger
+    /// (DESIGN.md 6.10).
     pub(crate) fn status_line_ui(&mut self, ui: &mut egui::Ui, palette: Palette) {
-        let ctx = ui.ctx();
+        let ctx = ui.ctx().clone();
         let id = egui::Id::new("pdfxi.shell.status_reveal");
         let text_id = id.with("text");
         let changed = ctx.data(|data| data.get_temp::<String>(text_id)).as_deref()
@@ -47,19 +72,46 @@ impl PdfxiApp {
             ctx.animate_bool_with_time_and_easing(id, false, 0.0, egui::emath::easing::cubic_out);
             ctx.data_mut(|data| data.insert_temp(text_id, self.status.clone()));
         }
-        let reveal = motion::animate(ctx, id, !self.status.is_empty(), motion::Token::Slow);
-        ui.horizontal_centered(|ui| {
-            ui.add_space((1.0 - reveal) * space::S8);
-            ui.multiply_opacity(reveal);
-            ui.add(
-                egui::Label::new(
-                    TypeRole::Label
-                        .rich_in(ui, &self.status)
-                        .color(palette.text),
-                )
-                .truncate(),
-            );
+        let reveal = motion::animate(&ctx, id, !self.status.is_empty(), motion::Token::Slow);
+        let (rect, response) = ui.allocate_exact_size(
+            egui::vec2(ui.available_width(), metrics::STATUS_LINE),
+            egui::Sense::hover(),
+        );
+        // The text is painter-drawn for the paint-only slide, so the row
+        // response itself carries the full message as its accessible label:
+        // a screen reader still reads the status line.
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &self.status));
+        let color = if status_is_error(&self.status) {
+            palette.danger
+        } else {
+            palette.text_muted
+        };
+        let mut job = egui::text::LayoutJob::default();
+        job.append(
+            &self.status,
+            0.0,
+            egui::TextFormat {
+                font_id: TypeRole::Label.font_id_in(ui),
+                color: color.gamma_multiply(reveal),
+                ..Default::default()
+            },
+        );
+        job.wrap.max_width = rect.width();
+        job.wrap.max_rows = 1;
+        job.wrap.break_anywhere = true;
+        let galley = ui.painter().layout_job(job);
+        let position = egui::pos2(
+            rect.left() + (1.0 - reveal) * space::S8,
+            rect.center().y - galley.size().y * 0.5,
+        );
+        #[cfg(test)]
+        ctx.data_mut(|data| {
+            data.insert_temp(egui::Id::new("pdfxi.status.row"), (rect, position));
         });
+        ui.painter()
+            .with_clip_rect(rect)
+            .galley(position, galley, color);
     }
 
     /// Menu for the controls that do not fit a narrow bar (BUG-069).

@@ -157,6 +157,23 @@ pub(crate) fn draw_with_scale_frames(
     frames: usize,
     ui: &mut dyn FnMut(&mut PdfxiApp, &egui::Context),
 ) -> Frame {
+    draw_with_scale_frames_pressed(app, size, click, scale, frames, false, ui)
+}
+
+/// [`draw_with_scale_frames`] that can hold the pointer button down.
+///
+/// With `press` the button stays down from the fourth frame to the end (no
+/// release), so a settled pressed state can be captured; without it the
+/// pointer performs an ordinary move-press-release.
+pub(crate) fn draw_with_scale_frames_pressed(
+    app: &mut PdfxiApp,
+    size: egui::Vec2,
+    click: Option<egui::Pos2>,
+    scale: f32,
+    frames: usize,
+    press: bool,
+    ui: &mut dyn FnMut(&mut PdfxiApp, &egui::Context),
+) -> Frame {
     let ctx = egui::Context::default();
     let mut textures = HashMap::new();
     let mut output = None;
@@ -167,16 +184,23 @@ pub(crate) fn draw_with_scale_frames(
             focused: true,
             ..Default::default()
         };
-        if let Some(pos) = click.filter(|_| step == 4 || step == 5) {
-            input.events = vec![
-                egui::Event::PointerMoved(pos),
-                egui::Event::PointerButton {
+        if let Some(pos) = click.filter(|_| step >= 4) {
+            input.events.push(egui::Event::PointerMoved(pos));
+            if press {
+                input.events.push(egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            } else if step <= 5 {
+                input.events.push(egui::Event::PointerButton {
                     pos,
                     button: egui::PointerButton::Primary,
                     pressed: step == 4,
                     modifiers: egui::Modifiers::NONE,
-                },
-            ];
+                });
+            }
         }
         if let Some(viewport) = input.viewports.get_mut(&egui::ViewportId::ROOT) {
             viewport.native_pixels_per_point = Some(scale);
@@ -758,6 +782,10 @@ fn interaction_review_pictures() {
         return;
     };
     std::fs::create_dir_all(&dir).expect("picture folder");
+    // An optional comma-separated filter, so one surface can be recaptured
+    // without paying for the whole matrix. Empty means everything.
+    let only = std::env::var("PDFXI_SHOTS_ONLY").unwrap_or_default();
+    let wanted = |name: &str| only.is_empty() || only.split(',').any(|wanted| wanted == name);
     // 1920x1200 and 1200x768 physical at 150%.
     const CONFIGS: [(f32, f32); 2] = [(1280.0, 800.0), (800.0, 512.0)];
     const WANTED: [&str; 7] = [
@@ -777,7 +805,7 @@ fn interaction_review_pictures() {
         for (width, height) in CONFIGS {
             let size = egui::vec2(width, height);
             for (screen, mut app) in design_screens() {
-                if !WANTED.contains(&screen) {
+                if !WANTED.contains(&screen) || !wanted(screen) {
                     continue;
                 }
                 app.set_theme_for_picture(theme);
@@ -800,31 +828,57 @@ fn interaction_review_pictures() {
         } else {
             ThemeMode::Light
         };
-        let palette = crate::design::Palette::for_mode(mode);
-        let size = egui::vec2(560.0, 480.0);
-        let target: std::rc::Rc<std::cell::Cell<Option<egui::Rect>>> =
-            std::rc::Rc::new(std::cell::Cell::new(None));
-        let draw_target = std::rc::Rc::clone(&target);
-        let mut scene = move |_app: &mut PdfxiApp, ctx: &egui::Context| {
-            crate::design::apply(ctx, mode);
-            egui::CentralPanel::default()
-                .frame(egui::Frame::new().fill(palette.panel))
-                .show(ctx, |ui| {
-                    super::widgets::tests::state_sheet(ui, palette, &draw_target);
-                });
-        };
-        // Discover the hover target before asking for a pointer position.
-        let _ = draw_with_scale_frames(&mut PdfxiApp::new(), size, None, SCALE, 1, &mut scene);
-        let pointer = target.get().map(|rect| rect.center());
-        let hover = draw_with_scale(&mut PdfxiApp::new(), size, pointer, SCALE, &mut scene);
-        write_bmp(&dir.join(format!("{theme_name}-states-hover.bmp")), &hover);
-        // Five frames end on the press frame, so the button shows its held state.
-        let pressed =
-            draw_with_scale_frames(&mut PdfxiApp::new(), size, pointer, SCALE, 5, &mut scene);
-        write_bmp(
-            &dir.join(format!("{theme_name}-states-pressed.bmp")),
-            &pressed,
-        );
+
+        // One sheet capture. Hover/press need the pointer over the "Hover me"
+        // button; press needs enough frames after the first pointer-down frame
+        // for the m-fast transition to settle and be painted.
+        fn sheet_frame(
+            mode: ThemeMode,
+            reduced: bool,
+            over_button: bool,
+            press: bool,
+            frames: usize,
+        ) -> Frame {
+            let palette = crate::design::Palette::for_mode(mode);
+            let target: std::rc::Rc<std::cell::Cell<Option<egui::Rect>>> =
+                std::rc::Rc::new(std::cell::Cell::new(None));
+            let draw_target = std::rc::Rc::clone(&target);
+            let mut scene = move |_app: &mut PdfxiApp, ctx: &egui::Context| {
+                crate::design::apply(ctx, mode);
+                crate::design::motion::set_reduced(ctx, reduced);
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::new().fill(palette.panel))
+                    .show(ctx, |ui| {
+                        super::widgets::tests::state_sheet(ui, palette, &draw_target);
+                    });
+            };
+            let size = egui::vec2(560.0, 480.0);
+            let _ = draw_with_scale_frames(&mut PdfxiApp::new(), size, None, SCALE, 1, &mut scene);
+            let pointer = over_button.then(|| target.get().expect("hover target").center());
+            draw_with_scale_frames_pressed(
+                &mut PdfxiApp::new(),
+                size,
+                pointer,
+                SCALE,
+                frames,
+                press,
+                &mut scene,
+            )
+        }
+
+        for (name, frame) in [
+            ("states-hover", sheet_frame(mode, false, true, false, 8)),
+            // Seven frames: two follow the first pointer-down frame, so the
+            // pressed fill is painted, not the idle one.
+            ("states-pressed", sheet_frame(mode, false, true, true, 7)),
+            // Reduced motion: the busy indicator is the static Working… label.
+            ("states-reduced", sheet_frame(mode, true, false, false, 3)),
+        ] {
+            if !wanted("states") && !wanted(name) {
+                continue;
+            }
+            write_bmp(&dir.join(format!("{theme_name}-{name}.bmp")), &frame);
+        }
     }
 }
 

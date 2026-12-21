@@ -365,12 +365,11 @@ impl PdfxiApp {
                 });
                 // DESIGN.md 6.12/10: wheel (and Ctrl+wheel) over the rail, a
                 // panel or a floating card belongs to that surface, never to
-                // the document behind it. The canvas only reacts while the
-                // pointer is over its own rect and no Area (card, popup, menu)
-                // is under the pointer.
-                let pointer_over_canvas = zoom_pointer
-                    .is_some_and(|pos| ui.max_rect().contains(pos))
-                    && !ui.ctx().is_pointer_over_area();
+                // the document behind it. The gate is the whole visible pane,
+                // including the 18 pt paint margin, so the strip beside the
+                // page still scrolls; only the shell outside it or an Area
+                // (card, popup, menu) under the pointer takes the wheel away.
+                let pointer_over_canvas = canvas.owns(ui, zoom_pointer);
                 let zoomed =
                     if !question_open && (zoom_delta - 1.0).abs() > 0.001 && pointer_over_canvas {
                         // egui smooths the zoom over several frames; keep painting

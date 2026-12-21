@@ -67,8 +67,8 @@ layout/viewport contracts were preserved, not redesigned.
   and sensed, with the selected state and label reported to AccessKit. The
   Settings theme/window-control rows and the Reduce motion row use it.
 - New `shell_busy`: a 1.2 s opacity pulse bound to the running state, or the
-  static `Working…` label under reduced motion. Used by the Diagnose send and
-  the assistant connection check (replacing egui spinners).
+  static `Working…` label under reduced motion. Used by the Diagnose send, the
+  assistant connection check and the assistant "Thinking..." composer.
 
 ### Hit targets
 
@@ -94,7 +94,11 @@ layout/viewport contracts were preserved, not redesigned.
 
 ### Status line and error banner
 
-- The status line slides 8 pt and fades over m-slow on each new message.
+- The status line slides 8 pt and fades over m-slow on each new message. The
+  row is a fixed 24 pt allocation and the slide is a paint offset of the text
+  inside it, so nothing below moves per frame; the text is `text_muted` and a
+  recognised failure is `danger` (DESIGN.md 6.10). The row response carries the
+  full message as its accessible label because the text is painter-drawn.
 - The error banner now uses the DESIGN.md 6.10 danger surface: `accent_soft`
   fill, `danger` summary text and a 2 pt danger left rule, with its existing
   recovery actions unchanged.
@@ -116,6 +120,44 @@ layout/viewport contracts were preserved, not redesigned.
 | 2 | Light theme radio only hit on its circle | `ui.radio(...)` senses only its circle and text; the rest of the 200 pt settings row was dead | Full-width `shell_choice_row`, 32 pt high, whole row sensed, AccessKit name "Light" | `title_bar::tests::the_whole_light_radio_row_is_clickable` (real click 4 pt from the row's right edge selects Light), `widgets::tests::the_choice_row_is_a_full_width_named_target` |
 | 3 | Wheel over the rail also scrolled the document | Canvas read the raw smooth scroll delta every frame, wherever the pointer was | Canvas gates wheel scroll and Ctrl+wheel zoom on pointer-over-canvas (and no Area under it) | `ui::widget_tests::wheel_over_rail_or_panels_never_scrolls_the_document` (rail, pages panel, tools panel leave the document offset unchanged; the canvas still scrolls) |
 | 4 | Home/Help said Ctrl+O while the shell binds Ctrl+N | `Ctrl+O` string in `empty_state.rs` and `help.rs` | `Ctrl+N` everywhere; gui.md updated | `empty_state::tests::empty_home_guidance_fits_the_minimum_window` (queries Ctrl+N), `help::tests::shortcut_copy_names_the_real_open_binding` |
+
+## Review round 2 fixes (CHANGES REQUESTED)
+
+Reviewer verdict: CHANGES REQUESTED (card comment `mxxvgzox-24-f6qcdv`). Every
+blocking finding was fixed in a follow-up round on top of `f337a65`.
+
+| # | Finding | Before | After | Proof |
+| --- | --- | --- | --- | --- |
+| 1 | Settings popover stretched to ~600 pt | The auto-sized popup had only a 200 pt minimum, and the full-row choice allocated all available width | Popup content is bounded to 220 pt, the choice row is clamped to `CHOICE_ROW_MAX` 240, and the body only scrolls when the window is too short for it | `settings_popover_stays_bounded_and_scrolls_at_the_minimum` (row 200-260 pt at 1280x800 and 800x512; the last control reachable by wheel at 800x400); all four settings captures re-inspected |
+| 2 | `states-pressed` capture showed the idle state | The capture ended on the first pointer-down frame, and the button paints the previous frame's response | The press is held for two or more frames (`draw_with_scale_frames_pressed`), and a unit test pins the settled pressed fill | `a_settled_pressed_frame_paints_the_pressed_tokens`; `light/dark-states-pressed` re-inspected: the button is `accent_soft` with an accent edge, distinct from Idle, Hover and Focused |
+| 3 | `rail-short-window-scroll.md` changed without an owning claim | The memory note was revalidated from an unclaimed path | The path is in `T-0582.json` owns and in the refreshed claim (`cargo xtask claim T-0582 --lane integrator`); this round records the correction | `orchestration/claims/T-0582.json` lists the path; the memory section below records the revalidations |
+| 4 | Focus-ring inconsistency and overclaim | The focused title tab painted 4 pt outside with no offset, the focused recent row painted the accent outside, and the tab close x had no focus cue and was only painted when active/hovered | The title tab and recent row paint a 2 pt text ring 1 pt inside; the close x paints while focused and carries its own inside ring; tests sample inside at >=3:1 | `title_tab_paints_a_focus_ring`, `a_focused_tab_close_x_is_painted_and_ringed`, `rail_item_paints_a_focus_ring_inside...`; the checklist below is narrowed to the verified surfaces |
+| 5 | The assistant "Thinking..." spinner looped under Reduce motion | `assistant_chat.rs` used `ui.spinner()` | It uses `shell_busy`: the state-bound 1.2 s pulse normally, the static `Working…` label under reduced motion; the file is claimed | `assistant_chat::tests::reduced_motion_turns_the_thinking_indicator_static`; the busy inventory now names all three sites |
+| 6 | Status-line slide changed layout | `ui.add_space((1 - reveal) * 8)` each frame | A fixed 24 pt row; the text is laid out once per frame inside it and painted at a `(1 - reveal) * 8` offset with a faded colour | The row and paint position are recorded in test data; `status_is_error` is unit-tested; the OCR card/footer test that exposed the missing label node is green again |
+
+Non-blocking suggestions addressed:
+
+- The status text is `text_muted`, and failures are `danger`
+  (`status_is_error`; `Could not …`, `Error`, `failed`, `Invalid …`).
+- The choice-row marks are the 16 pt contract: an 8 pt-radius radio circle and
+  a full 16x16 checkbox.
+- The wheel gate is `CanvasGate::owns`, so the 18 pt paint margin beside the
+  page still scrolls the document.
+- The doc nits are fixed: the ring test comment says on-accent, `gui.md` says
+  24 pt zoom buttons, and the "honoured path" wording in `preferences.rs` and
+  `ui.rs`.
+- Provenance metadata: the helper keeps each note's pre-existing provenance
+  `origin`/`review` fields (for these three notes they were `unknown` from the
+  2026-12-13 migration) and updates only `applied`, `note_sha256`, `sources`,
+  `updated` and `verified`. The note frontmatter keeps the current reviewed
+  origin (`tested-lesson` / `observed-result`) and the T-0582 review reference.
+  This is a helper behaviour, not a hand edit; the mismatch is recorded here
+  rather than fixed by editing `provenance.json` by hand.
+- The dialog 0.98 -> 1.0 settle scale remains a stated limit (fade is
+  implemented through the m-base `animation_time`; the scale is paint-only but
+  not implemented in this round).
+
+
 
 ## Motion token mapping
 
@@ -151,7 +193,7 @@ Run in this repository with `CARGO_TARGET_DIR=target/integration`.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Full library suite | `cargo test -p pdfxi-app --features ui,pdfium --lib` | **1482 passed, 0 failed, 6 ignored** (44.56 s; log `target/integration/T0582-dev-tests5.log`). The D-03 baseline was 1463 passed + 6 ignored; this task adds 19 test attributes. |
+| Full library suite | `cargo test -p pdfxi-app --features ui,pdfium --lib` | **1486 passed, 0 failed, 6 ignored** (48.11 s; log `target/integration/T0582-r2-tests3.log`). The D-03 baseline was 1463 passed + 6 ignored; this task adds 23 test attributes. |
 | Clippy | `cargo clippy -p pdfxi-app --all-targets --features ui,pdfium -- -D warnings` | exit 0 (`target/integration/T0582-clippy.log`) |
 | Format | `cargo fmt --all -- --check` | exit 0 (final gate) |
 
@@ -211,24 +253,28 @@ Updated tests (contract changed, with justification):
 Real-frame offscreen captures of the shipped shell (software rasterizer via
 `shell::shots`, no owner data; fixture
 `fixtures/realworld/microsoft-excel-2019-sample.pdf` and an empty Home state)
-were rendered at 150% DPI into `docs/evidence/T-0582/screenshots/` (32 PNGs):
+were rendered at 150% DPI into `docs/evidence/T-0582/screenshots/` (34 PNGs):
 
 | Logical size (pt) | Physical | Class | Frames |
 | --- | --- | --- | --- |
 | 1280x800 | 1920x1200 | Standard | home-empty, settings, unsaved, file-changed, error-banner, pages, tools (light and dark) |
 | 800x512 | 1200x768 | Minimum (8.2 reference) | the same seven screens (light and dark) |
-| 560x480 | (sheet) | - | states-hover and states-pressed (light and dark) |
+| 560x480 | (sheet) | - | states-hover, states-pressed and states-reduced (light and dark) |
 
 Inspected with vision in this session: `light-settings-800x512`,
-`dark-settings-1280x800`, `light-unsaved-800x512`, `light-file-changed-800x512`,
+`dark-settings-1280x800`, `light-settings-1280x800`, `light-settings-800x512`,
+`light-unsaved-800x512`, `light-file-changed-800x512`,
 `light-home-empty-800x512`, `dark-tools-800x512`, `light-error-banner-800x512`,
-`light-states-hover`, `dark-states-pressed`. They show: the Ctrl+N Home hint;
-the full-width Settings rows with the selected radio dot, the Reduce motion
-checkbox and the danger-free popover; the Save prompt with its inside focus
-ring on Save; the file-changed dialog; the tools drawer at its end state; the
-error banner on the danger surface with its left rule; the state sheet with
-selected/idle/checked/unchecked rows, idle/active icon and tool buttons, a
-hovered, focused and disabled button, and the busy pulse.
+`light-states-hover`, `light-states-pressed`, `light-states-reduced`,
+`dark-states-pressed`. They show: the Ctrl+N Home hint; the bounded Settings
+rows (about 233 pt wide, fully visible at 1280x800 and 800x512) with the
+selected radio dot, the Reduce motion checkbox and the shared-folder controls;
+the Save prompt with its inside focus ring on Save; the file-changed dialog;
+the tools drawer at its end state; the error banner on the danger surface with
+its left rule; the state sheets with selected/idle/checked/unchecked rows,
+idle/active icon and tool buttons, idle/hovered/focused/disabled buttons, the
+pressed button on `accent_soft` with an accent edge, and the static
+`Working…` label under reduced motion.
 
 ### DESIGN.md / D-04 checklist
 
@@ -241,7 +287,7 @@ hovered, focused and disabled button, and the busy pulse.
 | 6.7 inputs: label rows, invalid danger text | PASS for the observed surface - choice rows full target; the banner and field errors use danger text |
 | 6.10/6.11 error state | PASS - banner on `accent_soft` with danger text/rule and recovery actions; busy indicator state-bound |
 | 6.12 wheel over a panel scrolls that panel | PASS - document gate and regression test |
-| 6.13 focus ring 2 pt text, 1 pt offset, inside, focus-visible only | PASS - inside ring; only `has_focus`; on-accent on accent fills; tests updated |
+| 6.13 focus ring 2 pt text, 1 pt offset, inside, focus-visible only | PASS on the verified surfaces - shared widget ring, title tabs and close x, rail, choice rows, recent rows; all inside and only on `has_focus`; on-accent on accent fills. Generic egui buttons without the shared helper (Help window actions, most card actions) still use egui's default active visual: stated limit, D-05 owns the component matrix |
 | 9.1 tokens exactly 0/90/140/200/240 | PASS - `motion_tokens_match_the_design_contract` |
 | 9.1/9.3 nothing over 240 ms | PASS - cap test; every call uses a token |
 | 9.1 animate paint properties with egui, never relayout | PASS - `animate_bool_with_time`/`animate_value_with_time`; rects fixed |
@@ -280,9 +326,11 @@ widget_tests.rs), `pdfxi-design-system` (DESIGN.md) and
 `rail-short-window-scroll` (rail.rs). Each note was re-read against the current
 sources and revalidated through the reviewed helper (`propose --draft`, then
 `apply --reviewed`); no claim text was weakened and no note or `MEMORY.md` was
-hand-edited. Fresh check: exit 0, `count=25`, `source_changed=0`,
-`unrecorded=0`, `unresolved_claims=0`, `incomplete=0`
-(`target/integration/T0582-memory-check.log`).
+hand-edited. The review round changed `widgets.rs` again, so
+`egui-test-harness-lessons` was revalidated once more on the final source. Fresh
+check: exit 0, `count=25`, `source_changed=0`, `unrecorded=0`,
+`unresolved_claims=0`, `incomplete=0`
+(`target/integration/T0582-r2-memory-check.log`).
 
 ## Stated limits and follow-ups
 
@@ -296,9 +344,21 @@ hand-edited. Fresh check: exit 0, `count=25`, `source_changed=0`,
 - The OS animation preference is not exposed by egui/eframe on this stack; the
   in-app Reduce motion preference is the honoured path. This is recorded in
   `docs/book/src/gui.md`.
-- The two busy sites (Diagnose send, assistant connection) have no determinate
-  fraction, so reduced motion shows the static `Working…` label without a bar;
-  a fake bar was not invented. The print job keeps its real determinate bar.
+- The three busy sites (Diagnose send, assistant connection and the assistant
+  thinking composer) have no determinate fraction, so reduced motion shows the
+  static `Working…` label without a bar; a fake bar was not invented. The print
+  job keeps its real determinate bar.
+- The dialog's 0.98 -> 1.0 settle scale is not implemented: the fade runs on the
+  m-base `animation_time`, but the scale is a paint transform that would need a
+  per-window transform, so it stays a stated limit.
+- Provenance metadata for revalidated notes keeps the pre-existing
+  `origin`/`review` values recorded by the helper (see the round-2 table); the
+  frontmatter carries the current reviewed origin and reference. No
+  `provenance.json` entry was hand-edited.
+- Command-bar tooltips and a full-frame reduced-motion busy state were captured
+  at the component-sheet level only (the reduced sheet shows the static label);
+  a tooltip needs a 500 ms hover inside a full-frame capture, which the
+  offscreen harness does not hold, so it is a stated limit.
 - The Save centre-click anomaly could not be reproduced at HEAD; the whole-rect
   contract is now regression-tested at the prompt and on the shared button. If
   the original cause was in the 0.1.16 installed build only, this task pins the

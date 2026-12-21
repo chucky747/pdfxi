@@ -136,7 +136,7 @@ is still accepted as a legacy alias). Use <kbd>Ctrl</kbd>+<kbd>N</kbd>, the
   does not rewrite the file.
 - The top command bar also keeps **Zoom out** and **Zoom in** immediately to
   the left of **Find** (visual order: minus, plus, Find, then Tools). They are
-  the same 22 pt icon buttons as the bottom-bar controls and step the same zoom
+  the same 24 pt icon buttons as the bottom-bar controls and step the same zoom
   by one quarter per click. Their tooltips and accessible names are "Zoom out"
   and "Zoom in". Both are disabled with no open document and at the 10% / 800%
   clamps, and they stay disabled in the accessibility tree as well as visually.
@@ -152,7 +152,7 @@ is still accepted as a legacy alias). Use <kbd>Ctrl</kbd>+<kbd>N</kbd>, the
   disabled state. The full label stays the accessible name and becomes the
   hover tooltip, with shortcut hints kept where they existed. The order
   **Zoom out, Zoom in, Find, Tools** does not change and the zoom pair stays
-  22 pt in both modes. No action moves into a popup or a scroll area: every
+  24 pt in both modes. No action moves into a popup or a scroll area: every
   control remains one click away.
 - Hold <kbd>Ctrl</kbd> and turn the wheel (or pinch on a trackpad) to zoom the
   document around the pointer. A plain wheel still scrolls; the zoom level is

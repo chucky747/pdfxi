@@ -3866,7 +3866,7 @@ impl PdfxiApp {
     /// Turn the in-app Reduce motion preference on or off and persist it.
     ///
     /// DESIGN.md 9.4: the OS animation preference is not exposed by egui or
-    /// eframe on this stack, so this preference is the honours path. It is
+    /// eframe on this stack, so this preference is the honoured path. It is
     /// applied on the next frame by [`Self::frame_ui`].
     fn set_reduce_motion(&mut self, reduced: bool) {
         self.shell_prefs.reduce_motion = reduced;

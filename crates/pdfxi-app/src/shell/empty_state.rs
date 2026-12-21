@@ -1057,11 +1057,12 @@ impl PdfxiApp {
             );
         }
         if response.has_focus() {
+            // DESIGN.md 6.13: 2 pt text ring, 1 pt offset, inside the row.
             ui.painter().rect_stroke(
-                rect,
-                6.0_f32,
-                egui::Stroke::new(2.0_f32, palette.accent),
-                egui::StrokeKind::Outside,
+                rect.shrink(1.0),
+                radii::corner(radii::inner(radii::R2, 1.0)),
+                egui::Stroke::new(2.0_f32, palette.text),
+                egui::StrokeKind::Inside,
             );
         }
     }

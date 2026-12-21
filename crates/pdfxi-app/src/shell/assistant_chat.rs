@@ -595,14 +595,9 @@ impl PdfxiApp {
             .show_inside(ui, |ui| {
                 if thinking {
                     ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label(
-                            egui::RichText::new("Thinking...")
-                                .font(TypeRole::Caption.font_id_in(ui))
-                                .color(palette.text_muted),
-                        );
-                    });
+                    // DESIGN.md 9.2/9.4: a state-bound 1.2 s busy pulse, or a
+                    // static "Working…" label under reduced motion.
+                    super::widgets::shell_busy(ui, "Thinking...", palette);
                 }
                 ui.add_space(6.0);
                 ui.label(
@@ -865,6 +860,45 @@ mod tests {
             assert_eq!(color, palette.danger, "{mode:?}");
             let ratio = crate::design::contrast_ratio(color, palette.panel);
             assert!(ratio >= 4.5, "{mode:?}: assistant error is {ratio}");
+        }
+    }
+
+    /// D-04 review: the thinking indicator is a state-bound busy pulse, and
+    /// under Reduce motion the assistant panel shows the static Working…
+    /// label instead of the perpetual spinner.
+    #[test]
+    fn reduced_motion_turns_the_thinking_indicator_static() {
+        use crate::design::ThemeMode;
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable;
+
+        for reduced in [false, true] {
+            let mut app = PdfxiApp::new();
+            app.assistant_chat.state = ChatState::Thinking;
+            app.shell_prefs.reduce_motion = reduced;
+            app.capabilities = app.capabilities.with(Capability::AiAssistant);
+            let mut harness = Harness::builder()
+                .with_size(egui::vec2(360.0, 640.0))
+                .build_state(
+                    |ctx, app: &mut PdfxiApp| {
+                        crate::design::motion::set_reduced(ctx, app.shell_prefs.reduce_motion);
+                        egui::CentralPanel::default().show(ctx, |ui| {
+                            app.assistant_panel_ui(ui, Palette::for_mode(ThemeMode::Light));
+                        });
+                    },
+                    app,
+                );
+            harness.run_steps(2);
+            assert_eq!(
+                crate::design::motion::reduced(&harness.ctx),
+                reduced,
+                "the reduced-motion preference reaches the panel"
+            );
+            if reduced {
+                harness.get_by_label_contains("Working… Thinking...");
+            } else {
+                harness.get_by_label_contains("Thinking...");
+            }
         }
     }
 

@@ -25,7 +25,7 @@ pub struct ShellPreferences {
     /// Whether motion is suppressed (DESIGN.md 9.4, "Reduce motion").
     ///
     /// The operating system's animation preference is not exposed by egui or
-    /// eframe on this stack, so this in-app preference is the honours path;
+    /// eframe on this stack, so this in-app preference is the honoured path;
     /// when it is on every motion token maps to m-instant.
     pub reduce_motion: bool,
 }

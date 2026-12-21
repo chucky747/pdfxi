@@ -245,7 +245,7 @@ thread_local! {
 /// the control's allocated rect so it never clips at a panel edge. Only
 /// keyboard or programmatic focus reaches this path (`Response::has_focus`);
 /// a mouse click on a button does not focus it.
-fn paint_focus_ring(ui: &egui::Ui, response: &egui::Response) {
+pub(crate) fn paint_focus_ring(ui: &egui::Ui, response: &egui::Response) {
     if response.has_focus() {
         #[cfg(test)]
         FOCUS_RINGS.with(|rings| rings.borrow_mut().push(response.rect));
@@ -1026,14 +1026,20 @@ pub(crate) enum ChoiceMark {
     Checkbox,
 }
 
+/// Widest a choice row may grow, in points.
+///
+/// The Settings popover is 200-220 pt wide; a row is never wider than this even
+/// when its parent Ui reports a whole screen of available width.
+pub(crate) const CHOICE_ROW_MAX: f32 = 240.0;
+
 /// A radio or checkbox whose whole label row is the hit target.
 ///
 /// DESIGN.md 6.7/10: the visible glyph is never the only hit area. egui's
 /// `RadioButton` already senses its circle and text, but the empty space after
 /// the label inside a settings row is not part of it - the observed "Light
 /// radio only reacted on its circle" defect. This allocates the full available
-/// width at a 32 pt row height, senses the whole rect, and reports the selected
-/// state and the label to AccessKit.
+/// width (bounded by [`CHOICE_ROW_MAX`]) at a 32 pt row height, senses the
+/// whole rect, and reports the selected state and the label to AccessKit.
 pub(crate) fn shell_choice_row(
     ui: &mut egui::Ui,
     palette: Palette,
@@ -1042,7 +1048,15 @@ pub(crate) fn shell_choice_row(
     label: &str,
 ) -> egui::Response {
     let height = metrics::CONTROL.max(MIN_TARGET);
-    let width = ui.available_width().max(MIN_TARGET);
+    // A bounded row: inside an auto-sized popup `available_width` can be the
+    // whole screen, which used to stretch the Settings popover to ~600 pt.
+    // A hostile non-finite width degrades to the minimum instead of NaN.
+    let available = ui.available_width();
+    let width = if available.is_finite() {
+        available.clamp(MIN_TARGET, CHOICE_ROW_MAX)
+    } else {
+        MIN_TARGET
+    };
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
     let enabled = response.enabled();
     let widget = match mark {
@@ -1090,8 +1104,9 @@ pub(crate) fn shell_choice_row(
     };
     match mark {
         ChoiceMark::Radio => {
+            // A 16 pt circle: radius 8, as in DESIGN.md 6.7.
             ui.painter()
-                .circle_stroke(mark_rect.center(), 7.0, egui::Stroke::new(1.2_f32, edge));
+                .circle_stroke(mark_rect.center(), 8.0, egui::Stroke::new(1.2_f32, edge));
             if selected {
                 // The inner dot is the accent, not the on-accent label: a
                 // white dot on the panel would be invisible.
@@ -1099,16 +1114,16 @@ pub(crate) fn shell_choice_row(
             }
         }
         ChoiceMark::Checkbox => {
-            let box_rect = mark_rect.shrink(1.0);
+            // The full 16x16 box (DESIGN.md 6.7), not a 14 pt inset.
             ui.painter().rect(
-                box_rect,
+                mark_rect,
                 radii::corner(radii::R1),
                 if selected { edge } else { palette.field },
                 egui::Stroke::new(1.0_f32, edge),
                 egui::StrokeKind::Inside,
             );
             if selected {
-                icon(ui.painter(), box_rect, Icon::Check, fg);
+                icon(ui.painter(), mark_rect, Icon::Check, fg);
             }
         }
     }
@@ -1761,7 +1776,8 @@ pub(crate) mod tests {
     }
 
     /// DESIGN.md 6.13: a focused Main button paints its 2 pt ring inside its
-    /// own rect, in the text colour, and it clears 3:1 against the accent fill.
+    /// own rect, in the on-accent ring colour, and it clears 3:1 against the
+    /// accent fill.
     #[test]
     fn main_button_focus_ring_is_visible_in_a_real_frame() {
         for theme in [ThemeMode::Light, ThemeMode::Dark] {
@@ -2670,6 +2686,7 @@ pub(crate) mod tests {
         ui.add_space(6.0);
         ui.label("Buttons: hover target, focused, disabled");
         ui.horizontal(|ui| {
+            let _ = shell_button(ui, palette, "Idle", ButtonKind::Normal);
             let hovered = shell_button(ui, palette, "Hover me", ButtonKind::Normal);
             target.set(Some(hovered.rect));
             let focused = shell_button(ui, palette, "Focused", ButtonKind::Main);
@@ -2723,7 +2740,8 @@ pub(crate) mod tests {
     }
 
     /// DESIGN.md 6.7/10: the radio/checkbox row is one full-width hit target
-    /// with the label as its accessible name, not only the 16 pt glyph.
+    /// with the label as its accessible name, not only the 16 pt glyph. The
+    /// row is bounded by [`CHOICE_ROW_MAX`] so it cannot stretch a popup.
     #[test]
     fn the_choice_row_is_a_full_width_named_target() {
         use egui_kittest::kittest::Queryable;
@@ -2738,17 +2756,31 @@ pub(crate) mod tests {
         harness.run();
         let light = harness.get_by_label("Light").rect();
         let reduce = harness.get_by_label("Reduce motion").rect();
-        assert!(
-            light.width() >= 300.0 && reduce.width() >= 300.0,
-            "the rows must span the panel, not only their glyphs: {light:?} {reduce:?}"
-        );
         for rect in [light, reduce] {
+            assert_eq!(
+                rect.width(),
+                CHOICE_ROW_MAX,
+                "a row in a wide panel takes the bounded width, not the screen: {rect:?}"
+            );
             assert!(
                 rect.height() >= MIN_TARGET,
                 "a choice row is {} points tall, below the 24-point pointer target",
                 rect.height()
             );
         }
+
+        // In a narrow parent the row fills what it is given.
+        let mut narrow = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(200.0, 120.0))
+            .build_ui(|ui| {
+                let _ = shell_choice_row(ui, Palette::light(), ChoiceMark::Radio, false, "Dark");
+            });
+        narrow.run();
+        let dark = narrow.get_by_label("Dark").rect();
+        assert!(
+            dark.width() < CHOICE_ROW_MAX && dark.width() >= 150.0,
+            "a row in a narrow popup must follow the popup width: {dark:?}"
+        );
     }
 
     /// T-0515/DESIGN.md 6.1: even the smallest icon button keeps a 24-point
@@ -2834,6 +2866,37 @@ pub(crate) mod tests {
                     "{theme:?} at {place}: the click at {at:?} inside {rect:?} was ignored"
                 );
             }
+        }
+    }
+
+    /// D-04 review: a settled pressed frame paints the pressed tokens, not
+    /// the idle or hover ones (the earlier capture ended on the first
+    /// pointer-down frame and showed idle).
+    #[test]
+    fn a_settled_pressed_frame_paints_the_pressed_tokens() {
+        for theme in [ThemeMode::Light, ThemeMode::Dark] {
+            let palette = Palette::for_mode(theme);
+            let style = palette.button_style(ButtonKind::Normal);
+            let target = Rc::new(Cell::new(None));
+            let draw_target = Rc::clone(&target);
+            let mut draw = move |ui: &mut egui::Ui, out: &Cell<Option<egui::Rect>>| {
+                let response = shell_button(ui, palette, "Pressed", ButtonKind::Normal);
+                draw_target.set(Some(response.rect));
+                out.set(Some(response.rect));
+            };
+            let size = egui::vec2(200.0, 80.0);
+            let _ = draw_scene(theme, size, None, false, 1, &mut draw);
+            let pointer = target.get().map(|rect| rect.center());
+            // Seven frames: two follow the first pointer-down frame.
+            let (frame, rect) = draw_scene(theme, size, pointer, true, 7, &mut draw);
+            let rect = rect.expect("button rect");
+            let fill = button_fill(&frame, rect);
+            assert_eq!(
+                fill, style.pressed.fill,
+                "{theme:?}: a settled pressed frame must paint the pressed fill"
+            );
+            assert_ne!(fill, style.idle.fill, "{theme:?}: pressed is idle");
+            assert_ne!(fill, style.hovered.fill, "{theme:?}: pressed is hover");
         }
     }
 }

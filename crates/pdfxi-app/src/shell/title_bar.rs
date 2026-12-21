@@ -526,6 +526,7 @@ impl PdfxiApp {
                     }
                     let gear = title_icon_button(ui, palette, Icon::Gear, TITLE_BUTTON, "Settings")
                         .on_hover_text("Settings");
+                    let gear_rect = gear.rect;
                     let mut theme_choice = None;
                     let mut controls_choice = None;
                     let mut reduce_motion_choice = None;
@@ -534,84 +535,107 @@ impl PdfxiApp {
                     egui::Popup::from_toggle_button_response(&gear)
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                         .show(|ui| {
-                            ui.set_min_width(200.0);
-                            let body = Palette::for_mode(palette.mode());
-                            ui.label(TypeRole::BodyStrong.rich_in(ui, "Theme"));
-                            for preference in [
-                                ThemePreference::Light,
-                                ThemePreference::Dark,
-                                ThemePreference::System,
-                            ] {
-                                // DESIGN.md 6.7/10: the whole label row is the
-                                // hit target, not only the 16 pt circle.
+                            // Bound the auto-sized popup: an unbounded choice
+                            // row stretched it to ~600 pt. 220 keeps the
+                            // original ~210 pt look and fits the 800x400
+                            // minimum height by scrolling its body.
+                            ui.set_min_width(220.0);
+                            ui.set_max_width(220.0);
+                            let max_height =
+                                (ui.ctx().content_rect().bottom() - gear_rect.bottom() - 8.0)
+                                    .max(80.0);
+                            let mut content = |ui: &mut egui::Ui| {
+                                let body = Palette::for_mode(palette.mode());
+                                ui.label(TypeRole::BodyStrong.rich_in(ui, "Theme"));
+                                for preference in [
+                                    ThemePreference::Light,
+                                    ThemePreference::Dark,
+                                    ThemePreference::System,
+                                ] {
+                                    // DESIGN.md 6.7/10: the whole label row is the
+                                    // hit target, not only the 16 pt circle.
+                                    if super::widgets::shell_choice_row(
+                                        ui,
+                                        body,
+                                        super::widgets::ChoiceMark::Radio,
+                                        self.theme_preference == preference,
+                                        preference.label(),
+                                    )
+                                    .clicked()
+                                    {
+                                        theme_choice = Some(preference);
+                                    }
+                                }
+                                ui.separator();
+                                ui.label(TypeRole::BodyStrong.rich_in(ui, "Window controls"));
+                                for style in
+                                    [WindowControlStyle::Windows, WindowControlStyle::MacOs]
+                                {
+                                    if super::widgets::shell_choice_row(
+                                        ui,
+                                        body,
+                                        super::widgets::ChoiceMark::Radio,
+                                        self.window_controls == style,
+                                        style.label(),
+                                    )
+                                    .clicked()
+                                    {
+                                        controls_choice = Some(style);
+                                    }
+                                }
+                                ui.separator();
+                                ui.label(TypeRole::BodyStrong.rich_in(ui, "Motion"));
+                                let reduce_label = if self.shell_prefs.reduce_motion {
+                                    "Reduce motion (on)"
+                                } else {
+                                    "Reduce motion"
+                                };
                                 if super::widgets::shell_choice_row(
                                     ui,
                                     body,
-                                    super::widgets::ChoiceMark::Radio,
-                                    self.theme_preference == preference,
-                                    preference.label(),
+                                    super::widgets::ChoiceMark::Checkbox,
+                                    self.shell_prefs.reduce_motion,
+                                    reduce_label,
                                 )
-                                .clicked()
-                                {
-                                    theme_choice = Some(preference);
-                                }
-                            }
-                            ui.separator();
-                            ui.label(TypeRole::BodyStrong.rich_in(ui, "Window controls"));
-                            for style in [WindowControlStyle::Windows, WindowControlStyle::MacOs] {
-                                if super::widgets::shell_choice_row(
-                                    ui,
-                                    body,
-                                    super::widgets::ChoiceMark::Radio,
-                                    self.window_controls == style,
-                                    style.label(),
-                                )
-                                .clicked()
-                                {
-                                    controls_choice = Some(style);
-                                }
-                            }
-                            ui.separator();
-                            ui.label(TypeRole::BodyStrong.rich_in(ui, "Motion"));
-                            let reduce_label = if self.shell_prefs.reduce_motion {
-                                "Reduce motion (on)"
-                            } else {
-                                "Reduce motion"
-                            };
-                            if super::widgets::shell_choice_row(
-                                ui,
-                                body,
-                                super::widgets::ChoiceMark::Checkbox,
-                                self.shell_prefs.reduce_motion,
-                                reduce_label,
-                            )
-                            .on_hover_text(
-                                "Turns animation off: drawers appear instantly and the busy \
+                                .on_hover_text(
+                                    "Turns animation off: drawers appear instantly and the busy \
                                  indicator becomes a static Working… label.",
-                            )
-                            .clicked()
-                            {
-                                reduce_motion_choice = Some(!self.shell_prefs.reduce_motion);
+                                )
+                                .clicked()
+                                {
+                                    reduce_motion_choice = Some(!self.shell_prefs.reduce_motion);
+                                }
+                                ui.separator();
+                                ui.label(TypeRole::BodyStrong.rich_in(ui, "Shared folder"));
+                                let folder = self.settings.shared_folder.as_ref().map_or_else(
+                                    || "not set".to_owned(),
+                                    |path| path.display().to_string(),
+                                );
+                                ui.label(
+                                    egui::RichText::new(folder)
+                                        .font(TypeRole::MonoCode.font_id_sized_in(ui, 10.0))
+                                        .color(palette.text_muted),
+                                );
+                                ui.horizontal(|ui| {
+                                    if ui.button("Choose folder").clicked() {
+                                        choose_shared = true;
+                                    }
+                                    if ui.button("Clear").clicked() {
+                                        clear_shared = true;
+                                    }
+                                });
+                            };
+                            // A tall window shows the whole popover at its natural
+                            // height; a short one bounds it and scrolls its body.
+                            if max_height >= 520.0 {
+                                content(ui);
+                            } else {
+                                egui::ScrollArea::vertical()
+                                    .id_salt("shell_settings_scroll")
+                                    .max_height(max_height)
+                                    .min_scrolled_height(max_height)
+                                    .show(ui, content);
                             }
-                            ui.separator();
-                            ui.label(TypeRole::BodyStrong.rich_in(ui, "Shared folder"));
-                            let folder = self.settings.shared_folder.as_ref().map_or_else(
-                                || "not set".to_owned(),
-                                |path| path.display().to_string(),
-                            );
-                            ui.label(
-                                egui::RichText::new(folder)
-                                    .font(TypeRole::MonoCode.font_id_sized_in(ui, 10.0))
-                                    .color(palette.text_muted),
-                            );
-                            ui.horizontal(|ui| {
-                                if ui.button("Choose folder").clicked() {
-                                    choose_shared = true;
-                                }
-                                if ui.button("Clear").clicked() {
-                                    clear_shared = true;
-                                }
-                            });
                         });
                     if let Some(preference) = theme_choice {
                         self.dispatch(AppCommand::SetThemePreference(preference), Some(ui.ctx()));
@@ -679,9 +703,10 @@ impl PdfxiApp {
             egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Close tab {title}"))
         });
         // Reserve the close-button inset only where the x is actually shown
-        // (the active tab or a hovered one), so a background tab's label uses
-        // that space for its name (BUG-057).
-        let close_shown = active || response.hovered() || close_response.hovered();
+        // (the active tab, a hovered one, or one holding keyboard focus), so a
+        // background tab's label uses that space for its name (BUG-057).
+        let close_shown =
+            active || response.hovered() || close_response.hovered() || close_response.has_focus();
         let right_inset = if close_shown {
             TAB_LABEL_RIGHT
         } else {
@@ -760,16 +785,31 @@ impl PdfxiApp {
                 ui.painter(),
                 close_rect.shrink(4.5),
                 Icon::Close,
-                palette.text_muted,
+                if close_response.hovered() || close_response.has_focus() {
+                    palette.text
+                } else {
+                    palette.text_muted
+                },
             );
+            if close_response.has_focus() {
+                // The close x is a keyboard stop too: a focused tab must not
+                // hide its own affordance, and the ring follows DESIGN.md 6.13.
+                ui.painter().rect_stroke(
+                    close_rect.shrink(1.0),
+                    radii::corner(radii::inner(radii::R2, 1.0)),
+                    egui::Stroke::new(2.0_f32, palette.text),
+                    egui::StrokeKind::Inside,
+                );
+            }
         }
         if response.has_focus() {
             // BUG-074 review: the title tabs had no keyboard-focus cue.
+            // DESIGN.md 6.13: inside the tab rect, 2 pt text, 1 pt offset.
             ui.painter().rect_stroke(
-                rect.expand(2.0),
-                radii::corner(radii::ring(radii::R2, 2.0)),
+                rect.shrink(1.0),
+                radii::corner(radii::inner(radii::R2, 1.0)),
                 egui::Stroke::new(2.0_f32, palette.text),
-                egui::StrokeKind::Outside,
+                egui::StrokeKind::Inside,
             );
         }
         if close_response.clicked() {
@@ -1124,6 +1164,64 @@ mod tests {
         harness.run_steps(2);
     }
 
+    /// D-04 review: the Settings popover is a bounded ~200-220 pt panel, not a
+    /// screen-wide strip, at both reference sizes; at the 800x400 minimum its
+    /// body scrolls so the last control stays reachable.
+    #[test]
+    fn settings_popover_stays_bounded_and_scrolls_at_the_minimum() {
+        for size in [Vec2::new(1280.0, 800.0), Vec2::new(800.0, 512.0)] {
+            let mut harness = title_harness(app_with_tabs(1, WindowControlStyle::Windows), size);
+            harness.run();
+            harness.get_by_label("Settings").click();
+            harness.run();
+            let row = harness.get_by_label("Follow system").rect();
+            assert!(
+                row.width() >= 200.0 && row.width() <= 260.0,
+                "{size:?}: the settings row must stay bounded, got {:?}",
+                row.width()
+            );
+            assert!(
+                row.right() <= size.x,
+                "{size:?}: the popover must stay inside the window: {row:?}"
+            );
+            assert!(
+                harness_screen_contains(&harness, "Clear", size),
+                "{size:?}: the whole popover must fit without scrolling, Clear is {:?}",
+                harness.get_by_label("Clear").rect()
+            );
+        }
+
+        // The product minimum: the popover body is scrollable, so the last
+        // control ("Clear") can be brought inside the window.
+        let size = Vec2::new(800.0, 400.0);
+        let mut harness = title_harness(app_with_tabs(1, WindowControlStyle::Windows), size);
+        harness.run();
+        harness.get_by_label("Settings").click();
+        harness.run();
+        let wheel_at = harness.get_by_label("Theme").rect().center();
+        let mut steps = 0;
+        while !harness_screen_contains(&harness, "Clear", size) && steps < 40 {
+            harness.event(egui::Event::PointerMoved(wheel_at));
+            harness.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: egui::vec2(0.0, -2.0),
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.run();
+            steps += 1;
+        }
+        assert!(
+            steps < 40,
+            "wheel scrolling must reach the last settings control at 800x400"
+        );
+    }
+
+    /// Whether a labelled node is inside a `size` window.
+    fn harness_screen_contains(harness: &Harness<'_, PdfxiApp>, label: &str, size: Vec2) -> bool {
+        let rect = harness.get_by_label(label).rect();
+        rect.bottom() <= size.y && rect.right() <= size.x && rect.top() >= 0.0
+    }
+
     /// D-04 observed defect: the Light theme radio only reacted on its small
     /// circle. DESIGN.md 6.7/10 make the whole label row the hit target, so a
     /// click in the empty right-hand part of the row selects Light.
@@ -1239,7 +1337,8 @@ mod tests {
             let (plain, rect) = render(false);
             let (focused, focused_rect) = render(true);
             assert_eq!(rect, focused_rect, "{mode:?}: the tab moved");
-            let x = rect.left() - 3.0;
+            // DESIGN.md 6.13: the ring is inside the tab rect, 2 pt text.
+            let x = rect.left() + 2.0;
             let y = rect.center().y;
             let plain_pixel = pixel(&plain, x, y);
             let focus_pixel = pixel(&focused, x, y);
@@ -1247,8 +1346,58 @@ mod tests {
                 focus_pixel, plain_pixel,
                 "{mode:?}: no focus ring was painted"
             );
-            let ratio = contrast_ratio(focus_pixel, palette.background);
-            assert!(ratio >= 1.5, "{mode:?}: focus ring contrast {ratio}");
+            let ratio = contrast_ratio(focus_pixel, plain_pixel);
+            assert!(ratio >= 3.0, "{mode:?}: focus ring contrast {ratio}");
+        }
+    }
+
+    /// D-04 review: the tab close x is a keyboard stop too. When it holds
+    /// focus it must be painted (not only while active or hovered) and carry
+    /// the inside 2 pt ring.
+    #[test]
+    fn a_focused_tab_close_x_is_painted_and_ringed() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let palette = TitlePalette::for_mode(mode);
+            let id = TabId::from_u64(78);
+            let close_id = egui::Id::new(("tab-close", id));
+            let tab_rect = Rect::from_min_size(Pos2::new(8.0, 30.0), Vec2::new(200.0, 32.0));
+            let close_rect = Rect::from_center_size(
+                Pos2::new(tab_rect.right() - 13.0, tab_rect.center().y),
+                Vec2::splat(crate::ui::shell::widgets::MIN_TARGET),
+            );
+            let render = |focus: bool| {
+                let mut app = PdfxiApp::new();
+                let mut draw = |ui: &mut egui::Ui, _target: &Cell<Option<Rect>>| {
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(8.0);
+                        app.title_tab(ui, palette, tab_rect, id, "Report", false);
+                        if focus {
+                            ui.memory_mut(|memory| memory.request_focus(close_id));
+                        }
+                    });
+                };
+                let (frame, _) =
+                    draw_scene(mode, Vec2::new(260.0, 100.0), None, false, 6, &mut draw);
+                frame
+            };
+            let plain = render(false);
+            let focused = render(true);
+            // The x itself is painted in the text colour.
+            let centre = close_rect.center();
+            assert_ne!(
+                pixel(&focused, centre.x, centre.y),
+                pixel(&plain, centre.x, centre.y),
+                "{mode:?}: a focused close x must be painted"
+            );
+            // And the ring sits just inside its 24-point square.
+            let x = close_rect.left() + 2.0;
+            let y = close_rect.center().y;
+            let plain_pixel = pixel(&plain, x, y);
+            let focus_pixel = pixel(&focused, x, y);
+            assert_ne!(focus_pixel, plain_pixel, "{mode:?}: no close-x ring");
+            let ratio = contrast_ratio(focus_pixel, plain_pixel);
+            assert!(ratio >= 3.0, "{mode:?}: close-x ring contrast {ratio}");
         }
     }
 
