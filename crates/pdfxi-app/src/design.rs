@@ -5,7 +5,7 @@
 //! [`contrast_ratio`] lets tests enforce readable text on every surface. No
 //! widget in this module touches document state.
 
-use egui::{pos2, vec2, Color32, Rect, Stroke, Vec2};
+use egui::{Color32, Rect, Stroke, Vec2, pos2, vec2};
 
 /// Typography: the bundled Geist/JetBrains Mono families and the DESIGN.md
 /// type scale.
@@ -2717,7 +2717,7 @@ mod tests {
     #[test]
     fn roles_resolve_to_the_expected_families() {
         use egui::FontFamily;
-        use typography::{TypeRole, SANS_MEDIUM_FAMILY, SANS_SEMIBOLD_FAMILY};
+        use typography::{SANS_MEDIUM_FAMILY, SANS_SEMIBOLD_FAMILY, TypeRole};
 
         assert_eq!(TypeRole::Body.family(), FontFamily::Proportional);
         assert_eq!(TypeRole::Caption.family(), FontFamily::Proportional);
@@ -2814,7 +2814,7 @@ mod tests {
     #[test]
     fn late_apply_falls_back_for_the_installing_pass_then_settles() {
         use egui::FontFamily;
-        use typography::{is_settled, TypeRole};
+        use typography::{TypeRole, is_settled};
 
         let ctx = egui::Context::default();
         let _ = ctx.run(egui::RawInput::default(), |_| {});
@@ -2891,11 +2891,7 @@ mod tests {
     fn hsv_saturation(color: Color32) -> f64 {
         let max = f64::from(color.r().max(color.g()).max(color.b()));
         let min = f64::from(color.r().min(color.g()).min(color.b()));
-        if max == 0.0 {
-            0.0
-        } else {
-            (max - min) / max
-        }
+        if max == 0.0 { 0.0 } else { (max - min) / max }
     }
 
     /// Hue in degrees, 0..360.
