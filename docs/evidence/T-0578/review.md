@@ -37,10 +37,23 @@ relative links; there is no build tooling and no JavaScript.
 | `docs/design/mockups/viewer-dark-home.html` | Home empty state, dark theme, 1440x900 |
 | `docs/design/mockups/viewer-narrow-light-open.html` | Narrow open document, light theme, 1200x768 |
 | `docs/design/mockups/viewer-narrow-dark-open.html` | Narrow open document, dark theme, 1200x768 |
-| `docs/design/mockups/assets/tokens.css` | Shared tokens and components |
+| `docs/design/mockups/assets/tokens.css` | Shared tokens, components and self-hosted `@font-face` rules |
+| `docs/design/mockups/assets/fonts/geist-latin.woff2` | Geist latin subset (400/500/600), SIL OFL 1.1 |
+| `docs/design/mockups/assets/fonts/jetbrains-mono-latin.woff2` | JetBrains Mono latin subset (400/500), SIL OFL 1.1 |
+| `docs/design/mockups/assets/fonts/OFL-Geist.txt`, `OFL-JetBrainsMono.txt` | License texts from the official Google Fonts repository |
+| `docs/design/mockups/assets/fonts/README.md` | Font provenance, subsets and refresh instructions |
+| `docs/design/mockups/screenshots/light-open.png` | 1440x900 screenshot of the light open state |
+| `docs/design/mockups/screenshots/dark-open.png` | 1440x900 screenshot of the dark open state |
+| `docs/design/mockups/screenshots/light-home.png` | 1440x900 screenshot of the light Home state |
+| `docs/design/mockups/screenshots/dark-home.png` | 1440x900 screenshot of the dark Home state |
+| `docs/design/mockups/screenshots/narrow-light.png` | 1200x768 screenshot of the narrow light open state |
+| `docs/design/mockups/screenshots/narrow-dark.png` | 1200x768 screenshot of the narrow dark open state |
+| `docs/design/mockups/screenshots/index.png` | 1440x2120 screenshot of the gallery |
 
-Viewing links (from this file): [`index.html` gallery](../../design/mockups/index.html)
-and the six viewer files beside it.
+Viewing links (from this file): [`index.html` gallery](../../design/mockups/index.html),
+the six viewer files beside it, and the committed
+[`screenshots/`](../../design/mockups/screenshots/light-open.png) for the owner
+to see the states without opening a browser.
 
 The gallery iframes are scaled with CSS transforms only, so every preview works
 under `file://` with no external JavaScript. Each preview also has an
@@ -108,6 +121,52 @@ under `file://` with no external JavaScript. Each preview also has an
   storage cards, no decorative avatars or avatar notifications, no AI marketing
   cards).
 
+## Fonts and self-containment
+
+The mockups are fully self-contained. Geist (400/500/600) and JetBrains Mono
+(400/500) are vendored as latin-subset WOFF2 files under
+`docs/design/mockups/assets/fonts/`, with their SIL OFL 1.1 texts from the
+official Google Fonts repository. `assets/tokens.css` declares them through
+relative `@font-face` URLs, and every external Google Fonts `<link>` was
+removed from all seven HTML files, so no CSP or network error can occur and
+the fallback stack is only a safety net.
+
+Font rendering was verified in headless Chrome with a scratch probe page that
+loads `assets/tokens.css`, forces each face with `document.fonts.load`, and
+reports `document.fonts.check` for every weight. The rendered result was
+`FONTCHECK PASS - geist400=true geist500=true geist600=true mono400=true
+mono500=true`. The WOFF2 files were also checked for the `wOF2` signature and
+non-zero size.
+
+## Screenshots
+
+Final PNG captures are committed under `docs/design/mockups/screenshots/` so
+the owner can see every state in the board or chat without opening a browser.
+They were rendered with the installed headless Chrome (Chromium) at
+`--force-device-scale-factor=1`, a throwaway profile under the repository's
+scratch directory (never a user profile), and the exact window size:
+
+```text
+chrome --headless=new --disable-gpu --no-first-run --force-device-scale-factor=1 \
+  --user-data-dir=<scratch profile> --window-size=W,H --screenshot=<name>.png <file url>
+```
+
+| Screenshot | Source | Viewport | Bytes |
+| --- | --- | --- | --- |
+| `screenshots/light-open.png` | `viewer-light-open.html` | 1440x900 | 155,377 |
+| `screenshots/dark-open.png` | `viewer-dark-open.html` | 1440x900 | 157,159 |
+| `screenshots/light-home.png` | `viewer-light-home.html` | 1440x900 | 65,697 |
+| `screenshots/dark-home.png` | `viewer-dark-home.html` | 1440x900 | 65,775 |
+| `screenshots/narrow-light.png` | `viewer-narrow-light-open.html` | 1200x768 | 129,428 |
+| `screenshots/narrow-dark.png` | `viewer-narrow-dark-open.html` | 1200x768 | 130,597 |
+| `screenshots/index.png` | `index.html` | 1440x2120 | 376,815 |
+
+Every PNG was checked after capture: it exists, has the exact expected
+dimensions, is non-blank (hundreds of distinct sampled colours, not a flat
+fill) and was inspected with vision. All temporary browser profiles and
+scratch files were deleted afterwards; only the committed PNGs and font
+assets remain.
+
 ## Synthetic data
 
 The open document is invented for the mockup: a fictional "Cedar Basin Sediment
@@ -139,14 +198,15 @@ their full output is kept in the logs named here.
 
 Visual review: every state was rendered in headless Chrome at its target
 viewport and inspected with vision against DESIGN.md (layout, contrast,
-overlap/clipping, type roles, states), then corrected. Captures are scratch and
-are not committed (synthetic data only).
+overlap/clipping, type roles, states), then corrected. The final captures are
+committed under `screenshots/`; their temporary browser profiles were deleted.
+All captures use synthetic data only.
 
 ## Stated limits
 
 - The mockups are static HTML at 100% CSS px; the 150% DPI behaviour in
   DESIGN.md 8.2 is an implementation check for D-03, not something a static
   mockup can prove.
-- Google Fonts supplies Geist and JetBrains Mono when the machine has network;
-  the CSS declares a clean fallback stack otherwise.
+- Fonts are self-hosted latin subsets, so text outside latin-1 (if it were ever
+  added) would fall back; the fallback stack is declared for that case.
 - Owner acceptance and independent Review are outside this task's evidence.

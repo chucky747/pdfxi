@@ -9,6 +9,49 @@
    this is a desktop document tool, not a landing page.
    ========================================================================== */
 
+/* Self-hosted fonts: latin subsets vendored under assets/fonts/ so the mockups
+   render with no network and no external stylesheet. Licenses are beside them
+   (OFL-Geist.txt, OFL-JetBrainsMono.txt). The fallback stacks stay in :root. */
+@font-face {
+  font-family: "Geist";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/geist-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Geist";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("fonts/geist-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Geist";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("fonts/geist-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/jetbrains-mono-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("fonts/jetbrains-mono-latin.woff2") format("woff2");
+}
+
 /* --------------------------------------------------------------------------
    1. Tokens
    -------------------------------------------------------------------------- */
