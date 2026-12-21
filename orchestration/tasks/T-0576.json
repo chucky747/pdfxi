@@ -2,7 +2,7 @@
   "id": "T-0576",
   "lane": "integrator",
   "priority": "P1",
-  "status": "in-progress",
+  "status": "verified",
   "title": "Audit current design with design skills and scaffold refinement subtasks",
   "owns": ["RULES.md", "docs/design/DESIGN_AUDIT.md", "docs/evidence/T-0576/", "docs/memory/frontend-design-skills-mandatory.md", "docs/memory/provenance.json", "MEMORY.md", "orchestration/tasks/T-0576.json"],
   "depends_on": [],

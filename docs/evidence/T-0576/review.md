@@ -1,7 +1,11 @@
 # T-0576 — Design audit and mandatory frontend design skills
 
 Status: audit, RULES update, subtasks and reviewed memory recorded on
-2026-12-20; independent Reviewer acceptance pending.
+2026-12-20; independent Reviewer ACCEPT recorded after fixing the audit
+evidence-attribution finding in commit
+`cd9edf1962cc8a55adc31fa774bfc76b0df5e6f9` (T-0572 observations correctly
+distinguished from the T-0570 23 PASS / 0 FAIL pass). The main epic remains In
+Progress while the design and mockup subtasks are open.
 
 ## Main card and subtasks
 
