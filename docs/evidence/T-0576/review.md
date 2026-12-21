@@ -38,9 +38,10 @@ accepted by the owner. The audit found concrete evidence in the current shell:
 default egui proportional typography with ad-hoc 9–16 pt sizes, mixed cool
 title/neutral body dark palettes and fully saturated accents, generic
 black-alpha shadows, one-radius bordered surfaces, fixed 206 pt panel widths
-with observed narrow Tools clipping, T-0570 hit-target/wheel-scroll defects,
-mixed widget radii, and a stale historical `UI_REVIEW.md` without a current
-`DESIGN.md`.
+with observed narrow Tools clipping, pre-existing hit-target/wheel-scroll
+defects recorded in the T-0572 host-qualification observations on the
+T-0570-qualified baseline, mixed widget radii, and a stale historical
+`UI_REVIEW.md` without a current `DESIGN.md`.
 
 ## RULES.md update
 

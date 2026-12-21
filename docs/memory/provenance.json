@@ -108,17 +108,17 @@
       "verified": "2026-12-19"
     },
     "frontend-design-skills-mandatory": {
-      "applied": "2026-12-21T00:30:32+00:00",
-      "note_sha256": "14cfe68558a4a8a1dd86bb3eda7b19fb7af4aeda2ba9a9f856325d9b62e14972",
+      "applied": "2026-12-21T00:42:51+00:00",
+      "note_sha256": "2fa2b47c7d11004274a1fb61a81032ae4dc6e9168f5ce2b1c59256900d456d7d",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2026-12-21T00:30:32+00:00",
-        "reference": "User request 2026-12-20: audit design with taste-skill, stitch-skill, soft-skill, redesign-skill; scaffold subtasks; mockup acceptance before implementation; add skills to RULES.md for frontend design"
+        "recorded": "2026-12-21T00:42:51+00:00",
+        "reference": "T-0576 audit evidence attribution correction; revalidate frontend-design-skills-mandatory against updated DESIGN_AUDIT.md"
       },
       "sources": {
         "RULES.md": "92d8788b176a89f14f6a0c81f57202fe9176bccbf0076c90d867406b4b4111d4",
-        "docs/design/DESIGN_AUDIT.md": "e2283493fc322f92effa35887867e19d40b3192deee530849e5daafd0897371d"
+        "docs/design/DESIGN_AUDIT.md": "af66134701c7b8e6cf2c6bfea423f1053572b1879f16f3e27820b7f2b9f4d5d2"
       },
       "updated": "2026-12-20",
       "verified": "2026-12-20"

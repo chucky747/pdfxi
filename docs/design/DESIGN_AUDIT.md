@@ -21,10 +21,14 @@ Evidence inspected:
   document), `host3-viewer-open.png` (dark, open document),
   `host3-viewer-home-empty.png` (dark Home), and
   `host3-viewer-narrow-top.png` (narrow 1200x768).
+- `docs/evidence/T-0570/review.md` (real-input pass: 23 PASS / 0 FAIL; visual
+  baseline).
+- `docs/evidence/T-0572/review.md` (records the four pre-existing UI anomalies
+  observed on the T-0570-qualified 0.1.16 baseline during the T-0572
+  host-qualification human-tester pass; no UI source changed).
 - `crates/pdfxi-app/src/design.rs`: palettes, `TitlePalette`, `PaperPalette`,
   `SelectionStyle`, typography install, widget styling, metrics, and
   `shell_layout`.
-- `docs/evidence/T-0570/review.md` hands-on observations.
 - `docs/design/UI_REVIEW.md` (historical v16 target/checklist),
   `docs/design/FEATURE_ACCEPTANCE.md`, and `docs/book/src/gui.md`.
 
@@ -91,10 +95,13 @@ independent.
 **Evidence:** Chrome uses fixed constants (title 46, toolbar 56, rail 78,
 panels 206, status 44 + 26) with near-identical 1 pt borders and padding across
 most surfaces, so hierarchy between chrome, panels and canvas is flat. The
-T-0570 real-input pass reported narrow-width document clipping by the Tools
-panel, and the 1200x768 capture shows dense chrome and cramped controls. The
-layout collapses pages then tools at `MIN_CANVAS`, but does not yet resolve the
-observed narrow content clipping.
+T-0570 real-input pass itself recorded 23 PASS / 0 FAIL (`docs/evidence/T-0570/review.md:425-431`),
+while the T-0572 host-qualification human-tester observed pre-existing
+narrow-width document clipping by the Tools panel on the T-0570-qualified
+0.1.16 baseline (`docs/evidence/T-0572/review.md:122-125`). The 1200x768
+capture shows dense chrome and cramped controls. The layout collapses pages
+then tools at `MIN_CANVAS`, but does not yet resolve the observed narrow
+content clipping.
 
 **Direction:** Establish a 4/8-based spacing/rhythm token scale for panel
 padding, section gaps, touch/click insets and optical alignment; strengthen
@@ -109,10 +116,12 @@ or overlap.
 
 **Skills:** `taste-skill`, `soft-skill`, `redesign-skill`.
 
-**Evidence:** T-0570 hands-on observations: Save button centre clicks were
-ignored (Enter worked), the Light theme radio hit only its small circle, and
-wheel scrolling over the rail also scrolled the document. `gui.md` documents
-that Home/Help show stale `Ctrl+O` while the shell binds `Ctrl+N`. The styles
+**Evidence:** T-0572 host-qualification human-tester observations on the
+T-0570-qualified 0.1.16 baseline (`docs/evidence/T-0572/review.md:122-125`):
+Save button centre clicks were ignored (Enter worked), the Light theme radio
+hit only its small circle, and wheel scrolling over the rail also scrolled the
+document. `gui.md` documents that Home/Help show stale `Ctrl+O` while the shell
+binds `Ctrl+N`. The styles
 define hover/active fills but there is no documented motion/easing or press
 feedback token set, and no consistent state checklist across loading/empty/
 error interactions.
@@ -131,7 +140,7 @@ before/after evidence.
 **Skills:** `taste-skill`, `soft-skill`, `redesign-skill`, `stitch-skill`.
 
 **Evidence:** The base widget corner radius is 6 pt but the shell overrides
-radii at 8/9/10 pt in places; generic bordered controls, pills, rows, dialogs
+radii at 8/9 pt in places; generic bordered controls, pills, rows, dialogs
 and cards are styled through several paths. Custom vector icons are consistent
 in glyph box but stroke/optical alignment is not centralised as a component
 contract. Buttons and pills do not share one variant/state matrix across all
