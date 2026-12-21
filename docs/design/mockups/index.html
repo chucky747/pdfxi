@@ -127,7 +127,7 @@
 
   .preview-grid {
     display: grid;
-    grid-template-columns: repeat(2, 616px);
+    grid-template-columns: repeat(2, minmax(0, 580px));
     gap: var(--s-32) var(--s-24);
   }
 
@@ -296,7 +296,7 @@
     color: var(--text);
   }
 
-  .mini-rail.is-selected .icon {
+  .specimen-panel-title {\n    font-weight: 600;\n  }\n\n  .specimen-toolrow,\n  .specimen-field {\n    width: 150px;\n  }\n\n  .specimen-badge {\n    position: static;\n    display: inline-block;\n  }\n\n  .mini-rail.is-selected .icon {
     color: var(--accent);
   }
 
@@ -329,7 +329,7 @@
 
   @media (max-width: 1264px) {
     .preview-grid {
-      grid-template-columns: minmax(0, 570px);
+      grid-template-columns: minmax(0, 580px);
     }
 
     .state-grid {
@@ -486,7 +486,7 @@
     <div class="state-grid">
       <div class="state-panel theme-light">
         <div class="state-panel-head">
-          <span class="t-label" style="font-weight:600">Light</span>
+          <span class="t-label specimen-panel-title">Light</span>
           <span class="t-mono">#fbfaf8 panel</span>
         </div>
         <div class="specimen-row">
@@ -505,15 +505,15 @@
         </div>
         <div class="specimen-row">
           <div class="specimen"><span class="specimen-label">Selected rail</span><span class="mini-rail is-selected"><svg class="icon" aria-hidden="true"><use href="#i-pages"/></svg><span>Pages</span></span></div>
-          <div class="specimen"><span class="specimen-label">Tool row hover</span><div class="tool-row is-hover" style="width:150px"><svg class="icon" aria-hidden="true"><use href="#i-pages"/></svg><span>Comment</span></div></div>
-          <div class="specimen"><span class="specimen-label">Input focus</span><div class="field is-focus" style="width:150px"><span class="field-hint">Search tools</span></div></div>
-          <div class="specimen"><span class="specimen-label">Badge</span><span class="rail-badge" style="position:static;display:inline-block">2</span></div>
+          <div class="specimen"><span class="specimen-label">Tool row hover</span><div class="tool-row is-hover specimen-toolrow"><svg class="icon" aria-hidden="true"><use href="#i-pages"/></svg><span>Comment</span></div></div>
+          <div class="specimen"><span class="specimen-label">Input focus</span><div class="field is-focus specimen-field"><span class="field-hint">Search tools</span></div></div>
+          <div class="specimen"><span class="specimen-label">Badge</span><span class="rail-badge specimen-badge">2</span></div>
         </div>
       </div>
 
       <div class="state-panel theme-dark">
         <div class="state-panel-head">
-          <span class="t-label" style="font-weight:600">Dark</span>
+          <span class="t-label specimen-panel-title">Dark</span>
           <span class="t-mono">#1e1a16 panel</span>
         </div>
         <div class="specimen-row">
@@ -532,9 +532,9 @@
         </div>
         <div class="specimen-row">
           <div class="specimen"><span class="specimen-label">Selected rail</span><span class="mini-rail is-selected"><svg class="icon" aria-hidden="true"><use href="#i-pages"/></svg><span>Pages</span></span></div>
-          <div class="specimen"><span class="specimen-label">Tool row hover</span><div class="tool-row is-hover" style="width:150px"><svg class="icon" aria-hidden="true"><use href="#i-pages"/></svg><span>Comment</span></div></div>
-          <div class="specimen"><span class="specimen-label">Input focus</span><div class="field is-focus" style="width:150px"><span class="field-hint">Search tools</span></div></div>
-          <div class="specimen"><span class="specimen-label">Badge</span><span class="rail-badge" style="position:static;display:inline-block">2</span></div>
+          <div class="specimen"><span class="specimen-label">Tool row hover</span><div class="tool-row is-hover specimen-toolrow"><svg class="icon" aria-hidden="true"><use href="#i-pages"/></svg><span>Comment</span></div></div>
+          <div class="specimen"><span class="specimen-label">Input focus</span><div class="field is-focus specimen-field"><span class="field-hint">Search tools</span></div></div>
+          <div class="specimen"><span class="specimen-label">Badge</span><span class="rail-badge specimen-badge">2</span></div>
         </div>
       </div>
     </div>
