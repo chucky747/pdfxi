@@ -66,6 +66,37 @@ corners follow the concentric radius tokens in `DESIGN.md` section 5.3. Every
 text and control pairing is checked against the contrast floors in section 3.7
 by unit tests.
 
+## Layout and window sizes
+
+Every size is in egui points, so the layout follows Windows display scaling
+(150% shows the same arrangement at 1.5x pixels). The chrome metrics are the
+target contract in `docs/design/DESIGN.md` section 5.2: a 46 pt title bar, a
+56 pt command toolbar (one row, never two), a 72 pt icon rail whose items are
+56x56, 224 pt pages and tools panels, a 44 pt bottom bar, a 24 pt status line,
+32 pt controls (28 pt compact controls and tool rows), 30 pt document tabs, one
+16 pt icon box, a 320 pt minimum canvas and an 800x400 pt minimum window.
+Spacing uses the 4/8 scale of section 5.1 - panel padding 12, section gap 16,
+card padding 16, dialog padding 20, control padding 8x4, row inset 8.
+
+The side panels respond to the window width (section 8.1):
+
+- **800-991 pt (Minimum):** the rail and canvas only. Pages and Tools open as
+  overlay drawers from the rail and the Tools button; the command bar is
+  icon-only with tooltips (every icon keeps its accessible name); the rail
+  scrolls to every item; the bottom bar overflows into **More**.
+- **992-1279 pt (Narrow):** one panel docks (pages first when it is open,
+  otherwise tools) and the second open panel is an overlay drawer. The command
+  bar keeps labels only when they measure to fit.
+- **1280 pt and above (Standard and Wide):** full chrome - rail, pages, canvas
+  and tools - with the labelled command bar when it fits.
+
+A drawer floats over the canvas and takes no layout width, so the document is
+never clipped by a panel; it stops above the bottom bar, and the rail entry or
+Tools button that opened it closes it again. The storage meter is part of the
+docked panel only. Below the product minimum the shell still draws (Compact
+degradation): panels collapse, drawers keep their nominal width, and nothing
+overlaps or goes negative.
+
 ## Opening and saving
 
 The native picker, drag and drop, multi-select, duplicate handling, the password

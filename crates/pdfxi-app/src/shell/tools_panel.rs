@@ -1,11 +1,12 @@
 //! Right-hand tools panel with a search filter.
 
 use crate::design::Palette;
+use crate::design::space;
 use crate::design::typography::TypeRole;
 use crate::ui::PdfxiApp;
 
 use super::capabilities::{ToolRow, tool_rows_for};
-use super::widgets::shell_tool_button;
+use super::widgets::shell_tool_row;
 
 /// Test-only: id under which the drawn panel metrics are recorded.
 ///
@@ -78,7 +79,7 @@ impl PdfxiApp {
                 });
             });
         });
-        ui.add_space(8.0);
+        ui.add_space(space::S8);
 
         // Rows and the Export card share one scroll area. The card is drawn in
         // the same content, so it can never clip the rows or collapse them to a
@@ -91,7 +92,7 @@ impl PdfxiApp {
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 for row in rows {
-                    let response = shell_tool_button(ui, palette, row.icon, row.label, false);
+                    let response = shell_tool_row(ui, palette, row.icon, row.label, false);
                     // BUG-085: a keyboard-focused row gets one scroll when the
                     // focus arrives, and then never fights the user's wheel.
                     if response.gained_focus() {
@@ -486,7 +487,8 @@ mod tests {
     fn a_short_window_without_a_card_keeps_at_least_three_rows() {
         let harness = harness_at(egui::vec2(800.0, 400.0), app_with_tools());
         let metrics = rows_metrics(&harness);
-        let three_rows = 3.0 * (32.0 + 8.0) - 8.0;
+        // DESIGN.md 5.2/6.5: a tool row is 28 pt high with an 8 pt gap.
+        let three_rows = 3.0 * (crate::design::metrics::TOOL_ROW + 8.0) - 8.0;
         assert!(
             metrics.viewport.height() >= three_rows,
             "800x400 without a card must keep at least three rows (~{three_rows} points), got {:?}",

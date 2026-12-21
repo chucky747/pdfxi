@@ -6,7 +6,7 @@ use super::widgets::{
 };
 use crate::TabId;
 use crate::design::typography::TypeRole;
-use crate::design::{Icon, ThemeMode, TitlePalette, bezel, icon, metrics, radii};
+use crate::design::{Icon, ThemeMode, TitlePalette, bezel, icon, metrics, radii, space};
 use crate::settings::{ThemePreference, WindowControlStyle};
 use crate::ui::{AppCommand, PdfxiApp};
 
@@ -31,7 +31,7 @@ const TAB_ACTIVE_MIN_WIDTH: f32 = 188.0;
 /// Width a tab takes when there is room to spare.
 const TAB_COMFORT_WIDTH: f32 = 132.0;
 /// Horizontal gap between adjacent tabs.
-const TAB_GAP: f32 = 6.0;
+const TAB_GAP: f32 = space::S4;
 /// Left inset of a tab's label, after the file glyph.
 const TAB_LABEL_LEFT: f32 = 26.0;
 /// Right inset that keeps a label clear of a shown close button.
@@ -325,14 +325,14 @@ impl PdfxiApp {
         // Keep the ordinary title content clear of the caption strip so the
         // right-side buttons sit to the left of the window controls.
         let right_inset = if caption_width > 0.0 {
-            caption_width + 6.0
+            caption_width + space::S8
         } else {
-            12.0
+            space::S12
         };
         let content = egui::Rect::from_min_max(
-            egui::pos2(panel.left() + 12.0, panel.top()),
+            egui::pos2(panel.left() + space::S12, panel.top()),
             egui::pos2(
-                (panel.right() - right_inset).max(panel.left() + 12.0),
+                (panel.right() - right_inset).max(panel.left() + space::S12),
                 panel.bottom(),
             ),
         );
@@ -364,11 +364,11 @@ impl PdfxiApp {
                             self.dispatch(AppCommand::Caption(action), Some(ui.ctx()));
                         }
                     }
-                    ui.add_space(10.0);
+                    ui.add_space(space::S8);
                 }
 
-                let (logo, _) =
-                    ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::hover());
+                let (logo, _) = ui
+                    .allocate_exact_size(egui::vec2(space::S24, space::S24), egui::Sense::hover());
                 ui.painter()
                     .rect_filled(logo, radii::corner(radii::R2), palette.accent);
                 bezel(ui.painter(), logo, radii::R2, palette.inset_highlight);
@@ -378,9 +378,9 @@ impl PdfxiApp {
                     Icon::File,
                     palette.on_accent(),
                 );
-                ui.add_space(7.0);
+                ui.add_space(space::S8);
                 ui.label(TypeRole::Title.rich_in(ui, "PDFXI").color(palette.text));
-                ui.add_space(14.0);
+                ui.add_space(space::S16);
 
                 let tabs = self.tab_strip_snapshot();
                 let mut activate = None;
@@ -406,8 +406,10 @@ impl PdfxiApp {
                     &natural,
                     tabs.iter().position(|(_, _, active)| *active),
                 );
-                let (strip_rect, strip_response) =
-                    ui.allocate_exact_size(egui::vec2(strip_width, 32.0), egui::Sense::hover());
+                let (strip_rect, strip_response) = ui.allocate_exact_size(
+                    egui::vec2(strip_width, metrics::TAB + space::S2),
+                    egui::Sense::hover(),
+                );
                 strip_response.widget_info(|| {
                     egui::WidgetInfo::labeled(egui::WidgetType::Other, true, "Tab strip")
                 });
@@ -459,8 +461,8 @@ impl PdfxiApp {
                                 break;
                             };
                             let rect = egui::Rect::from_min_size(
-                                egui::pos2(x, strip_rect.center().y - 16.0),
-                                egui::vec2(width, 32.0),
+                                egui::pos2(x, strip_rect.center().y - metrics::TAB / 2.0),
+                                egui::vec2(width, metrics::TAB),
                             );
                             match self.title_tab(ui, palette, rect, *id, title, *active) {
                                 TabAction::None => {}

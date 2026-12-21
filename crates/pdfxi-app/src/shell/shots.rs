@@ -693,6 +693,56 @@ fn design_review_pictures() {
     }
 }
 
+/// D-03 layout review: the real shell frame at the DESIGN.md 8.2 reference
+/// sizes (as logical points at 150%), the Narrow sample and the Compact
+/// degradation size, in both themes, for Home, an open document with the pages
+/// drawer and an open document with both drawers.
+#[test]
+fn layout_review_pictures() {
+    let Some(dir) = std::env::var_os("PDFXI_SHOTS")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+    else {
+        return;
+    };
+    std::fs::create_dir_all(&dir).expect("picture folder");
+    // 1920x1200, 1536x1152, 1200x768 and 800x400 physical at 150%.
+    const LAYOUT_CONFIGS: [(f32, f32); 4] = [
+        (1280.0, 800.0),
+        (1024.0, 768.0),
+        (800.0, 512.0),
+        (533.0, 267.0),
+    ];
+    for (theme, theme_name) in [
+        (ThemePreference::Dark, "dark"),
+        (ThemePreference::Light, "light"),
+    ] {
+        for (width, height) in LAYOUT_CONFIGS {
+            let mut tools = with_document();
+            tools.tools_open = true;
+            let states = [
+                ("home", empty_home()),
+                ("pages", with_document()),
+                ("tools", tools),
+            ];
+            for (screen, mut app) in states {
+                app.set_theme_for_picture(theme);
+                let frame = draw_with_scale(
+                    &mut app,
+                    egui::vec2(width, height),
+                    None,
+                    SCALE,
+                    &mut |app, ctx| app.frame_ui(ctx),
+                );
+                write_bmp(
+                    &dir.join(format!("{theme_name}-{screen}-{width:.0}x{height:.0}.bmp")),
+                    &frame,
+                );
+            }
+        }
+    }
+}
+
 /// The Diagnose preview opens from the error banner, which needs a live
 /// `egui::Context`, so it is drawn here rather than from [`screens`].
 #[test]

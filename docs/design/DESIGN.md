@@ -531,11 +531,17 @@ enforced by the shell, not by this document.
 
 | Class | Width (pt) | Behaviour |
 | --- | --- | --- |
-| Compact | < 800 | Not shipped; harness/degenerate sizes only. Must degrade without panics, negative rects or overlap. |
-| Minimum | 800-991 | Rail 72 + canvas; pages and tools are overlay drawers (right/left) opened from the toolbar; command bar is icon-only with tooltips; bottom bar overflows into More (existing). |
-| Narrow | 992-1279 | Rail + canvas + one docked panel; the second panel is an overlay drawer; command bar switches to icon-only when labels do not fit (measured, existing rule). |
+| Compact | < 800 | Not shipped; harness/degenerate sizes only. Must degrade without panics, negative rects or overlap. Panels stay collapsible; an opened drawer keeps its nominal width. |
+| Minimum | 800-991 | Rail 72 + canvas; pages and tools are overlay drawers (left/right) opened from the rail and the toolbar and dismissed by the same control; command bar is icon-only with tooltips; bottom bar overflows into More (existing). Drawers stop above the bottom bar. |
+| Narrow | 992-1279 | Rail + canvas + one docked panel; the second panel is an overlay drawer. Pages docks first when it is open, otherwise tools docks. Command bar switches to icon-only when labels do not fit (measured, existing rule). |
 | Standard | 1280-1599 | Full chrome: rail, pages, canvas, tools; labelled command bar when measured to fit. |
 | Wide | >= 1600 | Full chrome; panels keep nominal width, canvas absorbs the extra width; no stretching of controls. |
+
+The 1200x768 mockup (T-0578) is a CSS-pixel design canvas at 100%, so it sits in
+the Narrow class; the 8.2 reference of 1200x768 is a physical window at 150%,
+which is 800x512 points and therefore the Minimum class. The mockup's
+composition with both panels docked illustrates Narrow, not the Minimum
+contract: at Minimum both panels are drawers.
 
 The canvas never drops below 320 pt: panels collapse in the order pages,
 then tools (existing `shell_layout` rule), and beyond that become overlays
@@ -546,7 +552,7 @@ rather than clipping the page. Document content is never clipped by a panel.
 | Physical window | Logical size | What must be true |
 | --- | --- | --- |
 | 1920x1200 | 1280x800 | Full chrome in both themes; labelled toolbar where it fits; no clipped primary action; paper and shell text readable; no overlap. |
-| 1200x768 | 800x512 | Minimum class (narrow physical window): icon-only toolbar with tooltips; rail scrolls to every item; pages panel collapses to a drawer; document not clipped by the tools panel; status bar overflows into More. |
+| 1200x768 | 800x512 | Minimum class (narrow physical window): icon-only toolbar with tooltips; rail scrolls to every item; pages and tools become overlay drawers; document not clipped by the tools panel; status bar overflows into More. |
 | 800x400 | 533x267 | Below the shipped minimum. The shell must still draw: everything collapsible, rail icons only, no negative rectangles, no panic, no overlap. Record as a degradation check, not a supported layout. |
 
 And at 100% DPI: 1920x1200 and 1200x768 as the reference points. The host is

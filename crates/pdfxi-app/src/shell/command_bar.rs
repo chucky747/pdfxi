@@ -1,6 +1,6 @@
 //! Document command bar and the legacy tab strip.
 
-use crate::design::{Icon, Palette};
+use crate::design::{Icon, Palette, space, viewport};
 use crate::ui::{AppCommand, PdfxiApp};
 use crate::{MAX_ZOOM, MIN_ZOOM};
 
@@ -271,6 +271,10 @@ impl PdfxiApp {
     /// button with the same accessible name and a full-label tooltip; no
     /// action is hidden behind a popup or a scroll area. When the labels fit,
     /// the painted bar is the original labelled one.
+    ///
+    /// DESIGN.md 8.1 additionally forces the icon-only layout in the Minimum
+    /// class (below 992 points), where the narrow window cannot carry labels
+    /// even if a particular label set happened to measure short.
     pub(crate) fn document_bar_ui(&mut self, ui: &mut egui::Ui, palette: Palette) {
         let has_document = self.state.active_tab().is_some();
         let scale = self.state.active_tab().and_then(|tab| tab.zoom().scale());
@@ -290,12 +294,18 @@ impl PdfxiApp {
             self.tools_open,
             self.find_open,
         );
-        // A 5-point gap keeps the labelled bar inside a 1920-wide screen at
-        // 150% (1280 points) even after the first edit adds Undo and Redo
-        // (BUG-074 review). The panel frame itself spends 28 points, so the
-        // available width is 1252.
-        ui.spacing_mut().item_spacing.x = 5.0;
-        let compact = labelled_bar_width(ui, &items) > ui.available_width();
+        // A 4-point gap (the spacing scale's tight stack) keeps the labelled
+        // bar inside a 1920-wide screen at 150% (1280 points) even after the
+        // first edit adds Undo and Redo (BUG-074 review). The panel frame
+        // itself spends 24 points, so the available width is 1256.
+        ui.spacing_mut().item_spacing.x = space::S4;
+        // Minimum (800-991) is icon-only by class; Narrow and above use the
+        // measured rule so labels stay when they fit (DESIGN.md 8.1).
+        let class = viewport::ViewportClass::from_width(ui.ctx().content_rect().width());
+        let compact = matches!(
+            class,
+            viewport::ViewportClass::Compact | viewport::ViewportClass::Minimum
+        ) || labelled_bar_width(ui, &items) > ui.available_width();
 
         // One painter for every item. A labelled button keeps its current
         // hover text (often none); when the bar has collapsed to icons, every
@@ -791,6 +801,45 @@ mod tests {
         }
     }
 
+    /// DESIGN.md 8.1: the Minimum class is icon-only even when a sparse bar
+    /// would otherwise fit labels; Standard with the same controls keeps them.
+    #[test]
+    fn minimum_class_forces_the_icon_only_bar() {
+        use crate::ui::Capabilities;
+
+        let sparse = || {
+            let mut app = app_with_zoom(1.0);
+            app.capabilities = Capabilities::none();
+            app
+        };
+        let compact = bar_rects_with(
+            sparse(),
+            800.0,
+            48.0,
+            1.0,
+            &["Open", "Print", "Tools", "Find"],
+        );
+        for (label, rect) in compact {
+            assert!(
+                (rect.width() - 32.0).abs() < 0.5,
+                "{label} must stay a 32 pt icon at the Minimum class: {rect:?}"
+            );
+        }
+        let labelled = bar_rects_with(
+            sparse(),
+            1280.0,
+            48.0,
+            1.0,
+            &["Open", "Print", "Tools", "Find"],
+        );
+        for (label, rect) in labelled {
+            assert!(
+                rect.width() > 32.5,
+                "{label} must keep its label at Standard: {rect:?}"
+            );
+        }
+    }
+
     /// BUG-009: the 1066 UI points of a 1600x1000 window at 1.5x DPI used to
     /// make AI Assistant paint under Tools and clip Tools at the right edge.
     #[test]
@@ -1015,10 +1064,12 @@ mod tests {
             .with_size(egui::vec2(1066.0, 48.0))
             .build_state(
                 |ctx, app| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
-                        let palette = Palette::for_mode(app.theme);
-                        app.document_bar_ui(ui, palette);
-                    });
+                    let palette = Palette::for_mode(app.theme);
+                    egui::CentralPanel::default()
+                        .frame(crate::ui::shell::widgets::shell_panel_frame(palette, 12))
+                        .show(ctx, |ui| {
+                            app.document_bar_ui(ui, palette);
+                        });
                 },
                 app_with_zoom(1.0),
             );

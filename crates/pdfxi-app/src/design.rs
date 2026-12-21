@@ -1957,7 +1957,11 @@ pub fn icon(painter: &egui::Painter, rect: Rect, glyph: Icon, color: Color32) {
     }
 }
 
-/// Fixed chrome sizes shared by the layout and the widgets.
+/// Fixed chrome sizes shared by the layout and the widgets (DESIGN.md 5.2).
+///
+/// Every region size the shell lays out comes from here; spacing between
+/// regions comes from [`space`]. A new structural size is added to DESIGN.md
+/// 5.2 and this module together, never as a literal in a shell file.
 pub mod metrics {
     /// Title bar height.
     pub const TITLE_BAR: f32 = 46.0;
@@ -1966,22 +1970,34 @@ pub mod metrics {
     pub const GLYPH: f32 = 16.0;
     /// Height of every text box, button and drop-down.
     pub const CONTROL: f32 = 32.0;
-    /// Find bar: one control with room above and below.
-    pub const FIND_BAR: f32 = 48.0;
+    /// Dense tool rows, chips and menu items.
+    pub const COMPACT: f32 = 28.0;
+    /// One tool row: icon, label and optional shortcut.
+    pub const TOOL_ROW: f32 = 28.0;
+    /// Title-bar document tab height.
+    pub const TAB: f32 = 30.0;
+    /// Find bar: one control with room above and below (`CONTROL` + 8 + 8).
+    pub const FIND_BAR: f32 = CONTROL + 2.0 * super::space::S8;
     /// Command toolbar height.
     pub const TOOL_BAR: f32 = 56.0;
-    /// Left icon rail width.
-    pub const RAIL: f32 = 78.0;
+    /// Left icon rail width: one 56 pt item plus 8 pt on each side.
+    pub const RAIL: f32 = 72.0;
+    /// Rail item target, square.
+    pub const RAIL_ITEM: f32 = 56.0;
     /// Pages panel width.
-    pub const PAGES: f32 = 206.0;
+    pub const PAGES: f32 = 224.0;
     /// Tools panel width.
-    pub const TOOLS: f32 = 206.0;
+    pub const TOOLS: f32 = 224.0;
     /// Bottom document bar height.
     pub const STATUS_BAR: f32 = 44.0;
     /// Status message strip above the document bar.
-    pub const STATUS_LINE: f32 = 26.0;
+    pub const STATUS_LINE: f32 = 24.0;
     /// Minimum canvas width before panels collapse.
     pub const MIN_CANVAS: f32 = 320.0;
+    /// Product minimum window width, in points.
+    pub const MIN_WINDOW_WIDTH: f32 = 800.0;
+    /// Product minimum window height, in points.
+    pub const MIN_WINDOW_HEIGHT: f32 = 400.0;
 }
 
 /// Corner radii from DESIGN.md 5.3, concentric by rule.
@@ -2064,6 +2080,190 @@ pub mod space {
 
     /// Every token, in ascending order.
     pub const SCALE: [f32; 9] = [S2, S4, S8, S12, S16, S20, S24, S32, S40];
+
+    /// Panel padding (DESIGN.md 5.1 standard uses).
+    pub const PANEL_PADDING: f32 = S12;
+    /// Gap between sections in a panel or card.
+    pub const SECTION_GAP: f32 = S16;
+    /// Padding inside a floating card.
+    pub const CARD_PADDING: f32 = S16;
+    /// Padding inside a dialog.
+    pub const DIALOG_PADDING: f32 = S20;
+    /// Horizontal inner padding of a control.
+    pub const CONTROL_PADDING_X: f32 = S8;
+    /// Vertical inner padding of a control.
+    pub const CONTROL_PADDING_Y: f32 = S4;
+    /// Inset of a row's content from the row edge.
+    pub const ROW_INSET: f32 = S8;
+    /// Gap between an icon and its label.
+    pub const ICON_LABEL: f32 = S8;
+    /// Gap between a label and its field.
+    pub const LABEL_FIELD: f32 = S4;
+}
+
+/// Viewport classes and panel presentation from DESIGN.md 8.1.
+///
+/// Widths are egui points. The class decides whether a panel is docked (it
+/// takes layout width) or a drawer (it floats over the canvas), so the canvas
+/// never drops below [`metrics::MIN_CANVAS`] because chrome squeezed it.
+pub mod viewport {
+    use super::metrics;
+
+    /// Below this width the shell is in its degenerate Compact class.
+    pub const MINIMUM_WIDTH: f32 = metrics::MIN_WINDOW_WIDTH;
+    /// Start of the Narrow class.
+    pub const NARROW_WIDTH: f32 = 992.0;
+    /// Start of the Standard class (full chrome).
+    pub const STANDARD_WIDTH: f32 = 1280.0;
+    /// Start of the Wide class.
+    pub const WIDE_WIDTH: f32 = 1600.0;
+
+    /// One responsive band from DESIGN.md 8.1.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum ViewportClass {
+        /// Below the product minimum: harness and degenerate sizes only.
+        Compact,
+        /// 800-991: rail plus canvas; panels are drawers.
+        Minimum,
+        /// 992-1279: one docked panel, the second a drawer.
+        Narrow,
+        /// 1280-1599: full chrome.
+        Standard,
+        /// 1600 and above: full chrome, canvas absorbs the extra width.
+        Wide,
+    }
+
+    impl ViewportClass {
+        /// The class for a window width in points.
+        ///
+        /// Non-finite and negative widths degrade to [`Self::Compact`] instead
+        /// of producing a NaN threshold decision.
+        #[must_use]
+        pub fn from_width(width: f32) -> Self {
+            let width = if width.is_finite() {
+                width.max(0.0)
+            } else {
+                0.0
+            };
+            if width < MINIMUM_WIDTH {
+                Self::Compact
+            } else if width < NARROW_WIDTH {
+                Self::Minimum
+            } else if width < STANDARD_WIDTH {
+                Self::Narrow
+            } else if width < WIDE_WIDTH {
+                Self::Standard
+            } else {
+                Self::Wide
+            }
+        }
+
+        /// Short name used in tests and evidence.
+        #[must_use]
+        pub fn label(self) -> &'static str {
+            match self {
+                Self::Compact => "Compact",
+                Self::Minimum => "Minimum",
+                Self::Narrow => "Narrow",
+                Self::Standard => "Standard",
+                Self::Wide => "Wide",
+            }
+        }
+    }
+
+    /// How one panel is presented in a viewport class.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum PanelPlacement {
+        /// Not drawn.
+        Hidden,
+        /// Takes layout width beside the canvas.
+        Docked,
+        /// Floats over the canvas as an overlay drawer.
+        Drawer,
+    }
+
+    /// Presentation of both side panels for one viewport class.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct PanelPresentation {
+        /// Left pages/rail panel.
+        pub pages: PanelPlacement,
+        /// Right tools panel.
+        pub tools: PanelPlacement,
+    }
+
+    /// Decide how the two side panels are presented at `width`.
+    ///
+    /// Compact and Minimum never dock a panel, so the canvas keeps the whole
+    /// width beside the rail (DESIGN.md 8.1; this resolves the T-0572 tools
+    /// clipping at 1200x768 physical). Narrow docks at most one panel: pages
+    /// when it is open, otherwise tools; the other open panel becomes a
+    /// drawer. Standard and Wide dock every open panel.
+    #[must_use]
+    pub fn panel_presentation(
+        width: f32,
+        pages_visible: bool,
+        tools_open: bool,
+    ) -> PanelPresentation {
+        let requested = |visible: bool, open: PanelPlacement| {
+            if visible {
+                open
+            } else {
+                PanelPlacement::Hidden
+            }
+        };
+        match ViewportClass::from_width(width) {
+            ViewportClass::Compact | ViewportClass::Minimum => PanelPresentation {
+                pages: requested(pages_visible, PanelPlacement::Drawer),
+                tools: requested(tools_open, PanelPlacement::Drawer),
+            },
+            ViewportClass::Narrow => {
+                if pages_visible {
+                    PanelPresentation {
+                        pages: PanelPlacement::Docked,
+                        tools: requested(tools_open, PanelPlacement::Drawer),
+                    }
+                } else {
+                    PanelPresentation {
+                        pages: PanelPlacement::Hidden,
+                        tools: requested(tools_open, PanelPlacement::Docked),
+                    }
+                }
+            }
+            ViewportClass::Standard | ViewportClass::Wide => PanelPresentation {
+                pages: requested(pages_visible, PanelPlacement::Docked),
+                tools: requested(tools_open, PanelPlacement::Docked),
+            },
+        }
+    }
+
+    /// Width a drawer may take beside the canvas.
+    ///
+    /// The panel's nominal width, shrunk only when the window itself is
+    /// narrower than that (Compact harness sizes). A drawer floats over the
+    /// canvas, so it does not reduce the canvas layout width; the panel body
+    /// keeps its nominal width and its controls are never squeezed into a
+    /// sliver.
+    #[must_use]
+    pub fn drawer_width(available: f32) -> f32 {
+        drawer_width_for(available, metrics::PAGES)
+    }
+
+    /// [`drawer_width`] for a panel with its own nominal width (the AI
+    /// Assistant panel is wider than the pages panel).
+    #[must_use]
+    pub fn drawer_width_for(available: f32, nominal: f32) -> f32 {
+        let available = if available.is_finite() {
+            available.max(0.0)
+        } else {
+            0.0
+        };
+        let nominal = if nominal.is_finite() {
+            nominal.max(0.0)
+        } else {
+            0.0
+        };
+        nominal.min(available)
+    }
 }
 
 /// Elevation levels from DESIGN.md 5.4.
@@ -2248,6 +2448,174 @@ mod tests {
             assert!(layout.canvas.width() >= 0.0);
             assert!(layout.canvas.height() >= 0.0);
         }
+    }
+
+    /// Every chrome metric is the DESIGN.md 5.2 target, and the derived ones
+    /// stay on the spacing scale.
+    #[test]
+    fn chrome_metrics_match_the_design_contract() {
+        assert_eq!(metrics::TITLE_BAR, 46.0);
+        assert_eq!(metrics::TOOL_BAR, 56.0);
+        assert_eq!(metrics::RAIL, 72.0);
+        assert_eq!(metrics::RAIL_ITEM, 56.0);
+        assert_eq!(
+            metrics::RAIL,
+            metrics::RAIL_ITEM + 2.0 * space::S8,
+            "the 56 pt rail item sits in a 72 pt rail with 8 pt side padding"
+        );
+        assert_eq!(metrics::PAGES, 224.0);
+        assert_eq!(metrics::TOOLS, 224.0);
+        assert_eq!(metrics::STATUS_BAR, 44.0);
+        assert_eq!(metrics::STATUS_LINE, 24.0);
+        assert_eq!(metrics::CONTROL, 32.0);
+        assert_eq!(metrics::COMPACT, 28.0);
+        assert_eq!(metrics::TOOL_ROW, 28.0);
+        assert_eq!(metrics::TAB, 30.0);
+        assert_eq!(metrics::GLYPH, 16.0);
+        assert_eq!(metrics::MIN_CANVAS, 320.0);
+        assert_eq!(metrics::MIN_WINDOW_WIDTH, 800.0);
+        assert_eq!(metrics::MIN_WINDOW_HEIGHT, 400.0);
+        assert_eq!(metrics::FIND_BAR, metrics::CONTROL + 2.0 * space::S8);
+    }
+
+    /// The DESIGN.md 5.1 standard uses are named tokens on the scale, not
+    /// ad-hoc literals.
+    #[test]
+    fn spacing_standard_uses_match_the_design_contract() {
+        for (name, value, expected) in [
+            ("panel padding", space::PANEL_PADDING, 12.0),
+            ("section gap", space::SECTION_GAP, 16.0),
+            ("card padding", space::CARD_PADDING, 16.0),
+            ("dialog padding", space::DIALOG_PADDING, 20.0),
+            ("control padding x", space::CONTROL_PADDING_X, 8.0),
+            ("control padding y", space::CONTROL_PADDING_Y, 4.0),
+            ("row inset", space::ROW_INSET, 8.0),
+            ("icon to label", space::ICON_LABEL, 8.0),
+            ("label to field", space::LABEL_FIELD, 4.0),
+        ] {
+            assert_eq!(value, expected, "{name}");
+            assert!(
+                space::SCALE.contains(&value),
+                "{name} {value} is not on the 4/8 scale"
+            );
+        }
+    }
+
+    /// The DESIGN.md 8.1 thresholds: each class starts exactly at its width and
+    /// a hostile width degrades instead of panicking.
+    #[test]
+    fn viewport_classes_cover_the_design_thresholds() {
+        use viewport::{PanelPlacement, ViewportClass, panel_presentation};
+
+        assert_eq!(ViewportClass::from_width(f32::NAN), ViewportClass::Compact);
+        assert_eq!(ViewportClass::from_width(-40.0), ViewportClass::Compact);
+        assert_eq!(ViewportClass::from_width(0.0), ViewportClass::Compact);
+        assert_eq!(ViewportClass::from_width(799.9), ViewportClass::Compact);
+        assert_eq!(ViewportClass::from_width(800.0), ViewportClass::Minimum);
+        assert_eq!(ViewportClass::from_width(991.9), ViewportClass::Minimum);
+        assert_eq!(ViewportClass::from_width(992.0), ViewportClass::Narrow);
+        assert_eq!(ViewportClass::from_width(1279.9), ViewportClass::Narrow);
+        assert_eq!(ViewportClass::from_width(1280.0), ViewportClass::Standard);
+        assert_eq!(ViewportClass::from_width(1599.9), ViewportClass::Standard);
+        assert_eq!(ViewportClass::from_width(1600.0), ViewportClass::Wide);
+
+        // The 8.2 reference windows in logical points.
+        assert_eq!(ViewportClass::from_width(1280.0), ViewportClass::Standard);
+        assert_eq!(ViewportClass::from_width(800.0), ViewportClass::Minimum);
+        assert_eq!(ViewportClass::from_width(533.0), ViewportClass::Compact);
+        assert_eq!(ViewportClass::from_width(1024.0), ViewportClass::Narrow);
+
+        // No panel docks where the class forbids it.
+        let both = panel_presentation(800.0, true, true);
+        assert_eq!(both.pages, PanelPlacement::Drawer);
+        assert_eq!(both.tools, PanelPlacement::Drawer);
+        let narrow = panel_presentation(1024.0, true, true);
+        assert_eq!(narrow.pages, PanelPlacement::Docked);
+        assert_eq!(narrow.tools, PanelPlacement::Drawer);
+        let narrow_tools_only = panel_presentation(1024.0, false, true);
+        assert_eq!(narrow_tools_only.tools, PanelPlacement::Docked);
+        let full = panel_presentation(1280.0, true, true);
+        assert_eq!(full.pages, PanelPlacement::Docked);
+        assert_eq!(full.tools, PanelPlacement::Docked);
+    }
+
+    /// Across the whole shipped width range, the presentation never leaves the
+    /// canvas below 320 points, and panels are docked only where allowed.
+    #[test]
+    fn panel_presentation_never_squeezes_the_canvas() {
+        use viewport::{PanelPlacement, ViewportClass, panel_presentation};
+
+        let docked = |placement: PanelPlacement, width: f32| {
+            if placement == PanelPlacement::Docked {
+                width
+            } else {
+                0.0
+            }
+        };
+        for step in 0..=2000_u16 {
+            let width = f32::from(step);
+            let class = ViewportClass::from_width(width);
+            for (pages_visible, tools_open) in
+                [(false, false), (true, false), (false, true), (true, true)]
+            {
+                let presentation = panel_presentation(width, pages_visible, tools_open);
+                assert_eq!(
+                    presentation.pages == PanelPlacement::Hidden,
+                    !pages_visible,
+                    "{width}: pages visibility"
+                );
+                assert_eq!(
+                    presentation.tools == PanelPlacement::Hidden,
+                    !tools_open,
+                    "{width}: tools visibility"
+                );
+                let docked_width = docked(presentation.pages, metrics::PAGES)
+                    + docked(presentation.tools, metrics::TOOLS);
+                match class {
+                    ViewportClass::Compact | ViewportClass::Minimum => assert_eq!(
+                        docked_width, 0.0,
+                        "{width}: {class:?} must not dock a panel"
+                    ),
+                    ViewportClass::Narrow => assert!(
+                        docked_width <= metrics::PAGES,
+                        "{width}: Narrow docks at most one panel, got {docked_width}"
+                    ),
+                    ViewportClass::Standard | ViewportClass::Wide => {}
+                }
+                if width >= metrics::MIN_WINDOW_WIDTH {
+                    let canvas = width - metrics::RAIL - docked_width;
+                    assert!(
+                        canvas >= metrics::MIN_CANVAS,
+                        "{width}: canvas {canvas} below the 320 pt minimum"
+                    );
+                }
+            }
+        }
+    }
+
+    /// A drawer keeps its nominal width and never eats the canvas minimum on
+    /// a shipped window.
+    #[test]
+    fn drawer_width_keeps_the_canvas_minimum() {
+        for width in [533.0_f32, 800.0, 992.0, 1024.0, 1200.0, 1280.0, 1920.0] {
+            let available = width - metrics::RAIL;
+            let drawer = viewport::drawer_width(available);
+            assert!(
+                (0.0..=metrics::PAGES).contains(&drawer),
+                "{width}: {drawer}"
+            );
+            assert_eq!(drawer, metrics::PAGES, "{width}: the nominal width is kept");
+            if width >= metrics::MIN_WINDOW_WIDTH {
+                assert!(
+                    available - drawer >= metrics::MIN_CANVAS - 0.01,
+                    "{width}: the drawer leaves {} pt of canvas",
+                    available - drawer
+                );
+            }
+        }
+        assert_eq!(viewport::drawer_width(f32::NAN), 0.0);
+        assert_eq!(viewport::drawer_width(100.0), 100.0);
+        assert_eq!(viewport::drawer_width_for(500.0, 300.0), 300.0);
     }
 
     #[test]

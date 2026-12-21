@@ -2,13 +2,16 @@
 
 use crate::ViewMode;
 use crate::design::typography::TypeRole;
-use crate::design::{Icon, Palette, metrics};
+use crate::design::{Icon, Palette, metrics, space};
 use crate::ui::{AppCommand, PdfxiApp, SplitChoice};
 
 use super::widgets::{shell_divider, shell_icon_button};
 
 /// Bar width, in points, that fits every control with the longest layout name.
-const ROOM_FOR_ALL: f32 = 740.0;
+///
+/// Measured from the painted row: the full set ends just past 740 points at
+/// the widest page count, so the threshold keeps a margin on the 8 pt scale.
+const ROOM_FOR_ALL: f32 = 760.0;
 /// Bar width, in points, that still fits the zoom, full screen and Present icons.
 const ROOM_FOR_ICONS: f32 = 500.0;
 /// Bar width, in points, that still fits the zoom list.
@@ -16,7 +19,7 @@ const ROOM_FOR_ZOOM: f32 = 380.0;
 /// Bar width, in points, that still fits the page count.
 const ROOM_FOR_COUNT: f32 = 280.0;
 /// Space kept free above the More menu, including its own frame.
-const MENU_MARGIN: f32 = 40.0;
+const MENU_MARGIN: f32 = space::S40;
 
 /// Icons the bottom bar paints, shared with the chrome icon-uniqueness test so
 /// a duplicate cannot hide behind a literal.
@@ -69,9 +72,9 @@ impl PdfxiApp {
                 // Without this the menu shrinks and hides its lower items.
                 .min_scrolled_height(tallest)
                 .show(ui, |ui| {
-                    ui.spacing_mut().interact_size.y = 24.0;
-                    ui.spacing_mut().button_padding.y = 2.0;
-                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.spacing_mut().interact_size.y = space::S24;
+                    ui.spacing_mut().button_padding.y = space::S2;
+                    ui.spacing_mut().item_spacing.y = space::S2;
                     for fact in facts {
                         ui.weak(fact);
                     }
@@ -178,13 +181,13 @@ impl PdfxiApp {
                 self.dispatch(AppCommand::SubmitPageNumber(text), Some(ui.ctx()));
             }
             if room >= ROOM_FOR_COUNT {
-                ui.add_space(6.0);
+                ui.add_space(space::S8);
                 ui.label(
                     TypeRole::MonoData
                         .rich_in(ui, format!("of {}", count.max(1)))
                         .color(palette.text_muted),
                 );
-                ui.add_space(6.0);
+                ui.add_space(space::S8);
             }
 
             if shell_icon_button(ui, palette, ICON_NEXT_PAGE, 24.0, "Next page")
@@ -431,8 +434,8 @@ mod tests {
             let harness = bar_harness(width, assistant);
             let rect = harness.get_by_label("More view options").rect();
             assert!(
-                rect.right() <= width - metrics::TOOLS,
-                "More {rect:?} is cut off, assistant {assistant}"
+                rect.right() <= width,
+                "More {rect:?} escapes the window, assistant {assistant}"
             );
         }
     }
@@ -448,7 +451,7 @@ mod tests {
         harness.run_steps(3);
         harness.get_by_label("More view options").click();
         harness.run_steps(4);
-        let first = harness.get_by_label_contains("Zoom 1").rect();
+        let first = harness.get_by_label("Single Page").rect();
         assert!(first.top() >= 0.0, "the menu starts inside: {first:?}");
         harness.hover_at(first.center());
         for _ in 0..8 {
@@ -535,6 +538,12 @@ mod tests {
     }
 
     /// BUG-069: in the narrowest window every item in More works and closes it.
+    ///
+    /// Since D-03 the Minimum class no longer docks the side panels, so the
+    /// real 800-point window keeps the zoom and full-screen controls on the
+    /// bar and More holds the layout and split choices. The deep overflow
+    /// (zoom, full screen, Present) is still exercised on a degenerate
+    /// 260-point bar, which is the Compact degradation path.
     #[test]
     fn every_more_item_works_in_the_narrowest_window() {
         use crate::Zoom;
@@ -551,16 +560,6 @@ mod tests {
             choose(&mut harness, mode.label());
             assert_eq!(tab(&harness).1, mode);
         }
-        choose(&mut harness, "Actual size");
-        assert_eq!(tab(&harness).0.scale(), Some(1.0));
-        choose(&mut harness, "Zoom in");
-        assert_eq!(tab(&harness).0.scale(), Some(1.25));
-        choose(&mut harness, "Zoom out");
-        assert_eq!(tab(&harness).0.scale(), Some(1.0));
-        choose(&mut harness, "Fit page");
-        assert_eq!(tab(&harness).0, Zoom::FitPage);
-        choose(&mut harness, "Fit width");
-        assert_eq!(tab(&harness).0, Zoom::FitWidth);
         for choice in [
             SplitChoice::SideBySide,
             SplitChoice::Stacked,
@@ -569,18 +568,48 @@ mod tests {
             choose(&mut harness, choice.label());
             assert_eq!(harness.state().split_choice(), choice);
         }
-        choose(&mut harness, "Full screen");
-        choose(&mut harness, "Present");
-        assert!(harness.state().is_presenting());
+        // At the real minimum the zoom group and full-screen controls are on
+        // the bar itself, so More does not hide them. `Zoom out`/`Zoom in`
+        // also appear in the command bar, hence the count check.
+        for label in ["Zoom", "Zoom out", "Zoom in", "Full screen", "Present"] {
+            assert!(
+                harness.query_all_by_label(label).count() >= 1,
+                "{label} must be on the bar at the real minimum"
+            );
+        }
+
+        // Degenerate width: everything that no longer fits moves into More.
+        let mut narrow = bar_harness(260.0, true);
+        narrow.set_size(egui::vec2(260.0, 900.0));
+        narrow.run_steps(3);
+        for (item, expected) in [
+            ("Actual size", Some(1.0)),
+            ("Zoom in", Some(1.25)),
+            ("Zoom out", Some(1.0)),
+        ] {
+            choose(&mut narrow, item);
+            assert_eq!(tab(&narrow).0.scale(), expected, "{item}");
+        }
+        choose(&mut narrow, "Fit page");
+        assert_eq!(tab(&narrow).0, Zoom::FitPage);
+        choose(&mut narrow, "Fit width");
+        assert_eq!(tab(&narrow).0, Zoom::FitWidth);
+        choose(&mut narrow, "Full screen");
+        choose(&mut narrow, "Present");
+        assert!(narrow.state().is_presenting());
     }
 
     /// BUG-069: the hidden page count and zoom are still readable in More.
+    ///
+    /// The real minimum keeps both on the bar now, so the hidden-state check
+    /// runs on the degenerate 260-point bar where they really overflow.
     #[test]
     fn more_tells_the_page_count_and_zoom_it_hides() {
-        let mut harness = bar_harness(crate::ui::MIN_WINDOW[0], true);
+        let mut harness = bar_harness(260.0, true);
+        harness.set_size(egui::vec2(260.0, 900.0));
         harness.state_mut().dispatch(AppCommand::ActualSize, None);
+        harness.run_steps(3);
         let button = harness.get_by_label("More view options").rect();
-        harness.run_steps(2);
         // A build without PDFium also writes this text on the page.
         let before = harness.query_all_by_label("Page 1 of 2").count();
         harness.get_by_label("More view options").click();

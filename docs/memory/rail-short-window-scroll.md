@@ -1,13 +1,13 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"rail-short-window-scroll","title":"Short-window shell rail needs a vertical scroll area and viewport-based test","tags":["shell","rail","layout","egui","scroll","testing","pdfxi-app"],"kind":"tested-lesson","updated":"2026-12-21","verified":"2026-12-21","sources":["crates/pdfxi-app/src/shell/rail.rs","docs/evidence/T-0570/review.md"],"origin":"tested-lesson","review":{"basis":"tested-lesson","reference":"T-0580 D-02 revalidation: rail.rs changed for radius and palette tokens only; the T-0570 scroll fix and viewport test are unchanged (card mxwjfr6q-y-bphx0d)","reviewedAt":"2026-12-21"},"claims":[{"id":"rail-needs-scroll-at-short-window","type":"tested-lesson","status":"active","evidence":["crates/pdfxi-app/src/shell/rail.rs","docs/evidence/T-0570/review.md"]},{"id":"rail-scroll-test-compares-rects-to-recorded-viewport","type":"tested-lesson","status":"active","evidence":["crates/pdfxi-app/src/shell/rail.rs"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"rail-short-window-scroll","title":"Short-window shell rail needs a vertical scroll area and viewport-based test","tags":["shell","rail","layout","egui","scroll","testing","pdfxi-app"],"kind":"tested-lesson","updated":"2026-12-21","verified":"2026-12-21","sources":["crates/pdfxi-app/src/shell/rail.rs","docs/evidence/T-0570/review.md"],"origin":"tested-lesson","review":{"basis":"tested-lesson","reference":"T-0581 D-03 revalidation: rail.rs changed for the 72 pt rail (56x56 items, 8 pt side padding) and spacing tokens; the T-0570 scroll fix and viewport test are unchanged and still green (card mxwjfr83-14-pcej5r)","reviewedAt":"2026-12-21"},"claims":[{"id":"rail-needs-scroll-at-short-window","type":"tested-lesson","status":"active","evidence":["crates/pdfxi-app/src/shell/rail.rs","docs/evidence/T-0570/review.md"]},{"id":"rail-scroll-test-compares-rects-to-recorded-viewport","type":"tested-lesson","status":"active","evidence":["crates/pdfxi-app/src/shell/rail.rs"]}]}
 ---
 
-`PdfxiApp::rail_ui` draws the left navigation rail inside a fixed 78-point
-`SidePanel`. With no vertical `ScrollArea`, eight rail entries (Home, Files,
-Recent, Starred, Shared, Pages, Comments, AI Assistant) are taller than the
-available content height at short windows. The host capture at 1200x768
-physical pixels and 150% scaling (800x512 logical points) clipped the
-`Comments` label and hid `AI Assistant`.
+`PdfxiApp::rail_ui` draws the left navigation rail inside a fixed 72-point
+`SidePanel` (a 56-point item column with 8-point side padding). With no
+vertical `ScrollArea`, eight rail entries (Home, Files, Recent, Starred, Shared,
+Pages, Comments, AI Assistant) are taller than the available content height at
+short windows. The host capture at 1200x768 physical pixels and 150% scaling
+(800x512 logical points) clipped the `Comments` label and hid `AI Assistant`.
 
 - **Fix:** wrap the rail column in
   `egui::ScrollArea::vertical().id_salt("shell_rail_scroll").auto_shrink([false, true])`
@@ -19,8 +19,10 @@ physical pixels and 150% scaling (800x512 logical points) clipped the
   `ScrollAreaOutput::inner_rect` and `content_size` in egui temp data under
   `#[cfg(test)]`; `rail_scrolls_to_the_bottom_entries_at_short_and_minimum_heights`
   checks overflow and `viewport.contains_rect(rect)` for Comments and AI
-  Assistant after wheel scrolling and after focusing AI Assistant, at 800x512
-  and the 800x400 `MIN_WINDOW` minimum, with all eight entries enabled.
+  Assistant after wheel scrolling and after focusing AI Assistant (in a fresh
+  harness, because residual smooth wheel delta cancels egui's scroll target),
+  at 800x512 and the 800x400 `MIN_WINDOW` minimum, with all eight entries
+  enabled.
 - **Evidence:** `cargo test -p pdfxi-app --lib --features ui shell::rail::tests`
   passed 3 tests; `cargo xtask verify` exited 0. Frozen candidate
   `b26b42d-B` was recaptured on the host: `host3-viewer-narrow-top.png` and

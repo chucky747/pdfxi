@@ -66,7 +66,9 @@ use std::time::{Duration, Instant};
 
 use crate::OpenError;
 use crate::app_log::{AppLog, Area, FailureEvent, Level};
-use crate::design::{self, Palette, ThemeMode, TitlePalette, metrics};
+use crate::design::{
+    self, Palette, ThemeMode, TitlePalette, elevation, metrics, radii, space, viewport,
+};
 use crate::presentation::{
     AdvanceState, FitMode, PresentationCommand, PresentationKey, PresentationModel,
     PresentationOutcome, map_presentation_key,
@@ -558,9 +560,36 @@ fn app_icon() -> egui::IconData {
     }
 }
 
-/// Smallest window, in points. The width fits the bottom bar with the AI
-/// Assistant and Tools panels open; the height fits a 1280x720 screen at 150%.
-pub(crate) const MIN_WINDOW: [f32; 2] = [800.0, 400.0];
+/// Smallest window, in points (DESIGN.md 5.2 / 8).
+///
+/// The width fits the bottom bar with the AI Assistant and Tools panels open;
+/// the height fits a 1280x720 screen at 150%.
+pub(crate) const MIN_WINDOW: [f32; 2] = [metrics::MIN_WINDOW_WIDTH, metrics::MIN_WINDOW_HEIGHT];
+
+/// Test-only: id under which the drawn shell regions are recorded.
+#[cfg(test)]
+const SHELL_METRICS_ID: &str = "pdfxi.shell.layout_metrics";
+
+/// Test-only snapshot of the shell regions drawn in one frame.
+///
+/// Lets layout tests read the real rects after the panels and drawers ran,
+/// instead of inferring them from widget positions.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug)]
+struct ShellLayoutMetrics {
+    /// Full window rect in points.
+    viewport: egui::Rect,
+    /// Responsive class chosen for the window width.
+    class: viewport::ViewportClass,
+    /// How the pages panel was presented.
+    pages: viewport::PanelPlacement,
+    /// How the tools panel was presented.
+    tools: viewport::PanelPlacement,
+    /// Left icon rail.
+    rail: egui::Rect,
+    /// Document canvas.
+    canvas: egui::Rect,
+}
 
 /// The viewer window as it is first created.
 pub(crate) fn window_viewport() -> egui::ViewportBuilder {
@@ -3382,6 +3411,10 @@ impl PdfxiApp {
     }
 
     /// Draw the complete product shell.
+    ///
+    /// The panel presentation follows DESIGN.md 8.1: below 1280 points the
+    /// side panels stop taking layout width from the canvas and become overlay
+    /// drawers, so the document is never clipped by chrome.
     fn shell_ui(&mut self, ctx: &egui::Context) {
         self.theme = self.resolve_theme(ctx);
         // One extra reapply after the first pass: egui binds an installed font
@@ -3421,39 +3454,41 @@ impl PdfxiApp {
 
         self.error_banner_ui(ctx, palette, question_open);
 
-        egui::TopBottomPanel::top("shell_command")
+        let command = egui::TopBottomPanel::top("shell_command")
             .exact_height(metrics::TOOL_BAR)
-            .frame(shell_panel_frame(palette, 14))
+            .frame(shell_panel_frame(palette, space::PANEL_PADDING as i8))
             .show(ctx, |ui| {
                 shell::widgets::block_behind_question(ui, question_open);
                 self.document_bar_ui(ui, palette);
             });
+        let mut body_top = command.response.rect.bottom();
         // The toolbar Print button opens the print question here; close the
         // bottom-bar menu before it is drawn later in this same frame.
         self.close_popups_on_modal_transition(ctx);
         question_open = self.modal_open().is_some();
 
         if self.find_open {
-            egui::TopBottomPanel::top("shell_find")
+            let find = egui::TopBottomPanel::top("shell_find")
                 .exact_height(metrics::FIND_BAR)
-                .frame(shell_panel_frame(palette, 14))
+                .frame(shell_panel_frame(palette, space::PANEL_PADDING as i8))
                 .show(ctx, |ui| {
                     shell::widgets::block_behind_question(ui, question_open);
                     self.find_ui(ui);
                 });
+            body_top = find.response.rect.bottom();
         }
 
-        egui::SidePanel::left("shell_rail")
+        let rail = egui::SidePanel::left("shell_rail")
             .exact_width(metrics::RAIL)
             .resizable(false)
             .frame(
                 egui::Frame::new()
                     .fill(palette.panel)
                     .inner_margin(egui::Margin {
-                        left: 4,
-                        right: 4,
-                        top: 10,
-                        bottom: 8,
+                        left: space::S8 as i8,
+                        right: space::S8 as i8,
+                        top: space::S12 as i8,
+                        bottom: space::S12 as i8,
                     }),
             )
             .show(ctx, |ui| {
@@ -3461,23 +3496,27 @@ impl PdfxiApp {
                 self.rail_ui(ui, palette);
             });
 
+        // The viewport class decides where a panel docks and where it floats.
+        // Pages is requested by the rail selection; tools by its toggle.
+        let viewport_width = ctx.content_rect().width();
+        #[cfg(test)]
+        let class = viewport::ViewportClass::from_width(viewport_width);
+        let pages_visible = self.active_rail != RailItem::Home;
+        let presentation =
+            viewport::panel_presentation(viewport_width, pages_visible, self.tools_open);
+
         // BUG-075: on Home the side panel held only a heading and a recent
         // count, which duplicated the central Recent list and left an empty
         // column. Hide it so the Home content uses the full width; every other
         // rail entry keeps its panel and storage meter.
-        if self.active_rail != RailItem::Home {
+        if presentation.pages == viewport::PanelPlacement::Docked {
             egui::SidePanel::left("shell_pages")
                 .exact_width(self.panel_width())
                 .resizable(false)
                 .frame(
                     egui::Frame::new()
                         .fill(palette.panel)
-                        .inner_margin(egui::Margin {
-                            left: 14,
-                            right: 12,
-                            top: 12,
-                            bottom: 10,
-                        }),
+                        .inner_margin(egui::Margin::same(space::PANEL_PADDING as i8)),
                 )
                 .show(ctx, |ui| {
                     shell::widgets::block_behind_question(ui, question_open);
@@ -3485,19 +3524,14 @@ impl PdfxiApp {
                 });
         }
 
-        if self.tools_open {
+        if presentation.tools == viewport::PanelPlacement::Docked {
             egui::SidePanel::right("shell_tools")
                 .exact_width(metrics::TOOLS)
                 .resizable(false)
                 .frame(
                     egui::Frame::new()
                         .fill(palette.panel)
-                        .inner_margin(egui::Margin {
-                            left: 14,
-                            right: 12,
-                            top: 12,
-                            bottom: 10,
-                        }),
+                        .inner_margin(egui::Margin::same(space::PANEL_PADDING as i8)),
                 )
                 .show(ctx, |ui| {
                     shell::widgets::block_behind_question(ui, question_open);
@@ -3509,28 +3543,37 @@ impl PdfxiApp {
         self.close_popups_on_modal_transition(ctx);
         question_open = self.modal_open().is_some();
 
+        let mut status_top = None;
         if !self.status.is_empty() {
             // A real status line: every command writes its result here, so
             // errors, Highlight arming and mode changes are visible even when
             // no dialog is open.
-            egui::TopBottomPanel::bottom("shell_status")
+            let status = egui::TopBottomPanel::bottom("shell_status")
                 .exact_height(metrics::STATUS_LINE)
-                .frame(shell_panel_frame(palette, 12))
+                .frame(shell_panel_frame(palette, space::PANEL_PADDING as i8))
                 .show(ctx, |ui| {
                     shell::widgets::block_behind_question(ui, question_open);
                     self.status_line_ui(ui, palette);
                 });
+            status_top = Some(status.response.rect.top());
         }
 
+        let mut bottom_top = None;
         if self.state.active_tab().is_some() {
-            egui::TopBottomPanel::bottom("shell_bottom")
+            let bottom = egui::TopBottomPanel::bottom("shell_bottom")
                 .exact_height(metrics::STATUS_BAR)
-                .frame(shell_panel_frame(palette, 12))
+                .frame(shell_panel_frame(palette, space::PANEL_PADDING as i8))
                 .show(ctx, |ui| {
                     shell::widgets::block_behind_question(ui, question_open);
                     self.bottom_bar_ui(ui, palette);
                 });
+            bottom_top = Some(bottom.response.rect.top());
         }
+        // A drawer may cover the transient status line but never the bottom
+        // control bar, so the bar's controls stay reachable while it is open.
+        let body_bottom = bottom_top
+            .or(status_top)
+            .unwrap_or_else(|| ctx.content_rect().bottom());
 
         // BUG-082: the armed flatten step is inline and deliberately keeps the
         // page form editor typable, so the canvas stays enabled for text while
@@ -3538,11 +3581,115 @@ impl PdfxiApp {
         // `document_view::canvas_ui`, and every other question disables it.
         let flatten_question =
             matches!(self.modal_open(), Some(keyboard::ModalKind::FlattenConfirm));
-        egui::CentralPanel::default()
+        let central = egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(palette.canvas))
             .show(ctx, |ui| {
                 shell::widgets::block_behind_question(ui, question_open && !flatten_question);
                 self.canvas_ui(ui);
+            });
+        #[cfg(test)]
+        let canvas = central.response.rect;
+        #[cfg(not(test))]
+        let _ = central;
+
+        // Drawers are drawn after the canvas so they float above it without
+        // taking layout width. A drawer occupies the body beside the rail,
+        // below the command bar and above the status/bottom bars, so it never
+        // covers the window controls.
+        let body = egui::Rect::from_min_max(
+            egui::pos2(rail.response.rect.right(), body_top),
+            egui::pos2(ctx.content_rect().right(), body_bottom.max(body_top)),
+        );
+        if presentation.pages == viewport::PanelPlacement::Drawer {
+            let width = viewport::drawer_width_for(body.width(), self.panel_width());
+            self.drawer_ui(
+                ctx,
+                egui::Rect::from_min_size(body.min, egui::vec2(width, body.height())),
+                palette,
+                "shell_pages_drawer",
+                "Pages",
+                Self::side_panel_drawer_ui,
+            );
+        }
+        if presentation.tools == viewport::PanelPlacement::Drawer {
+            let width = viewport::drawer_width_for(body.width(), metrics::TOOLS);
+            self.drawer_ui(
+                ctx,
+                egui::Rect::from_min_max(egui::pos2(body.right() - width, body.top()), body.max),
+                palette,
+                "shell_tools_drawer",
+                "Tools",
+                Self::tools_panel_ui,
+            );
+        }
+
+        #[cfg(test)]
+        {
+            let snapshot = ShellLayoutMetrics {
+                viewport: ctx.content_rect(),
+                class,
+                pages: presentation.pages,
+                tools: presentation.tools,
+                rail: rail.response.rect,
+                canvas,
+            };
+            ctx.data_mut(|data| data.insert_temp(egui::Id::new(SHELL_METRICS_ID), snapshot));
+        }
+    }
+
+    /// Draw one overlay drawer: a floating side panel beside the rail.
+    ///
+    /// Minimum and Narrow viewports use drawers instead of docking a second
+    /// panel, so the canvas keeps at least [`metrics::MIN_CANVAS`] points and a
+    /// document is never clipped (DESIGN.md 8.1). The drawer paints an e3
+    /// floating surface over the canvas and swallows pointer presses that miss
+    /// its controls so they cannot reach the document beneath. It carries no
+    /// extra chrome of its own: the rail entry (or the Tools toolbar button)
+    /// that opened it toggles it closed again, and `content` is the same panel
+    /// body used by the docked layout.
+    fn drawer_ui(
+        &mut self,
+        ctx: &egui::Context,
+        rect: egui::Rect,
+        palette: Palette,
+        id: &'static str,
+        title: &'static str,
+        content: fn(&mut Self, &mut egui::Ui, Palette),
+    ) {
+        if rect.width() < 80.0 || rect.height() <= 0.0 {
+            return;
+        }
+        egui::Area::new(egui::Id::new(id))
+            .order(egui::Order::Middle)
+            .fixed_pos(rect.min)
+            .interactable(true)
+            .show(ctx, |ui| {
+                ui.set_min_size(rect.size());
+                ui.set_max_size(rect.size());
+                ui.painter().add(
+                    elevation::shadow(elevation::Level::E3, &palette)
+                        .as_shape(rect, radii::corner(radii::R3)),
+                );
+                ui.painter()
+                    .rect_filled(rect, radii::corner(radii::R3), palette.panel);
+                // Child widgets are added after this interaction and win the
+                // pointer; anything else lands on the drawer, not the canvas.
+                ui.interact(
+                    rect,
+                    egui::Id::new((id, "background")),
+                    egui::Sense::click_and_drag(),
+                )
+                .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, title));
+                let inner = rect.shrink(space::PANEL_PADDING);
+                ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
+                    content(self, ui, palette);
+                });
+                ui.painter().rect_stroke(
+                    rect,
+                    radii::corner(radii::R3),
+                    egui::Stroke::new(1.0_f32, palette.border),
+                    egui::StrokeKind::Inside,
+                );
             });
     }
 
@@ -5225,11 +5372,11 @@ mod tests {
             harness.state().modal_open().is_none(),
             "precondition: no question is open"
         );
-        let closed_count = harness.query_all_by_label("Zoom 100%").count();
+        let closed_count = harness.query_all_by_label("Single Page").count();
         harness.get_by_label("More view options").click();
         harness.run_steps(3);
         assert!(
-            harness.query_all_by_label("Zoom 100%").count() > closed_count,
+            harness.query_all_by_label("Single Page").count() > closed_count,
             "precondition: the More menu is showing"
         );
 
@@ -5241,10 +5388,101 @@ mod tests {
             "the toolbar Print click opened the print question"
         );
         assert_eq!(
-            harness.query_all_by_label("Zoom 100%").count(),
+            harness.query_all_by_label("Single Page").count(),
             closed_count,
             "the More menu stayed above the scrim in the frame the question opened"
         );
+    }
+
+    /// D-03: the shell keeps the DESIGN.md 8.1 contract at every display
+    /// scale: the class follows the window width, no panel docks where the
+    /// class forbids it, the canvas never falls below 320 points, and no
+    /// region is negative or overlaps the rail.
+    #[test]
+    fn shell_layout_is_resilient_across_widths_and_dpis() {
+        use egui_kittest::Harness;
+
+        let metrics_of = |harness: &Harness<'_, PdfxiApp>| -> ShellLayoutMetrics {
+            harness
+                .ctx
+                .data(|data| data.get_temp::<ShellLayoutMetrics>(egui::Id::new(SHELL_METRICS_ID)))
+                .expect("the shell records its layout")
+        };
+        for pixels_per_point in [1.0_f32, 1.5, 2.0] {
+            for (width, height) in [
+                (533.0_f32, 267.0_f32),
+                (800.0, 512.0),
+                (1024.0, 768.0),
+                (1280.0, 800.0),
+                (1600.0, 900.0),
+            ] {
+                let mut app = PdfxiApp::new();
+                app.state.open_tab("layout-test.pdf");
+                app.active_rail = RailItem::Pages;
+                app.tools_open = true;
+                let mut harness = Harness::builder()
+                    .with_size(egui::vec2(width, height))
+                    .with_pixels_per_point(pixels_per_point)
+                    .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+                harness.run_steps(3);
+
+                let drawn = metrics_of(&harness);
+                let context = format!("{width}x{height} at {pixels_per_point}x");
+                assert_eq!(
+                    drawn.class,
+                    viewport::ViewportClass::from_width(width),
+                    "{context}"
+                );
+                assert_eq!(drawn.viewport.width(), width, "{context}");
+                assert_eq!(drawn.rail.width(), metrics::RAIL, "{context}");
+                for (name, rect) in [("rail", drawn.rail), ("canvas", drawn.canvas)] {
+                    assert!(
+                        rect.width() >= 0.0 && rect.height() >= 0.0,
+                        "{context}: {name} is negative {rect:?}"
+                    );
+                    assert!(
+                        drawn.viewport.contains_rect(rect),
+                        "{context}: {name} {rect:?} escapes {:?}",
+                        drawn.viewport
+                    );
+                }
+                assert!(
+                    drawn.canvas.left() >= drawn.rail.right() - 0.5,
+                    "{context}: the canvas overlaps the rail"
+                );
+                assert!(
+                    drawn.canvas.width() >= metrics::MIN_CANVAS,
+                    "{context}: canvas {} is below the 320 pt minimum",
+                    drawn.canvas.width()
+                );
+                let docked = |placement: viewport::PanelPlacement| {
+                    usize::from(placement == viewport::PanelPlacement::Docked)
+                };
+                match drawn.class {
+                    viewport::ViewportClass::Compact | viewport::ViewportClass::Minimum => {
+                        assert_eq!(
+                            drawn.pages,
+                            viewport::PanelPlacement::Drawer,
+                            "{context}: pages must be a drawer"
+                        );
+                        assert_eq!(
+                            drawn.tools,
+                            viewport::PanelPlacement::Drawer,
+                            "{context}: tools must be a drawer"
+                        );
+                    }
+                    viewport::ViewportClass::Narrow => assert_eq!(
+                        docked(drawn.pages) + docked(drawn.tools),
+                        1,
+                        "{context}: Narrow docks exactly one panel"
+                    ),
+                    viewport::ViewportClass::Standard | viewport::ViewportClass::Wide => {
+                        assert_eq!(drawn.pages, viewport::PanelPlacement::Docked, "{context}");
+                        assert_eq!(drawn.tools, viewport::PanelPlacement::Docked, "{context}");
+                    }
+                }
+            }
+        }
     }
 
     /// BUG-113: `accessible_window_name` reports the window area as enabled on

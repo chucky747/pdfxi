@@ -1,0 +1,35 @@
+{
+  "id": "T-0581",
+  "lane": "integrator",
+  "priority": "P1",
+  "status": "in-progress",
+  "title": "Implement D-03 layout rhythm and narrow-window resilience",
+  "owns": [
+    "orchestration/tasks/T-0581.json",
+    "crates/pdfxi-app/src/design.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/shell/widgets.rs",
+    "crates/pdfxi-app/src/shell/title_bar.rs",
+    "crates/pdfxi-app/src/shell/rail.rs",
+    "crates/pdfxi-app/src/shell/side_panel.rs",
+    "crates/pdfxi-app/src/shell/tools_panel.rs",
+    "crates/pdfxi-app/src/shell/bottom_bar.rs",
+    "crates/pdfxi-app/src/shell/command_bar.rs",
+    "crates/pdfxi-app/src/shell/export_card.rs",
+    "crates/pdfxi-app/src/shell/keyboard.rs",
+    "crates/pdfxi-app/src/shell/shots.rs",
+    "docs/design/DESIGN.md",
+    "docs/book/src/gui.md",
+    "docs/memory/rail-short-window-scroll.md",
+    "docs/memory/egui-test-harness-lessons.md",
+    "docs/memory/pdfxi-design-system.md",
+    "docs/memory/provenance.json",
+    "docs/evidence/T-0581/"
+  ],
+  "depends_on": [
+    "T-0580",
+    "T-0578"
+  ],
+  "acceptance": "Design audit D-03 (card mxwjfr83-14-pcej5r) under epic mxwjes9q-c-v559og; the mockup gate is satisfied (owner accepted the displayed redesign mockup 2026-12-21). Implement DESIGN.md sections 5.1, 5.2 and 8 in the native egui/eframe viewer: the 4/8 spacing scale with its standard uses across title bar, command bar, rail, side/tools panels, cards and status bars; the chrome metrics (title 46, toolbar 56, rail 72 with 56x56 items and 8 side padding, panels 224, status bar 44, status line 24, control 32, compact/tool row 28, tab 30, glyph 16, minimum canvas 320, minimum window 800x400); and the viewport classes with Minimum/Marrow overlay drawers so the document is never clipped by a panel. Reconcile DESIGN.md 8.1/8.2 with the accepted mockup note, keep the existing canvas-min collapse order and measured toolbar rule, preserve D-01 typography and D-02 palette/material tokens plus every accessibility/keyboard/no-dead-controls behaviour, add meaningful Rust tests (metrics, spacing tokens, class thresholds, panel presentation, drawers, canvas >= 320, no overlap/negative rects, DPI 1.0/1.5/2.0, toolbar icon-only accessible names, rail scroll, bottom-bar More, no dead controls), keep the full lib suite green, capture light/dark real-frame offscreen evidence at 1920x1200, 1200x768, 800x400 and a Narrow sample with synthetic data, inspect it with vision and record PASS/FAIL plus honest limits in docs/evidence/T-0581/review.md, then commit only owned paths and run cargo xtask goal-verify --all, cargo xtask docs and the repo_memory check on the clean final commit.",
+  "evidence": "docs/evidence/T-0581/review.md"
+}

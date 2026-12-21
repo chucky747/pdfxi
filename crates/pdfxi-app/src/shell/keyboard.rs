@@ -1821,11 +1821,11 @@ mod tests {
             harness.state().modal_open().is_none(),
             "precondition: no question is open"
         );
-        let closed_count = harness.query_all_by_label("Zoom 100%").count();
+        let closed_count = harness.query_all_by_label("Single Page").count();
         harness.get_by_label("More view options").click();
         harness.run_steps(3);
         assert!(
-            harness.query_all_by_label("Zoom 100%").count() > closed_count,
+            harness.query_all_by_label("Single Page").count() > closed_count,
             "precondition: the More menu is showing"
         );
 
@@ -1837,7 +1837,7 @@ mod tests {
             "Ctrl+P opened the print question"
         );
         assert_eq!(
-            harness.query_all_by_label("Zoom 100%").count(),
+            harness.query_all_by_label("Single Page").count(),
             closed_count,
             "the More menu stayed above the scrim after the question opened"
         );

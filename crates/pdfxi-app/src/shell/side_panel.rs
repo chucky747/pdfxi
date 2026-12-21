@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use pdfxi_edit::document_annotations::{export_xfdf, import_xfdf};
 
 use crate::design::typography::TypeRole;
-use crate::design::{Icon, Palette};
+use crate::design::{Icon, Palette, space};
 use crate::shared_folder::SharedFolderSource;
 use crate::ui::{AppCommand, PdfxiApp};
 #[cfg(feature = "pdfium")]
@@ -13,6 +13,11 @@ use pdfxi_render::{CancellationToken, thumbnail::ThumbnailSpec};
 
 use super::capabilities::{Capability, RailItem};
 use super::widgets::{shell_icon_button, shell_row_label, shell_small_button};
+
+/// Height of the library-storage strip at the bottom of the side panel.
+///
+/// Component-internal (not a chrome region), kept beside its only user.
+const STORAGE_METER_HEIGHT: f32 = 56.0;
 
 /// What the storage meter measures (BUG-076 review, BUG-115).
 ///
@@ -118,18 +123,36 @@ pub(crate) struct SharedEntry {
 impl PdfxiApp {
     /// Draw the side panel selected by the rail.
     pub(crate) fn side_panel_ui(&mut self, ui: &mut egui::Ui, palette: Palette) {
-        egui::TopBottomPanel::bottom("shell_storage")
-            .exact_height(56.0)
-            .frame(egui::Frame::new().inner_margin(egui::Margin {
-                left: 0,
-                right: 0,
-                top: 6,
-                bottom: 4,
-            }))
-            .show_inside(ui, |ui| self.storage_meter_ui(ui, palette));
+        self.side_panel_body_ui(ui, palette, false);
+    }
+
+    /// Draw the side panel as an overlay drawer: same body, no storage strip.
+    ///
+    /// A drawer is transient and already shares the window with the canvas and
+    /// the status bars, so the library-storage meter (a docked-panel footer)
+    /// is skipped to keep the panel's rows and bookmark dock usable at the
+    /// minimum window height.
+    pub(crate) fn side_panel_drawer_ui(&mut self, ui: &mut egui::Ui, palette: Palette) {
+        self.side_panel_body_ui(ui, palette, true);
+    }
+
+    /// The side panel body; `drawer` drops the storage footer and relaxes the
+    /// page-list minimum.
+    fn side_panel_body_ui(&mut self, ui: &mut egui::Ui, palette: Palette, drawer: bool) {
+        if !drawer {
+            egui::TopBottomPanel::bottom("shell_storage")
+                .exact_height(STORAGE_METER_HEIGHT)
+                .frame(egui::Frame::new().inner_margin(egui::Margin {
+                    left: 0,
+                    right: 0,
+                    top: space::S8 as i8,
+                    bottom: space::S4 as i8,
+                }))
+                .show_inside(ui, |ui| self.storage_meter_ui(ui, palette));
+        }
 
         match self.active_rail {
-            RailItem::Pages => self.pages_panel_ui(ui, palette),
+            RailItem::Pages => self.pages_panel_ui(ui, palette, drawer),
             RailItem::Recent => self.recent_panel_ui(ui, palette),
             RailItem::Home => self.home_panel_ui(ui, palette),
             RailItem::Files => self.files_panel_ui(ui, palette),
@@ -568,7 +591,11 @@ impl PdfxiApp {
     }
 
     /// Pages panel: header, grid/list toggle, optional organise actions.
-    fn pages_panel_ui(&mut self, ui: &mut egui::Ui, palette: Palette) {
+    ///
+    /// `drawer` says the panel is a transient overlay rather than a docked
+    /// column: the page list gives up some of its minimum so the bookmark dock
+    /// keeps at least one full row and its scrollbar at the minimum window.
+    fn pages_panel_ui(&mut self, ui: &mut egui::Ui, palette: Palette, drawer: bool) {
         #[cfg(test)]
         let panel_rect = ui.max_rect();
         #[cfg(test)]
@@ -608,7 +635,7 @@ impl PdfxiApp {
                 }
             });
         });
-        ui.add_space(6.0);
+        ui.add_space(space::S8);
         if page_count == 0 {
             ui.label(egui::RichText::new("Open a document to see pages").color(palette.text_muted));
             return;
@@ -624,6 +651,10 @@ impl PdfxiApp {
         // panel is short, and the dock keeps its 220-point default when there
         // is room.
         const THUMBNAILS_MIN_HEIGHT: f32 = 96.0;
+        // A drawer is transient and shares the window with the bottom bar, so
+        // its page list may shrink to one scaled tile while the bookmark dock
+        // keeps a full row and its scrollbar.
+        let thumbnails_min = if drawer { 64.0 } else { THUMBNAILS_MIN_HEIGHT };
         // T-0515: the dock must always show its header and scroll its rows.
         // When Find or the error banner removes most of a 400-point window the
         // old `(available - 96).clamp(0, 360)` collapsed the dock to zero and
@@ -648,7 +679,7 @@ impl PdfxiApp {
             let (min_dock, max_dock) = if skip_thumbnails {
                 (available, available)
             } else {
-                let max_dock = (available - THUMBNAILS_MIN_HEIGHT).clamp(0.0, 360.0);
+                let max_dock = (available - thumbnails_min).clamp(0.0, 360.0);
                 (DOCK_MIN_HEIGHT.min(max_dock), max_dock)
             };
             let dock_id = egui::Id::new("pages_bookmarks");
@@ -754,7 +785,7 @@ impl PdfxiApp {
     /// Home panel: a short recent hint, no second open action.
     fn home_panel_ui(&mut self, ui: &mut egui::Ui, palette: Palette) {
         ui.label(TypeRole::Title.rich_in(ui, "Home"));
-        ui.add_space(6.0);
+        ui.add_space(space::S8);
         let count = self.library.recent().len();
         let message = match count {
             0 => "Recent files appear after you open documents".to_owned(),
@@ -889,7 +920,7 @@ impl PdfxiApp {
                         (rect, response)
                     })
                     .inner;
-                ui.add_space(8.0);
+                ui.add_space(space::S8);
             }
         });
 
@@ -981,7 +1012,7 @@ impl PdfxiApp {
                     if follow && is_active {
                         response.scroll_to_me(Some(egui::Align::Center));
                     }
-                    ui.add_space(2.0);
+                    ui.add_space(space::S2);
                 }
             });
         });
@@ -1259,7 +1290,10 @@ mod tests {
         let app = pages_app("microsoft-excel-2019-sample.pdf", 2);
         let used = crate::ui::library::format_bytes(app.storage_bytes);
         let scale = crate::ui::library::format_bytes(STORAGE_BAR_SCALE_BYTES);
-        let mut harness = pages_harness(egui::vec2(800.0, 600.0), 1.0, ThemePreference::Light, app);
+        // Docked presentation: the storage strip belongs to the full panel,
+        // not to a transient drawer (which skips it for its rows' room).
+        let mut harness =
+            pages_harness(egui::vec2(1280.0, 800.0), 1.0, ThemePreference::Light, app);
         harness.run_steps(2);
         harness.get_by_label(&format!("Library storage, {used} used, bar up to {scale}"));
         harness.get_by_label(&format!("Storage bar, {used} of {scale} used"));
@@ -1357,7 +1391,9 @@ mod tests {
         app.storage_bytes = 12 * gb;
         app.active_rail = RailItem::Files;
         app.library_loaded = true;
-        let mut harness = pages_harness(egui::vec2(800.0, 600.0), 1.0, ThemePreference::Light, app);
+        // Docked presentation: the storage strip is a docked-panel footer.
+        let mut harness =
+            pages_harness(egui::vec2(1280.0, 800.0), 1.0, ThemePreference::Light, app);
         harness.run_steps(2);
         let used = crate::ui::library::format_bytes(12 * gb);
         let scale = crate::ui::library::format_bytes(STORAGE_BAR_SCALE_BYTES);

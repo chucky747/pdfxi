@@ -1,7 +1,9 @@
 //! Shared shell widgets: panel frames, icon buttons, and caption chrome.
 
 use crate::design::typography::TypeRole;
-use crate::design::{ButtonKind, ButtonState, Icon, Palette, TitlePalette, icon, metrics, radii};
+use crate::design::{
+    ButtonKind, ButtonState, Icon, Palette, TitlePalette, icon, metrics, radii, space,
+};
 use crate::settings::WindowControlStyle;
 
 // T-0515: every button painted through `shell_button` during a test frame.
@@ -581,8 +583,35 @@ pub(crate) fn shell_tool_button(
     label: &str,
     active: bool,
 ) -> egui::Response {
+    tool_button_with_height(ui, palette, glyph, label, active, metrics::CONTROL)
+}
+
+/// One tool row in a panel: the labelled button at the 28 pt row height.
+///
+/// DESIGN.md 5.2/6.5: rows are 28 pt high with an 8 pt inset, one 16 pt glyph,
+/// a 12 pt label and an optional right-aligned shortcut. Same paint and state
+/// semantics as [`shell_tool_button`].
+pub(crate) fn shell_tool_row(
+    ui: &mut egui::Ui,
+    palette: Palette,
+    glyph: Icon,
+    label: &str,
+    active: bool,
+) -> egui::Response {
+    tool_button_with_height(ui, palette, glyph, label, active, metrics::TOOL_ROW)
+}
+
+/// Shared implementation of the labelled tool button at an explicit height.
+fn tool_button_with_height(
+    ui: &mut egui::Ui,
+    palette: Palette,
+    glyph: Icon,
+    label: &str,
+    active: bool,
+    height: f32,
+) -> egui::Response {
     let width = shell_tool_button_width(ui, label);
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 32.0), egui::Sense::click());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
     let enabled = response.enabled();
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
     let background = if active {
@@ -686,7 +715,7 @@ pub(crate) fn shell_compact_tool_button(
 
 /// Thin vertical separator.
 pub(crate) fn shell_divider(ui: &mut egui::Ui, palette: Palette) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(9.0, 22.0), egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(space::S8, space::S24), egui::Sense::hover());
     ui.painter().line_segment(
         [
             egui::pos2(rect.center().x, rect.top()),
@@ -699,14 +728,20 @@ pub(crate) fn shell_divider(ui: &mut egui::Ui, palette: Palette) {
 /// The one single-line text box used by every card and panel (BUG-064).
 pub(crate) fn text_box(text: &mut dyn egui::TextBuffer) -> egui::TextEdit<'_> {
     egui::TextEdit::singleline(text)
-        .margin(egui::Margin::symmetric(10, 4))
+        .margin(egui::Margin::symmetric(
+            space::CONTROL_PADDING_X as i8,
+            space::CONTROL_PADDING_Y as i8,
+        ))
         .min_size(egui::vec2(0.0, metrics::CONTROL))
         .vertical_align(egui::Align::Center)
 }
 
 /// The multi-line partner of `text_box`.
 pub(crate) fn text_area(text: &mut dyn egui::TextBuffer) -> egui::TextEdit<'_> {
-    egui::TextEdit::multiline(text).margin(egui::Margin::symmetric(10, 7))
+    egui::TextEdit::multiline(text).margin(egui::Margin::symmetric(
+        space::CONTROL_PADDING_X as i8,
+        space::S8 as i8,
+    ))
 }
 
 /// A label above a full-width text box, named after the label.
