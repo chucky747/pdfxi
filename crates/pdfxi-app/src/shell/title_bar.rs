@@ -6,7 +6,7 @@ use super::widgets::{
 };
 use crate::TabId;
 use crate::design::typography::TypeRole;
-use crate::design::{Icon, ThemeMode, TitlePalette, icon, metrics};
+use crate::design::{Icon, ThemeMode, TitlePalette, bezel, icon, metrics, radii};
 use crate::settings::{ThemePreference, WindowControlStyle};
 use crate::ui::{AppCommand, PdfxiApp};
 
@@ -369,12 +369,14 @@ impl PdfxiApp {
 
                 let (logo, _) =
                     ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::hover());
-                ui.painter().rect_filled(logo, 6.0, palette.accent);
+                ui.painter()
+                    .rect_filled(logo, radii::corner(radii::R2), palette.accent);
+                bezel(ui.painter(), logo, radii::R2, palette.inset_highlight);
                 icon(
                     ui.painter(),
                     logo.shrink(5.5),
                     Icon::File,
-                    egui::Color32::WHITE,
+                    palette.on_accent(),
                 );
                 ui.add_space(7.0);
                 ui.label(TypeRole::Title.rich_in(ui, "PDFXI").color(palette.text));
@@ -648,15 +650,17 @@ impl PdfxiApp {
         // the page thumbnails, so the three surfaces cannot drift apart.
         let selection = palette.selection();
         if active {
-            ui.painter().rect_filled(rect, 8.0, selection.fill);
+            ui.painter()
+                .rect_filled(rect, radii::corner(radii::R2), selection.fill);
             ui.painter().rect_stroke(
                 rect,
-                8.0,
+                radii::corner(radii::R2),
                 egui::Stroke::new(1.0_f32, selection.border),
                 egui::StrokeKind::Inside,
             );
         } else if response.hovered() {
-            ui.painter().rect_filled(rect, 8.0, palette.hover);
+            ui.painter()
+                .rect_filled(rect, radii::corner(radii::R2), palette.hover);
         }
         icon(
             ui.painter(),
@@ -700,7 +704,7 @@ impl PdfxiApp {
             // BUG-074 review: the title tabs had no keyboard-focus cue.
             ui.painter().rect_stroke(
                 rect.expand(2.0),
-                egui::CornerRadius::same(9),
+                radii::corner(radii::ring(radii::R2, 2.0)),
                 egui::Stroke::new(2.0_f32, palette.text),
                 egui::StrokeKind::Outside,
             );

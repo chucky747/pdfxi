@@ -1,7 +1,7 @@
 //! Left icon rail. Items appear only for enabled capabilities.
 
 use crate::design::typography::TypeRole;
-use crate::design::{Icon, Palette, icon, metrics};
+use crate::design::{Icon, Palette, bezel, icon, metrics, radii};
 use crate::ui::{AppCommand, PdfxiApp};
 
 use super::capabilities::rail_items;
@@ -35,12 +35,14 @@ impl PdfxiApp {
                 ui.vertical_centered(|ui| {
                     let (logo, _) =
                         ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::hover());
-                    ui.painter().rect_filled(logo, 8.0, palette.accent);
+                    ui.painter()
+                        .rect_filled(logo, radii::corner(radii::R3), palette.accent);
+                    bezel(ui.painter(), logo, radii::R3, palette.inset_highlight);
                     icon(
                         ui.painter(),
                         logo.shrink(6.5),
                         Icon::File,
-                        egui::Color32::WHITE,
+                        palette.on_accent(),
                     );
                     ui.add_space(12.0);
 
@@ -105,7 +107,8 @@ fn rail_item(
     } else {
         egui::Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(rect, 8.0, background);
+    ui.painter()
+        .rect_filled(rect, radii::corner(radii::R2), background);
     let icon_color = if selected {
         selection.border
     } else {
@@ -119,7 +122,7 @@ fn rail_item(
     if selected {
         ui.painter().rect_stroke(
             rect,
-            8.0,
+            radii::corner(radii::R2),
             egui::Stroke::new(1.0_f32, selection.border),
             egui::StrokeKind::Inside,
         );
@@ -148,7 +151,7 @@ fn rail_item(
             egui::Align2::CENTER_CENTER,
             count.to_string(),
             TypeRole::MonoData.font_id_sized_in(ui, 9.0),
-            egui::Color32::WHITE,
+            palette.on_accent(),
         );
     }
     if response.has_focus() {
@@ -158,7 +161,7 @@ fn rail_item(
         // 56-point test and the 1.5x/2x pictures pin it.
         ui.painter().rect_stroke(
             rect.shrink(1.0),
-            egui::CornerRadius::same(9),
+            radii::corner(radii::inner(radii::R2, 1.0)),
             egui::Stroke::new(2.0_f32, palette.text),
             egui::StrokeKind::Inside,
         );

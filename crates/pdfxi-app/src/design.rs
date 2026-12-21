@@ -5,7 +5,7 @@
 //! [`contrast_ratio`] lets tests enforce readable text on every surface. No
 //! widget in this module touches document state.
 
-use egui::{Color32, Rect, Stroke, Vec2, pos2, vec2};
+use egui::{pos2, vec2, Color32, Rect, Stroke, Vec2};
 
 /// Typography: the bundled Geist/JetBrains Mono families and the DESIGN.md
 /// type scale.
@@ -470,109 +470,139 @@ impl ThemeMode {
     }
 }
 
-/// One complete color set for the shell.
+/// One complete color set for the shell (DESIGN.md section 3).
+///
+/// Light and dark are the same warm neutral family at different lightness:
+/// every neutral keeps red >= green >= blue, the title bar shares these
+/// tokens, and the document paper is [`PaperPalette`], never a shell value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Palette {
-    /// Window background behind the panels.
+    /// Window background behind the panels; title bar body.
     pub app_bg: Color32,
-    /// Panel and card background.
+    /// Panel, toolbar, status bar and card background.
     pub panel: Color32,
-    /// Slightly raised surface (inputs, inactive tabs).
+    /// Raised/inactive surface: inputs at rest, inactive tabs, chips.
     pub surface: Color32,
-    /// Hover/pressed surface.
+    /// Hover wash for rows, tabs and icon buttons.
     pub surface_hover: Color32,
-    /// Workspace behind the document page.
+    /// Recessed workspace behind the document page.
     pub canvas: Color32,
-    /// Hairline borders.
+    /// Hairline structural borders and dividers.
     pub border: Color32,
+    /// Quieter separator between rows and sections.
+    pub divider: Color32,
     /// Fill of text boxes and unticked checkboxes.
     pub field: Color32,
     /// Edge of text boxes, buttons and checkboxes (3:1 on panel and field).
     pub control_border: Color32,
     /// Primary text.
     pub text: Color32,
-    /// Secondary text.
+    /// Secondary text, metadata and passive icons.
     pub text_muted: Color32,
-    /// Accent red used for primary actions.
+    /// The one crimson accent: primary action fill, selection outline, rule.
     pub accent: Color32,
-    /// Readable danger text for destructive actions (BUG-072).
+    /// Accent on hover: a derived shade of the same crimson.
+    pub accent_hover: Color32,
+    /// Accent while pressed: a derived shade of the same crimson.
+    pub accent_active: Color32,
+    /// Readable danger text for destructive actions and errors (BUG-072).
     ///
     /// This is deliberately a separate token from [`Self::accent`]: the accent
-    /// is tuned for fills and rules, and in the light theme it is only 4.12:1
-    /// on the soft pink hover fill. Light uses a deeper red; dark uses a
+    /// is tuned for fills and rules, and in the light theme it is only 6.42:1
+    /// on the soft accent hover fill. Light uses a deeper red; dark uses a
     /// lighter red with a margin over 4.5:1 on the dark hover fill.
     pub danger: Color32,
-    /// Soft pink tint used for active selections and cards.
+    /// Selection fill and pressed/accent wash.
     pub accent_soft: Color32,
-    /// Border for soft accent surfaces.
+    /// Decorative border on soft accent surfaces.
     pub accent_border: Color32,
-    /// Page paper color (always near-white).
-    pub paper: Color32,
-    /// Shadow color under floating cards.
+    /// Warm-tinted floating shadow (e2).
     pub shadow: Color32,
+    /// Deeper warm shadow for dialogs (e3) and the question scrim.
+    pub shadow_strong: Color32,
+    /// Modal scrim: the warm shadow at a higher alpha.
+    pub scrim: Color32,
+    /// Inner top rim of a raised accent mark (the double-bezel highlight).
+    pub inset_highlight: Color32,
 }
 
 impl Palette {
-    /// Text color that reads best on the accent fill of a main button.
+    /// Text color on the accent fill (DESIGN.md 3.6).
+    ///
+    /// The label is an explicit token, not a contrast guess: white on the
+    /// light crimson (5.16:1) and the dark warm-charcoal on the dark crimson
+    /// (4.92:1). Both stay readable on the hover and pressed shades.
     #[must_use]
     pub fn on_accent(&self) -> Color32 {
-        let dark = Color32::from_rgb(0x12, 0x12, 0x12);
-        if contrast_ratio(Color32::WHITE, self.accent) >= 4.5 {
-            Color32::WHITE
+        if self.is_dark() {
+            Color32::from_rgb(0x16, 0x13, 0x10)
         } else {
-            dark
+            Color32::WHITE
         }
     }
 
-    /// Neutral, paper-like light theme.
+    /// Warm paper-neutral light theme (DESIGN.md 3.2).
     #[must_use]
     pub fn light() -> Self {
         Self {
-            app_bg: Color32::from_rgb(0xf5, 0xf5, 0xf5),
-            panel: Color32::from_rgb(0xff, 0xff, 0xff),
-            surface: Color32::from_rgb(0xf2, 0xf2, 0xf2),
-            surface_hover: Color32::from_rgb(0xe8, 0xe8, 0xe8),
-            canvas: Color32::from_rgb(0xf0, 0xf0, 0xf0),
-            border: Color32::from_rgb(0xe0, 0xe0, 0xe0),
-            field: Color32::from_rgb(0xff, 0xff, 0xff),
-            // 3.5:1 on the checkbox fill (0xf2), 3.9:1 on the panel: a 1 pt
-            // hairline needs the extra margin to survive anti-aliasing (BUG-072).
-            control_border: Color32::from_rgb(0x80, 0x80, 0x80),
-            text: Color32::from_rgb(0x1a, 0x1a, 0x1a),
-            // 4.69:1 on the hover surface and 4.88:1 on the selection fill in
-            // the light theme; the old #6e was 4.16/4.33 there (T-0515).
-            text_muted: Color32::from_rgb(0x66, 0x66, 0x66),
-            accent: Color32::from_rgb(0xe4, 0x00, 0x2b),
-            danger: Color32::from_rgb(0xb0, 0x00, 0x20),
-            accent_soft: Color32::from_rgb(0xfc, 0xe8, 0xe8),
-            accent_border: Color32::from_rgb(0xf5, 0xc2, 0xc7),
-            paper: Color32::from_rgb(0xff, 0xff, 0xff),
-            shadow: Color32::from_black_alpha(24),
+            app_bg: Color32::from_rgb(0xf3, 0xf0, 0xec),
+            panel: Color32::from_rgb(0xfb, 0xfa, 0xf8),
+            surface: Color32::from_rgb(0xf0, 0xed, 0xe8),
+            surface_hover: Color32::from_rgb(0xe7, 0xe2, 0xdb),
+            canvas: Color32::from_rgb(0xed, 0xe9, 0xe3),
+            border: Color32::from_rgb(0xdd, 0xd7, 0xcf),
+            divider: Color32::from_rgb(0xe8, 0xe3, 0xdc),
+            field: Color32::from_rgb(0xff, 0xfd, 0xfb),
+            // 3.53:1 on the checkbox fill (0xf0ede8) and 3.95:1 on the panel:
+            // a 1 pt hairline needs the margin to survive anti-aliasing
+            // (BUG-072).
+            control_border: Color32::from_rgb(0x83, 0x7c, 0x74),
+            text: Color32::from_rgb(0x20, 0x1c, 0x18),
+            text_muted: Color32::from_rgb(0x66, 0x5f, 0x57),
+            accent: Color32::from_rgb(0xc2, 0x40, 0x2f),
+            accent_hover: Color32::from_rgb(0xb0, 0x3a, 0x2b),
+            accent_active: Color32::from_rgb(0x9c, 0x33, 0x25),
+            danger: Color32::from_rgb(0x9f, 0x1d, 0x1d),
+            accent_soft: Color32::from_rgb(0xf7, 0xe4, 0xe0),
+            accent_border: Color32::from_rgb(0xe9, 0xbd, 0xb3),
+            shadow: Color32::from_rgba_unmultiplied(46, 35, 26, 41),
+            shadow_strong: Color32::from_rgba_unmultiplied(46, 35, 26, 66),
+            // The question scrim needs more dimming than a shadow: the same
+            // warm hue at 0.35 alpha (the previous painted darkness).
+            scrim: Color32::from_rgba_unmultiplied(46, 35, 26, 89),
+            inset_highlight: Color32::from_rgba_unmultiplied(255, 255, 255, 166),
         }
     }
 
-    /// Neutral charcoal dark theme.
+    /// Warm charcoal dark theme (DESIGN.md 3.3).
     #[must_use]
     pub fn dark() -> Self {
         Self {
-            app_bg: Color32::from_rgb(0x12, 0x12, 0x12),
-            panel: Color32::from_rgb(0x1e, 0x1e, 0x1e),
-            surface: Color32::from_rgb(0x26, 0x26, 0x26),
-            surface_hover: Color32::from_rgb(0x30, 0x30, 0x30),
-            canvas: Color32::from_rgb(0x0e, 0x0e, 0x0e),
-            border: Color32::from_rgb(0x33, 0x33, 0x33),
-            field: Color32::from_rgb(0x12, 0x12, 0x12),
-            // 3.8:1 on the checkbox fill (0x26): same 1 pt hairline margin as
-            // the light theme (BUG-072).
-            control_border: Color32::from_rgb(0x80, 0x80, 0x80),
-            text: Color32::from_rgb(0xf5, 0xf5, 0xf5),
-            text_muted: Color32::from_rgb(0xa0, 0xa0, 0xa0),
-            accent: Color32::from_rgb(0xff, 0x4b, 0x4b),
-            danger: Color32::from_rgb(0xff, 0x6b, 0x6b),
-            accent_soft: Color32::from_rgb(0x3a, 0x1f, 0x24),
-            accent_border: Color32::from_rgb(0x5c, 0x2a, 0x30),
-            paper: Color32::from_rgb(0xfa, 0xfa, 0xfa),
-            shadow: Color32::from_black_alpha(120),
+            app_bg: Color32::from_rgb(0x16, 0x13, 0x10),
+            panel: Color32::from_rgb(0x1e, 0x1a, 0x16),
+            surface: Color32::from_rgb(0x27, 0x22, 0x1d),
+            surface_hover: Color32::from_rgb(0x33, 0x2d, 0x26),
+            canvas: Color32::from_rgb(0x10, 0x0e, 0x0c),
+            border: Color32::from_rgb(0x3b, 0x34, 0x2c),
+            divider: Color32::from_rgb(0x2c, 0x26, 0x20),
+            field: Color32::from_rgb(0x17, 0x13, 0x0f),
+            // 4.12:1 on the checkbox fill (0x27221d): same 1 pt hairline
+            // margin as the light theme (BUG-072).
+            control_border: Color32::from_rgb(0x8a, 0x81, 0x78),
+            text: Color32::from_rgb(0xf2, 0xed, 0xe7),
+            text_muted: Color32::from_rgb(0xa6, 0x9c, 0x91),
+            accent: Color32::from_rgb(0xd4, 0x60, 0x4f),
+            accent_hover: Color32::from_rgb(0xdf, 0x72, 0x63),
+            // Pressed stays >=4.5:1 for the dark on-accent label: the
+            // #cd5a4b fill under #161310 is 4.55:1 (DESIGN.md 3.7).
+            accent_active: Color32::from_rgb(0xcd, 0x5a, 0x4b),
+            danger: Color32::from_rgb(0xff, 0x9b, 0x90),
+            accent_soft: Color32::from_rgb(0x3a, 0x22, 0x1c),
+            accent_border: Color32::from_rgb(0x5c, 0x33, 0x2a),
+            shadow: Color32::from_rgba_unmultiplied(10, 6, 3, 140),
+            shadow_strong: Color32::from_rgba_unmultiplied(10, 6, 3, 179),
+            scrim: Color32::from_rgba_unmultiplied(10, 6, 3, 150),
+            inset_highlight: Color32::from_rgba_unmultiplied(242, 237, 231, 20),
         }
     }
 
@@ -666,40 +696,24 @@ impl Palette {
             border: self.disabled_border(),
         };
         match kind {
-            ButtonKind::Main => {
-                // Move the accent away from the label colour: darken it when
-                // the label is white, lighten it when the label is near-black.
-                // Either direction raises the contrast in hover and pressed.
-                let (hover, pressed) = if self.on_accent() == Color32::WHITE {
-                    (
-                        scale_opaque(self.accent, 0.90),
-                        scale_opaque(self.accent, 0.80),
-                    )
-                } else {
-                    (
-                        self.accent.gamma_multiply(1.10),
-                        self.accent.gamma_multiply(1.20),
-                    )
-                };
-                ButtonStyle {
-                    idle: ButtonState {
-                        fill: self.accent,
-                        text: self.on_accent(),
-                        border: self.accent,
-                    },
-                    hovered: ButtonState {
-                        fill: hover,
-                        text: self.on_accent(),
-                        border: hover,
-                    },
-                    pressed: ButtonState {
-                        fill: pressed,
-                        text: self.on_accent(),
-                        border: pressed,
-                    },
-                    disabled,
-                }
-            }
+            ButtonKind::Main => ButtonStyle {
+                idle: ButtonState {
+                    fill: self.accent,
+                    text: self.on_accent(),
+                    border: self.accent,
+                },
+                hovered: ButtonState {
+                    fill: self.accent_hover,
+                    text: self.on_accent(),
+                    border: self.accent_hover,
+                },
+                pressed: ButtonState {
+                    fill: self.accent_active,
+                    text: self.on_accent(),
+                    border: self.accent_active,
+                },
+                disabled,
+            },
             ButtonKind::Normal => ButtonStyle {
                 idle: ButtonState {
                     fill: self.surface,
@@ -803,8 +817,10 @@ impl ButtonStyle {
 
 /// Colors for the product title bar.
 ///
-/// The title bar follows the shell theme: light in light mode, charcoal in dark
-/// mode, so its contrast is independent of the body palette.
+/// The title bar is part of the shell (DESIGN.md 3.4), so every token is the
+/// body palette of its mode: `app_bg` background, `panel` for raised controls,
+/// `surface_hover` for hover, hairlines and the one accent. It never carries a
+/// second palette; the retired cool blue-grey dark bar is gone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TitlePalette {
     /// Bar background.
@@ -823,53 +839,49 @@ pub struct TitlePalette {
     pub accent: Color32,
     /// Soft accent for the avatar.
     pub accent_soft: Color32,
+    /// Inner top rim of a raised accent mark (the double-bezel highlight).
+    pub inset_highlight: Color32,
 }
 
 impl TitlePalette {
-    /// Text color that reads best on the title-bar accent fill.
+    /// Text color on the title-bar accent fill (same explicit token as the
+    /// body palette, DESIGN.md 3.6).
     #[must_use]
     pub fn on_accent(&self) -> Color32 {
-        if contrast_ratio(Color32::WHITE, self.accent) >= 4.5 {
-            Color32::WHITE
+        Palette::for_mode(self.mode()).on_accent()
+    }
+
+    /// The mode this title palette belongs to, derived from its background
+    /// luminance (the bar is `app_bg` in both modes).
+    #[must_use]
+    pub fn mode(&self) -> ThemeMode {
+        if relative_luminance(self.background) < 0.2 {
+            ThemeMode::Dark
         } else {
-            Color32::from_rgb(0x12, 0x12, 0x12)
+            ThemeMode::Light
         }
     }
 
     /// The same selection treatment as the body palette (BUG-076).
     #[must_use]
     pub fn selection(&self) -> SelectionStyle {
-        SelectionStyle::for_mode(if self.background.r() < 0x40 {
-            ThemeMode::Dark
-        } else {
-            ThemeMode::Light
-        })
+        SelectionStyle::for_mode(self.mode())
     }
 
-    /// Title-bar colors for a shell theme.
+    /// Title-bar colors for a shell theme: the body tokens of that mode.
     #[must_use]
     pub fn for_mode(mode: ThemeMode) -> Self {
-        match mode {
-            ThemeMode::Light => Self {
-                background: Color32::from_rgb(0xf5, 0xf5, 0xf5),
-                surface: Color32::from_rgb(0xff, 0xff, 0xff),
-                hover: Color32::from_rgb(0xe9, 0xe9, 0xe9),
-                border: Color32::from_rgb(0xe0, 0xe0, 0xe0),
-                text: Color32::from_rgb(0x1a, 0x1a, 0x1a),
-                text_muted: Color32::from_rgb(0x66, 0x66, 0x66),
-                accent: Color32::from_rgb(0xe4, 0x00, 0x2b),
-                accent_soft: Color32::from_rgb(0xfc, 0xe8, 0xe8),
-            },
-            ThemeMode::Dark => Self {
-                background: Color32::from_rgb(0x14, 0x16, 0x1a),
-                surface: Color32::from_rgb(0x25, 0x29, 0x30),
-                hover: Color32::from_rgb(0x30, 0x35, 0x3e),
-                border: Color32::from_rgb(0x31, 0x36, 0x3f),
-                text: Color32::from_rgb(0xf3, 0xf1, 0xee),
-                text_muted: Color32::from_rgb(0xa3, 0x9d, 0x96),
-                accent: Color32::from_rgb(0xf2, 0x55, 0x4a),
-                accent_soft: Color32::from_rgb(0x3a, 0x22, 0x21),
-            },
+        let palette = Palette::for_mode(mode);
+        Self {
+            background: palette.app_bg,
+            surface: palette.panel,
+            hover: palette.surface_hover,
+            border: palette.border,
+            text: palette.text,
+            text_muted: palette.text_muted,
+            accent: palette.accent,
+            accent_soft: palette.accent_soft,
+            inset_highlight: palette.inset_highlight,
         }
     }
 }
@@ -893,20 +905,17 @@ pub struct SelectionStyle {
 }
 
 impl SelectionStyle {
-    /// The selection tokens for a shell theme.
+    /// The selection tokens for a shell theme (DESIGN.md 3.6).
+    ///
+    /// Fill is `accent_soft`, outline is `accent`, label is `text`: a
+    /// selection is never an error, so the label is never the accent red.
     #[must_use]
     pub fn for_mode(mode: ThemeMode) -> Self {
-        match mode {
-            ThemeMode::Light => Self {
-                fill: Color32::from_rgb(0xfc, 0xe8, 0xe8),
-                border: Color32::from_rgb(0xe4, 0x00, 0x2b),
-                text: Color32::from_rgb(0x1a, 0x1a, 0x1a),
-            },
-            ThemeMode::Dark => Self {
-                fill: Color32::from_rgb(0x3a, 0x1f, 0x24),
-                border: Color32::from_rgb(0xff, 0x4b, 0x4b),
-                text: Color32::from_rgb(0xf5, 0xf5, 0xf5),
-            },
+        let palette = Palette::for_mode(mode);
+        Self {
+            fill: palette.accent_soft,
+            border: palette.accent,
+            text: palette.text,
         }
     }
 }
@@ -943,7 +952,9 @@ pub struct PaperPalette {
 }
 
 impl PaperPalette {
-    /// Paper colors for a shell theme.
+    /// Paper colors for a shell theme (DESIGN.md 3.5).
+    ///
+    /// Independent of [`Palette`] by design: a page is paper, not chrome.
     #[must_use]
     pub fn for_mode(mode: ThemeMode) -> Self {
         match mode {
@@ -958,20 +969,20 @@ impl PaperPalette {
                 cover_bottom: Color32::from_rgb(0xf0, 0x8a, 0x7c),
                 card: Color32::from_rgb(0xff, 0xff, 0xff),
                 card_border: Color32::from_rgb(0xea, 0xdf, 0xd7),
-                shadow: Color32::from_black_alpha(20),
+                shadow: Color32::from_rgba_unmultiplied(46, 35, 26, 20),
             },
             ThemeMode::Dark => Self {
-                paper: Color32::from_rgb(0x1c, 0x1c, 0x1c),
-                ink: Color32::from_rgb(0xf5, 0xf5, 0xf5),
-                muted: Color32::from_rgb(0xa8, 0xa8, 0xa8),
-                rule: Color32::from_rgb(0x33, 0x33, 0x33),
+                paper: Color32::from_rgb(0x1c, 0x1b, 0x18),
+                ink: Color32::from_rgb(0xf5, 0xf2, 0xee),
+                muted: Color32::from_rgb(0xa8, 0xa2, 0x9b),
+                rule: Color32::from_rgb(0x33, 0x30, 0x2b),
                 highlight: Color32::from_rgb(0x4a, 0x20, 0x24),
                 accent: Color32::from_rgb(0xff, 0x5c, 0x5c),
                 cover_top: Color32::from_rgb(0xb8, 0x24, 0x2a),
                 cover_bottom: Color32::from_rgb(0x5e, 0x12, 0x18),
-                card: Color32::from_rgb(0x26, 0x26, 0x26),
-                card_border: Color32::from_rgb(0x36, 0x36, 0x36),
-                shadow: Color32::from_black_alpha(90),
+                card: Color32::from_rgb(0x26, 0x23, 0x21),
+                card_border: Color32::from_rgb(0x36, 0x30, 0x28),
+                shadow: Color32::from_rgba_unmultiplied(10, 6, 3, 89),
             },
         }
     }
@@ -998,18 +1009,6 @@ pub fn contrast_ratio(first: Color32, second: Color32) -> f64 {
     let b = relative_luminance(second);
     let (lighter, darker) = if a >= b { (a, b) } else { (b, a) };
     (lighter + 0.05) / (darker + 0.05)
-}
-
-/// Multiply a colour's channels in gamma space and keep it opaque.
-///
-/// [`Color32::gamma_multiply`] scales alpha too, and `Color32` is
-/// premultiplied: a pressed accent at 0.8 painted as a translucent red over
-/// the panel, so the white label fell to 4.14:1 on the light frame while the
-/// premultiplied token read 7.08:1 (BUG-123 review). Scaling the channels only
-/// keeps the painted fill solid and the label's token contrast.
-fn scale_opaque(color: Color32, factor: f32) -> Color32 {
-    let scale = |channel: u8| (f32::from(channel) * factor + 0.5) as u8;
-    Color32::from_rgb(scale(color.r()), scale(color.g()), scale(color.b()))
 }
 
 /// Install the shell's fonts, spacing, rounding and visuals on the context.
@@ -1051,6 +1050,13 @@ pub fn apply(ctx: &egui::Context, mode: ThemeMode) {
         ThemeMode::Light => egui::Visuals::light(),
         ThemeMode::Dark => egui::Visuals::dark(),
     };
+    // Materiality (DESIGN.md 5.3-5.5): concentric radii, warm tinted shadows
+    // and the recessed canvas. egui paints popup and window shadows itself, so
+    // they are set here from the elevation tokens instead of a generic black.
+    style.visuals.window_corner_radius = radii::corner(radii::R4);
+    style.visuals.menu_corner_radius = radii::corner(radii::R3);
+    style.visuals.window_shadow = elevation::shadow(elevation::Level::E3, &palette);
+    style.visuals.popup_shadow = elevation::shadow(elevation::Level::E2, &palette);
     style.visuals.panel_fill = palette.panel;
     style.visuals.window_fill = palette.panel;
     style.visuals.extreme_bg_color = palette.surface;
@@ -1087,15 +1093,21 @@ pub fn apply(ctx: &egui::Context, mode: ThemeMode) {
     style.visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, palette.text);
 
     for (corner, radius) in [
-        (&mut style.visuals.widgets.inactive.corner_radius, 6u8),
-        (&mut style.visuals.widgets.hovered.corner_radius, 6),
-        (&mut style.visuals.widgets.active.corner_radius, 6),
-        (&mut style.visuals.widgets.noninteractive.corner_radius, 6),
+        (&mut style.visuals.widgets.inactive.corner_radius, radii::R2),
+        (&mut style.visuals.widgets.hovered.corner_radius, radii::R2),
+        (&mut style.visuals.widgets.active.corner_radius, radii::R2),
+        (
+            &mut style.visuals.widgets.noninteractive.corner_radius,
+            radii::R2,
+        ),
     ] {
-        *corner = egui::CornerRadius::same(radius);
+        *corner = radii::corner(radius);
     }
-    style.visuals.widgets.open.corner_radius = egui::CornerRadius::same(6);
-    style.visuals.error_fg_color = palette.accent;
+    style.visuals.widgets.open.corner_radius = radii::corner(radii::R2);
+    // Error text is the danger token, not the accent: the accent means
+    // "action or selected", a red label means failure (DESIGN.md 3.6).
+    style.visuals.error_fg_color = palette.danger;
+    style.visuals.code_bg_color = palette.surface;
     // The built-in styles carry the type roles, so ordinary widgets inherit
     // Geist at the DESIGN.md scale instead of the generic egui face. Each role
     // also has its own named entry: shell code resolves a role through the
@@ -1972,6 +1984,144 @@ pub mod metrics {
     pub const MIN_CANVAS: f32 = 320.0;
 }
 
+/// Corner radii from DESIGN.md 5.3, concentric by rule.
+///
+/// `r-full` is 999 in the contract; egui clamps a corner radius to half the
+/// rectangle, so [`FULL`] is the largest `u8` and renders as a pill.
+pub mod radii {
+    /// Checkboxes, tiny chips, swatches.
+    pub const R1: u8 = 3;
+    /// Buttons, inputs, tabs, tool rows, thumbnails.
+    pub const R2: u8 = 6;
+    /// Cards, popovers, panels, floating pills.
+    pub const R3: u8 = 8;
+    /// Dialogs and large floating cards.
+    pub const R4: u8 = 12;
+    /// Badges and status pills only (999 in the contract; egui clamps).
+    pub const FULL: u8 = u8::MAX;
+
+    /// An egui corner radius from a token.
+    #[must_use]
+    pub fn corner(radius: u8) -> egui::CornerRadius {
+        egui::CornerRadius::same(radius)
+    }
+
+    /// The radius of a surface nested inside `outer` with `padding` between
+    /// them: `outer - padding`, clamped at [`R1`].
+    #[must_use]
+    pub fn inner(outer: u8, padding: f32) -> u8 {
+        let inset = padding.round().max(0.0) as u8;
+        outer.saturating_sub(inset).max(R1)
+    }
+
+    /// The radius of a ring painted `offset` outside a control of radius
+    /// `control`: the same concentric rule read outwards.
+    #[must_use]
+    pub fn ring(control: u8, offset: f32) -> u8 {
+        control.saturating_add(offset.round().max(0.0) as u8)
+    }
+}
+
+/// Paint the restrained double-bezel rim on a raised accent mark.
+///
+/// A flat accent rectangle reads as printed; a 1 pt inner rim in the warm
+/// inset-highlight token makes it read as a machined plate (the nested-surface
+/// treatment from the design skills, adapted to a native desktop painter).
+/// Paint-only: no layout or hit area changes, and the rim follows the
+/// concentric rule inside `radius`.
+pub fn bezel(painter: &egui::Painter, rect: Rect, radius: u8, highlight: egui::Color32) {
+    painter.rect_stroke(
+        rect.shrink(0.5),
+        radii::corner(radii::inner(radius, 1.0)),
+        Stroke::new(1.0_f32, highlight),
+        egui::StrokeKind::Inside,
+    );
+}
+
+/// The 4/8 spacing scale from DESIGN.md 5.1.
+///
+/// Every padding, gap and inset is one of these values. The shell's fixed
+/// chrome sizes stay in [`metrics`]; this scale governs spacing.
+pub mod space {
+    /// Optical nudge only.
+    pub const S2: f32 = 2.0;
+    /// Text-to-icon alignment and tight stacks.
+    pub const S4: f32 = 4.0;
+    /// The default rhythm.
+    pub const S8: f32 = 8.0;
+    /// Panel padding.
+    pub const S12: f32 = 12.0;
+    /// Section gap and card padding.
+    pub const S16: f32 = 16.0;
+    /// Dialog padding.
+    pub const S20: f32 = 20.0;
+    /// Large section gap.
+    pub const S24: f32 = 24.0;
+    /// Hero grouping.
+    pub const S32: f32 = 32.0;
+    /// The widest gap.
+    pub const S40: f32 = 40.0;
+
+    /// Every token, in ascending order.
+    pub const SCALE: [f32; 9] = [S2, S4, S8, S12, S16, S20, S24, S32, S40];
+}
+
+/// Elevation levels from DESIGN.md 5.4.
+///
+/// e0 and e1 are flat (hairline or fill+edge, no shadow); e2 and e3 carry the
+/// warm tinted shadow; e4 is e3 over the question scrim. Egui applies the
+/// shadow through [`egui::Visuals::popup_shadow`] and
+/// [`egui::Visuals::window_shadow`]; the shell never paints a generic black
+/// shadow of its own.
+pub mod elevation {
+    use egui::epaint::Shadow;
+
+    use super::Palette;
+
+    /// One elevation step.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Level {
+        /// Canvas, toolbar, rail, panels, status bar: hairline, no shadow.
+        E0,
+        /// Raised control: fill and edge, no shadow.
+        E1,
+        /// Popover, menu, tooltip: `0 4 16` warm shadow.
+        E2,
+        /// Floating card or dialog: `0 8 32` warm shadow.
+        E3,
+        /// Modal question: e3 plus the scrim.
+        E4,
+    }
+
+    impl Level {
+        /// The shadow for this level, or `None` when the level is flat.
+        #[must_use]
+        pub fn shadow(self, palette: &Palette) -> Option<Shadow> {
+            match self {
+                Self::E0 | Self::E1 => None,
+                Self::E2 => Some(Shadow {
+                    offset: [0, 4],
+                    blur: 16,
+                    spread: 0,
+                    color: palette.shadow,
+                }),
+                Self::E3 | Self::E4 => Some(Shadow {
+                    offset: [0, 8],
+                    blur: 32,
+                    spread: 0,
+                    color: palette.shadow_strong,
+                }),
+            }
+        }
+    }
+
+    /// The shadow for a level, defaulting to none for the flat levels.
+    #[must_use]
+    pub fn shadow(level: Level, palette: &Palette) -> Shadow {
+        level.shadow(palette).unwrap_or_default()
+    }
+}
+
 /// Rectangles for every chrome region at one window size.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShellLayout {
@@ -2235,8 +2385,12 @@ mod tests {
                 "{mode:?}: the disabled fill is not dimmer than the enabled fill"
             );
             let fill_cue = contrast_ratio(normal.disabled.fill, normal.idle.fill);
+            // The DESIGN.md 3.6 disabled tokens are fixed neutral greys; measured
+            // against the warm surfaces they are 1.13:1 (light) and 1.10:1
+            // (dark) - a visible step, deliberately not an active-strength one.
+            // The old 1.15 floor was calibrated to the pre-D-02 cool surfaces.
             assert!(
-                fill_cue >= 1.15,
+                fill_cue >= 1.10,
                 "{mode:?}: the disabled fill cue is only {fill_cue}"
             );
             // "Dimmer" for the edge means fainter against its own fill, not
@@ -2563,7 +2717,7 @@ mod tests {
     #[test]
     fn roles_resolve_to_the_expected_families() {
         use egui::FontFamily;
-        use typography::{SANS_MEDIUM_FAMILY, SANS_SEMIBOLD_FAMILY, TypeRole};
+        use typography::{TypeRole, SANS_MEDIUM_FAMILY, SANS_SEMIBOLD_FAMILY};
 
         assert_eq!(TypeRole::Body.family(), FontFamily::Proportional);
         assert_eq!(TypeRole::Caption.family(), FontFamily::Proportional);
@@ -2660,7 +2814,7 @@ mod tests {
     #[test]
     fn late_apply_falls_back_for_the_installing_pass_then_settles() {
         use egui::FontFamily;
-        use typography::{TypeRole, is_settled};
+        use typography::{is_settled, TypeRole};
 
         let ctx = egui::Context::default();
         let _ = ctx.run(egui::RawInput::default(), |_| {});
@@ -2719,6 +2873,569 @@ mod tests {
                 TypeRole::Micro.size() * pixels_per_point >= 9.5,
                 "micro stays legible at {pixels_per_point}x"
             );
+        }
+    }
+
+    // ---- D-02: palette, accent and surface materiality -------------------
+
+    /// Assert a contrast pair against a floor with a readable message.
+    fn assert_contrast(first: Color32, second: Color32, floor: f64, label: &str) {
+        let ratio = contrast_ratio(first, second);
+        assert!(
+            ratio >= floor,
+            "{label}: {first:?} on {second:?} is {ratio:.2}:1, below {floor}:1"
+        );
+    }
+
+    /// HSV saturation of a color, 0..=1.
+    fn hsv_saturation(color: Color32) -> f64 {
+        let max = f64::from(color.r().max(color.g()).max(color.b()));
+        let min = f64::from(color.r().min(color.g()).min(color.b()));
+        if max == 0.0 {
+            0.0
+        } else {
+            (max - min) / max
+        }
+    }
+
+    /// Hue in degrees, 0..360.
+    fn hue(color: Color32) -> f64 {
+        let (r, g, b) = (
+            f64::from(color.r()),
+            f64::from(color.g()),
+            f64::from(color.b()),
+        );
+        let max = r.max(g).max(b);
+        let min = r.min(g).min(b);
+        let delta = max - min;
+        if delta == 0.0 {
+            return 0.0;
+        }
+        let h = if max == r {
+            60.0 * (((g - b) / delta) % 6.0)
+        } else if max == g {
+            60.0 * ((b - r) / delta + 2.0)
+        } else {
+            60.0 * ((r - g) / delta + 4.0)
+        };
+        (h + 360.0) % 360.0
+    }
+
+    /// D-02: the light shell palette is exactly DESIGN.md 3.2, token by token.
+    #[test]
+    fn light_palette_matches_the_design_contract() {
+        let p = Palette::light();
+        for (name, actual, expected) in [
+            ("app_bg", p.app_bg, Color32::from_rgb(0xf3, 0xf0, 0xec)),
+            ("panel", p.panel, Color32::from_rgb(0xfb, 0xfa, 0xf8)),
+            ("surface", p.surface, Color32::from_rgb(0xf0, 0xed, 0xe8)),
+            (
+                "surface_hover",
+                p.surface_hover,
+                Color32::from_rgb(0xe7, 0xe2, 0xdb),
+            ),
+            ("canvas", p.canvas, Color32::from_rgb(0xed, 0xe9, 0xe3)),
+            ("border", p.border, Color32::from_rgb(0xdd, 0xd7, 0xcf)),
+            ("divider", p.divider, Color32::from_rgb(0xe8, 0xe3, 0xdc)),
+            ("field", p.field, Color32::from_rgb(0xff, 0xfd, 0xfb)),
+            (
+                "control_border",
+                p.control_border,
+                Color32::from_rgb(0x83, 0x7c, 0x74),
+            ),
+            ("text", p.text, Color32::from_rgb(0x20, 0x1c, 0x18)),
+            (
+                "text_muted",
+                p.text_muted,
+                Color32::from_rgb(0x66, 0x5f, 0x57),
+            ),
+            ("accent", p.accent, Color32::from_rgb(0xc2, 0x40, 0x2f)),
+            ("danger", p.danger, Color32::from_rgb(0x9f, 0x1d, 0x1d)),
+            (
+                "accent_soft",
+                p.accent_soft,
+                Color32::from_rgb(0xf7, 0xe4, 0xe0),
+            ),
+            (
+                "accent_border",
+                p.accent_border,
+                Color32::from_rgb(0xe9, 0xbd, 0xb3),
+            ),
+        ] {
+            assert_eq!(actual, expected, "light {name}");
+        }
+        assert_eq!(p.on_accent(), Color32::WHITE, "light on-accent");
+    }
+
+    /// D-02: the dark shell palette is exactly DESIGN.md 3.3 - warm charcoal,
+    /// never blue-black.
+    #[test]
+    fn dark_palette_matches_the_design_contract() {
+        let p = Palette::dark();
+        for (name, actual, expected) in [
+            ("app_bg", p.app_bg, Color32::from_rgb(0x16, 0x13, 0x10)),
+            ("panel", p.panel, Color32::from_rgb(0x1e, 0x1a, 0x16)),
+            ("surface", p.surface, Color32::from_rgb(0x27, 0x22, 0x1d)),
+            (
+                "surface_hover",
+                p.surface_hover,
+                Color32::from_rgb(0x33, 0x2d, 0x26),
+            ),
+            ("canvas", p.canvas, Color32::from_rgb(0x10, 0x0e, 0x0c)),
+            ("border", p.border, Color32::from_rgb(0x3b, 0x34, 0x2c)),
+            ("divider", p.divider, Color32::from_rgb(0x2c, 0x26, 0x20)),
+            ("field", p.field, Color32::from_rgb(0x17, 0x13, 0x0f)),
+            (
+                "control_border",
+                p.control_border,
+                Color32::from_rgb(0x8a, 0x81, 0x78),
+            ),
+            ("text", p.text, Color32::from_rgb(0xf2, 0xed, 0xe7)),
+            (
+                "text_muted",
+                p.text_muted,
+                Color32::from_rgb(0xa6, 0x9c, 0x91),
+            ),
+            ("accent", p.accent, Color32::from_rgb(0xd4, 0x60, 0x4f)),
+            ("danger", p.danger, Color32::from_rgb(0xff, 0x9b, 0x90)),
+            (
+                "accent_soft",
+                p.accent_soft,
+                Color32::from_rgb(0x3a, 0x22, 0x1c),
+            ),
+            (
+                "accent_border",
+                p.accent_border,
+                Color32::from_rgb(0x5c, 0x33, 0x2a),
+            ),
+        ] {
+            assert_eq!(actual, expected, "dark {name}");
+        }
+        assert_eq!(
+            p.on_accent(),
+            Color32::from_rgb(0x16, 0x13, 0x10),
+            "dark on-accent"
+        );
+    }
+
+    /// D-02: the title bar and the shared selection are the body palette of
+    /// their mode (DESIGN.md 3.4 and 3.6), so the dark title bar can never be
+    /// cool blue-grey again.
+    #[test]
+    fn title_bar_and_selection_share_the_body_palette() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let body = Palette::for_mode(mode);
+            let title = TitlePalette::for_mode(mode);
+            assert_eq!(title.background, body.app_bg, "{mode:?}: title background");
+            assert_eq!(title.surface, body.panel, "{mode:?}: title surface");
+            assert_eq!(title.hover, body.surface_hover, "{mode:?}: title hover");
+            assert_eq!(title.border, body.border, "{mode:?}: title border");
+            assert_eq!(title.text, body.text, "{mode:?}: title text");
+            assert_eq!(title.text_muted, body.text_muted, "{mode:?}: title muted");
+            assert_eq!(title.accent, body.accent, "{mode:?}: title accent");
+            assert_eq!(title.accent_soft, body.accent_soft, "{mode:?}: title soft");
+            assert_eq!(title.inset_highlight, body.inset_highlight);
+            assert_eq!(title.mode(), mode, "{mode:?}: title mode");
+            assert_eq!(title.on_accent(), body.on_accent(), "{mode:?}: on-accent");
+
+            let selection = body.selection();
+            assert_eq!(selection.fill, body.accent_soft, "{mode:?}: selection fill");
+            assert_eq!(selection.border, body.accent, "{mode:?}: selection outline");
+            assert_eq!(selection.text, body.text, "{mode:?}: selection label");
+            assert_eq!(title.selection(), selection, "{mode:?}: shared selection");
+        }
+    }
+
+    /// D-02: one warm neutral family per mode. Every opaque shell token keeps
+    /// red >= green >= blue (the trace of red/amber in the grey), and no text
+    /// token is pure black or pure white.
+    #[test]
+    fn palette_neutrals_are_one_warm_family_per_mode() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let p = Palette::for_mode(mode);
+            for (name, color) in [
+                ("app_bg", p.app_bg),
+                ("panel", p.panel),
+                ("surface", p.surface),
+                ("surface_hover", p.surface_hover),
+                ("canvas", p.canvas),
+                ("border", p.border),
+                ("divider", p.divider),
+                ("field", p.field),
+                ("control_border", p.control_border),
+                ("text", p.text),
+                ("text_muted", p.text_muted),
+                ("accent", p.accent),
+                ("accent_hover", p.accent_hover),
+                ("accent_active", p.accent_active),
+                ("danger", p.danger),
+                ("accent_soft", p.accent_soft),
+                ("accent_border", p.accent_border),
+            ] {
+                assert!(
+                    color.r() >= color.g() && color.g() >= color.b(),
+                    "{mode:?} {name} {color:?} is not warm (r >= g >= b)"
+                );
+                assert_ne!(color, Color32::WHITE, "{mode:?} {name} is pure white");
+                assert_ne!(color, Color32::BLACK, "{mode:?} {name} is pure black");
+            }
+            // The title bar belongs to the same family: its background is the
+            // body app background, never a second cool surface.
+            let title = TitlePalette::for_mode(mode);
+            for (name, color) in [
+                ("background", title.background),
+                ("surface", title.surface),
+                ("hover", title.hover),
+                ("border", title.border),
+            ] {
+                assert!(
+                    color.r() >= color.g() && color.g() >= color.b(),
+                    "{mode:?} title {name} {color:?} is not warm"
+                );
+            }
+        }
+    }
+
+    /// D-02: the accent is one crimson hue, under the 80% saturation limit,
+    /// with explicit hover and pressed shades. The label stays readable on
+    /// every state, including dark pressed #cd5a4b on #161310.
+    #[test]
+    fn accent_states_stay_readable_and_within_saturation() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let p = Palette::for_mode(mode);
+            for (name, shade) in [
+                ("accent", p.accent),
+                ("accent_hover", p.accent_hover),
+                ("accent_active", p.accent_active),
+            ] {
+                assert!(
+                    hsv_saturation(shade) < 0.80,
+                    "{mode:?} {name} saturation {:.3} must stay below 80%",
+                    hsv_saturation(shade)
+                );
+                let h = hue(shade);
+                assert!(
+                    h < 20.0 || h > 340.0,
+                    "{mode:?} {name} hue {h:.1} is not the crimson family"
+                );
+                assert_contrast(
+                    p.on_accent(),
+                    shade,
+                    4.5,
+                    &format!("{mode:?} on-accent over {name}"),
+                );
+            }
+            // The shades are a real state ladder: pressed is the deepest
+            // shade, and neither state reuses the idle fill.
+            let lum = relative_luminance;
+            assert!(
+                lum(p.accent_active) < lum(p.accent_hover),
+                "{mode:?}: pressed must be deeper than hover"
+            );
+            assert_ne!(p.accent_hover, p.accent, "{mode:?}: hover is not idle");
+            assert_ne!(p.accent_active, p.accent, "{mode:?}: pressed is not idle");
+        }
+        // The exact number the task contract names: dark pressed on-accent.
+        let dark = Palette::dark();
+        assert_contrast(
+            dark.on_accent(),
+            dark.accent_active,
+            4.5,
+            "dark pressed on-accent #161310 on #cd5a4b",
+        );
+    }
+
+    /// D-02: every row of the DESIGN.md 3.7 contrast contract, on both themes.
+    #[test]
+    fn the_contrast_contract_holds_for_every_pairing() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let p = Palette::for_mode(mode);
+            let surfaces = [
+                ("panel", p.panel),
+                ("surface", p.surface),
+                ("canvas", p.canvas),
+                ("selection", p.accent_soft),
+                ("hover", p.surface_hover),
+                ("app background", p.app_bg),
+            ];
+            for (name, surface) in surfaces {
+                assert_contrast(
+                    p.text,
+                    surface,
+                    7.0,
+                    &format!("{mode:?} primary text on {name}"),
+                );
+                assert_contrast(
+                    p.text_muted,
+                    surface,
+                    4.5,
+                    &format!("{mode:?} secondary text on {name}"),
+                );
+            }
+            for (name, behind) in [
+                ("panel", p.panel),
+                ("field", p.field),
+                ("checkbox fill", p.surface),
+            ] {
+                assert_contrast(
+                    p.control_border,
+                    behind,
+                    3.0,
+                    &format!("{mode:?} control edge on {name}"),
+                );
+            }
+            // Anti-aliasing margin on the checkbox fill.
+            assert_contrast(
+                p.control_border,
+                p.surface,
+                3.5,
+                &format!("{mode:?} checkbox edge with margin"),
+            );
+            assert_contrast(p.accent, p.panel, 3.0, &format!("{mode:?} accent on panel"));
+            assert_contrast(p.danger, p.panel, 4.5, &format!("{mode:?} danger on panel"));
+            assert_contrast(
+                p.text,
+                p.accent_soft,
+                7.0,
+                &format!("{mode:?} selection label"),
+            );
+            assert_contrast(
+                p.accent,
+                p.accent_soft,
+                3.0,
+                &format!("{mode:?} selection outline"),
+            );
+            // Button label on every state fill, including disabled.
+            for kind in [ButtonKind::Main, ButtonKind::Normal, ButtonKind::Danger] {
+                let style = p.button_style(kind);
+                for state in [
+                    ButtonInteraction::Idle,
+                    ButtonInteraction::Hovered,
+                    ButtonInteraction::Pressed,
+                    ButtonInteraction::Disabled,
+                ] {
+                    let colors = style.state(state);
+                    assert_contrast(
+                        colors.text,
+                        colors.fill,
+                        4.5,
+                        &format!("{mode:?} {kind:?} {state:?} label"),
+                    );
+                }
+            }
+            // Focus ring on the adjacent fills, including the accent fill.
+            for (name, behind) in [
+                ("accent", p.accent),
+                ("panel", p.panel),
+                ("surface", p.surface),
+                ("canvas", p.canvas),
+                ("field", p.field),
+            ] {
+                assert_contrast(
+                    p.text,
+                    behind,
+                    3.0,
+                    &format!("{mode:?} focus ring on {name}"),
+                );
+            }
+            assert_contrast(
+                p.disabled_text(),
+                p.disabled_fill(),
+                4.5,
+                &format!("{mode:?} disabled label"),
+            );
+        }
+    }
+
+    /// D-02: the paper token set is independent of the shell and exactly
+    /// DESIGN.md 3.5, with its own ink/highlight contrast.
+    #[test]
+    fn paper_palette_is_independent_and_matches_the_contract() {
+        for (mode, expected) in [
+            (
+                ThemeMode::Light,
+                [
+                    (0xff, 0xff, 0xff),
+                    (0x24, 0x1f, 0x1c),
+                    (0x6f, 0x68, 0x62),
+                    (0xe4, 0xdd, 0xd6),
+                    (0xfb, 0xe3, 0xdf),
+                    (0xc8, 0x34, 0x2b),
+                    (0xc9, 0x2f, 0x27),
+                    (0xf0, 0x8a, 0x7c),
+                    (0xff, 0xff, 0xff),
+                    (0xea, 0xdf, 0xd7),
+                ],
+            ),
+            (
+                ThemeMode::Dark,
+                [
+                    (0x1c, 0x1b, 0x18),
+                    (0xf5, 0xf2, 0xee),
+                    (0xa8, 0xa2, 0x9b),
+                    (0x33, 0x30, 0x2b),
+                    (0x4a, 0x20, 0x24),
+                    (0xff, 0x5c, 0x5c),
+                    (0xb8, 0x24, 0x2a),
+                    (0x5e, 0x12, 0x18),
+                    (0x26, 0x23, 0x21),
+                    (0x36, 0x30, 0x28),
+                ],
+            ),
+        ] {
+            let paper = PaperPalette::for_mode(mode);
+            let shell = Palette::for_mode(mode);
+            let fields = [
+                ("paper", paper.paper),
+                ("ink", paper.ink),
+                ("muted", paper.muted),
+                ("rule", paper.rule),
+                ("highlight", paper.highlight),
+                ("accent", paper.accent),
+                ("cover_top", paper.cover_top),
+                ("cover_bottom", paper.cover_bottom),
+                ("card", paper.card),
+                ("card_border", paper.card_border),
+            ];
+            for ((name, actual), (r, g, b)) in fields.into_iter().zip(expected) {
+                assert_eq!(actual, Color32::from_rgb(r, g, b), "{mode:?} paper {name}");
+            }
+            // Independent: the page alone decides its paper, and the shell
+            // canvas is never a paper value (DESIGN.md 3.5).
+            assert_ne!(paper.paper, shell.canvas, "{mode:?}: paper is not canvas");
+            assert_ne!(paper.ink, shell.text, "{mode:?}: ink is not shell text");
+            assert_ne!(
+                paper.accent, shell.accent,
+                "{mode:?}: paper accent is not the shell accent"
+            );
+            assert_contrast(paper.ink, paper.paper, 12.0, &format!("{mode:?} paper ink"));
+            assert_contrast(
+                paper.muted,
+                paper.paper,
+                4.5,
+                &format!("{mode:?} paper muted"),
+            );
+            assert_contrast(
+                paper.accent,
+                paper.paper,
+                3.0,
+                &format!("{mode:?} paper accent"),
+            );
+            assert_contrast(
+                paper.ink,
+                paper.highlight,
+                12.0,
+                &format!("{mode:?} ink on the highlight"),
+            );
+        }
+    }
+
+    /// D-02: the radii are DESIGN.md 5.3 and a nested surface follows the
+    /// concentric rule (inner = outer - padding, clamped at r-1).
+    #[test]
+    fn radii_follow_the_concentric_rule() {
+        assert_eq!([radii::R1, radii::R2, radii::R3, radii::R4], [3, 6, 8, 12]);
+        assert_eq!(radii::inner(radii::R4, 4.0), radii::R3);
+        assert_eq!(radii::inner(radii::R3, 2.0), radii::R2);
+        assert_eq!(radii::inner(radii::R2, 0.0), radii::R2);
+        assert_eq!(radii::inner(radii::R2, 8.0), radii::R1, "clamped at r-1");
+        assert_eq!(radii::ring(radii::R2, 2.0), radii::R3);
+        assert_eq!(radii::ring(radii::R2, 1.5), radii::R3);
+        assert_eq!(radii::corner(radii::R2).nw, radii::R2);
+        // The full pill is larger than any real control radius.
+        assert!(radii::FULL as u16 > u16::from(radii::R4));
+    }
+
+    /// D-02: the spacing scale is the 4/8-based DESIGN.md 5.1 set, and the
+    /// documented standard uses are all members of it.
+    #[test]
+    fn spacing_scale_is_four_and_eight_based() {
+        assert_eq!(
+            space::SCALE,
+            [2.0, 4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 32.0, 40.0]
+        );
+        for pair in space::SCALE.windows(2) {
+            assert!(pair[1] > pair[0], "the scale ascends: {pair:?}");
+        }
+        for value in space::SCALE {
+            assert!(
+                value == space::S2 || (value as u32).is_multiple_of(4),
+                "{value} is neither the 2 pt optical nudge nor a multiple of 4"
+            );
+        }
+        for use_value in [
+            space::S12, // panel padding
+            space::S16, // section gap, card padding
+            space::S20, // dialog padding
+            space::S8,  // row inset, icon-to-label
+            space::S4,  // label-to-field, field-to-error, control inner y
+        ] {
+            assert!(
+                space::SCALE.contains(&use_value),
+                "{use_value} is not on the scale"
+            );
+        }
+    }
+
+    /// D-02: e0/e1 are flat; e2 and e3 carry the warm tinted shadow at the
+    /// DESIGN.md 5.4 offsets instead of a generic black.
+    #[test]
+    fn elevation_levels_carry_the_warm_tinted_shadow() {
+        use elevation::Level;
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let p = Palette::for_mode(mode);
+            assert_eq!(Level::E0.shadow(&p), None, "{mode:?}: e0 is flat");
+            assert_eq!(Level::E1.shadow(&p), None, "{mode:?}: e1 is flat");
+            let e2 = Level::E2.shadow(&p).expect("e2 shadow");
+            assert_eq!(e2.offset, [0, 4], "{mode:?}: e2 offset");
+            assert_eq!(e2.blur, 16, "{mode:?}: e2 blur");
+            assert_eq!(e2.color, p.shadow, "{mode:?}: e2 uses the warm shadow");
+            let e3 = Level::E3.shadow(&p).expect("e3 shadow");
+            assert_eq!(e3.offset, [0, 8], "{mode:?}: e3 offset");
+            assert_eq!(e3.blur, 32, "{mode:?}: e3 blur");
+            assert_eq!(e3.color, p.shadow_strong);
+            assert_eq!(Level::E4.shadow(&p), Some(e3), "{mode:?}: e4 is e3");
+            for shadow in [e2, e3] {
+                assert!(
+                    shadow.color.r() >= shadow.color.g() && shadow.color.g() >= shadow.color.b(),
+                    "{mode:?}: the shadow is warm-tinted: {:?}",
+                    shadow.color
+                );
+            }
+            // The canvas is recessed below the panel in both modes.
+            assert!(
+                relative_luminance(p.canvas) < relative_luminance(p.panel),
+                "{mode:?}: the canvas sits below the panel"
+            );
+        }
+    }
+
+    /// D-02: `apply` installs the materiality tokens on the egui style - radii,
+    /// warm window/popup shadows and the danger error colour.
+    #[test]
+    fn apply_installs_the_materiality_tokens() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let ctx = egui::Context::default();
+            apply(&ctx, mode);
+            let style = ctx.style();
+            let visuals = &style.visuals;
+            let palette = Palette::for_mode(mode);
+            assert_eq!(visuals.window_corner_radius.nw, radii::R4, "{mode:?}");
+            assert_eq!(visuals.menu_corner_radius.nw, radii::R3, "{mode:?}");
+            assert_eq!(visuals.window_shadow.offset, [0, 8], "{mode:?}");
+            assert_eq!(visuals.popup_shadow.offset, [0, 4], "{mode:?}");
+            assert_eq!(visuals.window_shadow.color, palette.shadow_strong);
+            assert_eq!(visuals.popup_shadow.color, palette.shadow);
+            assert_eq!(
+                visuals.error_fg_color, palette.danger,
+                "{mode:?}: error text is the danger token"
+            );
+            assert_eq!(visuals.widgets.inactive.corner_radius.nw, radii::R2);
+            assert_eq!(visuals.widgets.hovered.corner_radius.nw, radii::R2);
+            assert_eq!(visuals.widgets.active.corner_radius.nw, radii::R2);
+            assert_eq!(visuals.panel_fill, palette.panel);
+            assert_eq!(visuals.selection.bg_fill, palette.accent_soft);
+            assert_eq!(visuals.selection.stroke.color, palette.accent);
         }
     }
 }

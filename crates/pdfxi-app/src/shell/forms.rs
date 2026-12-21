@@ -2897,7 +2897,15 @@ fn draw_field_cover(palette: &Palette, ui: &egui::Ui, rect: egui::Rect) {
     // Clip even the cover: a hostile `/Rect` or scale must never paint outside
     // the widget (BUG-070 review round 3).
     let painter = ui.painter().with_clip_rect(rect);
-    painter.rect_filled(rect, radius, palette.paper);
+    // The cover hides the page raster a form field sits on, so it is document
+    // paper, not a shell surface: the shell palette owns no paper (DESIGN.md
+    // 3.5) and the independent PaperPalette decides it.
+    let paper = crate::design::PaperPalette::for_mode(if palette.is_dark() {
+        crate::design::ThemeMode::Dark
+    } else {
+        crate::design::ThemeMode::Light
+    });
+    painter.rect_filled(rect, radius, paper.paper);
     painter.rect_stroke(
         rect,
         radius,
@@ -5815,11 +5823,11 @@ mod integration_tests {
             "the clicked checkbox takes focus after the text commit"
         );
         assert_eq!(value(harness.state(), "text-field"), "newly committed");
-        let palette = Palette::for_mode(crate::design::ThemeMode::Light);
+        let paper = crate::design::PaperPalette::for_mode(crate::design::ThemeMode::Light);
         assert!(
             rects_covering(&harness, field)
                 .iter()
-                .any(|shape| shape.fill == palette.paper && shape.fill.a() == 255),
+                .any(|shape| shape.fill == paper.paper && shape.fill.a() == 255),
             "the commit frame must cover the stale raster"
         );
         assert!(

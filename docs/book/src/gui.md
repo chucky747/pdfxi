@@ -48,6 +48,24 @@ has to be installed, and the licence texts ship beside the fonts and in
 `NOTICE`. When an embedded face is unreadable the shell falls back to egui's
 default faces without showing an error.
 
+## Colour and material
+
+The shell uses one warm neutral family per theme (a trace of red and amber in
+the grey, never a cool blue-grey) and a single crimson accent for primary
+actions, selection outlines and active rules. The values are the target
+contract in `docs/design/DESIGN.md` section 3: a light paper palette and a warm
+charcoal dark palette, with the title bar sharing the body tokens instead of
+carrying its own colours. The accent keeps hover and pressed shades of the same
+crimson; it is the only UI accent.
+
+The document page is separate from the shell: page paper, ink, highlights and
+the printed-card shadow come from the paper palette, so a page stays readable
+in either theme and never inherits chrome colours. Shadows are warm-tinted
+(never pure black), floating cards and menus use the elevation scale, and
+corners follow the concentric radius tokens in `DESIGN.md` section 5.3. Every
+text and control pairing is checked against the contrast floors in section 3.7
+by unit tests.
+
 ## Opening and saving
 
 The native picker, drag and drop, multi-select, duplicate handling, the password

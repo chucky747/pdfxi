@@ -1,7 +1,7 @@
 //! The empty-document Home (empty state) surface.
 
 use crate::design::typography::TypeRole;
-use crate::design::{Icon, Palette, icon};
+use crate::design::{Icon, Palette, bezel, icon, radii};
 use crate::ui::library::RecentEntry;
 use crate::ui::{AppCommand, PdfxiApp};
 use std::path::{Path, PathBuf};
@@ -822,12 +822,14 @@ impl PdfxiApp {
             let top = (ui.available_height() - 280.0).clamp(12.0, 96.0);
             ui.add_space(top);
             let (mark, _) = ui.allocate_exact_size(egui::vec2(56.0, 56.0), egui::Sense::hover());
-            ui.painter().rect_filled(mark, 14.0, palette.accent);
+            ui.painter()
+                .rect_filled(mark, radii::corner(radii::R4), palette.accent);
+            bezel(ui.painter(), mark, radii::R4, palette.inset_highlight);
             icon(
                 ui.painter(),
                 mark.shrink(15.0),
                 Icon::File,
-                egui::Color32::WHITE,
+                palette.on_accent(),
             );
             ui.add_space(16.0);
             ui.label(

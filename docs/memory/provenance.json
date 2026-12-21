@@ -50,17 +50,17 @@
       "verified": "2026-12-13"
     },
     "egui-test-harness-lessons": {
-      "applied": "2026-12-21T16:30:58+00:00",
-      "note_sha256": "3f9e92011d765a01fe4a02472be940e04b43f1c25d31360f514b9e47465556d6",
+      "applied": "2026-12-21T17:29:27+00:00",
+      "note_sha256": "f74cef7ab2bfbca1401ea704821cecc3d275de4d1aabdaa09154d4f2b4e973ff",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-21T16:30:58+00:00",
-        "reference": "T-0579 D-01 typography revalidation: widgets.rs and rail.rs re-read, claims unchanged, source hashes refreshed (card mxwjfky6-v-jh7yke)"
+        "recorded": "2026-12-21T17:29:27+00:00",
+        "reference": "T-0580 D-02 palette/materiality revalidation: widgets.rs and rail.rs re-read, claims unchanged, source hashes refreshed (card mxwjfr6q-y-bphx0d)"
       },
       "sources": {
         "crates/pdfxi-app/src/shell/keyboard.rs": "82c6677f893a64e8f9795fc1e731b852197d7d4206d25fac227ab01dce627b74",
-        "crates/pdfxi-app/src/shell/widgets.rs": "6b11380d0d51215cdced15af77c62cec42e541678adb1770b0a857b7b572ce69",
+        "crates/pdfxi-app/src/shell/widgets.rs": "50e0ceb15aacc94c5230da9cb138c0d6c8b06047335c5d7352ba92d3426fe352",
         "crates/pdfxi-app/src/ui/widget_tests.rs": "ec32ad6a10fcb180c599cf57970c000d4050c6a9ce4220ecb4607b9115933cda",
         "docs/evidence/review/2026-11-23-finish.md": "502bde6d9746e022289889c91d24472354b04ecfd08a6c6ff98ce17333e882ec",
         "docs/evidence/ui/T-0443.md": "154ee195df7e650ce4f5d97d16b4d7d21d5d9c7f1516c4b600780209395d1217",
@@ -386,16 +386,16 @@
       "verified": "2026-12-20"
     },
     "rail-short-window-scroll": {
-      "applied": "2026-12-21T16:30:58+00:00",
-      "note_sha256": "754c119816d39acfeb6dc2ffffcfa3cf4b0239120ba9bdb2ae22b5cc4582c66e",
+      "applied": "2026-12-21T17:29:27+00:00",
+      "note_sha256": "c0909755ec1d6a93ec1cd3e327b0987b06e8a29d43fe8ae2f53b845ea3679647",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-21T16:30:58+00:00",
-        "reference": "T-0579 D-01 typography revalidation: widgets.rs and rail.rs re-read, claims unchanged, source hashes refreshed (card mxwjfky6-v-jh7yke)"
+        "recorded": "2026-12-21T17:29:27+00:00",
+        "reference": "T-0580 D-02 palette/materiality revalidation: widgets.rs and rail.rs re-read, claims unchanged, source hashes refreshed (card mxwjfr6q-y-bphx0d)"
       },
       "sources": {
-        "crates/pdfxi-app/src/shell/rail.rs": "1b47c4dbe92c5e94082183f04b307886439e36c3f7743dbef7fbdc67446e6f4d",
+        "crates/pdfxi-app/src/shell/rail.rs": "a17ecc919e5cab8709da5918df45d92bbdcd2b8fe80b0af518b151c714723532",
         "docs/evidence/T-0570/review.md": "57c18467aca488468c913977fe178e5c1adc6f64169c5bfffa52f9e98ced3d6b"
       },
       "updated": "2026-12-21",

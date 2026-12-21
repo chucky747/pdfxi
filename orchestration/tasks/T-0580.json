@@ -1,0 +1,39 @@
+{
+  "id": "T-0580",
+  "lane": "integrator",
+  "priority": "P1",
+  "status": "in-progress",
+  "title": "Implement D-02 palette, accent and surface materiality",
+  "owns": [
+    "orchestration/tasks/T-0580.json",
+    "crates/pdfxi-app/src/design.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/shell/widgets.rs",
+    "crates/pdfxi-app/src/shell/title_bar.rs",
+    "crates/pdfxi-app/src/shell/rail.rs",
+    "crates/pdfxi-app/src/shell/empty_state.rs",
+    "crates/pdfxi-app/src/shell/error_banner.rs",
+    "crates/pdfxi-app/src/shell/app_log_window.rs",
+    "crates/pdfxi-app/src/shell/forms.rs",
+    "crates/pdfxi-app/src/shell/side_panel.rs",
+    "crates/pdfxi-app/src/shell/bottom_bar.rs",
+    "crates/pdfxi-app/src/shell/comments.rs",
+    "crates/pdfxi-app/src/shell/signing.rs",
+    "crates/pdfxi-app/src/shell/signature_place.rs",
+    "crates/pdfxi-app/src/shell/dialogs.rs",
+    "crates/pdfxi-app/src/shell/assistant_chat.rs",
+    "crates/pdfxi-app/src/shell/assistant_connect.rs",
+    "crates/pdfxi-app/src/shell/diagnose.rs",
+    "crates/pdfxi-app/src/shell/help.rs",
+    "docs/book/src/gui.md",
+    "docs/memory/egui-test-harness-lessons.md",
+    "docs/memory/rail-short-window-scroll.md",
+    "docs/memory/provenance.json",
+    "docs/evidence/T-0580/"
+  ],
+  "depends_on": [
+    "T-0579"
+  ],
+  "acceptance": "Design audit D-02 (card mxwjfr6q-y-bphx0d) under epic mxwjes9q-c-v559og; the mockup gate is satisfied (owner accepted the displayed redesign mockup 2026-12-21). Implement DESIGN.md sections 3 and 5.3-5.5 in the native egui/eframe viewer: one warm neutral hue family per mode across body, title and paper; the single crimson accent token (light #c2402f, dark #d4604f) with explicit hover/active states; semantic status colours; border/surface/shadow/elevation/radius tokens; tinted warm shadows; concentric radii and restrained double-bezel materiality; TitlePalette and SelectionStyle derived from the shared palette; PaperPalette independent. Keep WCAG contrast floors and every existing test green, add tests for the DESIGN.md token values, the full contrast table and the radius/spacing scale. Capture light/dark, Home/open document, narrow/minimum/2x-DPI frames with synthetic data, inspect them with vision and record limits honestly. Commit only owned paths, then run cargo xtask goal-verify --all, cargo xtask docs and the repo_memory check on the final commit.",
+  "evidence": "docs/evidence/T-0580/review.md"
+}

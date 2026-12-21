@@ -824,11 +824,11 @@ fn level_badge(level: Level) -> &'static str {
     }
 }
 
-/// Badge colour: accent red for errors, the theme warning colour for warnings
+/// Badge colour: danger red for errors, the theme warning colour for warnings
 /// and muted text for information.
 fn level_color(level: Level, palette: &crate::design::Palette, ui: &egui::Ui) -> egui::Color32 {
     match level {
-        Level::Error => palette.accent,
+        Level::Error => palette.danger,
         Level::Warn => ui.visuals().warn_fg_color,
         Level::Info => palette.text_muted,
     }

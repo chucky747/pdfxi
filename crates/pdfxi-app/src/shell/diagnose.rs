@@ -1148,7 +1148,7 @@ impl PdfxiApp {
             .show(ctx, |ui| {
                 ui.label(
                     egui::RichText::new("PDFXI closed unexpectedly during the previous run.")
-                        .color(palette.accent),
+                        .color(palette.danger),
                 );
                 ui.label(
                     egui::RichText::new(summary.banner_line())
@@ -1353,7 +1353,7 @@ impl PdfxiApp {
                     });
             }
             PreviewPhase::Failed(error) => {
-                ui.colored_label(palette.accent, error.sentence());
+                ui.colored_label(palette.danger, error.sentence());
             }
         }
 

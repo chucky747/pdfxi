@@ -1,7 +1,7 @@
 //! Shared shell widgets: panel frames, icon buttons, and caption chrome.
 
 use crate::design::typography::TypeRole;
-use crate::design::{ButtonKind, ButtonState, Icon, Palette, TitlePalette, icon, metrics};
+use crate::design::{ButtonKind, ButtonState, Icon, Palette, TitlePalette, icon, metrics, radii};
 use crate::settings::WindowControlStyle;
 
 // T-0515: every button painted through `shell_button` during a test frame.
@@ -162,8 +162,16 @@ pub(crate) fn block_behind_question(ui: &mut egui::Ui, question_open: bool) {
 }
 
 /// The colour of the question scrim; dark mode needs a deeper dim to read.
+///
+/// Warm-tinted from the palette (never generic black), matching the elevation
+/// e4 scrim token.
 pub(crate) fn scrim_color(dark: bool) -> egui::Color32 {
-    egui::Color32::from_black_alpha(if dark { 150 } else { 90 })
+    Palette::for_mode(if dark {
+        crate::design::ThemeMode::Dark
+    } else {
+        crate::design::ThemeMode::Light
+    })
+    .scrim
 }
 
 /// Paint the dimming scrim behind an open question (BUG-071).
@@ -213,7 +221,7 @@ pub(crate) fn shell_panel_frame(palette: Palette, horizontal: i8) -> egui::Frame
 /// active tool; the label uses the body text colour so it clears 4.5:1.
 fn tool_label_color(palette: Palette, enabled: bool, active: bool, hovered: bool) -> egui::Color32 {
     if !enabled {
-        palette.text_muted.gamma_multiply(0.5)
+        palette.disabled_text()
     } else if active || hovered {
         palette.text
     } else {
@@ -236,7 +244,7 @@ fn paint_focus_ring(ui: &egui::Ui, response: &egui::Response) {
         FOCUS_RINGS.with(|rings| rings.borrow_mut().push(response.rect));
         ui.painter().rect_stroke(
             response.rect.expand(2.0),
-            egui::CornerRadius::same(8),
+            egui::CornerRadius::same(radii::ring(radii::R2, 2.0)),
             egui::Stroke::new(2.0_f32, ui.visuals().text_color()),
             egui::StrokeKind::Outside,
         );
@@ -262,10 +270,11 @@ pub(crate) fn shell_icon_button(
     let enabled = response.enabled();
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
     if response.hovered() {
-        ui.painter().rect_filled(rect, 7.0, palette.surface);
+        ui.painter()
+            .rect_filled(rect, radii::corner(radii::R2), palette.surface);
     }
     let color = if !enabled {
-        palette.text_muted.gamma_multiply(0.5)
+        palette.disabled_text()
     } else if response.hovered() {
         palette.text
     } else {
@@ -440,7 +449,8 @@ pub(crate) fn title_icon_button(
     let (rect, response) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
     if response.hovered() {
-        ui.painter().rect_filled(rect, 7.0, palette.hover);
+        ui.painter()
+            .rect_filled(rect, radii::corner(radii::R2), palette.hover);
     }
     let color = if response.hovered() {
         palette.text
@@ -451,7 +461,7 @@ pub(crate) fn title_icon_button(
     if response.has_focus() {
         ui.painter().rect_stroke(
             rect.expand(2.0),
-            egui::CornerRadius::same(9),
+            radii::corner(radii::ring(radii::R2, 2.0)),
             egui::Stroke::new(2.0_f32, palette.text),
             egui::StrokeKind::Outside,
         );
@@ -582,9 +592,10 @@ pub(crate) fn shell_tool_button(
     } else {
         egui::Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(rect, 8.0, background);
+    ui.painter()
+        .rect_filled(rect, radii::corner(radii::R2), background);
     let color = if !enabled {
-        palette.text_muted.gamma_multiply(0.5)
+        palette.disabled_text()
     } else if active {
         palette.accent
     } else {
@@ -612,7 +623,7 @@ pub(crate) fn shell_tool_button(
         // both themes.
         ui.painter().rect_stroke(
             rect.expand(2.0),
-            egui::CornerRadius::same(9),
+            radii::corner(radii::ring(radii::R2, 2.0)),
             egui::Stroke::new(2.0_f32, palette.text),
             egui::StrokeKind::Outside,
         );
@@ -645,9 +656,10 @@ pub(crate) fn shell_compact_tool_button(
     } else {
         egui::Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(rect, 8.0, background);
+    ui.painter()
+        .rect_filled(rect, radii::corner(radii::R2), background);
     let color = if !enabled {
-        palette.text_muted.gamma_multiply(0.5)
+        palette.disabled_text()
     } else if active {
         palette.accent
     } else if response.hovered() {
@@ -664,7 +676,7 @@ pub(crate) fn shell_compact_tool_button(
     if enabled && response.has_focus() {
         ui.painter().rect_stroke(
             rect.expand(2.0),
-            egui::CornerRadius::same(9),
+            radii::corner(radii::ring(radii::R2, 2.0)),
             egui::Stroke::new(2.0_f32, palette.text),
             egui::StrokeKind::Outside,
         );
@@ -807,7 +819,7 @@ fn shell_button_impl(
         // control.
         ui.painter().rect_stroke(
             response.rect.expand(1.5),
-            egui::CornerRadius::same(9),
+            radii::corner(radii::ring(radii::R2, 1.5)),
             egui::Stroke::new(2.0_f32, palette.text),
             egui::StrokeKind::Outside,
         );
@@ -2324,13 +2336,31 @@ pub(crate) mod tests {
     }
 
     /// The scrim is present in both themes and heavier in the dark one, so the
-    /// question card keeps the same contrast either way (BUG-071).
+    /// question card keeps the same contrast either way (BUG-071). DESIGN.md
+    /// 3.1 requires a warm-tinted shadow, so the scrim is warm-black, not
+    /// neutral black.
     #[test]
     fn the_scrim_is_visible_and_theme_aware() {
         let light = scrim_color(false).to_array();
         let dark = scrim_color(true).to_array();
         assert!(light[3] > 0 && dark[3] > 0, "both themes dim the page");
         assert!(dark[3] > light[3], "dark mode dims deeper");
-        assert_eq!(light[0..3], [0, 0, 0], "the scrim is neutral black");
+        for (name, scrim) in [("light", light), ("dark", dark)] {
+            assert!(scrim[0] > 0, "{name}: the scrim is not black");
+            assert!(
+                scrim[0] >= scrim[1] && scrim[1] >= scrim[2],
+                "{name}: the scrim is warm-tinted: {scrim:?}"
+            );
+        }
+        assert_eq!(
+            scrim_color(false),
+            Palette::light().scrim,
+            "the light scrim is the palette token"
+        );
+        assert_eq!(
+            scrim_color(true),
+            Palette::dark().scrim,
+            "the dark scrim is the palette token"
+        );
     }
 }
