@@ -172,7 +172,7 @@ saturation rule for the shell accent (3.1) does not apply to them.
 | Disabled fill | `#e0e0e0` | `#1a1a1a` | Second cue beyond the label |
 | Disabled border | `#adadad` | `#4e4e4e` | Fainter than an active edge |
 | Disabled text | `#474747` | `#a0a0a0` | ≥4.5:1 on the disabled fill |
-| Focus ring | `text` at 2 pt | `text` at 2 pt | 3.28:1 light / 3.23:1 dark on the accent fill; far higher on neutral surfaces |
+| Focus ring | `text` at 2 pt | `text` at 2 pt | 3.28:1 light / 3.23:1 dark on the accent fill; far higher on neutral surfaces. On an accent-filled control the ring uses the on-accent label token instead (see 6.13) |
 | Error text | `danger` | `danger` | Inline, never a browser-style alert |
 | Loading shimmer | `surface` → `surface_hover` | `#27221d` → `#332d26` | Low-amplitude, no glow |
 
@@ -499,6 +499,10 @@ Painted inside the control's allocated rect so it never clips at panel edges.
 Visible only for keyboard/programmatic focus (`:focus-visible` semantics);
 mouse press does not paint it. It must be distinguishable on every fill,
 including the accent primary button (the ring-contrast unit test is kept).
+On an accent-filled control (the Main/Danger button's focused active fill) the
+ring uses the on-accent label token: the `text` token measures only 2.37:1 on
+the light pressed accent fill, below the 3.7 floor, while on-accent clears it in
+both themes.
 
 ---
 

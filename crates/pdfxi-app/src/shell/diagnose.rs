@@ -1327,13 +1327,9 @@ impl PdfxiApp {
         match &preview.phase {
             PreviewPhase::Ready => {}
             PreviewPhase::Sending => {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(
-                        egui::RichText::new("Waiting for the assistant...")
-                            .color(palette.text_muted),
-                    );
-                });
+                // DESIGN.md 9.2/9.4: a state-bound busy indicator (1.2 s pulse),
+                // or a static "Working…" label under reduced motion.
+                super::widgets::shell_busy(ui, "Waiting for the assistant...", palette);
             }
             PreviewPhase::Replied(reply) => {
                 ui.separator();

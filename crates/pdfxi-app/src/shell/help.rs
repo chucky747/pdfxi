@@ -19,7 +19,7 @@ pub(crate) const PRIVACY_TEXT: &str = "The library, recent files, stars and disp
 ///
 /// One string so the window, the tests and the user guide cannot drift apart on
 /// the `F1` entry.
-pub(crate) const KEYBOARD_SHORTCUTS_TEXT: &str = "F1 help, Ctrl+Shift+L app log, Ctrl+O open, Ctrl+F find, \
+pub(crate) const KEYBOARD_SHORTCUTS_TEXT: &str = "F1 help, Ctrl+Shift+L app log, Ctrl+N open, Ctrl+F find, \
      Ctrl+W close the tab, Ctrl+Tab switch tabs, Ctrl+0 fit page, Ctrl+1 actual size, \
      Ctrl+2 fit width, Ctrl+= / Ctrl+- zoom, Ctrl+R rotate, Ctrl+Shift+R rotate back.";
 
@@ -335,6 +335,20 @@ mod tests {
             "the assistant is live; the old placeholder wording must be gone"
         );
         assert!(!text.contains("nothing leaves this machine today"));
+    }
+
+    /// DESIGN.md 10 / anti-pattern 14: shortcut copy names the real binding.
+    /// The shell opens on Ctrl+N; the old Ctrl+O hint was stale.
+    #[test]
+    fn shortcut_copy_names_the_real_open_binding() {
+        assert!(
+            KEYBOARD_SHORTCUTS_TEXT.contains("Ctrl+N open"),
+            "the Help list must name Ctrl+N: {KEYBOARD_SHORTCUTS_TEXT}"
+        );
+        assert!(
+            !KEYBOARD_SHORTCUTS_TEXT.contains("Ctrl+O"),
+            "the stale Ctrl+O hint must be gone: {KEYBOARD_SHORTCUTS_TEXT}"
+        );
     }
 
     /// The Help window renders every topic the dialogs link to, and lists F1.

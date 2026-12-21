@@ -7,7 +7,7 @@ use crate::{MAX_ZOOM, MIN_ZOOM};
 use super::capabilities::{FeatureButton, command_bar_features};
 use super::widgets::{
     accessible_name, shell_compact_tool_button, shell_icon_button, shell_tool_button,
-    shell_tool_button_width,
+    shell_tool_button_width, tooltip_text,
 };
 
 /// Gap before the page/zoom group, in UI points.
@@ -377,12 +377,12 @@ impl PdfxiApp {
                 };
                 let response = if compact {
                     match hover_text {
-                        Some(text) => response.on_hover_text(*text),
-                        None => response.on_hover_text(*label),
+                        Some(text) => response.on_hover_text(tooltip_text(ui, text)),
+                        None => response.on_hover_text(tooltip_text(ui, label)),
                     }
                 } else {
                     match hover_text {
-                        Some(text) => response.on_hover_text(*text),
+                        Some(text) => response.on_hover_text(tooltip_text(ui, text)),
                         None => response,
                     }
                 };
@@ -403,7 +403,7 @@ impl PdfxiApp {
                 let size = if compact { *compact_size } else { *size };
                 let mut paint_icon = |ui: &mut egui::Ui| {
                     if shell_icon_button(ui, palette, *glyph, size, label)
-                        .on_hover_text(*hover_text)
+                        .on_hover_text(tooltip_text(ui, hover_text))
                         .clicked()
                     {
                         self.dispatch(command.clone(), Some(ui.ctx()));
@@ -456,7 +456,7 @@ impl PdfxiApp {
                         "More toolbar actions",
                         false,
                     )
-                    .on_hover_text("More toolbar actions");
+                    .on_hover_text(tooltip_text(ui, "More toolbar actions"));
                     egui::Popup::menu(&trigger).show(|ui| {
                         ui.set_min_width(180.0);
                         for item in &overflow {
@@ -474,7 +474,8 @@ impl PdfxiApp {
                             // Same fallback as the compact bar: the existing
                             // hint when there is one, else the full label, so
                             // every moved control keeps a tooltip.
-                            let button = button.on_hover_text(hover_text.unwrap_or(label));
+                            let button =
+                                button.on_hover_text(tooltip_text(ui, hover_text.unwrap_or(label)));
                             if button.clicked() {
                                 overflow_choice = Some(command.clone());
                                 ui.close();

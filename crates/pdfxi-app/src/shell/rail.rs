@@ -1,7 +1,7 @@
 //! Left icon rail. Items appear only for enabled capabilities.
 
 use crate::design::typography::TypeRole;
-use crate::design::{Icon, Palette, bezel, icon, metrics, radii, space, viewport};
+use crate::design::{Icon, Palette, bezel, icon, metrics, motion, radii, space, viewport};
 use crate::ui::{AppCommand, PdfxiApp};
 
 use super::capabilities::rail_items;
@@ -125,24 +125,40 @@ fn rail_item(
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
     // BUG-076: the rail selection uses the one shared selection token set.
     let selection = palette.selection();
+    // DESIGN.md 9.2: hover and press are m-fast colour transitions; the
+    // 56-point item never moves.
+    let hover = motion::animate(
+        ui.ctx(),
+        response.id.with("hover"),
+        response.hovered(),
+        motion::Token::Fast,
+    );
+    let press = motion::animate(
+        ui.ctx(),
+        response.id.with("press"),
+        response.is_pointer_button_down_on(),
+        motion::Token::Fast,
+    );
     let background = if selected {
         selection.fill
-    } else if response.hovered() {
-        palette.surface
     } else {
-        egui::Color32::TRANSPARENT
+        motion::mix(
+            motion::mix(egui::Color32::TRANSPARENT, palette.surface_hover, hover),
+            palette.accent_soft,
+            press,
+        )
     };
     ui.painter()
         .rect_filled(rect, radii::corner(radii::R2), background);
     let icon_color = if selected {
         selection.border
     } else {
-        palette.text_muted
+        motion::mix(palette.text_muted, palette.text, hover.max(press))
     };
     let label_color = if selected {
         selection.text
     } else {
-        palette.text_muted
+        motion::mix(palette.text_muted, palette.text, hover.max(press))
     };
     if selected {
         ui.painter().rect_stroke(

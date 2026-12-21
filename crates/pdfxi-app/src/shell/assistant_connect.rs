@@ -654,13 +654,9 @@ impl PdfxiApp {
                 }
             }
             ConnectionState::Checking => {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(
-                        egui::RichText::new("Contacting the OpenCode service...")
-                            .color(palette.text_muted),
-                    );
-                });
+                // DESIGN.md 9.2/9.4: state-bound busy indicator; reduced motion
+                // shows a static "Working…" label instead of the pulse.
+                super::widgets::shell_busy(ui, "Contacting the OpenCode service...", palette);
             }
             ConnectionState::Connected(service) => {
                 ui.label(

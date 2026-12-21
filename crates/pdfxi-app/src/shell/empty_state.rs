@@ -850,7 +850,7 @@ impl PdfxiApp {
             ui.add_space(4.0);
             ui.label(
                 TypeRole::MonoData
-                    .rich_in(ui, "Ctrl+O")
+                    .rich_in(ui, "Ctrl+N")
                     .color(palette.text_muted),
             );
         });
@@ -1216,7 +1216,8 @@ mod tests {
     }
 
     /// T-0515: the empty Home guidance must fit the 800x400 minimum window.
-    /// The fixed 96-point top space pushed "Ctrl+O" below the window bottom.
+    /// The fixed 96-point top space pushed the shortcut hint below the window
+    /// bottom.
     #[test]
     fn empty_home_guidance_fits_the_minimum_window() {
         for theme in [
@@ -1225,10 +1226,10 @@ mod tests {
         ] {
             let mut harness = frame_harness(PdfxiApp::new(), egui::vec2(800.0, 400.0), 1.0, theme);
             harness.run_steps(3);
-            let shortcut = harness.get_by_label("Ctrl+O").rect();
+            let shortcut = harness.get_by_label("Ctrl+N").rect();
             assert!(
                 shortcut.max.y <= 400.0,
-                "{theme:?}: Ctrl+O ends at {} below the 400-point window",
+                "{theme:?}: Ctrl+N ends at {} below the 400-point window",
                 shortcut.max.y
             );
             let drop = harness.get_by_label("or drop a file here").rect();

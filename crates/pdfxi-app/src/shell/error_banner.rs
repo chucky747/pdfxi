@@ -32,6 +32,19 @@ const ACTION_WIDTH: f32 = 96.0;
 /// Narrowest an action may become when the row has to fit a small window.
 const MIN_ACTION_WIDTH: f32 = 64.0;
 
+/// The banner surface (DESIGN.md 6.10): `accent_soft` fill, a danger left rule
+/// painted by the caller and the 14 pt inset the action row is measured against.
+fn banner_frame(palette: Palette) -> egui::Frame {
+    egui::Frame::new()
+        .fill(palette.accent_soft)
+        .inner_margin(egui::Margin {
+            left: 14,
+            right: 14,
+            top: 0,
+            bottom: 0,
+        })
+}
+
 /// Buttons in the action row: Diagnose, Details, Copy, Dismiss.
 ///
 /// At a 400-point window the fourth action gets about 87 points, which fits the
@@ -201,16 +214,7 @@ impl PdfxiApp {
         let details = error.details().to_owned();
         let details_open = banner.details_open();
         egui::TopBottomPanel::top("shell_error")
-            .frame(
-                egui::Frame::new()
-                    .fill(palette.panel)
-                    .inner_margin(egui::Margin {
-                        left: 14,
-                        right: 14,
-                        top: 0,
-                        bottom: 0,
-                    }),
-            )
+            .frame(banner_frame(palette))
             .show(ctx, |ui| {
                 // BUG-071 round 5: the banner is shell chrome below a question.
                 // Disabling its subtree marks Diagnose, Details, Copy and
@@ -218,7 +222,18 @@ impl PdfxiApp {
                 // replace the question with the Diagnose preview.
                 super::widgets::block_behind_question(ui, question_open);
                 ui.add_space(BANNER_PADDING);
-                ui.add(egui::Label::new(egui::RichText::new(summary).color(palette.text)).wrap());
+                // DESIGN.md 6.10: error text is danger, never the neutral body
+                // colour, and the banner carries a danger left rule.
+                let panel_rect = ui.max_rect().expand2(egui::vec2(14.0, 0.0));
+                ui.painter().rect_filled(
+                    egui::Rect::from_min_size(
+                        panel_rect.left_top(),
+                        egui::vec2(2.0, panel_rect.height()),
+                    ),
+                    0.0,
+                    palette.danger,
+                );
+                ui.add(egui::Label::new(egui::RichText::new(summary).color(palette.danger)).wrap());
                 ui.add_space(4.0);
                 // Diagnose goes FIRST in this row, before Details: the row is a
                 // left-to-right container with a leading spacer, so the first
@@ -378,6 +393,27 @@ mod tests {
     /// Convert an AccessKit physical rect to screen points.
     fn in_points(rect: egui::Rect, scale: f32) -> egui::Rect {
         egui::Rect::from_min_max(rect.min / scale, rect.max / scale)
+    }
+
+    /// DESIGN.md 6.10/6.11: the banner is the danger surface, not a plain panel,
+    /// and its text clears 4.5:1 on that surface in both themes.
+    #[test]
+    fn the_banner_uses_the_danger_surface_and_text() {
+        use crate::design::{ThemeMode, contrast_ratio};
+
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let palette = Palette::for_mode(mode);
+            assert_eq!(
+                banner_frame(palette).fill,
+                palette.accent_soft,
+                "{mode:?}: the banner fill is not the danger surface"
+            );
+            let ratio = contrast_ratio(palette.danger, palette.accent_soft);
+            assert!(
+                ratio >= 4.5,
+                "{mode:?}: danger text on the banner is only {ratio}"
+            );
+        }
     }
 
     /// Every label and value the screen reader would see in this frame.

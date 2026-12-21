@@ -50,18 +50,18 @@
       "verified": "2026-12-13"
     },
     "egui-test-harness-lessons": {
-      "applied": "2026-12-21T19:23:21+00:00",
-      "note_sha256": "1aca839a81f46e07cd49fd3d44344e490b4f26ebad8a48451ac70e4e305e6a8a",
-      "origin": "observed-result",
+      "applied": "2026-12-21T22:13:20+00:00",
+      "note_sha256": "ac8656aa62a87d0196c6e56b37dcdf89f247179ea681e6bb1972bf4c5afd5024",
+      "origin": "unknown",
       "review": {
-        "basis": "observed-result",
-        "recorded": "2026-12-21T19:23:21+00:00",
-        "reference": "T-0581 D-03 revalidation: widgets.rs changed for spacing tokens and the 28 pt tool row; keyboard.rs changed only in a More-menu test probe. The kittest, ScrollArea and drag claims were re-read and are unchanged (card mxwjfr83-14-pcej5r)"
+        "basis": "unknown",
+        "recorded": "2026-12-21T22:13:20+00:00",
+        "reference": null
       },
       "sources": {
         "crates/pdfxi-app/src/shell/keyboard.rs": "8911a6e616d7dac1a4bbe5a6c609ee8aac1588536859ab74667f841d42f45c43",
-        "crates/pdfxi-app/src/shell/widgets.rs": "149c26e7ba259a592116dfa729dfe2539a173062ae1192a944e21acd45317240",
-        "crates/pdfxi-app/src/ui/widget_tests.rs": "ec32ad6a10fcb180c599cf57970c000d4050c6a9ce4220ecb4607b9115933cda",
+        "crates/pdfxi-app/src/shell/widgets.rs": "b28ac8bd49f0a8d9f09d6064127749690656505801fdda84d400794f14f87cfb",
+        "crates/pdfxi-app/src/ui/widget_tests.rs": "23705b58a71fefda0689eb2f3d491df8e254b6d3d452cafe717a492163101f0c",
         "docs/evidence/review/2026-11-23-finish.md": "502bde6d9746e022289889c91d24472354b04ecfd08a6c6ff98ce17333e882ec",
         "docs/evidence/ui/T-0443.md": "154ee195df7e650ce4f5d97d16b4d7d21d5d9c7f1516c4b600780209395d1217",
         "docs/testing/e2e.md": "7c446f2b2589090ad13bc643ced79436da1c0747a5e41b7c87d489919aeb08a0"
@@ -313,16 +313,16 @@
       "verified": "2026-12-17"
     },
     "pdfxi-design-system": {
-      "applied": "2026-12-21T20:22:57+00:00",
-      "note_sha256": "3f44887aca5eeb9008c4654ae0266e4a299c4ed3dde3d7a4c9d4eb8a5f899878",
-      "origin": "observed-result",
+      "applied": "2026-12-21T22:13:20+00:00",
+      "note_sha256": "c0d2b9fdfab26ad716b428e701c27bbc8a360aeab291af03d8c28951f4167dfb",
+      "origin": "unknown",
       "review": {
-        "basis": "observed-result",
-        "recorded": "2026-12-21T20:22:57+00:00",
-        "reference": "T-0581 D-03 follow-up revalidation (card mxwjfr83-14-pcej5r)"
+        "basis": "unknown",
+        "recorded": "2026-12-21T22:13:20+00:00",
+        "reference": null
       },
       "sources": {
-        "docs/design/DESIGN.md": "100d0c6f2df67ee530a52e1493c15e9328d76dca725e5d7d8d5173e4ca251250",
+        "docs/design/DESIGN.md": "ed9c3e0c68df6134a7e930b186ebb113c0f9b0147eae17ca828af6cb4f554687",
         "docs/design/DESIGN_AUDIT.md": "af66134701c7b8e6cf2c6bfea423f1053572b1879f16f3e27820b7f2b9f4d5d2",
         "docs/design/UI_REVIEW.md": "077c65954ec94904571a9bb5ed7c47ff95ae718380956fe2aeff2e2fb5bc31bf"
       },
@@ -386,16 +386,16 @@
       "verified": "2026-12-20"
     },
     "rail-short-window-scroll": {
-      "applied": "2026-12-21T20:30:05+00:00",
-      "note_sha256": "7a3596965ecba7a3ccd1f4952e0513c4c78f8853e6aad3eb7f89871cdbc51197",
-      "origin": "observed-result",
+      "applied": "2026-12-21T22:13:20+00:00",
+      "note_sha256": "c2377facf5547bc4574ea12c47e40553136f418b623febadc51be5bdb0b2a292",
+      "origin": "unknown",
       "review": {
-        "basis": "observed-result",
-        "recorded": "2026-12-21T20:30:05+00:00",
-        "reference": "T-0581 D-03 follow-up revalidation on the final formatted source (card mxwjfr83-14-pcej5r)"
+        "basis": "unknown",
+        "recorded": "2026-12-21T22:13:20+00:00",
+        "reference": null
       },
       "sources": {
-        "crates/pdfxi-app/src/shell/rail.rs": "211a3a37e621866469acd5375b271218a8a88bf80aba57119771d6f221436c59",
+        "crates/pdfxi-app/src/shell/rail.rs": "e7b218c3b65aa7bb98cac8e630e65d356e556bc3b9f4a9c9505d90d6cb553835",
         "docs/evidence/T-0570/review.md": "57c18467aca488468c913977fe178e5c1adc6f64169c5bfffa52f9e98ced3d6b"
       },
       "updated": "2026-12-21",

@@ -1031,6 +1031,9 @@ pub fn apply(ctx: &egui::Context, mode: ThemeMode) {
     // 800x400, small enough that a card's frame still fits inside the page.
     style.spacing.window_margin = egui::Margin::same(8);
     style.spacing.indent = 16.0;
+    // DESIGN.md 9: egui's own animations (window and popup fade, scroll
+    // smoothing) use the base token, and reduced motion collapses it to zero.
+    style.animation_time = motion::duration(ctx, motion::Token::Base);
     // A visible scroll bar that does not claim content width. The default
     // floating bar is transparent at rest, so a card whose body is cut off at
     // 800x400 looked like it had no way to scroll (BUG-071 review). It stays
@@ -2114,6 +2117,178 @@ pub mod space {
     pub const FIELD_ERROR: f32 = S4;
 }
 
+/// Motion tokens and the reduced-motion contract (DESIGN.md section 9).
+///
+/// Motion exists only to explain a state change. Every duration comes from
+/// this module, nothing exceeds [`MAX`] (240 ms), and when reduced motion is
+/// on every token collapses to [`INSTANT`]. Animations use egui's own
+/// [`egui::Context::animate_bool_with_time`] /
+/// [`egui::Context::animate_value_with_time`] state so paint properties are
+/// interpolated across frames without hand-rolled per-frame state and without
+/// triggering a relayout.
+///
+/// The operating system's animation preference is not exposed by egui or
+/// eframe on this stack, so reduced motion is an in-app preference
+/// ([`ShellPreferences::reduce_motion`](crate::ui::shell::preferences::ShellPreferences))
+/// published here for the frame; that host limit is documented in
+/// `docs/book/src/gui.md`.
+pub mod motion {
+    use egui::{Color32, Context, Id};
+
+    /// No motion: the reduced-motion duration.
+    pub const INSTANT: f32 = 0.0;
+    /// Hover wash, press and focus ring, in seconds.
+    pub const FAST: f32 = 0.090;
+    /// Tab switch, dialog fade and tooltip fade, in seconds.
+    pub const BASE: f32 = 0.140;
+    /// Drawer/panel slide and toast slide, in seconds.
+    pub const SLOW: f32 = 0.200;
+    /// Modal scrim fade and card settle, in seconds.
+    pub const OVERLAY: f32 = 0.240;
+    /// The longest allowed animation (DESIGN.md 9.3 bans anything longer).
+    pub const MAX: f32 = OVERLAY;
+
+    /// One named duration token.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Token {
+        /// Reduced-motion duration, 0.
+        Instant,
+        /// 90 ms.
+        Fast,
+        /// 140 ms.
+        Base,
+        /// 200 ms.
+        Slow,
+        /// 240 ms.
+        Overlay,
+    }
+
+    impl Token {
+        /// Every token, in ascending duration order.
+        pub const ALL: [Self; 5] = [
+            Self::Instant,
+            Self::Fast,
+            Self::Base,
+            Self::Slow,
+            Self::Overlay,
+        ];
+
+        /// The token's duration in seconds (DESIGN.md 9.1).
+        #[must_use]
+        pub fn seconds(self) -> f32 {
+            match self {
+                Self::Instant => INSTANT,
+                Self::Fast => FAST,
+                Self::Base => BASE,
+                Self::Slow => SLOW,
+                Self::Overlay => OVERLAY,
+            }
+        }
+
+        /// Short name used in tests and evidence.
+        #[must_use]
+        pub fn label(self) -> &'static str {
+            match self {
+                Self::Instant => "m-instant",
+                Self::Fast => "m-fast",
+                Self::Base => "m-base",
+                Self::Slow => "m-slow",
+                Self::Overlay => "m-overlay",
+            }
+        }
+    }
+
+    /// The duration a token really uses, folding in reduced motion.
+    ///
+    /// Pure so the mapping is testable without an egui context.
+    #[must_use]
+    pub fn duration_for(token: Token, reduced: bool) -> f32 {
+        if reduced { INSTANT } else { token.seconds() }
+    }
+
+    /// Id under which the frame's reduced-motion preference is stored.
+    fn reduced_id() -> Id {
+        Id::new("pdfxi.motion.reduced")
+    }
+
+    /// Publish the frame's reduced-motion preference for every widget helper.
+    pub fn set_reduced(ctx: &Context, reduced: bool) {
+        ctx.data_mut(|data| data.insert_temp(reduced_id(), reduced));
+    }
+
+    /// Whether reduced motion is on for this frame.
+    ///
+    /// Defaults to off, so a widget drawn outside the shell (a unit-test
+    /// harness, a card) keeps the standard durations.
+    #[must_use]
+    pub fn reduced(ctx: &Context) -> bool {
+        ctx.data(|data| data.get_temp(reduced_id()))
+            .unwrap_or(false)
+    }
+
+    /// [`Token::seconds`] after the reduced-motion mapping.
+    #[must_use]
+    pub fn duration(ctx: &Context, token: Token) -> f32 {
+        duration_for(token, reduced(ctx))
+    }
+
+    /// Animate a boolean state to `target` with the token's duration.
+    ///
+    /// Returns 0..1. egui keeps the value across frames; the first call for an
+    /// id jumps to the target (egui's own contract), so callers that need an
+    /// entrance animation keep calling it while the target is false too.
+    pub fn animate(ctx: &Context, id: Id, target: bool, token: Token) -> f32 {
+        ctx.animate_bool_with_time_and_easing(
+            id,
+            target,
+            duration(ctx, token),
+            egui::emath::easing::cubic_out,
+        )
+    }
+
+    /// Animate a scalar value with the token's duration.
+    pub fn animate_value(ctx: &Context, id: Id, target: f32, token: Token) -> f32 {
+        ctx.animate_value_with_time(id, target, duration(ctx, token))
+    }
+
+    /// Animate a freshly keyed element in: the first call starts at zero and
+    /// moves toward one.
+    ///
+    /// egui's [`Context::animate_bool_with_time`] returns the target on its
+    /// first call for an id, which makes a new element pop at its end state.
+    /// This seeds the animation at zero (a zero-duration step to `false`)
+    /// before starting it, so a tab switch really crossfades. Reduced motion
+    /// still returns the target immediately.
+    pub fn animate_in(ctx: &Context, id: Id, token: Token) -> f32 {
+        let seeded = id.with("seeded");
+        if ctx.data(|data| data.get_temp::<bool>(seeded)).is_none() {
+            ctx.animate_bool_with_time_and_easing(id, false, 0.0, egui::emath::easing::cubic_out);
+            ctx.data_mut(|data| data.insert_temp(seeded, true));
+        }
+        animate(ctx, id, true, token)
+    }
+
+    /// Linear blend of two colours in sRGB space, including alpha.
+    ///
+    /// Used to paint a token transition (hover, press, focus) from the values
+    /// returned by [`animate`]. `t` is clamped to 0..=1.
+    #[must_use]
+    pub fn mix(from: Color32, to: Color32, t: f32) -> Color32 {
+        let t = t.clamp(0.0, 1.0);
+        let channel = |a: u8, b: u8| {
+            (f32::from(a) + (f32::from(b) - f32::from(a)) * t)
+                .round()
+                .clamp(0.0, 255.0) as u8
+        };
+        Color32::from_rgba_unmultiplied(
+            channel(from.r(), to.r()),
+            channel(from.g(), to.g()),
+            channel(from.b(), to.b()),
+            channel(from.a(), to.a()),
+        )
+    }
+}
+
 /// Viewport classes and panel presentation from DESIGN.md 8.1.
 ///
 /// Widths are egui points. The class decides whether a panel is docked (it
@@ -2513,6 +2688,90 @@ mod tests {
                 "{name} {value} is not on the 4/8 scale"
             );
         }
+    }
+
+    /// DESIGN.md 9.1/9.3: the motion tokens are exactly the contract values,
+    /// ordered, and no animation may exceed 240 ms.
+    #[test]
+    fn motion_tokens_match_the_design_contract() {
+        use motion::Token;
+
+        let expected = [
+            (Token::Instant, 0.0, "m-instant"),
+            (Token::Fast, 0.090, "m-fast"),
+            (Token::Base, 0.140, "m-base"),
+            (Token::Slow, 0.200, "m-slow"),
+            (Token::Overlay, 0.240, "m-overlay"),
+        ];
+        assert_eq!(Token::ALL.len(), expected.len());
+        for (index, (token, seconds, label)) in expected.into_iter().enumerate() {
+            assert_eq!(Token::ALL[index], token, "{label} order");
+            assert_eq!(token.seconds(), seconds, "{label} duration");
+            assert_eq!(token.label(), label);
+            assert!(
+                token.seconds() <= motion::MAX,
+                "{label} is longer than the 240 ms cap"
+            );
+        }
+        assert_eq!(motion::MAX, 0.240);
+    }
+
+    /// DESIGN.md 9.4: reduced motion maps every token to m-instant, so the
+    /// drawer, dialog and busy indicator have no duration to animate.
+    #[test]
+    fn reduced_motion_collapses_every_duration() {
+        use motion::Token;
+
+        for token in Token::ALL {
+            assert_eq!(motion::duration_for(token, true), 0.0, "{token:?}");
+            assert_eq!(motion::duration_for(token, false), token.seconds());
+        }
+    }
+
+    /// The reduced-motion preference published for a frame is read back and an
+    /// animation under it returns its target immediately, while a normal
+    /// animation starts at zero.
+    #[test]
+    fn motion_animation_respects_reduced_motion() {
+        use motion::Token;
+
+        let ctx = egui::Context::default();
+        assert!(!motion::reduced(&ctx), "reduced motion defaults to off");
+        let id = egui::Id::new("motion-test");
+        assert_eq!(motion::animate(&ctx, id, true, Token::Slow), 1.0);
+
+        let reduced = egui::Context::default();
+        motion::set_reduced(&reduced, true);
+        assert!(motion::reduced(&reduced));
+        assert_eq!(motion::duration(&reduced, Token::Overlay), 0.0);
+        assert_eq!(motion::animate(&reduced, id, true, Token::Slow), 1.0);
+        assert_eq!(motion::animate_value(&reduced, id, 8.0, Token::Slow), 8.0);
+        assert_eq!(
+            motion::animate_in(&reduced, egui::Id::new("reduced-fade"), Token::Base),
+            1.0
+        );
+
+        // A new element fades in from zero instead of popping at its end.
+        let fresh = egui::Context::default();
+        let fade = motion::animate_in(&fresh, egui::Id::new("fresh-fade"), Token::Base);
+        assert!(
+            fade > 0.0 && fade < 1.0,
+            "the first fade frame must be mid-animation, got {fade}"
+        );
+    }
+
+    /// Colour mixing spans both endpoints and clamps outside 0..=1.
+    #[test]
+    fn motion_colour_mix_spans_the_endpoints() {
+        use motion::mix;
+
+        let from = Color32::from_rgb(10, 20, 30);
+        let to = Color32::from_rgb(110, 220, 250);
+        assert_eq!(mix(from, to, 0.0), from);
+        assert_eq!(mix(from, to, 1.0), to);
+        assert_eq!(mix(from, to, -5.0), from);
+        assert_eq!(mix(from, to, 5.0), to);
+        assert_eq!(mix(from, to, 0.5), Color32::from_rgb(60, 120, 140));
     }
 
     /// The DESIGN.md 8.1 thresholds: each class starts exactly at its width and

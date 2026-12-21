@@ -743,6 +743,136 @@ fn layout_review_pictures() {
     }
 }
 
+/// D-04 interaction review: the observed surfaces (Home hint, Settings radio
+/// rows, the Save prompt, an error dialog, the banner and the drawers) at the
+/// DESIGN.md 8.2 reference sizes in both themes, plus a component state sheet
+/// with hover, pressed, focused, selected and disabled states.
+#[test]
+fn interaction_review_pictures() {
+    use crate::design::{Palette as BodyPalette, ThemeMode};
+    use crate::ui::shell::widgets::{
+        ChoiceMark, shell_busy, shell_button, shell_choice_row, shell_compact_tool_button,
+        shell_icon_button, shell_tool_button, shell_tool_row,
+    };
+
+    let Some(dir) = std::env::var_os("PDFXI_SHOTS")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+    else {
+        return;
+    };
+    std::fs::create_dir_all(&dir).expect("picture folder");
+    // 1920x1200 and 1200x768 physical at 150%.
+    const CONFIGS: [(f32, f32); 2] = [(1280.0, 800.0), (800.0, 512.0)];
+    const WANTED: [&str; 7] = [
+        "home-empty",
+        "settings",
+        "unsaved",
+        "file-changed",
+        "error-banner",
+        "pages",
+        "tools",
+    ];
+
+    fn state_sheet(
+        ui: &mut egui::Ui,
+        palette: BodyPalette,
+        target: &std::cell::Cell<Option<egui::Rect>>,
+    ) {
+        use crate::design::ButtonKind;
+        use crate::design::Icon;
+
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new("Interaction states").strong());
+        ui.add_space(4.0);
+        ui.label("Choice rows: the whole row is the target");
+        let _ = shell_choice_row(ui, palette, ChoiceMark::Radio, true, "Selected radio");
+        let _ = shell_choice_row(ui, palette, ChoiceMark::Radio, false, "Idle radio");
+        let _ = shell_choice_row(ui, palette, ChoiceMark::Checkbox, true, "Checked box");
+        let _ = shell_choice_row(ui, palette, ChoiceMark::Checkbox, false, "Unchecked box");
+        ui.add_space(6.0);
+        ui.label("Icon and tool buttons: idle, active, labelled, row");
+        ui.horizontal(|ui| {
+            let _ = shell_icon_button(ui, palette, Icon::Search, 24.0, "Find");
+            let _ = shell_compact_tool_button(ui, palette, Icon::Export, "Export", false);
+            let _ = shell_compact_tool_button(ui, palette, Icon::Edit, "Edit", true);
+            let _ = shell_tool_button(ui, palette, Icon::Undo, "Undo", false);
+        });
+        let _ = shell_tool_row(ui, palette, Icon::Highlight, "Highlight", false);
+        ui.add_space(6.0);
+        ui.label("Buttons: hover target, focused, disabled");
+        ui.horizontal(|ui| {
+            let hovered = shell_button(ui, palette, "Hover me", ButtonKind::Normal);
+            target.set(Some(hovered.rect));
+            let focused = shell_button(ui, palette, "Focused", ButtonKind::Main);
+            ui.memory_mut(|memory| memory.request_focus(focused.id));
+            ui.add_enabled_ui(false, |ui| {
+                let _ = shell_button(ui, palette, "Disabled", ButtonKind::Normal);
+            });
+        });
+        ui.add_space(6.0);
+        ui.label("Busy indicator: state-bound 1.2 s pulse");
+        let _ = shell_busy(ui, "Rendering page 3 of 12", palette);
+    }
+
+    for (theme, theme_name) in [
+        (ThemePreference::Dark, "dark"),
+        (ThemePreference::Light, "light"),
+    ] {
+        for (width, height) in CONFIGS {
+            let size = egui::vec2(width, height);
+            for (screen, mut app) in design_screens() {
+                if !WANTED.contains(&screen) {
+                    continue;
+                }
+                app.set_theme_for_picture(theme);
+                let frame = draw_with_scale(
+                    &mut app,
+                    size,
+                    design_click(screen, size),
+                    SCALE,
+                    &mut |app, ctx| app.frame_ui(ctx),
+                );
+                write_bmp(
+                    &dir.join(format!("{theme_name}-{screen}-{width:.0}x{height:.0}.bmp")),
+                    &frame,
+                );
+            }
+        }
+
+        let mode = if theme == ThemePreference::Dark {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        };
+        let palette = BodyPalette::for_mode(mode);
+        let size = egui::vec2(560.0, 480.0);
+        let target: std::rc::Rc<std::cell::Cell<Option<egui::Rect>>> =
+            std::rc::Rc::new(std::cell::Cell::new(None));
+        let draw_target = std::rc::Rc::clone(&target);
+        let mut scene = move |_app: &mut PdfxiApp, ctx: &egui::Context| {
+            crate::design::apply(ctx, mode);
+            egui::CentralPanel::default()
+                .frame(egui::Frame::new().fill(palette.panel))
+                .show(ctx, |ui| {
+                    state_sheet(ui, palette, &draw_target);
+                });
+        };
+        // Discover the hover target before asking for a pointer position.
+        let _ = draw_with_scale_frames(&mut PdfxiApp::new(), size, None, SCALE, 1, &mut scene);
+        let pointer = target.get().map(|rect| rect.center());
+        let hover = draw_with_scale(&mut PdfxiApp::new(), size, pointer, SCALE, &mut scene);
+        write_bmp(&dir.join(format!("{theme_name}-states-hover.bmp")), &hover);
+        // Five frames end on the press frame, so the button shows its held state.
+        let pressed =
+            draw_with_scale_frames(&mut PdfxiApp::new(), size, pointer, SCALE, 5, &mut scene);
+        write_bmp(
+            &dir.join(format!("{theme_name}-states-pressed.bmp")),
+            &pressed,
+        );
+    }
+}
+
 /// The Diagnose preview opens from the error banner, which needs a live
 /// `egui::Context`, so it is drawn here rather than from [`screens`].
 #[test]

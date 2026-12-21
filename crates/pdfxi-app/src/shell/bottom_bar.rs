@@ -2,7 +2,7 @@
 
 use crate::ViewMode;
 use crate::design::typography::TypeRole;
-use crate::design::{Icon, Palette, metrics, space};
+use crate::design::{Icon, Palette, metrics, motion, space};
 use crate::ui::{AppCommand, PdfxiApp, SplitChoice};
 
 use super::widgets::{shell_divider, shell_icon_button};
@@ -32,8 +32,25 @@ pub(crate) const ICON_PRESENT: Icon = Icon::Present;
 
 impl PdfxiApp {
     /// Draw the one-line status message reported by the last action.
+    ///
+    /// DESIGN.md 9.2: a status message slides 8 pt and fades over m-slow. A new
+    /// message retriggers the animation; reduced motion sets it to m-instant.
     pub(crate) fn status_line_ui(&mut self, ui: &mut egui::Ui, palette: Palette) {
+        let ctx = ui.ctx();
+        let id = egui::Id::new("pdfxi.shell.status_reveal");
+        let text_id = id.with("text");
+        let changed = ctx.data(|data| data.get_temp::<String>(text_id)).as_deref()
+            != Some(self.status.as_str());
+        if changed {
+            // Seed the animation at zero so the first frame of a new message
+            // starts from the slide instead of popping at its end state.
+            ctx.animate_bool_with_time_and_easing(id, false, 0.0, egui::emath::easing::cubic_out);
+            ctx.data_mut(|data| data.insert_temp(text_id, self.status.clone()));
+        }
+        let reveal = motion::animate(ctx, id, !self.status.is_empty(), motion::Token::Slow);
         ui.horizontal_centered(|ui| {
+            ui.add_space((1.0 - reveal) * space::S8);
+            ui.multiply_opacity(reveal);
             ui.add(
                 egui::Label::new(
                     TypeRole::Label

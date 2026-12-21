@@ -1,6 +1,6 @@
 //! Document canvas, page pill, and raster/texture helpers.
 
-use crate::design::Palette;
+use crate::design::{Palette, motion};
 #[cfg(feature = "pdfium")]
 use crate::raster::RasterKey;
 #[cfg(feature = "pdfium")]
@@ -335,6 +335,15 @@ impl PdfxiApp {
                     self.empty_home_ui(ui, palette);
                     return;
                 }
+                // DESIGN.md 9.2: a tab switch crossfades the page content over
+                // m-base. The fade is keyed by the tab id, so activating another
+                // tab starts a fresh fade; reduced motion is instant.
+                let fade = motion::animate_in(
+                    ui.ctx(),
+                    egui::Id::new(("pdfxi.tab-crossfade", self.state.active_tab_id())),
+                    motion::Token::Base,
+                );
+                ui.multiply_opacity(fade);
                 let viewport = CanvasSize::new(ui.available_width(), ui.available_height());
                 let origin = ui.min_rect().left_top();
                 // BUG-071: a question owns the frame. The scrim and the disabled
@@ -354,20 +363,26 @@ impl PdfxiApp {
                             .or_else(|| input.pointer.interact_pos()),
                     )
                 });
-                let zoomed = if !question_open
-                    && (zoom_delta - 1.0).abs() > 0.001
-                    && zoom_pointer.map_or(self.split.is_none(), |pos| ui.max_rect().contains(pos))
-                {
-                    // egui smooths the zoom over several frames; keep painting
-                    // until the delta settles instead of waiting for the next
-                    // wheel event.
-                    ui.ctx().request_repaint();
-                    layout_for_state(&self.state, viewport, &self.page_sizes).and_then(|old| {
-                        self.zoom_canvas_at(&old, zoom_delta, zoom_pointer, origin, viewport)
-                    })
-                } else {
-                    None
-                };
+                // DESIGN.md 6.12/10: wheel (and Ctrl+wheel) over the rail, a
+                // panel or a floating card belongs to that surface, never to
+                // the document behind it. The canvas only reacts while the
+                // pointer is over its own rect and no Area (card, popup, menu)
+                // is under the pointer.
+                let pointer_over_canvas = zoom_pointer
+                    .is_some_and(|pos| ui.max_rect().contains(pos))
+                    && !ui.ctx().is_pointer_over_area();
+                let zoomed =
+                    if !question_open && (zoom_delta - 1.0).abs() > 0.001 && pointer_over_canvas {
+                        // egui smooths the zoom over several frames; keep painting
+                        // until the delta settles instead of waiting for the next
+                        // wheel event.
+                        ui.ctx().request_repaint();
+                        layout_for_state(&self.state, viewport, &self.page_sizes).and_then(|old| {
+                            self.zoom_canvas_at(&old, zoom_delta, zoom_pointer, origin, viewport)
+                        })
+                    } else {
+                        None
+                    };
                 let Some(layout) =
                     zoomed.or_else(|| layout_for_state(&self.state, viewport, &self.page_sizes))
                 else {
@@ -425,6 +440,10 @@ impl PdfxiApp {
                     dragging = false;
                     delete_pressed = false;
                     double_clicked = false;
+                } else if !pointer_over_canvas {
+                    // DESIGN.md 6.12: wheel over a panel or the rail scrolls
+                    // that surface only; the document keeps its offset.
+                    scroll_delta = egui::Vec2::ZERO;
                 }
 
                 // Scroll, clamped to the laid-out content (never blocks on I/O).

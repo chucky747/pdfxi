@@ -389,13 +389,96 @@ impl PdfxiApp {
 
 #[cfg(test)]
 mod tests {
-    use super::super::session::{PasswordPrompt, SecretText};
+    use super::super::session::{PasswordPrompt, PendingClose, SecretText};
     use crate::design::{Palette, ThemeMode};
     use crate::ui::AppCommand;
     use crate::ui::PdfxiApp;
     use egui::accesskit::Role;
     use egui_kittest::Harness;
     use egui_kittest::kittest::{NodeT, Queryable};
+
+    /// Press, release and settle at `pos` with real pointer events, one per
+    /// frame, exactly as a person clicks.
+    fn click_at(harness: &mut Harness<'_, PdfxiApp>, pos: egui::Pos2) {
+        for pressed in [None, Some(true), Some(false)] {
+            match pressed {
+                None => harness.event(egui::Event::PointerMoved(pos)),
+                Some(pressed) => harness.event(egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }),
+            }
+            harness.step();
+        }
+        harness.run_steps(2);
+    }
+
+    /// A copy of the minimal fixture on disk, so a save never touches the
+    /// committed fixture. The caller removes it.
+    fn savable_copy() -> std::path::PathBuf {
+        let source =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/minimal.pdf");
+        let target = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/tmp/T0582-save-centre.pdf");
+        std::fs::create_dir_all(target.parent().expect("target parent"))
+            .expect("create target/tmp");
+        std::fs::copy(source, &target).expect("copy the fixture");
+        target
+    }
+
+    /// The unsaved-changes prompt with a dirty, savable tab.
+    fn unsaved_prompt_harness(path: &std::path::Path) -> Harness<'static, PdfxiApp> {
+        let mut app = PdfxiApp::new();
+        app.open_document(path);
+        app.set_active_document_title("dirty")
+            .expect("mark the fixture dirty");
+        let id = app.state.active_tab_id().expect("one active tab");
+        app.pending_close = Some(PendingClose {
+            id,
+            title: "dirty".to_owned(),
+        });
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1280.0, 800.0))
+            .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+        harness.run_steps(3);
+        harness
+    }
+
+    /// D-04 observed defect: a Save button centre click was ignored while
+    /// Enter saved. The whole button rect must be the hit target, so a real
+    /// pointer click at its centre (and just inside each edge) resolves the
+    /// prompt.
+    #[test]
+    fn the_save_button_answers_a_click_across_its_whole_rect() {
+        let path = savable_copy();
+        // Every point is well inside the allocated 32-point button rect.
+        for (name, place) in [
+            ("centre", 0.5_f32),
+            ("left edge", 0.06),
+            ("right edge", 0.94),
+        ] {
+            let mut harness = unsaved_prompt_harness(&path);
+            let rect = harness.get_by_role_and_label(Role::Button, "Save").rect();
+            assert!(
+                rect.width() >= 24.0 && rect.height() >= 24.0,
+                "{name}: Save is only {rect:?}"
+            );
+            let at = egui::pos2(rect.left() + rect.width() * place, rect.center().y);
+            click_at(&mut harness, at);
+            assert_eq!(
+                harness.state().state().tab_count(),
+                0,
+                "{name}: clicking {at:?} inside {rect:?} must save and close"
+            );
+            assert!(
+                harness.state().pending_close.is_none(),
+                "{name}: the prompt must be resolved"
+            );
+        }
+        let _ = std::fs::remove_file(path);
+    }
 
     /// BUG-080: a submitted password must not be readable from the command's
     /// Debug output.

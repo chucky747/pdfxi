@@ -1193,6 +1193,56 @@ fn ctrl_wheel_zooms_the_canvas_and_plain_wheel_still_scrolls() {
     );
 }
 
+/// DESIGN.md 6.12/10: the wheel over the rail, the pages panel or the tools
+/// panel scrolls that surface (when it can) and never the document behind it.
+/// Only the canvas turns a wheel into document scrolling.
+#[test]
+fn wheel_over_rail_or_panels_never_scrolls_the_document() {
+    use crate::ui::shell::capabilities::RailItem;
+
+    let mut app = app_with_measured_letter();
+    app.page_sizes = vec![PageSize::new(612.0, 2000.0)];
+    app.active_rail = RailItem::Pages;
+    app.tools_open = true;
+    let mut harness = full_harness(app);
+    harness.run_steps(2);
+
+    let wheel = |harness: &mut Harness<'_, PdfxiApp>, at: egui::Pos2| {
+        harness.event(egui::Event::PointerMoved(at));
+        harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, -3.0),
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run_steps(3);
+    };
+
+    let before = (harness.state().scroll_x, harness.state().scroll_y);
+    // The rail is the left 72 points; the pages panel follows it; the tools
+    // panel is docked at the right edge of a 1600-point window.
+    for (name, at) in [
+        ("rail", egui::pos2(36.0, 300.0)),
+        ("pages panel", egui::pos2(72.0 + 112.0, 300.0)),
+        ("tools panel", egui::pos2(1600.0 - 112.0, 300.0)),
+    ] {
+        wheel(&mut harness, at);
+        assert_eq!(
+            (harness.state().scroll_x, harness.state().scroll_y),
+            before,
+            "{name}: a wheel over the panel must not scroll the document"
+        );
+    }
+
+    // The same wheel over the canvas does scroll the document.
+    wheel(&mut harness, egui::pos2(800.0, 450.0));
+    assert!(
+        harness.state().scroll_y > before.1,
+        "the canvas must still scroll on wheel: {:?} -> {:?}",
+        before,
+        (harness.state().scroll_x, harness.state().scroll_y)
+    );
+}
+
 /// Screen size every overlay test below uses.
 const OVERLAY_CANVAS_SIZE: egui::Vec2 = egui::vec2(1600.0, 1000.0);
 

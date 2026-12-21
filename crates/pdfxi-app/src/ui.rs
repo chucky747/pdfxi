@@ -596,6 +596,10 @@ struct ShellLayoutMetrics {
     pages_drawer: Option<egui::Rect>,
     /// Drawn tools drawer.
     tools_drawer: Option<egui::Rect>,
+    /// m-slow reveal of the pages drawer (1 when settled or reduced motion).
+    pages_reveal: f32,
+    /// m-slow reveal of the tools drawer (1 when settled or reduced motion).
+    tools_reveal: f32,
 }
 
 /// The viewer window as it is first created.
@@ -3182,6 +3186,16 @@ impl PdfxiApp {
 
     /// Draw one complete frame of the viewer: the shell and every open card.
     pub(crate) fn frame_ui(&mut self, ctx: &egui::Context) {
+        // DESIGN.md 9.4: publish the in-app Reduce motion preference before any
+        // widget reads a duration, and keep egui's own animations (window and
+        // popup fade) on the same token.
+        design::motion::set_reduced(ctx, self.shell_prefs.reduce_motion);
+        // Read the duration before the style lock: `style_mut` holds the
+        // context write lock, so a nested `ctx.data` read inside it deadlocks.
+        let base_animation = design::motion::duration(ctx, design::motion::Token::Base);
+        ctx.style_mut(|style| {
+            style.animation_time = base_animation;
+        });
         self.sync_diagnose_from_temp(ctx);
         self.window_resize_handles(ctx);
         self.handle_keyboard(ctx);
@@ -3305,8 +3319,23 @@ impl PdfxiApp {
         // BUG-071: dim everything behind the open question and eat pointer
         // input there. This is drawn last in the Middle order, so it sits above
         // every normal card and below the Foreground question windows.
-        if self.modal_open().is_some() {
-            shell::widgets::question_scrim(ctx, matches!(self.theme, ThemeMode::Dark));
+        // DESIGN.md 9.2: the scrim fades over m-overlay; the value is fed every
+        // frame so opening starts from zero, and the fading-out scrim no longer
+        // eats pointer input.
+        let question_open = self.modal_open().is_some();
+        let scrim_reveal = design::motion::animate(
+            ctx,
+            egui::Id::new("pdfxi.question.scrim"),
+            question_open,
+            design::motion::Token::Overlay,
+        );
+        if question_open || scrim_reveal > 0.0 {
+            shell::widgets::question_scrim(
+                ctx,
+                matches!(self.theme, ThemeMode::Dark),
+                scrim_reveal,
+                question_open,
+            );
         }
         // One central error watcher: a background job that filled a card
         // message between frames is logged here even though no command ran.
@@ -3615,8 +3644,21 @@ impl PdfxiApp {
             egui::pos2(ctx.content_rect().right(), body_bottom.max(body_top)),
         );
         let drawer_width = viewport::drawer_width_for(body.width(), self.panel_width());
-        let pages_drawer = (presentation.pages == viewport::PanelPlacement::Drawer
-            && !self.pages_drawer_closed)
+        // DESIGN.md 9.2/9.4: drawers slide 12 pt + fade over m-slow. The
+        // animation is fed every frame (even while closed) so opening starts
+        // from 0 and reduced motion returns the end state immediately.
+        let pages_open =
+            presentation.pages == viewport::PanelPlacement::Drawer && !self.pages_drawer_closed;
+        let pages_reveal = design::motion::animate(
+            ctx,
+            egui::Id::new("pdfxi.drawer.pages"),
+            pages_open,
+            design::motion::Token::Slow,
+        );
+        // Keep drawing while the reveal decays, so closing slides and fades
+        // out over the same m-slow token; the closing frames are not
+        // interactive.
+        let pages_drawer = (pages_open || pages_reveal > 0.0)
             .then(|| egui::Rect::from_min_size(body.min, egui::vec2(drawer_width, body.height())));
         if let Some(rect) = pages_drawer {
             self.drawer_ui(
@@ -3625,10 +3667,20 @@ impl PdfxiApp {
                 palette,
                 "shell_pages_drawer",
                 "Pages",
+                pages_reveal,
+                pages_open,
+                -1.0,
                 Self::side_panel_drawer_ui,
             );
         }
-        let tools_drawer = (presentation.tools == viewport::PanelPlacement::Drawer).then(|| {
+        let tools_open = presentation.tools == viewport::PanelPlacement::Drawer;
+        let tools_reveal = design::motion::animate(
+            ctx,
+            egui::Id::new("pdfxi.drawer.tools"),
+            tools_open,
+            design::motion::Token::Slow,
+        );
+        let tools_drawer = (tools_open || tools_reveal > 0.0).then(|| {
             egui::Rect::from_min_max(
                 egui::pos2(
                     body.right() - viewport::drawer_width_for(body.width(), metrics::TOOLS),
@@ -3644,6 +3696,9 @@ impl PdfxiApp {
                 palette,
                 "shell_tools_drawer",
                 "Tools",
+                tools_reveal,
+                tools_open,
+                1.0,
                 Self::tools_panel_ui,
             );
         }
@@ -3660,6 +3715,8 @@ impl PdfxiApp {
                 body,
                 pages_drawer,
                 tools_drawer,
+                pages_reveal,
+                tools_reveal,
             };
             ctx.data_mut(|data| data.insert_temp(egui::Id::new(SHELL_METRICS_ID), snapshot));
         }
@@ -3675,6 +3732,13 @@ impl PdfxiApp {
     /// extra chrome of its own: the rail entry (or the Tools toolbar button)
     /// that opened it toggles it closed again, and `content` is the same panel
     /// body used by the docked layout.
+    ///
+    /// `reveal` is the m-slow animation value (0..1, always 1 under reduced
+    /// motion): the drawer slides in from its own edge by up to 12 points and
+    /// fades with it. `slide` is -1 for the left drawer and 1 for the right;
+    /// while `open` is false the drawer is only finishing its exit and its
+    /// content is covered by a pointer-blocking layer.
+    #[allow(clippy::too_many_arguments)]
     fn drawer_ui(
         &mut self,
         ctx: &egui::Context,
@@ -3682,11 +3746,18 @@ impl PdfxiApp {
         palette: Palette,
         id: &'static str,
         title: &'static str,
+        reveal: f32,
+        open: bool,
+        slide: f32,
         content: fn(&mut Self, &mut egui::Ui, Palette),
     ) {
         if rect.width() < 80.0 || rect.height() <= 0.0 {
             return;
         }
+        let reveal = reveal.clamp(0.0, 1.0);
+        // Offset within the fixed overlay band: paint-only, the panel keeps its
+        // width and its content never reflows.
+        let rect = rect.translate(egui::vec2(slide * (1.0 - reveal) * 12.0, 0.0));
         egui::Area::new(egui::Id::new(id))
             .order(egui::Order::Middle)
             .fixed_pos(rect.min)
@@ -3694,6 +3765,7 @@ impl PdfxiApp {
             .show(ctx, |ui| {
                 ui.set_min_size(rect.size());
                 ui.set_max_size(rect.size());
+                ui.multiply_opacity(reveal);
                 ui.painter().add(
                     elevation::shadow(elevation::Level::E3, &palette)
                         .as_shape(rect, radii::corner(radii::R3)),
@@ -3716,6 +3788,16 @@ impl PdfxiApp {
                     ui.set_clip_rect(inner.intersect(ui.clip_rect()));
                     content(self, ui, palette);
                 });
+                if !open {
+                    // The drawer is finishing its exit animation: cover the
+                    // content with one pointer-blocking layer so a click during
+                    // the 200 ms fade cannot run a half-visible control.
+                    ui.interact(
+                        rect,
+                        egui::Id::new((id, "closing")),
+                        egui::Sense::click_and_drag(),
+                    );
+                }
                 ui.painter().rect_stroke(
                     rect,
                     radii::corner(radii::R3),
@@ -3779,6 +3861,21 @@ impl PdfxiApp {
         if let Err(error) = shell_preferences::save(&path, &self.shell_prefs) {
             self.status = format!("Could not save shell preferences: {error}");
         }
+    }
+
+    /// Turn the in-app Reduce motion preference on or off and persist it.
+    ///
+    /// DESIGN.md 9.4: the OS animation preference is not exposed by egui or
+    /// eframe on this stack, so this preference is the honours path. It is
+    /// applied on the next frame by [`Self::frame_ui`].
+    fn set_reduce_motion(&mut self, reduced: bool) {
+        self.shell_prefs.reduce_motion = reduced;
+        self.persist_shell_preferences();
+        self.status = if reduced {
+            "Reduced motion on".to_owned()
+        } else {
+            "Reduced motion off".to_owned()
+        };
     }
 
     /// Apply a custom zoom percentage from the bottom bar.
@@ -5601,6 +5698,85 @@ mod tests {
             rows.viewport.height() > 0.0,
             "the tools drawer must still offer a scroll viewport at 533x267"
         );
+    }
+
+    /// DESIGN.md 9.2/9.4: a drawer's entrance is the m-slow reveal (0 -> 1)
+    /// and reduced motion returns the settled state immediately. The reveal
+    /// drives the 12 pt slide and the opacity in `drawer_ui`.
+    #[test]
+    fn drawer_entrance_animates_and_reduced_motion_is_instant() {
+        use egui_kittest::Harness;
+
+        let metrics_of = |harness: &Harness<'_, PdfxiApp>| -> ShellLayoutMetrics {
+            harness
+                .ctx
+                .data(|data| data.get_temp::<ShellLayoutMetrics>(egui::Id::new(SHELL_METRICS_ID)))
+                .expect("the shell records its layout")
+        };
+
+        for (reduced, expected) in [(false, None), (true, Some(1.0))] {
+            let mut app = PdfxiApp::new();
+            app.state.open_tab("drawer-motion.pdf");
+            app.active_rail = RailItem::Home;
+            app.shell_prefs.reduce_motion = reduced;
+            let mut harness = Harness::builder()
+                .with_size(egui::vec2(800.0, 512.0))
+                .with_step_dt(1.0 / 60.0)
+                .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+            // Seed the animation while the drawer is closed.
+            harness.run_steps(2);
+            harness.state_mut().active_rail = RailItem::Pages;
+            harness.step();
+            let opening = metrics_of(&harness).pages_reveal;
+            match expected {
+                Some(settled) => assert_eq!(
+                    opening, settled,
+                    "reduced motion must show the drawer at its end state at once"
+                ),
+                None => assert!(
+                    opening > 0.0 && opening < 1.0,
+                    "the drawer entrance must be mid-animation, got {opening}"
+                ),
+            }
+            harness.run_steps(30);
+            assert_eq!(
+                metrics_of(&harness).pages_reveal,
+                1.0,
+                "the m-slow entrance settles under 240 ms"
+            );
+
+            harness.state_mut().tools_open = true;
+            harness.step();
+            let tools_opening = metrics_of(&harness).tools_reveal;
+            match expected {
+                Some(settled) => assert_eq!(tools_opening, settled),
+                None => assert!(
+                    tools_opening > 0.0 && tools_opening < 1.0,
+                    "the tools drawer entrance must be mid-animation, got {tools_opening}"
+                ),
+            }
+            harness.run_steps(30);
+            assert_eq!(metrics_of(&harness).tools_reveal, 1.0);
+
+            // Closing animates the same way, and the drawer keeps drawing
+            // until the reveal reaches zero.
+            harness.state_mut().pages_drawer_closed = true;
+            harness.step();
+            let closing = metrics_of(&harness).pages_reveal;
+            match expected {
+                Some(_) => assert_eq!(closing, 0.0, "reduced motion closes instantly"),
+                None => assert!(
+                    closing > 0.0 && closing < 1.0,
+                    "the drawer exit must be mid-animation, got {closing}"
+                ),
+            }
+            harness.run_steps(30);
+            assert_eq!(metrics_of(&harness).pages_reveal, 0.0);
+            assert!(
+                metrics_of(&harness).pages_drawer.is_none(),
+                "a settled closed drawer stops drawing"
+            );
+        }
     }
 
     /// D-03 review: at Minimum the rail entry is a drawer toggle - a second

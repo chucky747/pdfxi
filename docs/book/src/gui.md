@@ -109,10 +109,11 @@ modal, the 2 GiB input cap, atomic save, the encrypted-save refusal, and the
 external-change dialog are described in
 [Open, save, and print](open-save-print.md).
 
-**Shortcut note.** The shell binds <kbd>Ctrl</kbd>+<kbd>N</kbd> to Open. The
-Home screen and the Help text still say <kbd>Ctrl</kbd>+<kbd>O</kbd>; that hint
-is stale. Use <kbd>Ctrl</kbd>+<kbd>N</kbd>, the **Open a PDF** button, or the
-**+** button in the tab bar.
+**Shortcut note.** The shell binds <kbd>Ctrl</kbd>+<kbd>N</kbd> to Open, and
+the Home screen and the Help text say <kbd>Ctrl</kbd>+<kbd>N</kbd> too (the old
+<kbd>Ctrl</kbd>+<kbd>O</kbd> hint was stale and is gone; <kbd>Ctrl</kbd>+<kbd>O</kbd>
+is still accepted as a legacy alias). Use <kbd>Ctrl</kbd>+<kbd>N</kbd>, the
+**Open a PDF** button, or the **+** button in the tab bar.
 
 ## Navigating
 
@@ -287,7 +288,7 @@ lockdown around it, are in [Assistant](assistant.md) and
 
 ## Theme and window controls
 
-The gear menu in the title bar has two settings:
+The gear menu in the title bar has three settings:
 
 - **Theme**: Light, Dark, or Follow system. Follow system uses the light/dark
   preference reported by the operating system and falls back to Light when
@@ -295,9 +296,16 @@ The gear menu in the title bar has two settings:
 - **Window controls**: Windows or macOS. The Windows style draws minimize,
   maximize/restore, and close at the right edge; the macOS style keeps the
   traffic lights at the left.
+- **Reduce motion**: turns every short transition off. Drawers appear
+  instantly, hover and press changes are immediate, and a busy indicator shows
+  a static "Working…" label instead of its 1.2-second pulse. Nothing is lost
+  functionally. The operating system's own animation preference is not
+  exposed by egui/eframe on this stack, so this is an in-app preference; it is
+  saved in `shell.toml` beside `settings.toml`.
 
-Changes apply immediately. Double-clicking the title-bar drag area toggles
-maximize.
+Each row in that menu is a full-width target: clicking anywhere on the row,
+not only the small circle or box, selects it. Changes apply immediately.
+Double-clicking the title-bar drag area toggles maximize.
 
 The caption buttons are painted by `egui`, not by the operating system. Windows
 11 Snap Layouts (the flyout on maximize hover) is therefore not available, and
@@ -327,6 +335,11 @@ install starts as the neutral `Reader`, not your OS account name. Paths expand
 `~`, `%VAR%`, `$VAR` and `${VAR}` on load and relative paths are rejected. The
 recents and stars live in `%APPDATA%\PDFXI\library.toml`; see
 [Privacy and local data](privacy.md) for the full list of local files.
+
+A sibling `shell.toml` in the same directory holds shell preferences that are
+not document settings: whether the tools panel is open, and the Reduce motion
+choice. It is written atomically and an older file without the motion key loads
+with motion on.
 
 A missing, unreadable, or corrupt file falls back to the defaults (Follow
 system, and the platform's control style). Unknown keys are ignored. Writes are

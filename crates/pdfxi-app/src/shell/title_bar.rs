@@ -6,7 +6,9 @@ use super::widgets::{
 };
 use crate::TabId;
 use crate::design::typography::TypeRole;
-use crate::design::{Icon, ThemeMode, TitlePalette, bezel, icon, metrics, radii, space};
+use crate::design::{
+    Icon, Palette, ThemeMode, TitlePalette, bezel, icon, metrics, motion, radii, space,
+};
 use crate::settings::{ThemePreference, WindowControlStyle};
 use crate::ui::{AppCommand, PdfxiApp};
 
@@ -526,21 +528,30 @@ impl PdfxiApp {
                         .on_hover_text("Settings");
                     let mut theme_choice = None;
                     let mut controls_choice = None;
+                    let mut reduce_motion_choice = None;
                     let mut choose_shared = false;
                     let mut clear_shared = false;
                     egui::Popup::from_toggle_button_response(&gear)
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                         .show(|ui| {
                             ui.set_min_width(200.0);
+                            let body = Palette::for_mode(palette.mode());
                             ui.label(TypeRole::BodyStrong.rich_in(ui, "Theme"));
                             for preference in [
                                 ThemePreference::Light,
                                 ThemePreference::Dark,
                                 ThemePreference::System,
                             ] {
-                                if ui
-                                    .radio(self.theme_preference == preference, preference.label())
-                                    .clicked()
+                                // DESIGN.md 6.7/10: the whole label row is the
+                                // hit target, not only the 16 pt circle.
+                                if super::widgets::shell_choice_row(
+                                    ui,
+                                    body,
+                                    super::widgets::ChoiceMark::Radio,
+                                    self.theme_preference == preference,
+                                    preference.label(),
+                                )
+                                .clicked()
                                 {
                                     theme_choice = Some(preference);
                                 }
@@ -548,12 +559,39 @@ impl PdfxiApp {
                             ui.separator();
                             ui.label(TypeRole::BodyStrong.rich_in(ui, "Window controls"));
                             for style in [WindowControlStyle::Windows, WindowControlStyle::MacOs] {
-                                if ui
-                                    .radio(self.window_controls == style, style.label())
-                                    .clicked()
+                                if super::widgets::shell_choice_row(
+                                    ui,
+                                    body,
+                                    super::widgets::ChoiceMark::Radio,
+                                    self.window_controls == style,
+                                    style.label(),
+                                )
+                                .clicked()
                                 {
                                     controls_choice = Some(style);
                                 }
+                            }
+                            ui.separator();
+                            ui.label(TypeRole::BodyStrong.rich_in(ui, "Motion"));
+                            let reduce_label = if self.shell_prefs.reduce_motion {
+                                "Reduce motion (on)"
+                            } else {
+                                "Reduce motion"
+                            };
+                            if super::widgets::shell_choice_row(
+                                ui,
+                                body,
+                                super::widgets::ChoiceMark::Checkbox,
+                                self.shell_prefs.reduce_motion,
+                                reduce_label,
+                            )
+                            .on_hover_text(
+                                "Turns animation off: drawers appear instantly and the busy \
+                                 indicator becomes a static Working… label.",
+                            )
+                            .clicked()
+                            {
+                                reduce_motion_choice = Some(!self.shell_prefs.reduce_motion);
                             }
                             ui.separator();
                             ui.label(TypeRole::BodyStrong.rich_in(ui, "Shared folder"));
@@ -580,6 +618,9 @@ impl PdfxiApp {
                     }
                     if let Some(style) = controls_choice {
                         self.dispatch(AppCommand::SetWindowControls(style), Some(ui.ctx()));
+                    }
+                    if let Some(reduced) = reduce_motion_choice {
+                        self.set_reduce_motion(reduced);
                     }
                     if choose_shared {
                         self.choose_shared_folder();
@@ -660,9 +701,29 @@ impl PdfxiApp {
                 egui::Stroke::new(1.0_f32, selection.border),
                 egui::StrokeKind::Inside,
             );
-        } else if response.hovered() {
-            ui.painter()
-                .rect_filled(rect, radii::corner(radii::R2), palette.hover);
+        } else {
+            // m-fast hover/press wash (DESIGN.md 9.2): colour only, no move.
+            let hover = motion::animate(
+                ui.ctx(),
+                response.id.with("hover"),
+                response.hovered(),
+                motion::Token::Fast,
+            );
+            let press = motion::animate(
+                ui.ctx(),
+                response.id.with("press"),
+                response.is_pointer_button_down_on(),
+                motion::Token::Fast,
+            );
+            if hover > 0.0 || press > 0.0 {
+                let wash = motion::mix(
+                    motion::mix(egui::Color32::TRANSPARENT, palette.hover, hover),
+                    palette.accent_soft,
+                    press,
+                );
+                ui.painter()
+                    .rect_filled(rect, radii::corner(radii::R2), wash);
+            }
         }
         icon(
             ui.painter(),
@@ -1045,6 +1106,87 @@ mod tests {
                 harness.get_by_label("Window controls");
             }
         }
+    }
+
+    /// Move, press and release at `pos`, one frame each: a real pointer click.
+    fn click_at(harness: &mut Harness<'_, PdfxiApp>, pos: egui::Pos2) {
+        harness.event(egui::Event::PointerMoved(pos));
+        harness.step();
+        for pressed in [true, false] {
+            harness.event(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.step();
+        }
+        harness.run_steps(2);
+    }
+
+    /// D-04 observed defect: the Light theme radio only reacted on its small
+    /// circle. DESIGN.md 6.7/10 make the whole label row the hit target, so a
+    /// click in the empty right-hand part of the row selects Light.
+    #[test]
+    fn the_whole_light_radio_row_is_clickable() {
+        let mut harness = title_harness(
+            app_with_tabs(1, WindowControlStyle::Windows),
+            WINDOW_SIZES[0],
+        );
+        harness.run();
+        harness.get_by_label("Settings").click();
+        harness.run();
+        let row = harness
+            .get_by_role_and_label(egui::accesskit::Role::RadioButton, "Light")
+            .rect();
+        assert!(
+            row.width() >= 180.0,
+            "the choice row must span the popover, not only its glyph: {row:?}"
+        );
+        assert!(
+            row.height() >= 24.0,
+            "the choice row must meet the 24-point hit target: {row:?}"
+        );
+        // Far right of the row: well clear of the 16-point circle.
+        click_at(&mut harness, egui::pos2(row.right() - 4.0, row.center().y));
+        assert_eq!(
+            harness.state().theme_preference(),
+            ThemePreference::Light,
+            "a click on the label row must select Light"
+        );
+    }
+
+    /// D-04: the Reduce motion checkbox is the same full-row target and turns
+    /// the in-app motion preference on, persisting it.
+    #[test]
+    fn the_reduce_motion_checkbox_is_a_full_row_and_persists() {
+        let path = std::env::temp_dir().join(format!(
+            "pdfxi-title-prefs-{}-{:?}.toml",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let mut app = app_with_tabs(1, WindowControlStyle::Windows);
+        app.shell_prefs_path = Some(path.clone());
+        let mut harness = title_harness(app, WINDOW_SIZES[0]);
+        harness.run();
+        harness.get_by_label("Settings").click();
+        harness.run();
+        let row = harness.get_by_label("Reduce motion").rect();
+        assert!(
+            row.width() >= 180.0,
+            "the checkbox row must span the popover: {row:?}"
+        );
+        click_at(&mut harness, egui::pos2(row.right() - 4.0, row.center().y));
+        harness.run_steps(2);
+        assert!(
+            harness.state().shell_prefs.reduce_motion,
+            "the click at the far end of the row must toggle the preference"
+        );
+        assert!(
+            crate::ui::shell::preferences::load(&path).reduce_motion,
+            "the preference is written to shell.toml"
+        );
+        let _ = std::fs::remove_file(path);
     }
 
     /// BUG-076: the unread count was a separate label that pushed Help away

@@ -1160,7 +1160,10 @@ mod tests {
 
         let dir = export_dir("prefs");
         let path = dir.join("shell.toml");
-        let closed = ShellPreferences { tools_open: false };
+        let closed = ShellPreferences {
+            tools_open: false,
+            reduce_motion: false,
+        };
         shell_preferences::save(&path, &closed).expect("write the closed preference");
 
         let mut app = app_with_excel();
