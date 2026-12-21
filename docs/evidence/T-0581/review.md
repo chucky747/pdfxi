@@ -330,5 +330,12 @@ Fresh check: exit 0, `count=25`, `findings=[]`, `source_changed=0`,
 
 ## Status
 
-Work complete and pending independent Review. This evidence does not claim
-Reviewer acceptance; the Reviewer decides whether the card moves to Done.
+**Independent Reviewer ACCEPT on 2026-12-21** (session
+`ses_d65e2ab4cffeI72hBrcTfO87t3`) with no blocking findings. All four blocking
+review findings (Compact command-bar overlap, pages rail entry dismissing its
+drawer, tools drawer painting below its edge, DESIGN.md 8.1 contradiction) and
+the evidence-accuracy items were fixed and resolved across commits `a4a8d40`,
+`d584a99` and `42292f8`. Final results stand: 1463 library tests passed, 0
+failed, 6 ignored; Clippy and rustfmt clean; `cargo xtask goal-verify --all`
+verified on the reviewed commit (`42292f8`). The card is marked verified in
+`orchestration/tasks/T-0581.json`.
