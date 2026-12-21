@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use egui::{pos2, vec2, Color32, ColorImage, TextureId};
+use egui::{Color32, ColorImage, TextureId, pos2, vec2};
 
 use crate::design::ButtonKind;
 use crate::settings::{ThemePreference, WindowControlStyle};
