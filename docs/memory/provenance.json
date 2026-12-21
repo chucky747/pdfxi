@@ -386,16 +386,16 @@
       "verified": "2026-12-20"
     },
     "rail-short-window-scroll": {
-      "applied": "2026-12-21T20:22:57+00:00",
-      "note_sha256": "13f8d2b45c2b750cbb49ba52d7a93c73d5581b87fdebaa9f38a301225499badf",
+      "applied": "2026-12-21T20:30:05+00:00",
+      "note_sha256": "7a3596965ecba7a3ccd1f4952e0513c4c78f8853e6aad3eb7f89871cdbc51197",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-21T20:22:57+00:00",
-        "reference": "T-0581 D-03 follow-up revalidation (card mxwjfr83-14-pcej5r)"
+        "recorded": "2026-12-21T20:30:05+00:00",
+        "reference": "T-0581 D-03 follow-up revalidation on the final formatted source (card mxwjfr83-14-pcej5r)"
       },
       "sources": {
-        "crates/pdfxi-app/src/shell/rail.rs": "619a96f5260590234447edd66ad2cad7d65967b36f9ecfcd054729011d3be448",
+        "crates/pdfxi-app/src/shell/rail.rs": "211a3a37e621866469acd5375b271218a8a88bf80aba57119771d6f221436c59",
         "docs/evidence/T-0570/review.md": "57c18467aca488468c913977fe178e5c1adc6f64169c5bfffa52f9e98ced3d6b"
       },
       "updated": "2026-12-21",

@@ -295,7 +295,9 @@ then `apply --reviewed`):
 The review follow-up changed `DESIGN.md` and `rail.rs` again, so
 `pdfxi-design-system` and `rail-short-window-scroll` were re-read and
 revalidated a second time through the same reviewed path (reference: T-0581
-D-03 follow-up). `egui-test-harness-lessons` did not change in that round.
+D-03 follow-up). After rustfmt touched `rail.rs` once more,
+`rail-short-window-scroll` was revalidated a third time on the final formatted
+source. `egui-test-harness-lessons` did not change in that round.
 
 Fresh check: exit 0, `count=25`, `findings=[]`, `source_changed=0`,
 `unrecorded=0`, `unresolved_claims=0`, `incomplete=0`.
