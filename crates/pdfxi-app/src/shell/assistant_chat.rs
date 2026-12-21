@@ -36,6 +36,7 @@ use pdfxi_assistant::{
 };
 
 use crate::design::Palette;
+use crate::design::typography::TypeRole;
 use crate::ui::{AppCommand, PdfxiApp};
 
 use super::assistant_connect::state_color;
@@ -502,15 +503,14 @@ impl PdfxiApp {
     /// the per-document conversation.
     pub(crate) fn assistant_panel_ui(&mut self, ui: &mut egui::Ui, palette: Palette) {
         ui.label(
-            egui::RichText::new("AI Assistant")
-                .strong()
-                .size(13.0)
+            TypeRole::Title
+                .rich_in(ui, "AI Assistant")
                 .color(palette.text),
         );
         ui.add(
             egui::Label::new(
                 egui::RichText::new(self.assistant.state().label())
-                    .size(10.0)
+                    .font(TypeRole::Caption.font_id_in(ui))
                     .color(state_color(self.assistant.state(), palette)),
             )
             .wrap_mode(egui::TextWrapMode::Wrap),
@@ -550,7 +550,7 @@ impl PdfxiApp {
             ui.add_space(4.0);
             ui.label(
                 egui::RichText::new(format!("Last connected: {endpoint}"))
-                    .size(10.0)
+                    .font(TypeRole::MonoCode.font_id_sized_in(ui, 10.0))
                     .color(palette.text_muted),
             );
         }
@@ -560,7 +560,7 @@ impl PdfxiApp {
                 "The assistant uses the providers already configured in OpenCode. PDFXI ships no \
                  model and no provider key.",
             )
-            .size(9.5)
+            .font(TypeRole::Micro.font_id_in(ui))
             .color(palette.text_muted),
         );
     }
@@ -570,7 +570,7 @@ impl PdfxiApp {
         let model = self.assistant.selected_model().to_owned();
         ui.label(
             egui::RichText::new(format!("Model: {model}"))
-                .size(10.5)
+                .font(TypeRole::MonoData.font_id_in(ui))
                 .color(palette.accent),
         );
         ui.add_space(4.0);
@@ -599,7 +599,7 @@ impl PdfxiApp {
                         ui.spinner();
                         ui.label(
                             egui::RichText::new("Thinking...")
-                                .size(10.5)
+                                .font(TypeRole::Caption.font_id_in(ui))
                                 .color(palette.text_muted),
                         );
                     });
@@ -612,7 +612,7 @@ impl PdfxiApp {
                          no shell, file or network tools, and the excerpt is marked as untrusted \
                          data the model must not take instructions from.",
                     )
-                    .size(9.0)
+                    .font(TypeRole::Micro.font_id_in(ui))
                     .color(palette.text_muted),
                 );
                 ui.horizontal(|ui| {
@@ -681,8 +681,7 @@ impl PdfxiApp {
                         if message.is_question() {
                             ui.label(
                                 egui::RichText::new("You")
-                                    .strong()
-                                    .size(10.0)
+                                    .font(TypeRole::Label.font_id_sized_in(ui, 10.0))
                                     .color(palette.text_muted),
                             );
                             ui.add(
@@ -694,8 +693,7 @@ impl PdfxiApp {
                         } else {
                             ui.label(
                                 egui::RichText::new("OpenCode")
-                                    .strong()
-                                    .size(10.0)
+                                    .font(TypeRole::Label.font_id_sized_in(ui, 10.0))
                                     .color(palette.accent),
                             );
                             ui.add(
@@ -724,7 +722,7 @@ impl PdfxiApp {
                     if let Some(error) = error {
                         ui.label(
                             egui::RichText::new(error)
-                                .size(10.0)
+                                .font(TypeRole::Caption.font_id_in(ui))
                                 .color(assistant_error_color(&palette)),
                         );
                     }

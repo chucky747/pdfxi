@@ -10,6 +10,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::design::typography::TypeRole;
 use crate::ui::PdfxiApp;
 
 /// Maximum notifications kept on disk; the oldest are dropped first.
@@ -347,7 +348,11 @@ impl PdfxiApp {
                     for (title, detail, time, read) in &rows {
                         ui.label(egui::RichText::new(title).strong());
                         ui.label(detail);
-                        ui.label(egui::RichText::new(time).size(10.0).weak());
+                        ui.label(
+                            egui::RichText::new(time)
+                                .font(TypeRole::MonoData.font_id_sized_in(ui, 10.0))
+                                .weak(),
+                        );
                         if !read {
                             ui.label("unread");
                         }

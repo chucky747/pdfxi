@@ -22,6 +22,7 @@ use pdfxi_security::{
 use super::capabilities::Capability;
 use super::sign_request::{SignRequestStatus, SignRequestTracker, open_mailto, request_mailto_url};
 use super::widgets::{explained_field, text_area, text_box};
+use crate::design::typography::TypeRole;
 use crate::design::{Icon, Palette, icon};
 use crate::ui::{AppCommand, HelpTopic, PdfxiApp};
 
@@ -722,14 +723,14 @@ impl PdfxiApp {
             block_rect.left_top() + egui::vec2(8.0 * scale, 7.0 * scale),
             egui::Align2::LEFT_TOP,
             truncate_label(&appearance, 36),
-            egui::FontId::proportional(title_font),
+            TypeRole::Title.font_id_sized_in(ui, title_font),
             text,
         );
         text_painter.text(
             block_rect.left_top() + egui::vec2(8.0 * scale, 28.0 * scale),
             egui::Align2::LEFT_TOP,
             truncate_label(&format!("{signer} - {when}"), 40),
-            egui::FontId::proportional(detail_font),
+            TypeRole::Caption.font_id_sized_in(ui, detail_font),
             text,
         );
         // The check mark is a vector path: the bundled font has no `✓`, so a
@@ -751,7 +752,7 @@ impl PdfxiApp {
                 egui::pos2(check_rect.right() + 3.0, chip_rect.center().y),
                 egui::Align2::LEFT_CENTER,
                 "E-signed",
-                egui::FontId::proportional((11.0 * chip_scale).clamp(5.0, 12.0)),
+                TypeRole::Micro.font_id_sized_in(ui, (11.0 * chip_scale).clamp(5.0, 12.0)),
                 egui::Color32::WHITE,
             );
         }
@@ -1058,7 +1059,7 @@ impl PdfxiApp {
                         "Choose a PKCS#12 identity, set the appearance text, then sign. \
                              The signature is written as an incremental revision.",
                     )
-                    .size(11.0)
+                    .font(TypeRole::Caption.font_id_in(ui))
                     .color(ui.visuals().weak_text_color()),
                 );
                 ui.separator();
@@ -1092,7 +1093,7 @@ impl PdfxiApp {
                              certificate issuer or IT. The container password unlocks \
                              that container.",
                             )
-                            .size(11.0)
+                            .font(TypeRole::Caption.font_id_in(ui))
                             .color(ui.visuals().weak_text_color()),
                         );
                     }

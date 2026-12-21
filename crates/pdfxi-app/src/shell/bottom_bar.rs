@@ -1,6 +1,7 @@
 //! Bottom document bar: page navigation, page box, zoom and full screen.
 
 use crate::ViewMode;
+use crate::design::typography::TypeRole;
 use crate::design::{Icon, Palette, metrics};
 use crate::ui::{AppCommand, PdfxiApp, SplitChoice};
 
@@ -32,8 +33,8 @@ impl PdfxiApp {
         ui.horizontal_centered(|ui| {
             ui.add(
                 egui::Label::new(
-                    egui::RichText::new(&self.status)
-                        .size(11.5)
+                    TypeRole::Label
+                        .rich_in(ui, &self.status)
                         .color(palette.text),
                 )
                 .truncate(),
@@ -164,6 +165,7 @@ impl PdfxiApp {
             let response = ui.add_sized(
                 egui::vec2(48.0, metrics::CONTROL),
                 super::widgets::text_box(&mut self.page_box)
+                    .font(TypeRole::MonoData.font_id_in(ui))
                     .margin(egui::Margin::symmetric(4, 4))
                     .horizontal_align(egui::Align::Center),
             );
@@ -178,8 +180,8 @@ impl PdfxiApp {
             if room >= ROOM_FOR_COUNT {
                 ui.add_space(6.0);
                 ui.label(
-                    egui::RichText::new(format!("of {}", count.max(1)))
-                        .size(11.0)
+                    TypeRole::MonoData
+                        .rich_in(ui, format!("of {}", count.max(1)))
                         .color(palette.text_muted),
                 );
                 ui.add_space(6.0);
@@ -198,7 +200,9 @@ impl PdfxiApp {
 
             if room >= ROOM_FOR_ZOOM {
                 let zoom = egui::ComboBox::from_id_salt("shell-zoom")
-                    .selected_text(egui::RichText::new(&zoom_label).size(10.5))
+                    .selected_text(
+                        egui::RichText::new(&zoom_label).font(TypeRole::MonoData.font_id_in(ui)),
+                    )
                     .width(78.0)
                     .show_ui(ui, |ui| {
                         for percent in [50_u32, 75, 100, 125, 150, 200] {
@@ -256,7 +260,10 @@ impl PdfxiApp {
                 shell_divider(ui, palette);
 
                 let layout = egui::ComboBox::from_id_salt("shell-page-layout")
-                    .selected_text(egui::RichText::new(current_mode.label()).size(10.5))
+                    .selected_text(
+                        egui::RichText::new(current_mode.label())
+                            .font(TypeRole::Label.font_id_in(ui)),
+                    )
                     .width(112.0)
                     .show_ui(ui, |ui| {
                         for &mode in ViewMode::ALL {
@@ -276,7 +283,10 @@ impl PdfxiApp {
 
                 let split_choice = self.split_choice();
                 let split = egui::ComboBox::from_id_salt("shell-split")
-                    .selected_text(egui::RichText::new(split_choice.label()).size(10.5))
+                    .selected_text(
+                        egui::RichText::new(split_choice.label())
+                            .font(TypeRole::Label.font_id_in(ui)),
+                    )
                     .width(104.0)
                     .show_ui(ui, |ui| {
                         for &choice in SplitChoice::ALL {

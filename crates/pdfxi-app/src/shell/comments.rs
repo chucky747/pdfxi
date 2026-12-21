@@ -19,6 +19,7 @@ use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
 use super::document_view::canvas_owns_canvas_pointer;
 use super::session::PageDisplayFrame;
 use crate::canvas::{CanvasLayout, CanvasRect};
+use crate::design::typography::TypeRole;
 use crate::design::{Icon, Palette, icon};
 use crate::ui::{AppCommand, HelpTopic, PdfxiApp, screen_to_canvas};
 
@@ -1932,7 +1933,7 @@ impl PdfxiApp {
         // widen the side panel and push the canvas off-screen.
         ui.set_max_width(ui.available_width());
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("Comments").size(15.0).strong());
+            ui.label(TypeRole::Title.rich_in(ui, "Comments"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(
                     egui::RichText::new(format!("{}", self.annotation_count()))
@@ -1988,7 +1989,7 @@ impl PdfxiApp {
                 ui.add_space(6.0);
                 ui.label(
                     egui::RichText::new(format!("Page {}", entry.page + 1))
-                        .size(11.0)
+                        .font(TypeRole::MonoData.font_id_in(ui))
                         .color(palette.text_muted),
                 );
             }
@@ -2038,7 +2039,7 @@ impl PdfxiApp {
                             .map(display_date)
                             .unwrap_or_default()
                     ))
-                    .size(10.0)
+                    .font(TypeRole::MonoData.font_id_sized_in(ui, 10.0))
                     .color(palette.text_muted),
                 );
             });
@@ -2305,7 +2306,7 @@ impl PdfxiApp {
             let replies = self.reply_count(entry.page, entry.object);
             let label = thread_label(&entry.view.contents, replies);
             let galley =
-                painter.layout_no_wrap(label, egui::FontId::proportional(11.0), palette.text);
+                painter.layout_no_wrap(label, TypeRole::Label.font_id_in(ui), palette.text);
             let label_size = galley.size();
             let page_rect = self.page_screen_rect(layout, origin, pad_x, entry.page);
             let extent = egui::vec2(label_size.x + 10.0, label_size.y + 6.0);
@@ -2499,7 +2500,7 @@ impl PdfxiApp {
                         view.author,
                         view.date.as_deref().map(display_date).unwrap_or_default()
                     ))
-                    .size(10.0)
+                    .font(TypeRole::MonoData.font_id_sized_in(ui, 10.0))
                     .weak(),
                 );
                 ui.separator();

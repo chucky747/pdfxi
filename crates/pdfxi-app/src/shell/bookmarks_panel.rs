@@ -26,6 +26,7 @@ use pdfxi_edit::navigation::{
 };
 
 use crate::TabId;
+use crate::design::typography::TypeRole;
 use crate::design::{ButtonKind, Palette};
 use crate::ui::{AppCommand, PdfxiApp};
 
@@ -215,9 +216,10 @@ impl PdfxiApp {
                         .max(64.0)
                         .floor();
                     ui.scope(|ui| {
+                        let button_font = TypeRole::Caption.font_id_in(ui);
                         ui.style_mut()
                             .text_styles
-                            .insert(egui::TextStyle::Button, egui::FontId::proportional(10.5));
+                            .insert(egui::TextStyle::Button, button_font);
                         ui.spacing_mut().button_padding = egui::vec2(BOOKMARK_TEXT_INSET, 7.0);
                         egui::Grid::new("bookmark_actions")
                             .num_columns(2)

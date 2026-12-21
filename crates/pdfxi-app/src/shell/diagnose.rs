@@ -34,6 +34,7 @@ use pdfxi_assistant::{Assistant, AssistantError, CancelFlag, OneShotRequest, Ser
 
 use crate::app_log::{self, AppLogReader, AppLogRecord, Area, FailureEvent, Level, ReadOptions};
 use crate::design::Palette;
+use crate::design::typography::TypeRole;
 use crate::ui::{AppCommand, PdfxiApp};
 
 use super::user_error::UserError;
@@ -1151,7 +1152,7 @@ impl PdfxiApp {
                 );
                 ui.label(
                     egui::RichText::new(summary.banner_line())
-                        .size(10.5)
+                        .font(TypeRole::Caption.font_id_in(ui))
                         .color(palette.text_muted),
                 );
                 ui.add_space(4.0);

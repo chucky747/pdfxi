@@ -15,6 +15,7 @@ use pdfxi_convert::{
     ConvertInput, ConvertOptions, ConvertSource, CreateImageFormat, convert_to_pdf,
 };
 
+use crate::design::typography::TypeRole;
 use crate::design::{ButtonKind, Palette};
 use crate::ui::PdfxiApp;
 use crate::ui::shell::widgets::shell_button;
@@ -107,7 +108,7 @@ impl PdfxiApp {
                             "Text, Markdown, HTML, PNG and JPEG. Office files need an \
                          extractor this build does not have.",
                         )
-                        .size(10.0)
+                        .font(TypeRole::Caption.font_id_in(ui))
                         .weak(),
                     );
                     if shell_button(ui, palette, "Add files", ButtonKind::Normal).clicked() {

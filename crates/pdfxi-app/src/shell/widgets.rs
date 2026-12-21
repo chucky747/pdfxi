@@ -1,5 +1,6 @@
 //! Shared shell widgets: panel frames, icon buttons, and caption chrome.
 
+use crate::design::typography::TypeRole;
 use crate::design::{ButtonKind, ButtonState, Icon, Palette, TitlePalette, icon, metrics};
 use crate::settings::WindowControlStyle;
 
@@ -509,7 +510,7 @@ pub(crate) fn title_icon_button_badged(
             center,
             egui::Align2::CENTER_CENTER,
             badge_text(unread),
-            egui::FontId::proportional(font),
+            TypeRole::MonoData.font_id_sized_in(ui, font),
             palette.on_accent(),
         );
     }
@@ -531,8 +532,8 @@ pub(crate) fn title_icon_button_badged(
 /// 11.5 pt plus the tighter 24-point horizontal padding (21 left of the label
 /// plus 3 right) lets the full labels fit a 1920-wide screen at 150% (1280
 /// points) even after the first edit adds Undo and Redo (BUG-074 review).
-fn tool_button_font() -> egui::FontId {
-    egui::FontId::proportional(11.5)
+fn tool_button_font(ui: &egui::Ui) -> egui::FontId {
+    TypeRole::Label.font_id_in(ui)
 }
 
 /// Centre of the glyph inside a labelled tool button, from its left edge.
@@ -551,7 +552,7 @@ const TOOL_TEXT_RIGHT: f32 = 3.0;
 pub(crate) fn shell_tool_button_width(ui: &egui::Ui, label: &str) -> f32 {
     let galley =
         ui.painter()
-            .layout_no_wrap(label.to_owned(), tool_button_font(), egui::Color32::WHITE);
+            .layout_no_wrap(label.to_owned(), tool_button_font(ui), egui::Color32::WHITE);
     galley.size().x + TOOL_TEXT_LEFT + TOOL_TEXT_RIGHT
 }
 
@@ -602,7 +603,7 @@ pub(crate) fn shell_tool_button(
         egui::pos2(rect.left() + TOOL_TEXT_LEFT, rect.center().y),
         egui::Align2::LEFT_CENTER,
         label,
-        tool_button_font(),
+        tool_button_font(ui),
         tool_label_color(palette, enabled, active, response.hovered()),
     );
     if enabled && response.has_focus() {
@@ -1371,9 +1372,10 @@ pub(crate) mod tests {
             ui.horizontal(|ui| {
                 ui.add_space(8.0);
                 ui.scope(|ui| {
+                    let button_font = TypeRole::Caption.font_id_in(ui);
                     ui.style_mut()
                         .text_styles
-                        .insert(egui::TextStyle::Button, egui::FontId::proportional(10.5));
+                        .insert(egui::TextStyle::Button, button_font);
                     ui.spacing_mut().button_padding = egui::vec2(8.0, 7.0);
                     let response = ui
                         .add_enabled_ui(false, |ui| {

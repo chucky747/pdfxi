@@ -326,6 +326,7 @@ impl PdfxiApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::design::typography::TypeRole;
     use egui::accesskit::Role;
     use egui_kittest::Harness;
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -744,12 +745,12 @@ mod tests {
                 let available = 400.0 - 2.0 * 14.0;
                 let spacing = ui.spacing().item_spacing.x;
                 let width = action_width(4, available, spacing);
-                let font_size = ui
+                let font = ui
                     .style()
                     .text_styles
                     .get(&egui::TextStyle::Button)
-                    .map_or(14.0, |font| font.size);
-                let font = egui::FontId::proportional(font_size);
+                    .cloned()
+                    .unwrap_or_else(|| TypeRole::Label.font_id_in(ui));
                 full_label_width = ui
                     .painter()
                     .layout_no_wrap(

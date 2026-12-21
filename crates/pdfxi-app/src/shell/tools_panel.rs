@@ -1,6 +1,7 @@
 //! Right-hand tools panel with a search filter.
 
 use crate::design::Palette;
+use crate::design::typography::TypeRole;
 use crate::ui::PdfxiApp;
 
 use super::capabilities::{ToolRow, tool_rows_for};
@@ -63,7 +64,7 @@ impl PdfxiApp {
         ui.horizontal(|ui| {
             ui.label(
                 egui::RichText::new("Tools")
-                    .size(13.0)
+                    .font(TypeRole::Title.font_id_in(ui))
                     .color(palette.text_muted),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -109,7 +110,7 @@ impl PdfxiApp {
                     ui.add(
                         egui::Label::new(
                             egui::RichText::new(message)
-                                .size(10.5)
+                                .font(TypeRole::Caption.font_id_in(ui))
                                 .color(palette.text_muted),
                         )
                         .wrap_mode(egui::TextWrapMode::Extend),

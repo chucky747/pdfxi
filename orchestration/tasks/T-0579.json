@@ -1,0 +1,42 @@
+{
+  "id": "T-0579",
+  "lane": "integrator",
+  "priority": "P1",
+  "status": "in-progress",
+  "title": "Implement D-01 typography system",
+  "owns": [
+    "orchestration/tasks/T-0579.json",
+    "crates/pdfxi-app/assets/fonts/",
+    "crates/pdfxi-app/src/design.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/shell/widgets.rs",
+    "crates/pdfxi-app/src/shell/title_bar.rs",
+    "crates/pdfxi-app/src/shell/rail.rs",
+    "crates/pdfxi-app/src/shell/bottom_bar.rs",
+    "crates/pdfxi-app/src/shell/side_panel.rs",
+    "crates/pdfxi-app/src/shell/tools_panel.rs",
+    "crates/pdfxi-app/src/shell/empty_state.rs",
+    "crates/pdfxi-app/src/shell/error_banner.rs",
+    "crates/pdfxi-app/src/shell/bookmarks_panel.rs",
+    "crates/pdfxi-app/src/shell/comments.rs",
+    "crates/pdfxi-app/src/shell/signing.rs",
+    "crates/pdfxi-app/src/shell/signature_place.rs",
+    "crates/pdfxi-app/src/shell/forms.rs",
+    "crates/pdfxi-app/src/shell/assistant_chat.rs",
+    "crates/pdfxi-app/src/shell/assistant_connect.rs",
+    "crates/pdfxi-app/src/shell/diagnose.rs",
+    "crates/pdfxi-app/src/shell/notifications.rs",
+    "crates/pdfxi-app/src/shell/convert_card.rs",
+    "crates/pdfxi-app/src/shell/organize_card.rs",
+    "crates/pdfxi-app/src/shell/redact_card.rs",
+    "crates/pdfxi-app/src/shell/export_card.rs",
+    "NOTICE",
+    "docs/book/src/gui.md",
+    "docs/evidence/T-0579/"
+  ],
+  "depends_on": [
+    "T-0577"
+  ],
+  "acceptance": "Design audit D-01 (card mxwjfky6-v-jh7yke) under epic mxwjes9q-c-v559og, mockup gate satisfied by the owner-accepted redesign mockup (owner accepted 2026-12-21). Use taste-skill, stitch-skill, soft-skill and redesign-skill with docs/design/DESIGN.md as the target. Bundle official OFL Geist (400/500/600) and JetBrains Mono (400/500) static TTF files with their licence texts under crates/pdfxi-app/assets/fonts/, referenced only by portable relative include_bytes paths, and record provenance and SHA-256 hashes. Extend crates/pdfxi-app/src/design.rs to install the font families through egui::FontDefinitions and to expose the 10-role DESIGN.md 4.2 type scale (Display, Heading, Title, Body, Body strong, Label, Caption, Micro, Mono data, Mono code) as shared tokens/helpers, with an 11 pt body floor, Geist as the UI sans, JetBrains Mono for numeric/status/table data, weight hierarchy through registered families, tracking/leading where egui supports them, and a clean fallback to the default faces when a font is absent. Replace ad-hoc FontId and default proportional sizes across the named viewer shell surfaces with the shared roles while preserving layout, DPI readability, WCAG contrast, keyboard/accessibility and no-dead-controls behaviour; do not change palette, layout or components beyond what typography requires. Add Rust tests for font installation and family resolution, role sizes and the body floor, and the TextStyle mapping; keep every existing contrast, layout and accessibility test green. Build and run the checks, capture light/dark and narrow/150% DPI screenshots under docs/evidence/T-0579/ with synthetic data (or state the limit honestly), inspect them with vision, and write docs/evidence/T-0579/review.md with font provenance, token mapping, tests, capture results/limits and pending independent Review. Commit only the owned paths with the required message; run cargo xtask goal-verify --all, cargo xtask docs and the repo_memory check on the final commit.",
+  "evidence": "docs/evidence/T-0579/review.md"
+}

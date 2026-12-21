@@ -7,6 +7,441 @@
 
 use egui::{Color32, Rect, Stroke, Vec2, pos2, vec2};
 
+/// Typography: the bundled Geist/JetBrains Mono families and the DESIGN.md
+/// type scale.
+///
+/// Every size is in egui points, so the scale follows the display scaling
+/// automatically. The fonts are embedded from `assets/fonts/` through portable
+/// relative `include_bytes!` paths: no installed font, absolute path or user
+/// directory is involved. Both families are SIL Open Font License 1.1, with
+/// their licence texts beside the fonts and in `NOTICE`.
+///
+/// Geist is the UI sans and JetBrains Mono is the data face. egui selects no
+/// weight within a family, so each weight is its own registered family
+/// (`Geist Medium`, `Geist SemiBold`, `JetBrains Mono Medium`) and the type
+/// roles pick the family that carries their weight. When an embedded file is
+/// missing or unreadable the families fall back to egui's default faces and
+/// nothing is reported in the UI.
+pub mod typography {
+    use std::sync::Arc;
+
+    use egui::{FontData, FontDefinitions, FontFamily, FontId};
+
+    /// Embedded Geist Regular face (weight 400).
+    const GEIST_REGULAR: &[u8] = include_bytes!("../assets/fonts/Geist-Regular.ttf");
+    /// Embedded Geist Medium face (weight 500).
+    const GEIST_MEDIUM: &[u8] = include_bytes!("../assets/fonts/Geist-Medium.ttf");
+    /// Embedded Geist SemiBold face (weight 600).
+    const GEIST_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Geist-SemiBold.ttf");
+    /// Embedded JetBrains Mono Regular face (weight 400).
+    const JETBRAINS_MONO_REGULAR: &[u8] =
+        include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf");
+    /// Embedded JetBrains Mono Medium face (weight 500).
+    const JETBRAINS_MONO_MEDIUM: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono-Medium.ttf");
+
+    /// Font-data key of the Geist Regular face.
+    pub const GEIST_REGULAR_FONT: &str = "Geist-Regular";
+    /// Font-data key of the Geist Medium face.
+    pub const GEIST_MEDIUM_FONT: &str = "Geist-Medium";
+    /// Font-data key of the Geist SemiBold face.
+    pub const GEIST_SEMIBOLD_FONT: &str = "Geist-SemiBold";
+    /// Font-data key of the JetBrains Mono Regular face.
+    pub const JETBRAINS_MONO_REGULAR_FONT: &str = "JetBrainsMono-Regular";
+    /// Font-data key of the JetBrains Mono Medium face.
+    pub const JETBRAINS_MONO_MEDIUM_FONT: &str = "JetBrainsMono-Medium";
+
+    /// Named family that paints Geist Medium.
+    pub const SANS_MEDIUM_FAMILY: &str = "Geist Medium";
+    /// Named family that paints Geist SemiBold.
+    pub const SANS_SEMIBOLD_FAMILY: &str = "Geist SemiBold";
+    /// Named family that paints JetBrains Mono Medium.
+    pub const MONO_MEDIUM_FAMILY: &str = "JetBrains Mono Medium";
+
+    /// A static TrueType/OpenType face starts with one of these tags.
+    ///
+    /// A bundled file is always present at build time, but the runtime keeps
+    /// this check so a corrupt or unreadable face degrades to the default
+    /// family instead of panicking inside the font loader.
+    fn looks_like_font(bytes: &[u8]) -> bool {
+        bytes.len() > 12
+            && matches!(
+                &bytes[..4],
+                b"\x00\x01\x00\x00" | b"OTTO" | b"true" | b"ttcf"
+            )
+    }
+
+    /// Add one embedded face, returning whether it was valid.
+    fn insert_font(definitions: &mut FontDefinitions, name: &str, bytes: &'static [u8]) -> bool {
+        if !looks_like_font(bytes) {
+            return false;
+        }
+        definitions
+            .font_data
+            .insert(name.to_owned(), Arc::new(FontData::from_static(bytes)));
+        true
+    }
+
+    /// One family list: the chosen primary first, then the default fallbacks.
+    fn family_list(primary: Option<&str>, fallbacks: &[String]) -> Vec<String> {
+        primary
+            .map(str::to_owned)
+            .into_iter()
+            .chain(fallbacks.iter().cloned())
+            .collect()
+    }
+
+    /// The shell's font definitions: Geist for UI text, JetBrains Mono for
+    /// data, default faces kept as glyph fallbacks.
+    #[must_use]
+    pub fn font_definitions() -> FontDefinitions {
+        let mut definitions = FontDefinitions::default();
+        let sans_fallback = definitions
+            .families
+            .get(&FontFamily::Proportional)
+            .cloned()
+            .unwrap_or_default();
+        let mono_fallback = definitions
+            .families
+            .get(&FontFamily::Monospace)
+            .cloned()
+            .unwrap_or_default();
+
+        let geist = insert_font(&mut definitions, GEIST_REGULAR_FONT, GEIST_REGULAR);
+        let geist_medium = insert_font(&mut definitions, GEIST_MEDIUM_FONT, GEIST_MEDIUM);
+        let geist_semibold = insert_font(&mut definitions, GEIST_SEMIBOLD_FONT, GEIST_SEMIBOLD);
+        let mono = insert_font(
+            &mut definitions,
+            JETBRAINS_MONO_REGULAR_FONT,
+            JETBRAINS_MONO_REGULAR,
+        );
+        let mono_medium = insert_font(
+            &mut definitions,
+            JETBRAINS_MONO_MEDIUM_FONT,
+            JETBRAINS_MONO_MEDIUM,
+        );
+
+        definitions.families.insert(
+            FontFamily::Proportional,
+            family_list(geist.then_some(GEIST_REGULAR_FONT), &sans_fallback),
+        );
+        definitions.families.insert(
+            FontFamily::Monospace,
+            family_list(mono.then_some(JETBRAINS_MONO_REGULAR_FONT), &mono_fallback),
+        );
+        // The named families always exist, even on a failed embed: a
+        // `FontFamily::Name` that is missing panics when text is laid out.
+        definitions.families.insert(
+            FontFamily::Name(SANS_MEDIUM_FAMILY.into()),
+            family_list(geist_medium.then_some(GEIST_MEDIUM_FONT), &sans_fallback),
+        );
+        definitions.families.insert(
+            FontFamily::Name(SANS_SEMIBOLD_FAMILY.into()),
+            family_list(
+                geist_semibold.then_some(GEIST_SEMIBOLD_FONT),
+                &sans_fallback,
+            ),
+        );
+        definitions.families.insert(
+            FontFamily::Name(MONO_MEDIUM_FAMILY.into()),
+            family_list(
+                mono_medium.then_some(JETBRAINS_MONO_MEDIUM_FONT),
+                &mono_fallback,
+            ),
+        );
+        definitions
+    }
+
+    /// Install the shell fonts on a context.
+    ///
+    /// egui activates a new font set at the start of the next pass, so a
+    /// style that names the weight families during the installing pass would
+    /// refer to families egui has not bound yet. The installation is
+    /// remembered with the pass number from which the fonts are active, so a
+    /// later call in the same session does not rebuild the font atlas.
+    pub fn install_fonts(ctx: &egui::Context) {
+        let installed = ctx.data(|data| {
+            data.get_temp::<u64>(egui::Id::new("pdfxi.typography.activate-pass"))
+                .is_some()
+        });
+        if installed {
+            return;
+        }
+        ctx.set_fonts(font_definitions());
+        let activate_pass = ctx.cumulative_pass_nr() + 1;
+        ctx.data_mut(|data| {
+            data.insert_temp(
+                egui::Id::new("pdfxi.typography.activate-pass"),
+                activate_pass,
+            );
+        });
+    }
+
+    /// Whether egui has bound the installed font set for the current pass.
+    pub(super) fn fonts_active(ctx: &egui::Context) -> bool {
+        let activate_pass =
+            ctx.data(|data| data.get_temp::<u64>(egui::Id::new("pdfxi.typography.activate-pass")));
+        activate_pass.is_some_and(|pass| ctx.cumulative_pass_nr() >= pass)
+    }
+
+    /// Record whether the installed style references the weight families.
+    pub(super) fn store_settled(ctx: &egui::Context, settled: bool) {
+        ctx.data_mut(|data| {
+            data.insert_temp(egui::Id::new("pdfxi.typography.settled"), settled);
+        });
+    }
+
+    /// Whether the current style references the installed weight families.
+    ///
+    /// False during the installing pass, because egui swaps the font set in
+    /// at the start of the next pass. The shell reapplies the style once this
+    /// becomes true.
+    #[must_use]
+    pub fn is_settled(ctx: &egui::Context) -> bool {
+        ctx.data(|data| {
+            data.get_temp::<bool>(egui::Id::new("pdfxi.typography.settled"))
+                .unwrap_or(false)
+        })
+    }
+
+    /// The weight a role paints with.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum TypeWeight {
+        /// 400: body, captions and data.
+        Regular,
+        /// 500: labels, buttons and micro text.
+        Medium,
+        /// 600: display, headings, titles and emphasised inline text.
+        SemiBold,
+    }
+
+    impl TypeWeight {
+        /// The sans family for this weight.
+        #[must_use]
+        pub fn family(self) -> FontFamily {
+            match self {
+                Self::Regular => FontFamily::Proportional,
+                Self::Medium => FontFamily::Name(SANS_MEDIUM_FAMILY.into()),
+                Self::SemiBold => FontFamily::Name(SANS_SEMIBOLD_FAMILY.into()),
+            }
+        }
+
+        /// The mono family for this weight.
+        #[must_use]
+        pub fn mono_family(self) -> FontFamily {
+            match self {
+                Self::Regular => FontFamily::Monospace,
+                Self::Medium | Self::SemiBold => FontFamily::Name(MONO_MEDIUM_FAMILY.into()),
+            }
+        }
+    }
+
+    /// One row of the DESIGN.md 4.2 type scale.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub enum TypeRole {
+        /// 24/30, 600: the Home empty-state title only.
+        Display,
+        /// 16/22, 600: card and dialog titles, Home section titles.
+        Heading,
+        /// 13/18, 600: document tab label, panel header, active tool name.
+        Title,
+        /// 12/17, 400: panel content, descriptions, menu items, chat.
+        Body,
+        /// 12/17, 600: emphasised inline text, selected row label.
+        BodyStrong,
+        /// 11.5/16, 500: buttons, field labels, status text.
+        Label,
+        /// 10.5/14, 400: helper text, timestamps, secondary metadata.
+        Caption,
+        /// 9.5/12, 500: rail item labels and section overlines.
+        Micro,
+        /// 11/15, 400/500 mono: page counts, zoom, dimensions, file sizes.
+        MonoData,
+        /// 11/16, 400 mono: app log, paths, code excerpts.
+        MonoCode,
+    }
+
+    impl TypeRole {
+        /// Every role, in scale order.
+        pub const ALL: [Self; 10] = [
+            Self::Display,
+            Self::Heading,
+            Self::Title,
+            Self::Body,
+            Self::BodyStrong,
+            Self::Label,
+            Self::Caption,
+            Self::Micro,
+            Self::MonoData,
+            Self::MonoCode,
+        ];
+
+        /// The named text style that carries this role in [`egui::Style`].
+        ///
+        /// `apply` fills every one of these with the role font for the
+        /// current pass. Looking a role up through the style (see
+        /// [`Self::font_id_in`]) means a pass whose fonts are not installed
+        /// yet degrades to the default face instead of naming a missing
+        /// family, which egui would panic on.
+        #[must_use]
+        pub fn text_style(self) -> egui::TextStyle {
+            let name = match self {
+                Self::Display => "pdfxi.display",
+                Self::Heading => "pdfxi.heading",
+                Self::Title => "pdfxi.title",
+                Self::Body => "pdfxi.body",
+                Self::BodyStrong => "pdfxi.body-strong",
+                Self::Label => "pdfxi.label",
+                Self::Caption => "pdfxi.caption",
+                Self::Micro => "pdfxi.micro",
+                Self::MonoData => "pdfxi.mono-data",
+                Self::MonoCode => "pdfxi.mono-code",
+            };
+            egui::TextStyle::Name(name.into())
+        }
+
+        /// This role's size with the default fallback family.
+        ///
+        /// Used only while the bundled fonts are not active in the current
+        /// pass; it keeps the design scale without naming a family that is not
+        /// bound yet.
+        #[must_use]
+        pub fn fallback_font_id(self) -> FontId {
+            let family = if self.is_mono() {
+                FontFamily::Monospace
+            } else {
+                FontFamily::Proportional
+            };
+            FontId::new(self.size(), family)
+        }
+
+        /// Resolve this role against a style, falling back to the default
+        /// family when the style carries no entry for it.
+        #[must_use]
+        pub fn font_in(self, style: &egui::Style) -> FontId {
+            style
+                .text_styles
+                .get(&self.text_style())
+                .cloned()
+                .unwrap_or_else(|| self.fallback_font_id())
+        }
+
+        /// Resolve this role against the UI's live style.
+        #[must_use]
+        pub fn font_id_in(self, ui: &egui::Ui) -> FontId {
+            self.font_in(ui.style())
+        }
+
+        /// This role's family at a caller-chosen size, resolved through the
+        /// UI's live style.
+        ///
+        /// Page content (form fields, signature appearances) scales with the
+        /// document zoom, so it needs a role family without the fixed scale
+        /// size.
+        #[must_use]
+        pub fn font_id_sized_in(self, ui: &egui::Ui, size: f32) -> FontId {
+            FontId::new(size, self.font_id_in(ui).family)
+        }
+
+        /// A rich-text run for this role, resolved against the UI's style.
+        ///
+        /// Carries the role's line height and tracking where it defines them.
+        #[must_use]
+        pub fn rich_in(self, ui: &egui::Ui, text: impl Into<String>) -> egui::RichText {
+            egui::RichText::new(text)
+                .font(self.font_id_in(ui))
+                .line_height(Some(self.line_height()))
+                .extra_letter_spacing(self.tracking_em() * self.size())
+        }
+
+        /// Font size in points.
+        #[must_use]
+        pub fn size(self) -> f32 {
+            match self {
+                Self::Display => 24.0,
+                Self::Heading => 16.0,
+                Self::Title => 13.0,
+                Self::Body | Self::BodyStrong => 12.0,
+                Self::Label => 11.5,
+                Self::Caption => 10.5,
+                Self::Micro => 9.5,
+                Self::MonoData => 11.0,
+                Self::MonoCode => 11.0,
+            }
+        }
+
+        /// Line height in points (the second number of each DESIGN.md row).
+        #[must_use]
+        pub fn line_height(self) -> f32 {
+            match self {
+                Self::Display => 30.0,
+                Self::Heading => 22.0,
+                Self::Title => 18.0,
+                Self::Body | Self::BodyStrong => 17.0,
+                Self::Label => 16.0,
+                Self::Caption => 14.0,
+                Self::Micro => 12.0,
+                Self::MonoData => 15.0,
+                Self::MonoCode => 16.0,
+            }
+        }
+
+        /// The weight this role paints with.
+        #[must_use]
+        pub fn weight(self) -> TypeWeight {
+            match self {
+                Self::Display | Self::Heading | Self::Title | Self::BodyStrong => {
+                    TypeWeight::SemiBold
+                }
+                Self::Label | Self::Micro => TypeWeight::Medium,
+                Self::Body | Self::Caption | Self::MonoData | Self::MonoCode => TypeWeight::Regular,
+            }
+        }
+
+        /// Whether this role is the data face (JetBrains Mono).
+        #[must_use]
+        pub fn is_mono(self) -> bool {
+            matches!(self, Self::MonoData | Self::MonoCode)
+        }
+
+        /// The registered family this role paints with.
+        #[must_use]
+        pub fn family(self) -> FontFamily {
+            if self.is_mono() {
+                self.weight().mono_family()
+            } else {
+                self.weight().family()
+            }
+        }
+
+        /// Letter spacing in em. Display and headings are slightly tight;
+        /// body stays neutral and only Micro overlines go positive, through
+        /// [`Self::rich`]'s role tracking.
+        #[must_use]
+        pub fn tracking_em(self) -> f32 {
+            match self {
+                Self::Display | Self::Heading => -0.01,
+                _ => 0.0,
+            }
+        }
+
+        /// This role's fully specified font.
+        #[must_use]
+        pub fn font_id(self) -> FontId {
+            FontId::new(self.size(), self.family())
+        }
+
+        /// This role's family at a caller-chosen size.
+        ///
+        /// Page content (form fields, signature appearances) scales with the
+        /// document zoom, so it needs a role family without the fixed scale
+        /// size.
+        #[must_use]
+        pub fn font_id_sized(self, size: f32) -> FontId {
+            FontId::new(size, self.family())
+        }
+    }
+}
+
 /// Which palette the shell uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ThemeMode {
@@ -579,6 +1014,12 @@ fn scale_opaque(color: Color32, factor: f32) -> Color32 {
 
 /// Install the shell's fonts, spacing, rounding and visuals on the context.
 pub fn apply(ctx: &egui::Context, mode: ThemeMode) {
+    // egui binds a new font set at the start of the next pass, so the
+    // installing pass must keep referencing the default families. From the
+    // pass the fonts are active on, the role families are bound and the style
+    // can name them; `is_settled` tells the shell to reapply once that is true.
+    typography::install_fonts(ctx);
+    let settled = typography::fonts_active(ctx);
     let palette = Palette::for_mode(mode);
     let mut style = (*ctx.style()).clone();
 
@@ -655,9 +1096,33 @@ pub fn apply(ctx: &egui::Context, mode: ThemeMode) {
     }
     style.visuals.widgets.open.corner_radius = egui::CornerRadius::same(6);
     style.visuals.error_fg_color = palette.accent;
-    style
-        .text_styles
-        .insert(egui::TextStyle::Heading, egui::FontId::proportional(16.0));
+    // The built-in styles carry the type roles, so ordinary widgets inherit
+    // Geist at the DESIGN.md scale instead of the generic egui face. Each role
+    // also has its own named entry: shell code resolves a role through the
+    // style, so a pass whose fonts are not bound yet falls back cleanly.
+    for role in typography::TypeRole::ALL {
+        let font = if settled {
+            role.font_id()
+        } else {
+            role.fallback_font_id()
+        };
+        style.text_styles.insert(role.text_style(), font);
+    }
+    for (text_style, role) in [
+        (egui::TextStyle::Small, typography::TypeRole::Caption),
+        (egui::TextStyle::Body, typography::TypeRole::Body),
+        (egui::TextStyle::Monospace, typography::TypeRole::MonoData),
+        (egui::TextStyle::Button, typography::TypeRole::Label),
+        (egui::TextStyle::Heading, typography::TypeRole::Heading),
+    ] {
+        let font = style
+            .text_styles
+            .get(&role.text_style())
+            .cloned()
+            .unwrap_or_else(|| role.fallback_font_id());
+        style.text_styles.insert(text_style, font);
+    }
+    typography::store_settled(ctx, settled);
 
     ctx.set_style(style);
 }
@@ -1981,6 +2446,279 @@ mod tests {
                     "{mode:?}: secondary text on {name} is {muted}"
                 );
             }
+        }
+    }
+
+    /// D-01: Geist is the UI sans and JetBrains Mono the data face, the
+    /// default faces stay as glyph fallbacks, and every named weight family
+    /// exists so a role can always be laid out.
+    #[test]
+    fn fonts_register_geist_and_jetbrains_mono_with_fallbacks() {
+        use egui::FontFamily;
+        use typography::{
+            GEIST_MEDIUM_FONT, GEIST_REGULAR_FONT, GEIST_SEMIBOLD_FONT, JETBRAINS_MONO_MEDIUM_FONT,
+            JETBRAINS_MONO_REGULAR_FONT, MONO_MEDIUM_FAMILY, SANS_MEDIUM_FAMILY,
+            SANS_SEMIBOLD_FAMILY,
+        };
+
+        let definitions = typography::font_definitions();
+        let family = |name: &FontFamily| {
+            definitions
+                .families
+                .get(name)
+                .cloned()
+                .unwrap_or_else(|| panic!("{name:?} is not registered"))
+        };
+
+        let proportional = family(&FontFamily::Proportional);
+        assert_eq!(
+            proportional.first().map(String::as_str),
+            Some(GEIST_REGULAR_FONT),
+            "the UI sans is Geist first: {proportional:?}"
+        );
+        assert!(
+            proportional.iter().any(|font| font == "NotoEmoji-Regular"),
+            "the default glyph fallbacks are kept: {proportional:?}"
+        );
+        let monospace = family(&FontFamily::Monospace);
+        assert_eq!(
+            monospace.first().map(String::as_str),
+            Some(JETBRAINS_MONO_REGULAR_FONT),
+            "the data face is JetBrains Mono first: {monospace:?}"
+        );
+
+        for (name, expected) in [
+            (SANS_MEDIUM_FAMILY, GEIST_MEDIUM_FONT),
+            (SANS_SEMIBOLD_FAMILY, GEIST_SEMIBOLD_FONT),
+            (MONO_MEDIUM_FAMILY, JETBRAINS_MONO_MEDIUM_FONT),
+        ] {
+            let faces = family(&FontFamily::Name(name.into()));
+            assert_eq!(faces.first().map(String::as_str), Some(expected), "{name}");
+            assert!(faces.len() > 1, "{name} keeps the fallback faces");
+        }
+
+        // Every embedded face is registered and is a real, non-trivial font.
+        for key in [
+            GEIST_REGULAR_FONT,
+            GEIST_MEDIUM_FONT,
+            GEIST_SEMIBOLD_FONT,
+            JETBRAINS_MONO_REGULAR_FONT,
+            JETBRAINS_MONO_MEDIUM_FONT,
+        ] {
+            let data = definitions
+                .font_data
+                .get(key)
+                .unwrap_or_else(|| panic!("{key} is not embedded"));
+            let bytes = data.font.as_ref();
+            assert!(bytes.len() > 10_000, "{key} is only {} bytes", bytes.len());
+            assert!(
+                matches!(
+                    &bytes[..4],
+                    b"\x00\x01\x00\x00" | b"OTTO" | b"true" | b"ttcf"
+                ),
+                "{key} is not a TrueType/OpenType face"
+            );
+        }
+    }
+
+    /// D-01: the ten roles are exactly the DESIGN.md 4.2 scale, with its line
+    /// heights, weights and the 11 pt body floor.
+    #[test]
+    fn type_scale_matches_the_design_contract() {
+        use typography::{TypeRole, TypeWeight};
+
+        assert_eq!(TypeRole::ALL.len(), 10, "one role per DESIGN.md row");
+        let expected = [
+            (TypeRole::Display, 24.0, 30.0, TypeWeight::SemiBold),
+            (TypeRole::Heading, 16.0, 22.0, TypeWeight::SemiBold),
+            (TypeRole::Title, 13.0, 18.0, TypeWeight::SemiBold),
+            (TypeRole::Body, 12.0, 17.0, TypeWeight::Regular),
+            (TypeRole::BodyStrong, 12.0, 17.0, TypeWeight::SemiBold),
+            (TypeRole::Label, 11.5, 16.0, TypeWeight::Medium),
+            (TypeRole::Caption, 10.5, 14.0, TypeWeight::Regular),
+            (TypeRole::Micro, 9.5, 12.0, TypeWeight::Medium),
+            (TypeRole::MonoData, 11.0, 15.0, TypeWeight::Regular),
+            (TypeRole::MonoCode, 11.0, 16.0, TypeWeight::Regular),
+        ];
+        for (role, size, line_height, weight) in expected {
+            assert_eq!(role.size(), size, "{role:?} size");
+            assert_eq!(role.line_height(), line_height, "{role:?} line height");
+            assert_eq!(role.weight(), weight, "{role:?} weight");
+            assert!(
+                role.line_height() > role.size(),
+                "{role:?} leading must be positive"
+            );
+        }
+        assert!(
+            TypeRole::Body.size() >= 11.0,
+            "body copy never drops below 11 pt"
+        );
+        assert_eq!(TypeRole::Display.tracking_em(), -0.01);
+        assert_eq!(TypeRole::Heading.tracking_em(), -0.01);
+        assert_eq!(TypeRole::Body.tracking_em(), 0.0);
+    }
+
+    /// D-01: weights resolve through the registered families and the mono
+    /// roles are the data face only.
+    #[test]
+    fn roles_resolve_to_the_expected_families() {
+        use egui::FontFamily;
+        use typography::{SANS_MEDIUM_FAMILY, SANS_SEMIBOLD_FAMILY, TypeRole};
+
+        assert_eq!(TypeRole::Body.family(), FontFamily::Proportional);
+        assert_eq!(TypeRole::Caption.family(), FontFamily::Proportional);
+        assert_eq!(
+            TypeRole::Label.family(),
+            FontFamily::Name(SANS_MEDIUM_FAMILY.into())
+        );
+        for role in [
+            TypeRole::Display,
+            TypeRole::Heading,
+            TypeRole::Title,
+            TypeRole::BodyStrong,
+        ] {
+            assert_eq!(
+                role.family(),
+                FontFamily::Name(SANS_SEMIBOLD_FAMILY.into()),
+                "{role:?}"
+            );
+        }
+        for role in [TypeRole::MonoData, TypeRole::MonoCode] {
+            assert!(role.is_mono(), "{role:?}");
+            assert_eq!(role.family(), FontFamily::Monospace, "{role:?}");
+        }
+        assert!(!TypeRole::Body.is_mono());
+    }
+
+    /// D-01: after `apply`, the built-in egui text styles carry the roles, so
+    /// ordinary widgets inherit Geist at the scale instead of egui defaults.
+    #[test]
+    fn text_styles_map_to_the_type_roles() {
+        use egui::{FontFamily, TextStyle};
+        use typography::TypeRole;
+
+        let ctx = egui::Context::default();
+        // `apply` only names the weight families once the installed font set
+        // is active. egui binds fonts at the start of the pass after
+        // `set_fonts`, so run one installing pass and one settled pass.
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            apply(ctx, ThemeMode::Light)
+        });
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            apply(ctx, ThemeMode::Light)
+        });
+        assert!(typography::is_settled(&ctx), "the second pass is settled");
+        let style = ctx.style();
+        let resolve = |text_style: TextStyle| {
+            style
+                .text_styles
+                .get(&text_style)
+                .cloned()
+                .unwrap_or_else(|| panic!("{text_style:?} has no font"))
+        };
+        for (text_style, role) in [
+            (TextStyle::Small, TypeRole::Caption),
+            (TextStyle::Body, TypeRole::Body),
+            (TextStyle::Monospace, TypeRole::MonoData),
+            (TextStyle::Button, TypeRole::Label),
+            (TextStyle::Heading, TypeRole::Heading),
+        ] {
+            assert_eq!(
+                resolve(text_style.clone()),
+                role.font_id(),
+                "{text_style:?}"
+            );
+        }
+        assert_eq!(resolve(TextStyle::Body).family, FontFamily::Proportional);
+        assert_eq!(
+            resolve(TextStyle::Button).family,
+            FontFamily::Name("Geist Medium".into())
+        );
+        assert_eq!(
+            resolve(TextStyle::Heading).family,
+            FontFamily::Name("Geist SemiBold".into())
+        );
+        assert_eq!(resolve(TextStyle::Monospace).family, FontFamily::Monospace);
+        for role in TypeRole::ALL {
+            let font = style
+                .text_styles
+                .get(&role.text_style())
+                .unwrap_or_else(|| panic!("{role:?} has no settled style entry"));
+            assert_eq!(font.size, role.size(), "{role:?} size");
+            assert_eq!(font.family, role.family(), "{role:?} family");
+            assert!(
+                !matches!(role.fallback_font_id().family, FontFamily::Name(_)),
+                "{role:?} fallback must not name an unbound family"
+            );
+        }
+    }
+
+    /// D-01: a first `apply` during an already-running context still uses
+    /// default families for its installing pass, then settles on the next
+    /// pass. This is the shell's reapply trigger and keeps egui from naming a
+    /// family it has not bound yet.
+    #[test]
+    fn late_apply_falls_back_for_the_installing_pass_then_settles() {
+        use egui::FontFamily;
+        use typography::{TypeRole, is_settled};
+
+        let ctx = egui::Context::default();
+        let _ = ctx.run(egui::RawInput::default(), |_| {});
+        let _ = ctx.run(egui::RawInput::default(), |_| {});
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            apply(ctx, ThemeMode::Dark);
+        });
+        assert!(!is_settled(&ctx), "the installing pass is not settled");
+        let fallback = ctx
+            .style()
+            .text_styles
+            .get(&TypeRole::Label.text_style())
+            .cloned()
+            .expect("role entry for the installing pass");
+        assert_eq!(fallback.family, FontFamily::Proportional);
+        assert_eq!(fallback.size, TypeRole::Label.size());
+
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            if !is_settled(ctx) {
+                apply(ctx, ThemeMode::Dark);
+            }
+        });
+        assert!(is_settled(&ctx), "the second pass is settled");
+        let settled = ctx
+            .style()
+            .text_styles
+            .get(&TypeRole::Label.text_style())
+            .cloned()
+            .expect("role entry after settling");
+        assert_eq!(
+            settled.family,
+            FontFamily::Name(typography::SANS_MEDIUM_FAMILY.into())
+        );
+        assert_eq!(settled.size, TypeRole::Label.size());
+    }
+
+    /// D-01: sizes are logical points, so a higher DPI scales the whole scale
+    /// up and can never shrink the body floor.
+    #[test]
+    fn type_scale_follows_dpi_and_keeps_the_body_floor() {
+        use typography::TypeRole;
+
+        for pixels_per_point in [1.0_f32, 1.5, 2.0] {
+            for role in TypeRole::ALL {
+                let physical = role.size() * pixels_per_point;
+                assert!(
+                    physical >= role.size(),
+                    "{role:?} shrinks at {pixels_per_point}x"
+                );
+            }
+            assert!(
+                TypeRole::Body.size() * pixels_per_point >= 11.0 * pixels_per_point,
+                "the 11 pt body floor holds at {pixels_per_point}x"
+            );
+            assert!(
+                TypeRole::Micro.size() * pixels_per_point >= 9.5,
+                "micro stays legible at {pixels_per_point}x"
+            );
         }
     }
 }

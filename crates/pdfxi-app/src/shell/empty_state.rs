@@ -1,5 +1,6 @@
 //! The empty-document Home (empty state) surface.
 
+use crate::design::typography::TypeRole;
 use crate::design::{Icon, Palette, icon};
 use crate::ui::library::RecentEntry;
 use crate::ui::{AppCommand, PdfxiApp};
@@ -788,12 +789,7 @@ impl PdfxiApp {
             let output = ui
                 .vertical_centered_justified(|ui| {
                     ui.add_space(24.0);
-                    ui.label(
-                        egui::RichText::new("Recent")
-                            .size(18.0)
-                            .strong()
-                            .color(palette.text),
-                    );
+                    ui.label(TypeRole::Heading.rich_in(ui, "Recent").color(palette.text));
                     ui.add_space(8.0);
                     self.recent_list_ui(
                         ui,
@@ -835,9 +831,8 @@ impl PdfxiApp {
             );
             ui.add_space(16.0);
             ui.label(
-                egui::RichText::new("Open a PDF to begin")
-                    .size(20.0)
-                    .strong()
+                TypeRole::Display
+                    .rich_in(ui, "Open a PDF to begin")
                     .color(palette.text),
             );
             ui.add_space(14.0);
@@ -845,11 +840,15 @@ impl PdfxiApp {
                 self.dispatch(AppCommand::OpenDialog, Some(ui.ctx()));
             }
             ui.add_space(10.0);
-            ui.label(egui::RichText::new("or drop a file here").color(palette.text_muted));
+            ui.label(
+                TypeRole::Body
+                    .rich_in(ui, "or drop a file here")
+                    .color(palette.text_muted),
+            );
             ui.add_space(4.0);
             ui.label(
-                egui::RichText::new("Ctrl+O")
-                    .monospace()
+                TypeRole::MonoData
+                    .rich_in(ui, "Ctrl+O")
                     .color(palette.text_muted),
             );
         });
@@ -955,20 +954,9 @@ impl PdfxiApp {
             egui::Stroke::new(0.5_f32, palette.border),
         );
 
-        let mut title_font = ui
-            .style()
-            .text_styles
-            .get(&egui::TextStyle::Button)
-            .cloned()
-            .unwrap_or_else(|| egui::FontId::new(13.0, egui::FontFamily::Proportional));
-        title_font.size = 13.0;
-        let mut meta_font = ui
-            .style()
-            .text_styles
-            .get(&egui::TextStyle::Body)
-            .cloned()
-            .unwrap_or_else(|| egui::FontId::new(11.0, egui::FontFamily::Proportional));
-        meta_font.size = 11.0;
+        let title_font = TypeRole::Title.font_id_in(ui);
+        let meta_font = TypeRole::Caption.font_id_in(ui);
+        let date_font = TypeRole::MonoData.font_id_in(ui);
         let meta_size = meta_font.size;
 
         let left = rect.min.x + 12.0;
@@ -986,7 +974,7 @@ impl PdfxiApp {
         // paint underneath the day.
         let day_width = ui
             .painter()
-            .layout_no_wrap(date.clone(), meta_font.clone(), palette.text_muted)
+            .layout_no_wrap(date.clone(), date_font.clone(), palette.text_muted)
             .size()
             .x;
         let title_max = (right - day_width - DAY_GAP - left).max(0.0);
@@ -1017,7 +1005,7 @@ impl PdfxiApp {
             egui::pos2(right, rect.min.y + 6.0),
             egui::Align2::RIGHT_TOP,
             &date,
-            meta_font.clone(),
+            date_font,
             palette.text_muted,
         );
         painter.text(
@@ -2389,7 +2377,10 @@ mod tests {
         let flag = "\u{1F1E9}\u{1F1EA}";
         let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}";
         let deva = "\u{0915}\u{094D}\u{0937}";
-        let font = egui::FontId::proportional(13.0);
+        // This harness does not install the shell style, so measure with the
+        // role's default-family fallback; the test checks cluster boundaries,
+        // not a specific face's metrics.
+        let font = TypeRole::Title.fallback_font_id();
         let color = egui::Color32::WHITE;
         let mut painted: Vec<String> = Vec::new();
         let mut harness = Harness::builder()

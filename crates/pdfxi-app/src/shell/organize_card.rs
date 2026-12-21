@@ -35,6 +35,7 @@ use pdfxi_security::Permission;
 use thiserror::Error;
 
 use crate::TabId;
+use crate::design::typography::TypeRole;
 use crate::design::{ButtonKind, Palette};
 use crate::ui::PdfxiApp;
 use crate::ui::shell::widgets::shell_button;
@@ -558,7 +559,7 @@ impl PdfxiApp {
                                 "Click a thumbnail to select it. Ctrl-click toggles a page; \
                              Shift-click selects a range.",
                             )
-                            .size(10.0)
+                            .font(TypeRole::Caption.font_id_in(ui))
                             .weak(),
                         );
                     }
@@ -979,7 +980,7 @@ impl PdfxiApp {
                         egui::RichText::new(
                             "Add two or more PDFs. Pages keep the order shown here.",
                         )
-                        .size(10.0)
+                        .font(TypeRole::Caption.font_id_in(ui))
                         .weak(),
                     );
                     if shell_button(ui, palette, "Add files", ButtonKind::Normal).clicked() {

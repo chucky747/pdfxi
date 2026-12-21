@@ -21,6 +21,7 @@ use pdfxi_assistant::{
 };
 
 use crate::design::Palette;
+use crate::design::typography::TypeRole;
 use crate::ui::{AppCommand, PdfxiApp};
 
 use super::capabilities::Capability;
@@ -647,7 +648,7 @@ impl PdfxiApp {
                     ui.add_space(4.0);
                     ui.label(
                         egui::RichText::new(format!("Last connected: {endpoint}"))
-                            .size(10.0)
+                            .font(TypeRole::MonoCode.font_id_sized_in(ui, 10.0))
                             .color(palette.text_muted),
                     );
                 }
@@ -664,7 +665,7 @@ impl PdfxiApp {
             ConnectionState::Connected(service) => {
                 ui.label(
                     egui::RichText::new(format!("Service: {}", service.url))
-                        .size(10.5)
+                        .font(TypeRole::MonoCode.font_id_in(ui))
                         .color(palette.text_muted),
                 );
                 ui.label(
@@ -674,7 +675,7 @@ impl PdfxiApp {
                         provider_summary(&service.provider_labels),
                         service.model_count()
                     ))
-                    .size(10.5)
+                    .font(TypeRole::MonoData.font_id_in(ui))
                     .color(palette.text_muted),
                 );
             }
@@ -690,7 +691,7 @@ impl PdfxiApp {
             ConnectionState::Unreachable { message } => {
                 ui.label(
                     egui::RichText::new(message)
-                        .size(10.5)
+                        .font(TypeRole::MonoCode.font_id_in(ui))
                         .color(palette.text_muted),
                 );
             }
@@ -740,8 +741,7 @@ impl PdfxiApp {
             ui.add_space(10.0);
             ui.label(
                 egui::RichText::new("Pair with a code")
-                    .size(11.0)
-                    .strong()
+                    .font(TypeRole::Label.font_id_in(ui))
                     .color(palette.text),
             );
             ui.add(
@@ -766,34 +766,29 @@ impl PdfxiApp {
                 self.dispatch(AppCommand::AssistantPair, Some(ui.ctx()));
             }
             if let Some(error) = self.assistant.pair_error() {
-                ui.label(egui::RichText::new(error).size(10.0).color(palette.danger));
+                ui.label(TypeRole::Caption.rich_in(ui, error).color(palette.danger));
             }
             ui.label(
                 egui::RichText::new(
                     "Explicit T-0251 connection: the service has no pairing handshake in \
                      this client yet, so the code is used as the endpoint credential.",
                 )
-                .size(9.0)
+                .font(TypeRole::Micro.font_id_in(ui))
                 .color(palette.text_muted),
             );
         }
 
         if let ConnectionState::Connected(service) = &state {
             ui.add_space(10.0);
-            ui.label(
-                egui::RichText::new("Model")
-                    .size(11.0)
-                    .strong()
-                    .color(palette.text),
-            );
+            ui.label(TypeRole::Label.rich_in(ui, "Model").color(palette.text));
             ui.label(
                 egui::RichText::new(format!("Default: {DEFAULT_ASSISTANT_MODEL}"))
-                    .size(9.0)
+                    .font(TypeRole::MonoData.font_id_sized_in(ui, 9.0))
                     .color(palette.text_muted),
             );
             ui.label(
                 egui::RichText::new(format!("Selected: {}", self.assistant.selected_model()))
-                    .size(10.5)
+                    .font(TypeRole::MonoData.font_id_in(ui))
                     .color(palette.accent),
             );
             ui.add_space(4.0);
@@ -824,7 +819,7 @@ impl PdfxiApp {
         ui.add_space(10.0);
         ui.label(
             egui::RichText::new("This screen sends no document text.")
-                .size(9.5)
+                .font(TypeRole::Micro.font_id_in(ui))
                 .color(palette.text_muted),
         );
     }

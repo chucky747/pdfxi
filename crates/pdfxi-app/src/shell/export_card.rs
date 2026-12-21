@@ -29,6 +29,7 @@ use pdfxi_convert::pdf_export::{ExportFormat, ExportOptions, ExportedFile, expor
 use pdfxi_convert::{DEFAULT_EXPORT_DPI, DEFAULT_JPEG_QUALITY, TextPageSelection};
 
 use crate::design::Palette;
+use crate::design::typography::TypeRole;
 use crate::ui::PdfxiApp;
 
 /// The nine A-27 export targets.
@@ -465,10 +466,10 @@ impl PdfxiApp {
         let card_top = ui.cursor().min;
         let document_open = self.state.active_tab_id().is_some();
         ui.separator();
-        ui.label(egui::RichText::new("Export").strong());
+        ui.label(TypeRole::Title.rich_in(ui, "Export"));
         ui.label(
             egui::RichText::new("Convert this PDF to:")
-                .size(11.0)
+                .font(TypeRole::Caption.font_id_in(ui))
                 .color(palette.text_muted),
         );
         // Only formats this build can actually write are offered; an
@@ -529,7 +530,7 @@ impl PdfxiApp {
                 // leaves the slider and the number box the whole width.
                 let label = ui.label(
                     egui::RichText::new("JPEG quality")
-                        .size(11.0)
+                        .font(TypeRole::Caption.font_id_in(ui))
                         .color(palette.text_muted),
                 );
                 let slider = ui.add(
@@ -564,7 +565,7 @@ impl PdfxiApp {
             if legacy_export_polish() {
                 ui.label(
                     egui::RichText::new(format!("Last export: {}", path.display()))
-                        .size(11.0)
+                        .font(TypeRole::MonoCode.font_id_in(ui))
                         .color(palette.text_muted),
                 );
             } else {
@@ -575,7 +576,7 @@ impl PdfxiApp {
                 ui.add(
                     egui::Label::new(
                         egui::RichText::new(format!("Last export: {}", short_export_path(path)))
-                            .size(11.0)
+                            .font(TypeRole::MonoCode.font_id_in(ui))
                             .color(palette.text_muted),
                     )
                     .wrap(),

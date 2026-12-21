@@ -21,6 +21,7 @@ use pdfxi_forms::{
 use pdfxi_security::Permission;
 
 use crate::canvas::{CanvasLayout, CanvasRect};
+use crate::design::typography::TypeRole;
 use crate::design::{ButtonKind, Palette};
 use crate::ui::{AppCommand, Capability, PdfxiApp};
 
@@ -1789,7 +1790,7 @@ impl PdfxiApp {
                 if let Some(hint) = self.forms.hint.clone() {
                     ui.label(
                         egui::RichText::new(hint)
-                            .size(11.0)
+                            .font(TypeRole::Caption.font_id_in(ui))
                             .color(palette.text_muted),
                     );
                 }
@@ -1810,7 +1811,7 @@ impl PdfxiApp {
                         self.form_field_count(),
                         self.form_widget_count()
                     ))
-                    .size(10.5)
+                    .font(TypeRole::MonoData.font_id_in(ui))
                     .color(palette.text_muted),
                 );
                 ui.separator();
@@ -1829,11 +1830,11 @@ impl PdfxiApp {
                     .unwrap_or_default();
                 for ((name, value), (_, kind)) in values.iter().zip(kinds.iter()) {
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(name).size(11.5));
+                        ui.label(TypeRole::Label.rich_in(ui, name));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.label(
                                 egui::RichText::new(kind)
-                                    .size(10.0)
+                                    .font(TypeRole::Micro.font_id_in(ui))
                                     .color(palette.text_muted),
                             );
                         });
@@ -1844,14 +1845,14 @@ impl PdfxiApp {
                         } else {
                             value.as_str()
                         })
-                        .size(11.0)
+                        .font(TypeRole::Body.font_id_in(ui))
                         .color(palette.text),
                     );
                     ui.add_space(2.0);
                 }
                 ui.separator();
                 if let Some(status) = self.forms.io_status.clone() {
-                    ui.label(egui::RichText::new(status).size(11.0).color(palette.text));
+                    ui.label(TypeRole::Body.rich_in(ui, status).color(palette.text));
                 }
                 if let Some(report) = self.forms.flatten_report {
                     ui.label(
@@ -1859,7 +1860,7 @@ impl PdfxiApp {
                             "Last flatten: {} field(s), {} widget(s), {} page(s)",
                             report.fields, report.widgets, report.pages
                         ))
-                        .size(10.0)
+                        .font(TypeRole::MonoData.font_id_sized_in(ui, 10.0))
                         .color(palette.text_muted),
                     );
                 }
@@ -1891,8 +1892,8 @@ impl PdfxiApp {
                 });
                 ui.separator();
                 ui.label(
-                    egui::RichText::new("Form data exchange")
-                        .size(11.0)
+                    TypeRole::Label
+                        .rich_in(ui, "Form data exchange")
                         .color(palette.text),
                 );
                 let editable = self.forms_editable();
@@ -1929,20 +1930,20 @@ impl PdfxiApp {
                         egui::RichText::new(
                             "Import is disabled: this document does not allow form changes.",
                         )
-                        .size(10.0)
+                        .font(TypeRole::Caption.font_id_in(ui))
                         .color(palette.text_muted),
                     );
                 }
                 ui.label(
                     egui::RichText::new("Password fields are never exported.")
-                        .size(10.0)
+                        .font(TypeRole::Caption.font_id_in(ui))
                         .color(palette.text_muted),
                 );
                 ui.label(
                     egui::RichText::new(
                         "Values are written with appearances and saved with the document.",
                     )
-                    .size(10.0)
+                    .font(TypeRole::Caption.font_id_in(ui))
                     .color(palette.text_muted),
                 );
             });
@@ -2198,11 +2199,10 @@ impl PdfxiApp {
                         draw_field_box_translucent(&palette, ui, rect, focused);
                         let label = display_value(&field.value);
                         if !label.is_empty() {
-                            let font = egui::FontId::proportional(field_font_size(
-                                view.scale,
-                                rect.height(),
-                                field,
-                            ));
+                            let font = TypeRole::Body.font_id_sized_in(
+                                ui,
+                                field_font_size(view.scale, rect.height(), field),
+                            );
                             ui.painter().with_clip_rect(rect).text(
                                 rect.left_center() + egui::vec2(4.0, 0.0),
                                 egui::Align2::LEFT_CENTER,
@@ -2254,7 +2254,8 @@ impl PdfxiApp {
         let raw_value = display_value(&field.value);
         if focused && editable && !field.read_only {
             self.forms.editor_id = Some(id);
-            let font = egui::FontId::proportional(field_font_size(scale, rect.height(), field));
+            let font =
+                TypeRole::Body.font_id_sized_in(ui, field_font_size(scale, rect.height(), field));
             // BUG-070: the page raster already carries the field's old
             // appearance. The editor is the shared BUG-064 box, but it is kept
             // exactly on the widget rectangle and the font follows the zoom so
@@ -2922,7 +2923,7 @@ fn paint_field_value(
         rect.left_center() + egui::vec2(inset, 0.0),
         egui::Align2::LEFT_CENTER,
         value,
-        egui::FontId::proportional(font_size),
+        TypeRole::Body.font_id_sized_in(ui, font_size),
         color,
     );
 }

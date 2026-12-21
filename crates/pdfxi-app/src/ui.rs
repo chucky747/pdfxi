@@ -3384,7 +3384,10 @@ impl PdfxiApp {
     /// Draw the complete product shell.
     fn shell_ui(&mut self, ctx: &egui::Context) {
         self.theme = self.resolve_theme(ctx);
-        if self.applied_theme != Some(self.theme) {
+        // One extra reapply after the first pass: egui binds an installed font
+        // set at the start of the next pass, so the role families become
+        // usable only then (design::apply records this in `is_settled`).
+        if self.applied_theme != Some(self.theme) || !design::typography::is_settled(ctx) {
             design::apply(ctx, self.theme);
             self.applied_theme = Some(self.theme);
         }

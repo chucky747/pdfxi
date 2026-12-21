@@ -16,6 +16,7 @@ use pdfxi_security::sanitize_verified::{
     SanitizeCategory, SanitizeRequest, sanitize_document_full,
 };
 
+use crate::design::typography::TypeRole;
 use crate::design::{ButtonKind, Palette};
 use crate::ui::PdfxiApp;
 use crate::ui::shell::widgets::shell_button_named;
@@ -134,7 +135,7 @@ impl PdfxiApp {
                         "Select the text to remove on the page first. The redacted copy is \
                          written beside the source; the original is never overwritten.",
                     )
-                    .size(10.0)
+                    .font(TypeRole::Caption.font_id_in(ui))
                     .weak(),
                 );
                 ui.label("Cleanup");
@@ -207,7 +208,7 @@ impl PdfxiApp {
                         "Removes metadata, XMP, attachments, JavaScript, optional content \
                          and thumbnails in a verified rewrite.",
                     )
-                    .size(10.0)
+                    .font(TypeRole::Caption.font_id_in(ui))
                     .weak(),
                 );
                 if let Some(verified) = &self.redact.verified {

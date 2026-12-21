@@ -5,6 +5,7 @@ use super::widgets::{
     title_icon_button, title_icon_button_badged, traffic_light,
 };
 use crate::TabId;
+use crate::design::typography::TypeRole;
 use crate::design::{Icon, ThemeMode, TitlePalette, icon, metrics};
 use crate::settings::{ThemePreference, WindowControlStyle};
 use crate::ui::{AppCommand, PdfxiApp};
@@ -16,14 +17,17 @@ const TAB_MAX_WIDTH: f32 = 232.0;
 /// The label keeps about eleven characters before the strip scrolls, so a row
 /// of tabs stays identifiable instead of collapsing to one letter each
 /// (BUG-057). Hovering the tab shows its close x and reduces this to about
-/// eight characters, still above the five-character floor.
-const TAB_INACTIVE_MIN_WIDTH: f32 = 104.0;
+/// eight characters, still above the five-character floor. The width carries
+/// the DESIGN.md Title role (13 pt SemiBold) at 5 wide characters plus both
+/// insets.
+const TAB_INACTIVE_MIN_WIDTH: f32 = 110.0;
 /// Narrowest the active tab shrinks to.
 ///
 /// The active tab always shows its close x and still has room for a readable
 /// name: about eighteen characters at the tab font, well past the twelve-
-/// character acceptance floor (BUG-057).
-const TAB_ACTIVE_MIN_WIDTH: f32 = 176.0;
+/// character acceptance floor (BUG-057), now set in the DESIGN.md Title role
+/// (13 pt SemiBold).
+const TAB_ACTIVE_MIN_WIDTH: f32 = 188.0;
 /// Width a tab takes when there is room to spare.
 const TAB_COMFORT_WIDTH: f32 = 132.0;
 /// Horizontal gap between adjacent tabs.
@@ -157,8 +161,8 @@ struct TabStripMemory {
 }
 
 /// Font shared by a tab's label and its width measurement.
-fn tab_font() -> egui::FontId {
-    egui::FontId::proportional(11.5)
+fn tab_font(ui: &egui::Ui) -> egui::FontId {
+    TypeRole::Title.font_id_in(ui)
 }
 
 /// The theme toggle's glyph: a moon while light, a sun while dark.
@@ -178,7 +182,7 @@ fn elide_tab_label(
     max_width: f32,
     color: egui::Color32,
 ) -> (String, bool) {
-    let font = tab_font();
+    let font = tab_font(ui);
     let mut chars: Vec<char> = title.chars().take(TAB_LABEL_CHARS).collect();
     let mut elided = chars.len() < title.chars().count();
     loop {
@@ -204,7 +208,7 @@ fn natural_tab_width(ui: &egui::Ui, title: &str) -> f32 {
     let label: String = title.chars().take(TAB_LABEL_CHARS).collect();
     let width = ui
         .painter()
-        .layout_no_wrap(label, tab_font(), egui::Color32::WHITE)
+        .layout_no_wrap(label, tab_font(ui), egui::Color32::WHITE)
         .size()
         .x;
     (width + 54.0).clamp(TAB_COMFORT_WIDTH, TAB_MAX_WIDTH)
@@ -373,12 +377,7 @@ impl PdfxiApp {
                     egui::Color32::WHITE,
                 );
                 ui.add_space(7.0);
-                ui.label(
-                    egui::RichText::new("PDFXI")
-                        .size(13.5)
-                        .strong()
-                        .color(palette.text),
-                );
+                ui.label(TypeRole::Title.rich_in(ui, "PDFXI").color(palette.text));
                 ui.add_space(14.0);
 
                 let tabs = self.tab_strip_snapshot();
@@ -529,7 +528,7 @@ impl PdfxiApp {
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                         .show(|ui| {
                             ui.set_min_width(200.0);
-                            ui.label(egui::RichText::new("Theme").strong());
+                            ui.label(TypeRole::BodyStrong.rich_in(ui, "Theme"));
                             for preference in [
                                 ThemePreference::Light,
                                 ThemePreference::Dark,
@@ -543,7 +542,7 @@ impl PdfxiApp {
                                 }
                             }
                             ui.separator();
-                            ui.label(egui::RichText::new("Window controls").strong());
+                            ui.label(TypeRole::BodyStrong.rich_in(ui, "Window controls"));
                             for style in [WindowControlStyle::Windows, WindowControlStyle::MacOs] {
                                 if ui
                                     .radio(self.window_controls == style, style.label())
@@ -553,14 +552,14 @@ impl PdfxiApp {
                                 }
                             }
                             ui.separator();
-                            ui.label(egui::RichText::new("Shared folder").strong());
+                            ui.label(TypeRole::BodyStrong.rich_in(ui, "Shared folder"));
                             let folder = self.settings.shared_folder.as_ref().map_or_else(
                                 || "not set".to_owned(),
                                 |path| path.display().to_string(),
                             );
                             ui.label(
                                 egui::RichText::new(folder)
-                                    .size(10.0)
+                                    .font(TypeRole::MonoCode.font_id_sized_in(ui, 10.0))
                                     .color(palette.text_muted),
                             );
                             ui.horizontal(|ui| {
@@ -676,7 +675,7 @@ impl PdfxiApp {
             egui::pos2(rect.left() + TAB_LABEL_LEFT, rect.center().y),
             egui::Align2::LEFT_CENTER,
             label,
-            tab_font(),
+            tab_font(ui),
             if active {
                 selection.text
             } else {
@@ -833,7 +832,7 @@ fn avatar_button(ui: &mut egui::Ui, palette: TitlePalette, initials: &str) -> eg
         rect.center(),
         egui::Align2::CENTER_CENTER,
         initials,
-        egui::FontId::proportional(10.0),
+        TypeRole::Label.font_id_sized_in(ui, 10.0),
         palette.text,
     );
     response.on_hover_text("Local display name")
@@ -1409,9 +1408,16 @@ mod tests {
         harness.run();
         let (label, elided) = harness.state().clone().expect("label was measured");
         assert!(elided, "a long title must be marked elided");
+        let font = harness
+            .ctx
+            .style()
+            .text_styles
+            .get(&TypeRole::Title.text_style())
+            .cloned()
+            .unwrap_or_else(|| TypeRole::Title.fallback_font_id());
         let width = harness.ctx.fonts_mut(|fonts| {
             fonts
-                .layout_no_wrap(label.clone(), tab_font(), egui::Color32::WHITE)
+                .layout_no_wrap(label.clone(), font, egui::Color32::WHITE)
                 .size()
                 .x
         });
@@ -1507,7 +1513,7 @@ mod tests {
                     |ui, out: &mut Option<f32>| {
                         *out = Some(
                             ui.painter()
-                                .layout_no_wrap(text.to_owned(), tab_font(), egui::Color32::WHITE)
+                                .layout_no_wrap(text.to_owned(), tab_font(ui), egui::Color32::WHITE)
                                 .size()
                                 .x,
                         );

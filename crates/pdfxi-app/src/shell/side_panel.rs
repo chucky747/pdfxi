@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use pdfxi_edit::document_annotations::{export_xfdf, import_xfdf};
 
+use crate::design::typography::TypeRole;
 use crate::design::{Icon, Palette};
 use crate::shared_folder::SharedFolderSource;
 use crate::ui::{AppCommand, PdfxiApp};
@@ -160,8 +161,8 @@ impl PdfxiApp {
         };
         let label = ui.add(
             egui::Label::new(
-                egui::RichText::new(text)
-                    .size(10.0)
+                TypeRole::Caption
+                    .rich_in(ui, text)
                     .color(palette.text_muted),
             )
             .wrap_mode(egui::TextWrapMode::Extend)
@@ -218,7 +219,7 @@ impl PdfxiApp {
         ui.horizontal(|ui| {
             ui.label(
                 egui::RichText::new("Files")
-                    .size(13.0)
+                    .font(TypeRole::Title.font_id_in(ui))
                     .color(palette.text_muted),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -265,7 +266,7 @@ impl PdfxiApp {
     fn recent_panel_ui(&mut self, ui: &mut egui::Ui, palette: Palette) {
         ui.label(
             egui::RichText::new("Recent")
-                .size(13.0)
+                .font(TypeRole::Title.font_id_in(ui))
                 .color(palette.text_muted),
         );
         if self.library.recent().is_empty() {
@@ -309,7 +310,7 @@ impl PdfxiApp {
     fn starred_panel_ui(&mut self, ui: &mut egui::Ui, palette: Palette) {
         ui.label(
             egui::RichText::new("Starred")
-                .size(13.0)
+                .font(TypeRole::Title.font_id_in(ui))
                 .color(palette.text_muted),
         );
         let starred: Vec<std::path::PathBuf> = self.library.starred().iter().cloned().collect();
@@ -345,21 +346,21 @@ impl PdfxiApp {
     fn shared_panel_ui(&mut self, ui: &mut egui::Ui, palette: Palette) {
         ui.label(
             egui::RichText::new("Shared")
-                .size(13.0)
+                .font(TypeRole::Title.font_id_in(ui))
                 .color(palette.text_muted),
         );
         let Some(root) = self.settings.shared_folder.clone() else {
             ui.label(egui::RichText::new("No shared folder chosen").color(palette.text_muted));
             ui.label(
                 egui::RichText::new("Choose one in Settings (gear) > Shared folder.")
-                    .size(10.0)
+                    .font(TypeRole::Caption.font_id_in(ui))
                     .color(palette.text_muted),
             );
             return;
         };
         ui.label(
             egui::RichText::new(format!("Folder: {}", root.display()))
-                .size(10.0)
+                .font(TypeRole::MonoCode.font_id_sized_in(ui, 10.0))
                 .color(palette.text_muted),
         );
         let mut open = None;
@@ -402,7 +403,7 @@ impl PdfxiApp {
                     "Review file: {review_name} ({})",
                     if exists { "present" } else { "not written yet" }
                 ))
-                .size(10.0)
+                .font(TypeRole::MonoCode.font_id_sized_in(ui, 10.0))
                 .color(palette.text_muted),
             );
             let mut share = false;
@@ -576,7 +577,7 @@ impl PdfxiApp {
         ui.horizontal(|ui| {
             ui.label(
                 egui::RichText::new(format!("Pages ({page_count})"))
-                    .size(13.0)
+                    .font(TypeRole::Title.font_id_in(ui))
                     .color(palette.text_muted),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -752,7 +753,7 @@ impl PdfxiApp {
 
     /// Home panel: a short recent hint, no second open action.
     fn home_panel_ui(&mut self, ui: &mut egui::Ui, palette: Palette) {
-        ui.label(egui::RichText::new("Home").strong().size(13.0));
+        ui.label(TypeRole::Title.rich_in(ui, "Home"));
         ui.add_space(6.0);
         let count = self.library.recent().len();
         let message = match count {
@@ -966,7 +967,7 @@ impl PdfxiApp {
                         egui::pos2(rect.center().x, rect.bottom() - 6.0),
                         egui::Align2::CENTER_BOTTOM,
                         format!("{}", page + 1),
-                        egui::FontId::proportional(9.5),
+                        TypeRole::MonoData.font_id_sized_in(ui, 9.5),
                         label_color,
                     );
                     if response.clicked() {
@@ -1371,7 +1372,13 @@ mod tests {
         let app = selected_bookmarks_app();
         let mut harness = pages_harness(egui::vec2(800.0, 600.0), 1.0, ThemePreference::Light, app);
         harness.run_steps(3);
-        let font = egui::FontId::proportional(10.5);
+        let font = harness
+            .ctx
+            .style()
+            .text_styles
+            .get(&TypeRole::Caption.text_style())
+            .cloned()
+            .unwrap_or_else(|| TypeRole::Caption.fallback_font_id());
         for (label, painted) in [
             ("Add bookmark", "Add"),
             ("Rename", "Rename"),

@@ -1,5 +1,6 @@
 //! Left icon rail. Items appear only for enabled capabilities.
 
+use crate::design::typography::TypeRole;
 use crate::design::{Icon, Palette, icon, metrics};
 use crate::ui::{AppCommand, PdfxiApp};
 
@@ -136,7 +137,7 @@ fn rail_item(
         egui::pos2(rect.center().x, rect.bottom() - 7.0),
         egui::Align2::CENTER_BOTTOM,
         label,
-        egui::FontId::proportional(9.0),
+        TypeRole::Micro.font_id_in(ui),
         label_color,
     );
     if let Some(count) = badge {
@@ -146,7 +147,7 @@ fn rail_item(
             center,
             egui::Align2::CENTER_CENTER,
             count.to_string(),
-            egui::FontId::proportional(9.0),
+            TypeRole::MonoData.font_id_sized_in(ui, 9.0),
             egui::Color32::WHITE,
         );
     }

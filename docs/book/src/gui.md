@@ -33,6 +33,21 @@ The viewer opens on an empty **Home** screen: the PDFXI mark, an **Open a PDF**
 button, a drop hint, and a keyboard hint. No document is loaded until you open
 one. There is no bundled sample document.
 
+## Typography
+
+The shell sets its text in **Geist** (the interface sans) and its numbers,
+paths and log lines in **JetBrains Mono** (the data face). The scale and roles
+are the target design contract in `docs/design/DESIGN.md` section 4.2: Display,
+Heading, Title, Body, Body strong, Label, Caption, Micro, Mono data and Mono
+code, with an 11 pt floor for body copy. Every size is in egui points, so the
+text scales with Windows display scaling instead of being tuned to one DPI.
+
+Both families are embedded in the viewer binary from
+`crates/pdfxi-app/assets/fonts/` under the SIL Open Font License 1.1; no font
+has to be installed, and the licence texts ship beside the fonts and in
+`NOTICE`. When an embedded face is unreadable the shell falls back to egui's
+default faces without showing an error.
+
 ## Opening and saving
 
 The native picker, drag and drop, multi-select, duplicate handling, the password

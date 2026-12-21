@@ -15,6 +15,7 @@ use pdfxi_edit::{ImageFormat, Point, Rect};
 
 use super::capabilities::Capability;
 use super::document_view::canvas_owns_canvas_pointer;
+use crate::design::typography::TypeRole;
 use crate::design::{Palette, ThemeMode};
 use crate::ui::{AppCommand, HelpTopic, PdfxiApp};
 use crate::{CanvasLayout, CanvasRect, Rotation, TabId};
@@ -631,7 +632,7 @@ impl PdfxiApp {
                     ghost.center(),
                     egui::Align2::CENTER_CENTER,
                     text,
-                    egui::FontId::proportional(size),
+                    TypeRole::Title.font_id_sized_in(ui, size),
                     ink.typed,
                 );
             }
@@ -665,7 +666,7 @@ impl PdfxiApp {
                     ghost.center(),
                     egui::Align2::CENTER_CENTER,
                     "Image signature",
-                    egui::FontId::proportional((ghost.height() * 0.3).clamp(7.0, 20.0)),
+                    TypeRole::Label.font_id_sized_in(ui, (ghost.height() * 0.3).clamp(7.0, 20.0)),
                     ink.label,
                 );
             }
