@@ -471,10 +471,10 @@ impl PdfxiApp {
                             };
                             let enabled = has_document || item.group() != BarGroup::Page;
                             let button = ui.add_enabled(enabled, egui::Button::new(*label));
-                            let button = match hover_text {
-                                Some(text) => button.on_hover_text(*text),
-                                None => button,
-                            };
+                            // Same fallback as the compact bar: the existing
+                            // hint when there is one, else the full label, so
+                            // every moved control keeps a tooltip.
+                            let button = button.on_hover_text(hover_text.unwrap_or(label));
                             if button.clicked() {
                                 overflow_choice = Some(command.clone());
                                 ui.close();
@@ -1439,27 +1439,59 @@ mod tests {
         }
         harness.get_by_label("More toolbar actions").click();
         harness.run_steps(3);
-        for label in [
+        // Every moved control: the four page-run controls and the seven
+        // capability-gated feature buttons.
+        let moved = [
             "Rotate counter-clockwise",
+            "Rotate clockwise",
             "Fit",
             "Actual",
             "Edit",
+            "Comment",
+            "Highlight",
+            "Request signature",
+            "Organize",
             "Export",
             "AI Assistant",
-        ] {
+        ];
+        for label in moved {
             harness.get_by_label(label);
         }
-        harness.get_by_label("Fit").click();
-        harness.run_steps(2);
-        assert_eq!(
+        let zoom = |harness: &Harness<'_, PdfxiApp>| {
             harness
                 .state()
                 .state
                 .active_tab()
                 .expect("a tab is open")
-                .zoom(),
+                .zoom()
+        };
+        harness.get_by_label("Fit").click();
+        harness.run_steps(2);
+        assert_eq!(
+            zoom(&harness),
             crate::Zoom::FitPage,
             "the overflow Fit item dispatches the same command as the bar"
+        );
+        harness.get_by_label("More toolbar actions").click();
+        harness.run_steps(3);
+        harness.get_by_label("Actual").click();
+        harness.run_steps(2);
+        assert_eq!(
+            zoom(&harness).scale(),
+            Some(1.0),
+            "the overflow Actual item dispatches the same command as the bar"
+        );
+
+        // The full-label fallback gives even a control with no explicit hint a
+        // tooltip: hovering Edit adds a second "Edit" node (the tooltip).
+        harness.get_by_label("More toolbar actions").click();
+        harness.run_steps(3);
+        let before = harness.query_all_by_label("Edit").count();
+        harness.get_by_label("Edit").hover();
+        harness.run_steps(6);
+        assert!(
+            harness.query_all_by_label("Edit").count() > before,
+            "the overflow Edit item must carry the label as its tooltip"
         );
     }
 }

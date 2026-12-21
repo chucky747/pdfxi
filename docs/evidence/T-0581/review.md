@@ -26,7 +26,7 @@ already implemented and were preserved, not redesigned.
 - `space` carries the DESIGN.md 5.1 standard uses as named tokens beside the
   4/8 scale: `PANEL_PADDING` 12, `SECTION_GAP` 16, `CARD_PADDING` 16,
   `DIALOG_PADDING` 20, `CONTROL_PADDING_X/Y` 8x4, `ROW_INSET` 8, `ICON_LABEL` 8,
-  `LABEL_FIELD` 4.
+  `LABEL_FIELD` 4 and `FIELD_ERROR` 4 (the field-to-error stack).
 - New `viewport` module: `ViewportClass` (Compact <800, Minimum 800-991, Narrow
   992-1279, Standard 1280-1599, Wide >=1600), `PanelPlacement`
   (Hidden/Docked/Drawer), `PanelPresentation` and `panel_presentation()`
@@ -103,9 +103,9 @@ suggestions were addressed except where stated below.
 
 | Finding | Before | After | Proof |
 | --- | --- | --- | --- |
-| 1. Compact command bar overlap | At 533x267 all 17 icon controls were painted into a ~509 pt bar (32/24 pt each), so the right Tools/Find/zoom run overlapped the Export/Assistant icons. | The bar measures the icon row; when it overflows, the page and feature runs move into one **More toolbar actions** overflow menu (horizontal `Icon::Ellipsis`), while the primary and right runs stay. No second row, every moved control keeps its label, tooltip and dispatch. | `command_bar_controls_never_overlap_at_any_viewport_class` (533/800/1024/1280: every painted button rect inside the window, pairwise clear, one toolbar row); `compact_overflow_keeps_every_action_reachable` (all moved actions named; Fit from the menu dispatches FitPage); all six Compact captures re-inspected. |
+| 1. Compact command bar overlap | At 533x267 all 17 icon controls were painted into a ~509 pt bar (32/24 pt each), so the right Tools/Find/zoom run overlapped the Export/Assistant icons. | The bar measures the icon row; when it overflows, the page and feature runs move into one **More toolbar actions** overflow menu (horizontal `Icon::Ellipsis`), while the primary and right runs stay. No second row, every moved control keeps its label, a tooltip (its explicit hint, else the full label) and its dispatch. | `command_bar_controls_never_overlap_at_any_viewport_class` (533/800/1024/1280: every painted button rect inside the window, pairwise clear, one toolbar row); `compact_overflow_keeps_every_action_reachable` (all 11 moved labels exist in the menu; Fit and Actual dispatch their commands; hovering Edit shows its label as a tooltip); all six Compact captures re-inspected. |
 | 2. Pages rail entry must dismiss its drawer | Clicking the already-active Pages rail entry did nothing, so the pages drawer could not be closed from the rail. | At drawer widths a second click on the active entry toggles its drawer closed and a third reopens it; selecting another entry reopens it, and docked panels ignore the flag. The Tools button already toggles its drawer. | `the_pages_rail_entry_toggles_its_drawer_at_minimum` (open/closed/open at 800x512; docked panel stays drawn at 1024 and 1280). |
-| 3. Tools drawer paints below its edge | The tools `ScrollArea` viewport was 64 pt tall inside a 49 pt room because egui floors a scroll area at `min_scrolled_size` (64), so the Comment row painted over the bottom bar. | The scroll area is capped at the remaining panel height and its floor is zero; the drawer content Ui is clipped to the drawer rect. | `drawers_stay_inside_the_body_and_clip_their_content` (the tools viewport is inside the drawer at 533x267); the 533x267 captures show the Comment row clipped at the rounded edge, no row on the bar. |
+| 3. Tools drawer paints below its edge | The tools `ScrollArea` viewport was 64 pt tall inside a 49 pt room because egui floors a scroll area at `min_scrolled_size` (64), so the Comment row painted over the bottom bar. | The scroll area is capped at the remaining panel height and its floor is zero; the drawer content Ui is clipped to the drawer rect. | `drawers_stay_inside_the_body_and_clip_their_content` (the tools viewport is inside the drawer at 533x267); the 533x267 captures show only the Edit PDF row and a scrollbar inside the drawer - the Comment row is not painted at all, rather than painted below the edge. |
 | 4. DESIGN.md 8.1 contradiction | The note said the owner-accepted both-docked mockup "illustrates Narrow", while the Narrow row docks one panel and drawers the second. | The note now says the 1200x768 mockup is a CSS-pixel illustration and does not match the implemented Narrow rule (one docked panel, second drawer; 1024 captures show pages docked and tools as a drawer); 8.2 rows stay consistent. | `docs/design/DESIGN.md` 8.1/8.2; `pdfxi-design-system` memory revalidated. |
 
 Non-blocking:
@@ -135,7 +135,7 @@ Non-blocking:
 | DESIGN.md | Implementation | Value |
 | --- | --- | --- |
 | 5.1 spacing scale | `design::space` (`S2..S40`, `SCALE`) | 2/4/8/12/16/20/24/32/40 |
-| 5.1 standard uses | `PANEL_PADDING` ... `LABEL_FIELD` | 12/16/16/20/8x4/8/8/4 |
+| 5.1 standard uses | `PANEL_PADDING` ... `LABEL_FIELD`, `FIELD_ERROR` | 12/16/16/20/8x4/8/8/4/4 |
 | 5.2 title bar | `metrics::TITLE_BAR` | 46 |
 | 5.2 command toolbar | `metrics::TOOL_BAR` | 56, one row |
 | 5.2 icon rail | `metrics::RAIL`, `metrics::RAIL_ITEM` | 72, 56x56 |
@@ -175,9 +175,11 @@ New tests:
   nominal width and stays inside the window.
 - `ui::tests::shell_layout_is_resilient_across_widths_and_dpis` - draws the real
   frame at 1.0/1.5/2.0 pixels-per-point and 533x267, 800x512, 1024x768,
-  1280x800, 1600x900: class matches the width, rail is 72, no region is negative
-  or escapes the window, the canvas never overlaps the rail and is never below
-  320, and the placements follow the class.
+  1280x800, 1600x900: class matches the width, rail is 72, every recorded
+  region (rail, canvas, body and each present drawer) is non-negative and
+  inside the drawn viewport, drawers stay in the body, a Drawer placement
+  always records its drawer rect, the canvas never overlaps the rail and is
+  never below 320, and the placements follow the class.
 - `ui::tests::drawers_stay_inside_the_body_and_clip_their_content` - at
   533x267 both drawers stay in the body and the tools scroll viewport (the
   `min_scrolled_size` root cause of the row painted over the bottom bar) is
@@ -192,8 +194,8 @@ New tests:
   - every painted button rect at 533/800/1024/1280 is inside the window,
   pairwise clear and in the single toolbar row.
 - `command_bar::tests::compact_overflow_keeps_every_action_reachable` - the
-  Compact overflow menu names every moved action and its Fit item dispatches
-  `FitPage`.
+  Compact overflow menu renders all 11 moved labels; Fit and Actual dispatch
+  `FitPage` and a 100% zoom; hovering Edit shows its label as a tooltip.
 
 Updated tests (contract changed, with justification, never to hide a failure):
 
@@ -226,13 +228,15 @@ were rendered at 150% DPI and saved as PNGs under `screenshots/`:
 | 533x267 | 800x400 | Compact degradation | home, pages, tools |
 
 All 24 captures (each state in light and dark) are distinct frames, re-rendered
-after the review fixes. In this round every Compact capture was inspected with
-vision - `light-home-533x267`, `light-pages-533x267`, `light-tools-533x267`,
-`dark-home-533x267`, `dark-pages-533x267`, `dark-tools-533x267` - plus
-`light-pages-800x512`, `light-tools-800x512` and `light-tools-1024x768` after
-their layout changed. The remaining frames repeat the same chrome at another
-size or theme and were inspected in the previous round; their only change is
-the drawer clip, which the drawer test covers.
+after the review fixes. Ten were inspected with vision in this round: all six
+Compact captures - `light-home-533x267`, `light-pages-533x267`,
+`light-tools-533x267`, `dark-home-533x267`, `dark-pages-533x267`,
+`dark-tools-533x267` - plus `light-pages-800x512`, `dark-pages-800x512` (both
+show the complete Page 1 row from the adaptive drawer page-list minimum),
+`light-tools-800x512` and `light-tools-1024x768`. The remaining frames repeat
+the same chrome at another size or theme; they were inspected in the previous
+round and nothing in this round targets them beyond the drawer clip that the
+drawer test covers.
 
 ### DESIGN.md / D-03 checklist
 

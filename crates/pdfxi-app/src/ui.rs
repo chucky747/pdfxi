@@ -5428,8 +5428,10 @@ mod tests {
 
     /// D-03: the shell keeps the DESIGN.md 8.1 contract at every display
     /// scale: the class follows the window width, no panel docks where the
-    /// class forbids it, the canvas never falls below 320 points, and no
-    /// region is negative or overlaps the rail.
+    /// class forbids it, the canvas never falls below 320 points, and every
+    /// recorded region - rail, canvas, drawer body and each present drawer -
+    /// is non-negative and inside the drawn viewport, with the canvas clear of
+    /// the rail.
     #[test]
     fn shell_layout_is_resilient_across_widths_and_dpis() {
         use egui_kittest::Harness;
@@ -5467,7 +5469,18 @@ mod tests {
                 );
                 assert_eq!(drawn.viewport.width(), width, "{context}");
                 assert_eq!(drawn.rail.width(), metrics::RAIL, "{context}");
-                for (name, rect) in [("rail", drawn.rail), ("canvas", drawn.canvas)] {
+                let mut regions: Vec<(&str, egui::Rect)> = vec![
+                    ("rail", drawn.rail),
+                    ("canvas", drawn.canvas),
+                    ("body", drawn.body),
+                ];
+                if let Some(drawer) = drawn.pages_drawer {
+                    regions.push(("pages drawer", drawer));
+                }
+                if let Some(drawer) = drawn.tools_drawer {
+                    regions.push(("tools drawer", drawer));
+                }
+                for (name, rect) in regions {
                     assert!(
                         rect.width() >= 0.0 && rect.height() >= 0.0,
                         "{context}: {name} is negative {rect:?}"
@@ -5478,6 +5491,28 @@ mod tests {
                         drawn.viewport
                     );
                 }
+                // A drawer is a floating side panel: it never leaves the body
+                // beside the rail that it belongs to.
+                for drawer in [drawn.pages_drawer, drawn.tools_drawer]
+                    .into_iter()
+                    .flatten()
+                {
+                    assert!(
+                        drawn.body.contains_rect(drawer),
+                        "{context}: drawer {drawer:?} escapes the body {:?}",
+                        drawn.body
+                    );
+                }
+                assert_eq!(
+                    drawn.pages_drawer.is_some(),
+                    drawn.pages == viewport::PanelPlacement::Drawer,
+                    "{context}: a Drawer placement must record its drawer rect"
+                );
+                assert_eq!(
+                    drawn.tools_drawer.is_some(),
+                    drawn.tools == viewport::PanelPlacement::Drawer,
+                    "{context}: a Drawer placement must record its drawer rect"
+                );
                 assert!(
                     drawn.canvas.left() >= drawn.rail.right() - 0.5,
                     "{context}: the canvas overlaps the rail"
