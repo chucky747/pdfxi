@@ -50,17 +50,17 @@
       "verified": "2026-12-13"
     },
     "egui-test-harness-lessons": {
-      "applied": "2026-12-21T22:13:20+00:00",
-      "note_sha256": "ac8656aa62a87d0196c6e56b37dcdf89f247179ea681e6bb1972bf4c5afd5024",
+      "applied": "2026-12-21T22:40:32+00:00",
+      "note_sha256": "474ce7bf277e57b1e16c96ab68b43cfc6d4d57693acea462889eece8c0bbed05",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-21T22:13:20+00:00",
+        "recorded": "2026-12-21T22:40:32+00:00",
         "reference": null
       },
       "sources": {
         "crates/pdfxi-app/src/shell/keyboard.rs": "8911a6e616d7dac1a4bbe5a6c609ee8aac1588536859ab74667f841d42f45c43",
-        "crates/pdfxi-app/src/shell/widgets.rs": "b28ac8bd49f0a8d9f09d6064127749690656505801fdda84d400794f14f87cfb",
+        "crates/pdfxi-app/src/shell/widgets.rs": "7eb456875f60492962a89664643e29af3369e5c4e22dc50efe0239a6c5e7046a",
         "crates/pdfxi-app/src/ui/widget_tests.rs": "23705b58a71fefda0689eb2f3d491df8e254b6d3d452cafe717a492163101f0c",
         "docs/evidence/review/2026-11-23-finish.md": "502bde6d9746e022289889c91d24472354b04ecfd08a6c6ff98ce17333e882ec",
         "docs/evidence/ui/T-0443.md": "154ee195df7e650ce4f5d97d16b4d7d21d5d9c7f1516c4b600780209395d1217",
