@@ -651,10 +651,6 @@ impl PdfxiApp {
         // panel is short, and the dock keeps its 220-point default when there
         // is room.
         const THUMBNAILS_MIN_HEIGHT: f32 = 96.0;
-        // A drawer is transient and shares the window with the bottom bar, so
-        // its page list may shrink to one scaled tile while the bookmark dock
-        // keeps a full row and its scrollbar.
-        let thumbnails_min = if drawer { 64.0 } else { THUMBNAILS_MIN_HEIGHT };
         // T-0515: the dock must always show its header and scroll its rows.
         // When Find or the error banner removes most of a 400-point window the
         // old `(available - 96).clamp(0, 360)` collapsed the dock to zero and
@@ -674,6 +670,16 @@ impl PdfxiApp {
         if self.capabilities.contains(Capability::Bookmarks) && self.state.active_tab_id().is_some()
         {
             let available = ui.available_height().max(0.0);
+            // A drawer is transient and shares the window with the bottom bar,
+            // so its page list may shrink to one scaled tile while the
+            // bookmark dock keeps a full row and its scrollbar. With room for
+            // both, the page list keeps its normal minimum so a complete
+            // thumbnail and label stay visible.
+            let thumbnails_min = if drawer {
+                (available - 72.0).clamp(64.0, THUMBNAILS_MIN_HEIGHT)
+            } else {
+                THUMBNAILS_MIN_HEIGHT
+            };
             let transient = self.find_open || self.open_error_banner.is_some();
             skip_thumbnails = transient && available < BOTH_MIN_HEIGHT;
             let (min_dock, max_dock) = if skip_thumbnails {

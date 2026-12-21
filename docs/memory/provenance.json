@@ -313,16 +313,16 @@
       "verified": "2026-12-17"
     },
     "pdfxi-design-system": {
-      "applied": "2026-12-21T19:24:25+00:00",
-      "note_sha256": "36d5119dc23edfaec22678478078758a9be54c3f30f1a7937414a6a1a7d50384",
+      "applied": "2026-12-21T20:22:57+00:00",
+      "note_sha256": "3f44887aca5eeb9008c4654ae0266e4a299c4ed3dde3d7a4c9d4eb8a5f899878",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-21T19:24:25+00:00",
-        "reference": "T-0581 D-03 revalidation: DESIGN.md 8.1/8.2 wording refined (mockup is 100% CSS px = Narrow; 1200x768 physical at 150% = 800x512 pt = Minimum with drawer panels); the source-of-truth decision is unchanged (card mxwjfr83-14-pcej5r)"
+        "recorded": "2026-12-21T20:22:57+00:00",
+        "reference": "T-0581 D-03 follow-up revalidation (card mxwjfr83-14-pcej5r)"
       },
       "sources": {
-        "docs/design/DESIGN.md": "c11755e6f8bdc26291399fa172b5f13be54ac5113eac63ddeec75ea9d886a64e",
+        "docs/design/DESIGN.md": "100d0c6f2df67ee530a52e1493c15e9328d76dca725e5d7d8d5173e4ca251250",
         "docs/design/DESIGN_AUDIT.md": "af66134701c7b8e6cf2c6bfea423f1053572b1879f16f3e27820b7f2b9f4d5d2",
         "docs/design/UI_REVIEW.md": "077c65954ec94904571a9bb5ed7c47ff95ae718380956fe2aeff2e2fb5bc31bf"
       },
@@ -386,16 +386,16 @@
       "verified": "2026-12-20"
     },
     "rail-short-window-scroll": {
-      "applied": "2026-12-21T19:22:50+00:00",
-      "note_sha256": "bb6f717d9a38523d185688ae668a48a61b33ee0c2c6269bc7549f6f89d7be70a",
+      "applied": "2026-12-21T20:22:57+00:00",
+      "note_sha256": "13f8d2b45c2b750cbb49ba52d7a93c73d5581b87fdebaa9f38a301225499badf",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-21T19:22:50+00:00",
-        "reference": "T-0581 D-03 revalidation: rail.rs changed for the 72 pt rail (56x56 items, 8 pt side padding) and spacing tokens; the T-0570 scroll fix and viewport test are unchanged and still green (card mxwjfr83-14-pcej5r)"
+        "recorded": "2026-12-21T20:22:57+00:00",
+        "reference": "T-0581 D-03 follow-up revalidation (card mxwjfr83-14-pcej5r)"
       },
       "sources": {
-        "crates/pdfxi-app/src/shell/rail.rs": "8b1841068e2d08df4c2d834d6acb588e5abc25d52ad66effee216ad3ee193801",
+        "crates/pdfxi-app/src/shell/rail.rs": "619a96f5260590234447edd66ad2cad7d65967b36f9ecfcd054729011d3be448",
         "docs/evidence/T-0570/review.md": "57c18467aca488468c913977fe178e5c1adc6f64169c5bfffa52f9e98ced3d6b"
       },
       "updated": "2026-12-21",

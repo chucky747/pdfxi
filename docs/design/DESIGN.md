@@ -531,17 +531,19 @@ enforced by the shell, not by this document.
 
 | Class | Width (pt) | Behaviour |
 | --- | --- | --- |
-| Compact | < 800 | Not shipped; harness/degenerate sizes only. Must degrade without panics, negative rects or overlap. Panels stay collapsible; an opened drawer keeps its nominal width. |
+| Compact | < 800 | Not shipped; harness/degenerate sizes only. Must degrade without panics, negative rects or overlap. Panels stay collapsible; an opened drawer keeps its nominal width; below 520 points the two nominal-width drawers can overlap each other, which is degradation only (the product minimum is 800 points). |
 | Minimum | 800-991 | Rail 72 + canvas; pages and tools are overlay drawers (left/right) opened from the rail and the toolbar and dismissed by the same control; command bar is icon-only with tooltips; bottom bar overflows into More (existing). Drawers stop above the bottom bar. |
 | Narrow | 992-1279 | Rail + canvas + one docked panel; the second panel is an overlay drawer. Pages docks first when it is open, otherwise tools docks. Command bar switches to icon-only when labels do not fit (measured, existing rule). |
 | Standard | 1280-1599 | Full chrome: rail, pages, canvas, tools; labelled command bar when measured to fit. |
 | Wide | >= 1600 | Full chrome; panels keep nominal width, canvas absorbs the extra width; no stretching of controls. |
 
-The 1200x768 mockup (T-0578) is a CSS-pixel design canvas at 100%, so it sits in
-the Narrow class; the 8.2 reference of 1200x768 is a physical window at 150%,
-which is 800x512 points and therefore the Minimum class. The mockup's
-composition with both panels docked illustrates Narrow, not the Minimum
-contract: at Minimum both panels are drawers.
+The 1200x768 mockup (T-0578) is a CSS-pixel design canvas at 100%, so its width
+is 1200 points and it sits in the Narrow class; the 8.2 reference of 1200x768 is
+a physical window at 150%, which is 800x512 points and therefore the Minimum
+class. The owner-accepted mockup draws both panels docked: that composition is a
+visual illustration only and does not match the implemented Narrow rule (one
+docked panel, the second an overlay drawer - at 1024 points the captures show
+pages docked and tools as a drawer), and at Minimum both panels are drawers.
 
 The canvas never drops below 320 pt: panels collapse in the order pages,
 then tools (existing `shell_layout` rule), and beyond that become overlays

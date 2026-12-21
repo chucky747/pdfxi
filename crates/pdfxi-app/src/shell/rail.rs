@@ -1,7 +1,7 @@
 //! Left icon rail. Items appear only for enabled capabilities.
 
 use crate::design::typography::TypeRole;
-use crate::design::{Icon, Palette, bezel, icon, metrics, radii, space};
+use crate::design::{Icon, Palette, bezel, icon, metrics, radii, space, viewport};
 use crate::ui::{AppCommand, PdfxiApp};
 
 use super::capabilities::rail_items;
@@ -61,6 +61,26 @@ impl PdfxiApp {
                             response.scroll_to_me(Some(egui::Align::Center));
                         }
                         if response.clicked() {
+                            // At drawer widths a second click on the active
+                            // entry dismisses its drawer; any other entry
+                            // selects it and reopens the drawer.
+                            let drawer = matches!(
+                                viewport::panel_presentation(
+                                    ui.ctx().content_rect().width(),
+                                    true,
+                                    self.tools_open
+                                )
+                                .pages,
+                                viewport::PanelPlacement::Drawer
+                            );
+                            if drawer
+                                && item == self.active_rail
+                                && item != super::capabilities::RailItem::Home
+                            {
+                                self.pages_drawer_closed = !self.pages_drawer_closed;
+                            } else {
+                                self.pages_drawer_closed = false;
+                            }
                             self.dispatch(AppCommand::ShowRail(item), Some(ui.ctx()));
                         }
                         ui.add_space(space::S4);

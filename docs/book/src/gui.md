@@ -92,10 +92,15 @@ The side panels respond to the window width (section 8.1):
 
 A drawer floats over the canvas and takes no layout width, so the document is
 never clipped by a panel; it stops above the bottom bar, and the rail entry or
-Tools button that opened it closes it again. The storage meter is part of the
-docked panel only. Below the product minimum the shell still draws (Compact
-degradation): panels collapse, drawers keep their nominal width, and nothing
-overlaps or goes negative.
+Tools button that opened it closes it again (a second click on an already-active
+rail entry toggles its drawer). The storage meter is part of the docked panel
+only. Below the product minimum the shell still draws (Compact degradation):
+panels collapse, drawers keep their nominal width and clip their content to
+their own edge instead of painting over the bars, and below about 520 points the
+two nominal-width drawers can overlap each other. At those Compact widths the
+command bar overflows as well: the page and feature controls move into a **More
+toolbar actions** menu, with every moved control keeping its name, tooltip and
+action, rather than wrapping to a second row.
 
 ## Opening and saving
 

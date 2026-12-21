@@ -1255,6 +1255,9 @@ pub enum Icon {
     Share,
     /// Three-dot overflow.
     More,
+    /// Horizontal three-dot overflow (toolbar overflow menu, distinct from
+    /// the vertical [`Self::More`] page menu).
+    Ellipsis,
     /// Padlock.
     Lock,
     /// Chevron pointing up.
@@ -1914,6 +1917,13 @@ pub fn icon(painter: &egui::Painter, rect: Rect, glyph: Icon, color: Color32) {
                 painter.circle_filled(p(0.0, dy), half * 0.12, color);
             }
         }
+        Icon::Ellipsis => {
+            // Horizontal dots, the toolbar-overflow affordance, visibly
+            // distinct from the vertical page menu's More glyph.
+            for dx in [-0.22, 0.0, 0.22] {
+                painter.circle_filled(p(dx, 0.0), half * 0.12, color);
+            }
+        }
         Icon::Lock => {
             let body = Rect::from_center_size(p(0.0, 0.12), Vec2::new(half * 1.0, half * 0.82));
             painter.rect_stroke(body, 3.0, stroke, egui::StrokeKind::Inside);
@@ -2099,6 +2109,9 @@ pub mod space {
     pub const ICON_LABEL: f32 = S8;
     /// Gap between a label and its field.
     pub const LABEL_FIELD: f32 = S4;
+    /// Gap between a field and its error text (DESIGN.md 5.1: the same 4 pt
+    /// stack as label-to-field).
+    pub const FIELD_ERROR: f32 = S4;
 }
 
 /// Viewport classes and panel presentation from DESIGN.md 8.1.
@@ -2492,6 +2505,7 @@ mod tests {
             ("row inset", space::ROW_INSET, 8.0),
             ("icon to label", space::ICON_LABEL, 8.0),
             ("label to field", space::LABEL_FIELD, 4.0),
+            ("field to error", space::FIELD_ERROR, 4.0),
         ] {
             assert_eq!(value, expected, "{name}");
             assert!(

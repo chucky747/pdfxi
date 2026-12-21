@@ -589,6 +589,13 @@ struct ShellLayoutMetrics {
     rail: egui::Rect,
     /// Document canvas.
     canvas: egui::Rect,
+    /// Region drawers may occupy: beside the rail, below the command bar and
+    /// above the status/bottom bars.
+    body: egui::Rect,
+    /// Drawn pages drawer, when it was presented and not dismissed.
+    pages_drawer: Option<egui::Rect>,
+    /// Drawn tools drawer.
+    tools_drawer: Option<egui::Rect>,
 }
 
 /// The viewer window as it is first created.
@@ -754,6 +761,11 @@ pub struct PdfxiApp {
     pending_assistant_question: Option<String>,
     /// Active left rail and side-panel content.
     active_rail: RailItem,
+    /// Set when the pages drawer was dismissed by re-clicking its rail entry.
+    ///
+    /// Only the drawer presentation reads it; a docked pages panel ignores it,
+    /// and selecting another rail entry clears it.
+    pages_drawer_closed: bool,
     /// Whether the right tools panel is open.
     tools_open: bool,
     /// Tools-panel search query.
@@ -1318,6 +1330,7 @@ impl PdfxiApp {
             LaunchPanel::Comments => RailItem::Comments,
             LaunchPanel::AiAssistant => RailItem::AiAssistant,
         };
+        self.pages_drawer_closed = false;
     }
 
     /// Apply a `--tool=` deep link after startup documents open.
@@ -1548,6 +1561,7 @@ impl PdfxiApp {
         self.assistant_chat
             .sync_document(self.state.active_tab_id());
         self.active_rail = RailItem::Pages;
+        self.pages_drawer_closed = false;
         self.page_box = "1".to_owned();
         #[cfg(feature = "pdfium")]
         self.thumb_textures.clear();
@@ -3600,22 +3614,33 @@ impl PdfxiApp {
             egui::pos2(rail.response.rect.right(), body_top),
             egui::pos2(ctx.content_rect().right(), body_bottom.max(body_top)),
         );
-        if presentation.pages == viewport::PanelPlacement::Drawer {
-            let width = viewport::drawer_width_for(body.width(), self.panel_width());
+        let drawer_width = viewport::drawer_width_for(body.width(), self.panel_width());
+        let pages_drawer = (presentation.pages == viewport::PanelPlacement::Drawer
+            && !self.pages_drawer_closed)
+            .then(|| egui::Rect::from_min_size(body.min, egui::vec2(drawer_width, body.height())));
+        if let Some(rect) = pages_drawer {
             self.drawer_ui(
                 ctx,
-                egui::Rect::from_min_size(body.min, egui::vec2(width, body.height())),
+                rect,
                 palette,
                 "shell_pages_drawer",
                 "Pages",
                 Self::side_panel_drawer_ui,
             );
         }
-        if presentation.tools == viewport::PanelPlacement::Drawer {
-            let width = viewport::drawer_width_for(body.width(), metrics::TOOLS);
+        let tools_drawer = (presentation.tools == viewport::PanelPlacement::Drawer).then(|| {
+            egui::Rect::from_min_max(
+                egui::pos2(
+                    body.right() - viewport::drawer_width_for(body.width(), metrics::TOOLS),
+                    body.top(),
+                ),
+                body.max,
+            )
+        });
+        if let Some(rect) = tools_drawer {
             self.drawer_ui(
                 ctx,
-                egui::Rect::from_min_max(egui::pos2(body.right() - width, body.top()), body.max),
+                rect,
                 palette,
                 "shell_tools_drawer",
                 "Tools",
@@ -3632,6 +3657,9 @@ impl PdfxiApp {
                 tools: presentation.tools,
                 rail: rail.response.rect,
                 canvas,
+                body,
+                pages_drawer,
+                tools_drawer,
             };
             ctx.data_mut(|data| data.insert_temp(egui::Id::new(SHELL_METRICS_ID), snapshot));
         }
@@ -3682,6 +3710,10 @@ impl PdfxiApp {
                 .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, title));
                 let inner = rect.shrink(space::PANEL_PADDING);
                 ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
+                    // Nothing inside a drawer may paint past its edge onto
+                    // the canvas or the bars below (the ClipRect is what the
+                    // painter, including scroll areas, honours).
+                    ui.set_clip_rect(inner.intersect(ui.clip_rect()));
                     content(self, ui, palette);
                 });
                 ui.painter().rect_stroke(
@@ -5481,6 +5513,133 @@ mod tests {
                         assert_eq!(drawn.tools, viewport::PanelPlacement::Docked, "{context}");
                     }
                 }
+            }
+        }
+    }
+
+    /// D-03 review: at the Compact size a drawer never paints past its own
+    /// rect, and its panel scroll viewport stays inside it, above the bottom
+    /// bar. Drawers fill the body beside the rail.
+    #[test]
+    fn drawers_stay_inside_the_body_and_clip_their_content() {
+        use egui_kittest::Harness;
+
+        let mut app = PdfxiApp::new();
+        app.state.open_tab("drawer-clip.pdf");
+        app.active_rail = RailItem::Pages;
+        app.tools_open = true;
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(533.0, 267.0))
+            .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+        harness.run_steps(3);
+
+        let drawn = harness
+            .ctx
+            .data(|data| data.get_temp::<ShellLayoutMetrics>(egui::Id::new(SHELL_METRICS_ID)))
+            .expect("the shell records its layout");
+        for drawer in [drawn.pages_drawer, drawn.tools_drawer]
+            .into_iter()
+            .flatten()
+        {
+            assert!(
+                drawn.body.contains_rect(drawer),
+                "drawer {drawer:?} must stay inside the body {:?}",
+                drawn.body
+            );
+            assert!(drawer.width() >= 80.0, "drawer {drawer:?} is a sliver");
+        }
+        let rows = crate::ui::shell::tools_panel::rows_metrics(&harness.ctx)
+            .expect("the tools panel records its rows metrics");
+        let tools = drawn.tools_drawer.expect("the tools drawer is drawn");
+        assert!(
+            tools.contains_rect(rows.panel),
+            "the tools content box {:?} must stay inside the drawer {tools:?}",
+            rows.panel
+        );
+        assert!(
+            tools.contains_rect(rows.viewport),
+            "the tools scroll viewport {:?} (content box {:?}) must stay inside the drawer {tools:?}",
+            rows.viewport,
+            rows.panel
+        );
+        assert!(
+            rows.viewport.height() > 0.0,
+            "the tools drawer must still offer a scroll viewport at 533x267"
+        );
+    }
+
+    /// D-03 review: at Minimum the rail entry is a drawer toggle - a second
+    /// click closes the drawer and a third opens it. At Narrow/Standard the
+    /// pages panel docks, so the same click leaves it drawn.
+    #[test]
+    fn the_pages_rail_entry_toggles_its_drawer_at_minimum() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable;
+
+        let metrics_of = |harness: &Harness<'_, PdfxiApp>| -> ShellLayoutMetrics {
+            harness
+                .ctx
+                .data(|data| data.get_temp::<ShellLayoutMetrics>(egui::Id::new(SHELL_METRICS_ID)))
+                .expect("the shell records its layout")
+        };
+        let click_pages = |harness: &mut Harness<'_, PdfxiApp>| {
+            let node = harness
+                .query_all_by_label("Pages")
+                .find(|node| node.rect().center().x <= metrics::RAIL)
+                .expect("the rail has a Pages entry");
+            node.click();
+            harness.run_steps(3);
+        };
+
+        for (width, height, drawer_class) in [
+            (800.0_f32, 512.0_f32, true),
+            (1024.0, 768.0, false),
+            (1280.0, 800.0, false),
+        ] {
+            let mut app = PdfxiApp::new();
+            app.state.open_tab("drawer-toggle.pdf");
+            app.active_rail = RailItem::Pages;
+            let mut harness = Harness::builder()
+                .with_size(egui::vec2(width, height))
+                .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+            harness.run_steps(3);
+
+            if drawer_class {
+                assert!(
+                    metrics_of(&harness).pages_drawer.is_some(),
+                    "{width}: the pages drawer starts open"
+                );
+                click_pages(&mut harness);
+                assert!(
+                    metrics_of(&harness).pages_drawer.is_none(),
+                    "{width}: a second click on the active rail entry closes the drawer"
+                );
+                click_pages(&mut harness);
+                assert!(
+                    metrics_of(&harness).pages_drawer.is_some(),
+                    "{width}: a third click reopens the drawer"
+                );
+            } else {
+                assert_eq!(
+                    metrics_of(&harness).pages,
+                    viewport::PanelPlacement::Docked,
+                    "{width}: pages docks"
+                );
+                click_pages(&mut harness);
+                let after = metrics_of(&harness);
+                assert_eq!(
+                    after.pages,
+                    viewport::PanelPlacement::Docked,
+                    "{width}: a docked panel is not toggled into a drawer"
+                );
+                assert!(
+                    after.pages_drawer.is_none(),
+                    "{width}: no drawer exists while docked"
+                );
+                assert!(
+                    harness.query_by_label_contains("Library storage").is_some(),
+                    "{width}: the docked pages panel is still drawn"
+                );
             }
         }
     }

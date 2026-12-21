@@ -261,6 +261,31 @@ fn labelled_bar_width(ui: &egui::Ui, items: &[BarItem]) -> f32 {
     width + widgets.saturating_sub(1) as f32 * spacing
 }
 
+/// Width the icon-only bar needs, from the same item list the bar paints.
+///
+/// Tool buttons are the 32 pt compact square and the fixed icon buttons keep
+/// their compact size; gaps count as painted. Used to decide when the Compact
+/// class needs the overflow menu.
+fn compact_bar_width(ui: &egui::Ui, items: &[BarItem]) -> f32 {
+    let spacing = ui.spacing().item_spacing.x;
+    let mut width = 0.0;
+    let mut widgets = 0usize;
+    for item in items {
+        match item {
+            BarItem::Gap(amount) => width += amount,
+            BarItem::Tool { .. } => {
+                width += 32.0;
+                widgets += 1;
+            }
+            BarItem::Icon { compact_size, .. } => {
+                width += compact_size;
+                widgets += 1;
+            }
+        }
+    }
+    width + widgets.saturating_sub(1) as f32 * spacing
+}
+
 impl PdfxiApp {
     /// The document command bar: only controls backed by a real command.
     ///
@@ -306,6 +331,20 @@ impl PdfxiApp {
             class,
             viewport::ViewportClass::Compact | viewport::ViewportClass::Minimum
         ) || labelled_bar_width(ui, &items) > ui.available_width();
+        // Below the product minimum even the icon row can overflow (533 points
+        // has ~509 usable). The bar never wraps to a second row: the primary and
+        // right runs stay, and the page/feature runs move into one accessible
+        // overflow menu. Every moved control keeps its label, tooltip and
+        // dispatch there.
+        let overflow: Vec<&BarItem> =
+            if compact && compact_bar_width(ui, &items) > ui.available_width() {
+                items
+                    .iter()
+                    .filter(|item| matches!(item.group(), BarGroup::Page | BarGroup::Features))
+                    .collect()
+            } else {
+                Vec::new()
+            };
 
         // One painter for every item. A labelled button keeps its current
         // hover text (often none); when the bar has collapsed to icons, every
@@ -378,30 +417,76 @@ impl PdfxiApp {
             }
         };
 
+        // A click in the overflow menu dispatches after the row is painted, so
+        // the `paint` closure's borrow of `self` has ended.
+        let mut overflow_choice: Option<AppCommand> = None;
+
         ui.horizontal_centered(|ui| {
             for item in items
                 .iter()
                 .filter(|item| item.group() == BarGroup::Primary)
             {
+                if !overflow.is_empty() && matches!(item, BarItem::Gap(_)) {
+                    continue;
+                }
                 paint(ui, item);
             }
-            ui.add_enabled_ui(has_document, |ui| {
-                for item in items.iter().filter(|item| item.group() == BarGroup::Page) {
+            if overflow.is_empty() {
+                ui.add_enabled_ui(has_document, |ui| {
+                    for item in items.iter().filter(|item| item.group() == BarGroup::Page) {
+                        paint(ui, item);
+                    }
+                });
+                for item in items
+                    .iter()
+                    .filter(|item| item.group() == BarGroup::Features)
+                {
                     paint(ui, item);
                 }
-            });
-            for item in items
-                .iter()
-                .filter(|item| item.group() == BarGroup::Features)
-            {
-                paint(ui, item);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 for item in items.iter().filter(|item| item.group() == BarGroup::Right) {
                     paint(ui, item);
                 }
+                if !overflow.is_empty() {
+                    let trigger = shell_compact_tool_button(
+                        ui,
+                        palette,
+                        Icon::Ellipsis,
+                        "More toolbar actions",
+                        false,
+                    )
+                    .on_hover_text("More toolbar actions");
+                    egui::Popup::menu(&trigger).show(|ui| {
+                        ui.set_min_width(180.0);
+                        for item in &overflow {
+                            let BarItem::Tool {
+                                label,
+                                hover_text,
+                                command,
+                                ..
+                            } = item
+                            else {
+                                continue;
+                            };
+                            let enabled = has_document || item.group() != BarGroup::Page;
+                            let button = ui.add_enabled(enabled, egui::Button::new(*label));
+                            let button = match hover_text {
+                                Some(text) => button.on_hover_text(*text),
+                                None => button,
+                            };
+                            if button.clicked() {
+                                overflow_choice = Some(command.clone());
+                                ui.close();
+                            }
+                        }
+                    });
+                }
             });
         });
+        if let Some(command) = overflow_choice {
+            self.dispatch(command, Some(ui.ctx()));
+        }
     }
 
     /// Render the legacy document tab strip (kept for headless layout tests).
@@ -438,6 +523,7 @@ mod tests {
     use super::*;
 
     use crate::Zoom;
+    use crate::design::metrics;
     use crate::ui::shell::capabilities::{Capabilities, RailItem};
     use egui_kittest::Harness;
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -1250,5 +1336,130 @@ mod tests {
                 "{label} must keep its label at 1440: {rect:?}"
             );
         }
+    }
+
+    /// Every painted button rect in the real bar at `width`.
+    fn painted_button_rects(width: f32, height: f32) -> Vec<egui::Rect> {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(width, height))
+            .build_state(
+                |ctx, app| {
+                    let palette = Palette::for_mode(app.theme);
+                    egui::TopBottomPanel::top("bar")
+                        .exact_height(metrics::TOOL_BAR)
+                        .frame(crate::ui::shell::widgets::shell_panel_frame(palette, 12))
+                        .show(ctx, |ui| app.document_bar_ui(ui, palette));
+                },
+                app_with_zoom(1.0),
+            );
+        harness.run_steps(2);
+        harness
+            .query_all_by_role(egui::accesskit::Role::Button)
+            .map(|node| node.rect())
+            .collect()
+    }
+
+    /// D-03 review: at the Compact size (533x267) the icon row used to paint
+    /// its right run over the feature icons. Every painted button now stays
+    /// inside the window and clear of every other one - at Compact, Minimum and
+    /// Standard - and the bar never wraps to a second row.
+    #[test]
+    fn command_bar_controls_never_overlap_at_any_viewport_class() {
+        for (width, height) in [
+            (533.0_f32, 267.0_f32),
+            (800.0, 512.0),
+            (1024.0, 768.0),
+            (1280.0, 800.0),
+        ] {
+            let rects = painted_button_rects(width, height);
+            assert!(!rects.is_empty(), "{width}: no control was painted");
+            let window = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(width, height));
+            for rect in &rects {
+                assert!(
+                    window.contains_rect(*rect),
+                    "{width}x{height}: control {rect:?} escapes the window {window:?}"
+                );
+                assert!(
+                    rect.width() > 0.0 && rect.height() > 0.0,
+                    "{width}: control {rect:?} has no area"
+                );
+            }
+            for (index, left) in rects.iter().enumerate() {
+                for right in rects.iter().skip(index + 1) {
+                    let overlap = left.intersect(*right);
+                    assert!(
+                        overlap.width() <= 0.5 || overlap.height() <= 0.5,
+                        "{width}x{height}: controls overlap: {left:?} vs {right:?}"
+                    );
+                }
+            }
+            // Never two rows: every control shares the one toolbar band.
+            let bar = egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(width, metrics::TOOL_BAR),
+            );
+            for rect in &rects {
+                assert!(
+                    bar.contains_rect(*rect),
+                    "{width}: control {rect:?} left the single toolbar row {bar:?}"
+                );
+            }
+        }
+    }
+
+    /// D-03 review: at Compact the page and feature runs move into the overflow
+    /// menu instead of being squeezed onto the bar; every moved action keeps its
+    /// accessible name and still dispatches.
+    #[test]
+    fn compact_overflow_keeps_every_action_reachable() {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(533.0, 400.0))
+            .build_state(
+                |ctx, app| {
+                    let palette = Palette::for_mode(app.theme);
+                    egui::TopBottomPanel::top("bar")
+                        .exact_height(metrics::TOOL_BAR)
+                        .frame(crate::ui::shell::widgets::shell_panel_frame(palette, 12))
+                        .show(ctx, |ui| app.document_bar_ui(ui, palette));
+                },
+                app_with_zoom(1.0),
+            );
+        harness.run_steps(2);
+        for label in [
+            "Rotate counter-clockwise",
+            "Fit",
+            "Edit",
+            "Export",
+            "AI Assistant",
+        ] {
+            assert!(
+                harness.query_by_label(label).is_none(),
+                "{label} must not be squeezed onto the Compact bar"
+            );
+        }
+        harness.get_by_label("More toolbar actions").click();
+        harness.run_steps(3);
+        for label in [
+            "Rotate counter-clockwise",
+            "Fit",
+            "Actual",
+            "Edit",
+            "Export",
+            "AI Assistant",
+        ] {
+            harness.get_by_label(label);
+        }
+        harness.get_by_label("Fit").click();
+        harness.run_steps(2);
+        assert_eq!(
+            harness
+                .state()
+                .state
+                .active_tab()
+                .expect("a tab is open")
+                .zoom(),
+            crate::Zoom::FitPage,
+            "the overflow Fit item dispatches the same command as the bar"
+        );
     }
 }

@@ -19,13 +19,19 @@ const ROWS_METRICS_ID: &str = "pdfxi.tools_panel.rows_metrics";
 /// size from one frame.
 #[cfg(test)]
 #[derive(Clone, Copy, Debug)]
-struct RowsMetrics {
+pub(crate) struct RowsMetrics {
     /// The side panel's content box (inside its margins).
-    panel: egui::Rect,
+    pub(crate) panel: egui::Rect,
     /// The visible part of the scroll area.
-    viewport: egui::Rect,
+    pub(crate) viewport: egui::Rect,
     /// The laid-out content size (rows and the Export card).
-    content_size: egui::Vec2,
+    pub(crate) content_size: egui::Vec2,
+}
+
+/// Test-only: read back the metrics of the last drawn tools panel.
+#[cfg(test)]
+pub(crate) fn rows_metrics(ctx: &egui::Context) -> Option<RowsMetrics> {
+    ctx.data(|data| data.get_temp(egui::Id::new(ROWS_METRICS_ID)))
 }
 
 impl PdfxiApp {
@@ -87,9 +93,19 @@ impl PdfxiApp {
         // their combined content.
         let rows = self.tools_panel_rows();
         let empty = rows.is_empty();
+        // The scroll area may never claim more than the panel's remaining
+        // height: in an overlay drawer the body ends above the bottom bar, and
+        // a viewport taller than that would paint rows past the drawer edge.
+        let cursor_top = ui.cursor().top();
+        let row_room = (ui.max_rect().bottom() - cursor_top).max(0.0);
         let _output = egui::ScrollArea::vertical()
             .id_salt("tools_panel_rows")
             .auto_shrink([false, true])
+            .max_height(row_room)
+            // egui floors a scroll area at its `min_scrolled_size` (64 pt by
+            // default); without this the viewport would be taller than the
+            // drawer and paint rows past its edge.
+            .min_scrolled_height(0.0)
             .show(ui, |ui| {
                 for row in rows {
                     let response = shell_tool_row(ui, palette, row.icon, row.label, false);
