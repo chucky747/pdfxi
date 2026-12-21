@@ -159,13 +159,19 @@ chrome --headless=new --disable-gpu --no-first-run --force-device-scale-factor=1
 | `screenshots/dark-home.png` | `viewer-dark-home.html` | 1440x900 | 65,775 |
 | `screenshots/narrow-light.png` | `viewer-narrow-light-open.html` | 1200x768 | 129,428 |
 | `screenshots/narrow-dark.png` | `viewer-narrow-dark-open.html` | 1200x768 | 130,597 |
-| `screenshots/index.png` | `index.html` | 1440x2120 | 376,815 |
+| `screenshots/index.png` | `index.html` | 1440x2120 | 375,640 |
 
 Every PNG was checked after capture: it exists, has the exact expected
 dimensions, is non-blank (hundreds of distinct sampled colours, not a flat
 fill) and was inspected with vision. All temporary browser profiles and
 scratch files were deleted afterwards; only the committed PNGs and font
 assets remain.
+
+The mockup HTML is plain ASCII: separator dots are written as the
+`&middot;` entity, so a file round-trip through a non-UTF-8 tool cannot
+double-encode them. `index.html` was re-rendered after an earlier round-trip
+had produced `Â·`; the regenerated `index.png` shows a single separator dot
+(verified in a 2x crop) and the source contains no non-ASCII characters.
 
 ## Synthetic data
 
