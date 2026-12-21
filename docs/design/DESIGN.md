@@ -64,11 +64,20 @@ rules in section 9.
   (a trace of red/amber in the grey) so the shell, the paper and the accent
   belong to one world. Light and dark are the same family at different
   lightness, not two unrelated palettes. No cool blue-grey chrome.
-- **One accent.** The PDFXI crimson is the only accent: primary actions,
-  selection outline, active rules, brand mark. Saturation stays below 80%
-  (HSL/HSV) in every token. No second accent, no gradient accent.
+- **One accent.** The PDFXI crimson is the only UI accent: primary actions,
+  selection outline, active rules, brand mark. Its saturation stays below 80%
+  (HSL/HSV) in every **shell token that carries the accent**: light
+  `#c2402f` (HSL 61.0%, HSV 75.8%) and dark `#d4604f` (HSL 60.7%, HSV 62.7%).
+  No second accent, no gradient accent. Semantic status colours (`danger`)
+  and document-paper content (paper accent, cover art) are not accents: they
+  are scoped in 3.5/3.6 and some necessarily exceed 80% saturation (for
+  example dark paper accent `#ff5c5c` is HSL 100%, light danger `#9f1d1d` is
+  HSV 81.8%, and the cover values are HSV 80.4-80.9%). They are exempt from
+  the accent rule by role, not by accident.
 - **No pure black, no pure white text on black.** Surfaces are tinted
-  off-values; the darkest dark is `#100e0c`, the lightest light is `#fffdfb`.
+  off-values; the darkest dark is `#100e0c`, and the lightest chrome surface
+  is `#fffdfb`. Document paper and printed cards stay `#ffffff` because paper
+  is white by definition (3.5).
 - **Tinted shadows.** Shadows carry the warm neutral hue of their background,
   never generic `rgba(0,0,0,…)` at high alpha.
 - **No purple/blue "AI" aesthetic, no neon glow.** Ever.
@@ -92,7 +101,6 @@ rules in section 9.
 | `danger` | `#9f1d1d` | Destructive action text and errors |
 | `accent_soft` | `#f7e4e0` | Selection fill, pressed/accent wash |
 | `accent_border` | `#e9bdb3` | Decorative border on soft accent surfaces |
-| `paper` | `#ffffff` | Document page paper |
 | `shadow` | `rgba(46, 35, 26, 0.16)` | Floating-surface shadow, warm tint |
 
 ### 3.3 Dark shell palette
@@ -110,11 +118,10 @@ rules in section 9.
 | `control_border` | `#8a8178` | Edge of inputs, buttons, checkboxes |
 | `text` | `#f2ede7` | Primary text |
 | `text_muted` | `#a69c91` | Secondary text, metadata, passive icons |
-| `accent` | `#e4786a` | Primary action fill, selection outline, active rule |
+| `accent` | `#d4604f` | Primary action fill, selection outline, active rule |
 | `danger` | `#ff9b90` | Destructive action text and errors |
 | `accent_soft` | `#3a221c` | Selection fill, pressed/accent wash |
 | `accent_border` | `#5c332a` | Decorative border on soft accent surfaces |
-| `paper` | `#f5f2ee` | Document page paper base |
 | `shadow` | `rgba(10, 6, 3, 0.55)` | Floating-surface shadow, warm-black tint |
 
 ### 3.4 Title bar
@@ -149,21 +156,30 @@ document ink and highlights remain readable in both shell themes.
 | `shadow` | `rgba(46,35,26,0.08)` | `rgba(10,6,3,0.35)` | Printed card shadow, warm tint |
 
 Paper values are never derived from shell tokens and shell tokens are never
-derived from paper values.
+derived from paper values. The shell palette owns no document paper: the
+page surround is `canvas`, and the page itself is `PaperPalette` only. The
+paper accent and cover values are document content, so the under-80%
+saturation rule for the shell accent (3.1) does not apply to them.
 
 ### 3.6 State tokens
 
 | State | Light | Dark | Notes |
 | --- | --- | --- | --- |
 | Selection fill | `accent_soft` `#f7e4e0` | `#3a221c` | Shared by rail, side panel and tabs |
-| Selection outline | `accent` `#c2402f` | `#e4786a` | ≥3:1 on the fill |
+| Selection outline | `accent` `#c2402f` | `#d4604f` | 4.21:1 light / 3.92:1 dark on the fill |
 | Selection label | `text` `#201c18` | `text` `#f2ede7` | Never the accent (a selection is not an error) |
+| On-accent label | `#ffffff` | `#161310` | Explicit token for text on the accent fill, 5.16:1 light / 4.92:1 dark |
 | Disabled fill | `#e0e0e0` | `#1a1a1a` | Second cue beyond the label |
 | Disabled border | `#adadad` | `#4e4e4e` | Fainter than an active edge |
 | Disabled text | `#474747` | `#a0a0a0` | ≥4.5:1 on the disabled fill |
-| Focus ring | `text` at 2 pt | `text` at 2 pt | ≥3:1 on every adjacent fill, including accent buttons |
+| Focus ring | `text` at 2 pt | `text` at 2 pt | 3.28:1 light / 3.23:1 dark on the accent fill; far higher on neutral surfaces |
 | Error text | `danger` | `danger` | Inline, never a browser-style alert |
 | Loading shimmer | `surface` → `surface_hover` | `#27221d` → `#332d26` | Low-amplitude, no glow |
+
+The disabled fill, border and text are deliberately neutral greys, not warm
+tinted: an inert control must not read as a dimmed active surface, and their
+contrast is verified against the disabled fill. They are the one intentional
+exception to the warm-neutral family.
 
 ### 3.7 Contrast contract
 
@@ -187,10 +203,11 @@ These floors are mandatory and are enforced by unit tests in `design.rs`
 
 Measured from the target tokens (design intent; the unit tests are the
 enforcement): light text on panel 16.2:1, muted on panel 6.0:1, control edge
-on panel 3.95:1, accent on panel 4.95:1; dark text on panel 14.9:1, muted on
-panel 6.4:1, control edge on panel 4.5:1, accent on panel 5.9:1; paper ink
-16.3:1 light and 15.4:1 dark; white on the light accent 5.16:1 and near-black
-on the dark accent 6.34:1.
+on panel 3.95:1, accent on panel 4.95:1, ring text on accent 3.28:1, on-accent
+label 5.16:1; dark text on panel 14.9:1, muted on panel 6.4:1, control edge
+on panel 4.5:1, accent on panel 4.60:1, ring text on accent 3.23:1, on-accent
+label 4.92:1; paper ink 16.3:1 light and 15.4:1 dark; selection outline on
+selection fill 4.21:1 light and 3.92:1 dark.
 
 ---
 
@@ -220,9 +237,9 @@ are in egui points, so they scale with DPI automatically.
 | Title | Sans | 13 / 18 | 600 | Document tab label, panel header, active tool name |
 | Body | Sans | 12 / 17 | 400 | Panel content, descriptions, menu items, chat |
 | Body strong | Sans | 12 / 17 | 600 | Emphasised inline text, selected row label |
-| Label | Sans | 11.5 / 16 | 500 | Buttons, tabs, rail labels, field labels |
+| Label | Sans | 11.5 / 16 | 500 | Buttons, field labels, status text |
 | Caption | Sans | 10.5 / 14 | 400 | Helper text, timestamps, secondary metadata |
-| Micro | Sans | 9.5 / 12 | 600, +0.06 em tracking | Section overlines only, uppercase used sparingly |
+| Micro | Sans | 9.5 / 12 | 500 (600 for overlines) | Rail item labels and uppercase section overlines; +0.06 em tracking only on overlines |
 | Mono data | Mono | 11 / 15 | 400/500 | Page counts, `1 of 12`, zoom `125%`, dimensions, file sizes, hashes |
 | Mono code | Mono | 11 / 16 | 400 | App log, paths, code excerpts |
 
@@ -247,7 +264,9 @@ Rules:
 
 `2, 4, 8, 12, 16, 20, 24, 32, 40` pt. Default rhythm is 8; 4 for
 text-to-icon alignment and tight stacks; 2 only for optical nudges. Every
-padding, gap and inset is one of these values - no ad-hoc 5/6/7/9/10/14.
+padding, gap and inset is one of these values - no ad-hoc 5/6/7/9/10/14. The
+scale governs spacing only; control heights, stroke widths and handle sizes
+are listed in their own tables.
 
 Standard uses: panel padding 12; section gap 16; card padding 16; dialog
 padding 20; control inner padding 8x4; row inset 8; icon-to-label 8;
@@ -267,7 +286,7 @@ label-to-field 4; field-to-error 4.
 | Control height | 32 | **32** | Buttons, inputs, combos |
 | Compact control | - | **28** | Dense tool rows, chips |
 | Tool row | - | **28** | Icon + label + optional shortcut |
-| Rail item | 56 | **56** | 16 pt glyph + 9.5 pt label |
+| Rail item | 56 wide x 50 tall | **56x56** | Height 50 → 56 is a change; width stays 56 inside the 72 rail (8 pt side padding) |
 | Tab | - | **30** | Title-bar document tabs |
 | Icon glyph box | 16 | **16** | One box everywhere |
 | Minimum canvas | 320 | **320** | Never smaller |
@@ -305,12 +324,15 @@ pure black.
 
 ### 5.5 Surface hierarchy
 
-1. The **canvas** is the recessed well: it is the darkest light surface and
-   the darkest dark surface, so the page reads as the brightest object.
+1. The **canvas** is the recessed well: it sits below `panel` and `app_bg` in
+   both themes, so the page reads as the brightest object. Hairlines and
+   transient hover washes may measure darker than the canvas; they are strokes
+   and overlays, not base surfaces.
 2. **Panels and toolbar** are quiet sheets one step above the canvas with
    hairline edges.
-3. **Floating cards and dialogs** are the only raised objects, and the only
-   ones with shadows.
+3. **Floating layers** (popovers, menus, tooltips, cards, dialogs) are the only
+   shadowed objects (e2/e3). e1 controls are raised by fill and edge only, with
+   no shadow.
 4. The **title bar** shares the window background so the app reads as one
    frame; its tabs are raised controls, not another panel.
 
@@ -344,7 +366,7 @@ minimum (documented per component). Controls keep 8 pt separation.
 
 | Variant | Fill / text / border | Use |
 | --- | --- | --- |
-| Primary (`Main`) | `accent` / on-accent (white or near-black by contrast) / `accent` | One per surface: Open, Save, Apply, Send |
+| Primary (`Main`) | `accent` / on-accent label (`#ffffff` light, `#161310` dark; 3.6) / `accent` | One per surface: Open, Save, Apply, Send |
 | Secondary (`Normal`) | `surface` / `text` / `control_border` | Most actions |
 | Ghost | transparent / `text` / none; hover `surface_hover` | Toolbar icon buttons, row actions |
 | Danger | `panel` / `danger` / `accent` outline; pressed fills accent | Delete, Clear, Remove, Reset |
@@ -358,8 +380,8 @@ tooltip.
 
 ### 6.3 Tabs (document tabs)
 
-- Height 30, `r-2` top radius, label 11.5 pt, close affordance 16 pt glyph on
-  the active tab, always.
+- Height 30, `r-2` top radius, label uses the Title role (13 pt / 18, weight
+  600), close affordance 16 pt glyph on the active tab, always.
 - Active: `panel` fill, `text` label, 2 pt `accent` underline or top rule.
 - Inactive: `app_bg`-adjacent fill, `text_muted` label; hover `surface_hover`.
 - Modified: a small dot after the label; never an asterisk-only cue.
@@ -369,8 +391,8 @@ tooltip.
 
 ### 6.4 Rail (left navigation)
 
-- Width 72; items 56 pt tall, stacked with 4 pt gaps; 16 pt glyph over a
-  9.5 pt label.
+- Width 72; items 56x56, stacked with 4 pt gaps; 16 pt glyph over a 9.5 pt
+  Micro label.
 - Selected: the shared selection fill with an accent outline and `text`
   label; hover: `surface_hover`.
 - The rail scrolls vertically when items overflow (the T-0570 fix is
@@ -382,7 +404,7 @@ tooltip.
 
 ### 6.5 Tool rows and lists
 
-- Row height 28; 8 pt inset; 16 pt glyph; 11.5 pt label; optional mono
+- Row height 28; 8 pt inset; 16 pt glyph; body 12 pt label; optional mono
   shortcut right-aligned in `text_muted`.
 - Hover `surface_hover`; selected uses the shared selection style; disabled
   rows are not focusable and use disabled tokens.
@@ -393,7 +415,7 @@ tooltip.
 ### 6.6 Pills and badges
 
 - Use only for status, counts and short metadata: `r-full`, 10.5 pt label,
-  4x10 pt padding.
+  4x8 pt padding (both values on the spacing scale).
 - Neutral pill: `surface` fill, `text_muted` label, `border` edge.
 - Accent badge: `accent` fill, on-accent text, mono numerals for counts.
 - Danger pill for a blocking count only; never decoration.
@@ -418,12 +440,12 @@ Text field, search field, combo box, checkbox, radio, slider.
 
 ### 6.8 Cards and dialogs
 
-- Card: `panel` fill, `r-4`, 1 pt `border`, e2/e3 shadow, 20 pt padding,
+- Card: `panel` fill, `r-4`, 1 pt `border`, e3 shadow, 16 pt padding,
   title 16 pt, body 12 pt, actions bottom-right with 8 pt gaps. Cards are for
   floating or modal content only.
-- Dialog: e3 card centred over the scrim; max width min(560 pt, page width -
-  32); body scrolls; actions always visible. Escape dismisses unless the
-  question is destructive without a safe default.
+- Dialog: e3 card centred over the scrim with 20 pt padding; max width
+  min(560 pt, page width - 32); body scrolls; actions always visible. Escape
+  dismisses unless the question is destructive without a safe default.
 - Question dialogs (password, unsaved changes, file changed, print, flatten)
   keep the existing keyboard ownership rules in `gui.md`.
 - A card never covers chrome: it opens inside the page area and shrinks to
@@ -581,16 +603,21 @@ properties: colour, opacity, offset within a fixed rect).
 - Drawer opening (narrow layouts): `m-slow` slide + fade; closes the same.
 - Dialog: `m-base` fade with a 0.98 to 1.0 scale (paint transform only).
 - Toast/status message: `m-slow` slide 8 pt + fade.
-- Busy indicator: a single 1.2 s opacity pulse while a long job runs; stops
-  the moment the job ends. This is the only looping animation allowed.
+- Loading shimmer: a 1400 ms opacity loop on skeleton rows, only while a
+  loading state is visible.
+- Busy indicator: a 1.2 s opacity pulse while a long job runs; stops the
+  moment the job ends.
+- The shimmer and the busy pulse are the only looping animations, and both
+  are bound to an active state; nothing loops when idle.
 - Scroll: native; no smoothing, no inertia hijack.
 
 ### 9.3 Banned motion
 
-Bounce, overshoot, springs, parallax, scroll-driven reveals, perpetual
-background loops, animated gradients, marquees, typewriter effects, page-flip
-theatre, motion on document content or on text being read, and any animation
-longer than 240 ms.
+Bounce, overshoot, springs, parallax, scroll-driven reveals, perpetual or
+decorative background loops (the state-bound loading shimmer and busy pulse
+in 9.2 are the only loops), animated gradients, marquees, typewriter effects,
+page-flip theatre, motion on document content or on text being read, and any
+animation longer than 240 ms.
 
 ### 9.4 Reduced motion
 
@@ -652,7 +679,8 @@ that contains any of these is rejected:
 4. Neon or outer glows, gradient text, animated gradients, glassmorphism blur
    for its own sake.
 5. The purple/blue "AI" palette or gradient.
-6. An accent above 80% saturation, or more than one accent.
+6. An accent above 80% saturation (the shell accent rule; semantic danger and
+   paper content are scoped exceptions in 3.1), or more than one accent.
 7. Mixing warm and cool neutrals in one mode.
 8. Custom mouse cursors.
 9. Overlapping content; text over images; absolute-positioned layers stacking

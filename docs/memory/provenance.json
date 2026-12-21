@@ -313,16 +313,16 @@
       "verified": "2026-12-17"
     },
     "pdfxi-design-system": {
-      "applied": "2026-12-21T01:03:37+00:00",
+      "applied": "2026-12-21T01:25:26+00:00",
       "note_sha256": "372d8519460490f30ace352f2fd62cfec8d64fc38240dc9d892e5e3cec83e9ed",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-21T01:03:37+00:00",
-        "reference": "T-0577 D-06: authored DESIGN.md from four mandatory design skills and reconciled UI_REVIEW.md"
+        "recorded": "2026-12-21T01:25:26+00:00",
+        "reference": "T-0577 re-review fixes: corrected DESIGN.md accent/ring, saturation scope, typography, token and motion contradictions; UI evidence README repointed"
       },
       "sources": {
-        "docs/design/DESIGN.md": "66b17473bf1bcb592c3c30a1854b90375161aa59095cb199d77ef91dadddee83",
+        "docs/design/DESIGN.md": "8adce7079fa4c0482c5113eeda661b7700ac244740e7839d96ffeb777264ae2a",
         "docs/design/DESIGN_AUDIT.md": "af66134701c7b8e6cf2c6bfea423f1053572b1879f16f3e27820b7f2b9f4d5d2",
         "docs/design/UI_REVIEW.md": "077c65954ec94904571a9bb5ed7c47ff95ae718380956fe2aeff2e2fb5bc31bf"
       },

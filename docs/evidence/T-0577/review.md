@@ -9,12 +9,13 @@ acceptance is claimed here)
 
 | Path | Change |
 | --- | --- |
-| `docs/design/DESIGN.md` | New. The current target design source of truth for the native PDFXI viewer. |
+| `docs/design/DESIGN.md` | New. The current target design source of truth for the native PDFXI viewer. Corrected after the first independent review (see below). |
 | `docs/design/UI_REVIEW.md` | Reconciled. Stale v16 acceptance target/checklist removed; points to `DESIGN.md`; current review process and evidence baseline recorded. |
-| `docs/memory/pdfxi-design-system.md` | New reviewed memory note (via `repo_memory.py`). |
+| `docs/evidence/ui/README.md` | Reconciled. v16 captures marked historical; points to `DESIGN.md` and the T-0570/T-0572 evidence. |
+| `docs/memory/pdfxi-design-system.md` | New reviewed memory note (via `repo_memory.py`), revalidated after the `DESIGN.md` corrections. |
 | `docs/memory/provenance.json` | Updated by the reviewed helper (note and source hashes). |
 | `MEMORY.md` | Index row added by the reviewed helper. |
-| `orchestration/tasks/T-0577.json` | New task record (lane integrator, P1, in-progress). |
+| `orchestration/tasks/T-0577.json` | New task record (lane integrator, P1, in-progress); `owns` extended with `docs/evidence/ui/README.md` and the claim refreshed with `cargo xtask claim T-0577 --lane integrator`. |
 
 No UI code was changed: `crates/pdfxi-app` is untouched. The design contract
 describes target intent; implementation belongs to D-01 to D-05 after the
@@ -43,16 +44,18 @@ centered Home empty state is allowed at VARIANCE 4.
 - **One neutral hue family per mode, warm**: light `#f3f0ec`/`#fbfaf8`/`#ede9e3`,
   dark `#161310`/`#1e1a16`/`#100e0c`; the cool blue-grey dark title palette is
   retired and the title bar shares the shell tokens. No pure black.
-- **One accent, below 80% saturation**: crimson `#c2402f` light / `#e4786a`
-  dark (HSL 61%/69%, HSV 76%/54%). `accent_soft` fills selection; the selection
-  outline is the accent; the selection label is body text, never red.
+- **One accent, below 80% saturation**: crimson `#c2402f` light (HSL 61.0%,
+  HSV 75.8%) / `#d4604f` dark (HSL 60.7%, HSV 62.7%). `accent_soft` fills
+  selection; the selection outline is the accent; the selection label is body
+  text, never red.
 - **Paper stays independent**: the `PaperPalette` role table keeps document ink
-  and highlights separate from shell chrome in both themes.
+  and highlights separate from shell chrome in both themes; the shell palette
+  owns no document paper.
 - **Typography**: Geist UI + JetBrains Mono for numeric data (no Inter), a
   10-role scale from 9.5 pt micro to 24 pt display, 11 pt body floor, tabular
   numerals, bundling and fallback plan documented.
 - **Tokens**: 4/8 spacing scale; radii 3/6/8/12/full with concentric nesting;
-  five elevation levels (only floating surfaces cast warm-tinted shadows);
+  five elevation levels (only e2/e3 floating layers cast warm-tinted shadows);
   chrome metrics table (46 title, 56 toolbar, 72 rail, 224 panels, 44+24 status,
   32 control, 28 row, 320 minimum canvas, 800x400 minimum window).
 - **Component matrix**: shared state ladder (idle, hover, pressed, focus-visible,
@@ -64,7 +67,7 @@ centered Home empty state is allowed at VARIANCE 4.
   physical is 533x267 logical, below the shipped 800x400-point minimum, so it is
   a degradation check, not a supported layout).
 - **Motion**: `m-fast` 90 ms, `m-base` 140 ms, `m-slow` 200 ms, `m-overlay`
-  240 ms, one standard curve, one allowed busy pulse, reduced-motion respect
+  240 ms, one standard curve, state-bound loops only, reduced-motion respect
   (OS + in-app preference).
 - **Icons**: keep the custom vector set; 16 pt box, 1.7/1.4 pt strokes, one
   glyph per command, no icon font or emoji.
@@ -75,6 +78,42 @@ centered Home empty state is allowed at VARIANCE 4.
   custom icons, no-dead-controls rule, independent paper palette, disabled
   second cue, opaque button fills, rail scroll fix, and the egui/eframe stack
   (ADR 0003).
+
+## Reviewer round 2 (CHANGES REQUESTED) and fixes
+
+The first independent review returned CHANGES REQUESTED for internal
+contradictions in `DESIGN.md` (process, scope, reconciliation, memory and
+checks otherwise passed). Every blocking finding and the suggestions were
+fixed:
+
+1. **Dark focus ring.** Dark accent `#e4786a` gave `text` `#f2ede7` only
+   2.51:1 on the accent fill, below the doc's 3:1 floor. The dark accent is now
+   `#d4604f`: ring text on accent **3.23:1** (light stays **3.28:1**), accent on
+   panel **4.60:1**, selection outline on fill **3.92:1**. The on-accent label
+   is now an explicit token (`#ffffff` light, `#161310` dark; **5.16:1** /
+   **4.92:1**).
+2. **Saturation rule.** The <80% rule is now scoped to shell accent tokens
+   (light HSL 61.0%/HSV 75.8%, dark HSL 60.7%/HSV 62.7%). Semantic danger and
+   document-paper content are documented exceptions (dark paper accent
+   `#ff5c5c` HSL 100%, light danger `#9f1d1d` HSV 81.8%, cover values HSV
+   80.4-80.9%), and anti-pattern 6 matches that scope.
+3. **Typography.** Tab labels use the Title role (13/18, 600); rail labels use
+   Micro (9.5/12, 500; tracking only on overlines); Label (11.5) is scoped to
+   buttons, field labels and status text; tool rows use Body 12.
+4. **Numeric contradictions.** Card padding is 16 pt everywhere (dialog 20);
+   pill padding is 4x8 (both on the scale); e1 controls are raised by fill and
+   edge while shadows belong only to e2/e3 floating layers; the shell palette
+   no longer lists a `paper` token (page surround is `canvas`, document paper
+   is `PaperPalette`, dark `#1c1b18`); "lightest chrome surface `#fffdfb`"
+   distinguishes chrome from `#ffffff` document paper; the canvas claim now
+   says it sits below `panel`/`app_bg` while hairlines and hover washes may
+   measure darker as strokes/overlays; the loading shimmer (1400 ms) and busy
+   pulse (1.2 s) are declared the only loops, both state-bound.
+   Suggested fixes: explicit on-accent token, rail item `56 wide x 50 tall` →
+   `56x56` recorded as a height change, disabled greys documented as the one
+   intentional neutral exception, and `docs/evidence/ui/README.md` rewritten
+   (owns extended, claim refreshed) to stop calling the v16 captures final
+   evidence and to point at `DESIGN.md` and T-0570/T-0572.
 
 ## UI_REVIEW reconciliation
 
@@ -90,10 +129,11 @@ target and checklist even though it was headed as historical. It now:
 - records the current evidence baseline: T-0570 host-qualified captures in both
   themes and narrow width (23 PASS / 0 FAIL real-input pass), the T-0572
   pre-existing anomalies (Save centre click, rail wheel scroll, narrow Tools
-  clipping, Light radio hit target) tracked by D-03/D-04, and the 100% DPI
-  stated host limit.
+  clipping, Light radio hit target), and the 100% DPI stated host limit.
 
-No contradictory v16 instruction remains in the file.
+`docs/evidence/ui/README.md` follows the same line: v16 captures are
+historical, and the current design/evidence pointers are `DESIGN.md`,
+`UI_REVIEW.md` and the T-0570/T-0572 records. No new UI claims are made.
 
 ## Memory note
 
@@ -101,7 +141,8 @@ No contradictory v16 instruction remains in the file.
   "docs/design/DESIGN.md is the current target design source of truth; the v16
   UI review is historical".
 - Written through the reviewed helper (`propose --origin observed-result`,
-  then `apply --reviewed`), never by hand.
+  then `apply --reviewed`), never by hand; re-proposed and re-applied after the
+  `DESIGN.md` corrections so the source hashes match the final files.
 - Applied note SHA-256:
   `372d8519460490f30ace352f2fd62cfec8d64fc38240dc9d892e5e3cec83e9ed`.
 - `repo_memory.py check .`: `count=25`, `findings=[]`, `source_changed=0`,
@@ -109,8 +150,8 @@ No contradictory v16 instruction remains in the file.
 
 ## Checks
 
-Run on the clean final commit after this record is committed; the logs hold
-the exact output and are named here as the evidence paths:
+Run on the clean final follow-up commit after this record is committed; the
+logs hold the exact output and are named here as the evidence paths:
 
 | Check | Command | Log |
 | --- | --- | --- |
@@ -118,23 +159,18 @@ the exact output and are named here as the evidence paths:
 | Documentation | `cargo xtask docs` | `target/integration/T0577-final-docs.log` |
 | Goal gate | `cargo xtask goal-verify --all` | `target/integration/T0577-final-goal-verify.log` |
 
-A pre-commit `cargo xtask docs` run passed (`DOCS OK`; mdbook is not installed,
-so the book build was skipped with its warning). The exact exit statuses of the
-final runs are confirmed in the session report after the commit; a failing
-check is fixed in source and rerun rather than waived.
+Pre-commit `cargo xtask docs` after the corrections: `DOCS OK` (mdbook is not
+installed, so the book build is skipped with its warning). The exact exit
+statuses of the final runs are confirmed in the session report after the
+commit; a failing check is fixed in source and rerun rather than waived.
 
 ## Notes and limits
 
 - `DESIGN.md` palette values are target tokens, not the current `design.rs`
   values; the existing contrast unit tests remain the enforcement and are to
   be extended by the implementation subtasks, never weakened.
-- One stale reference remains outside this task's `owns` list:
-  `docs/evidence/ui/README.md` still says the review checklist, findings log
-  and sign-off are in `docs/design/UI_REVIEW.md`. That file was not edited
-  here; the orchestrator (or the T-0203 evidence owner) should repoint it to
-  `docs/design/DESIGN.md` in a follow-up.
 - No screenshots were produced by this subtask: it changes design documents
   only. The mockup gate (`mxwjfkr0-p-pb26eb`) is the next visual step.
-- Scratch (the memory draft under `artifacts/temp/T0577/` and the applied
-  proposal) is removed after the memory apply; only this evidence record and
+- Scratch (the memory draft under `artifacts/temp/T0577/` and applied
+  proposals) is removed after each memory apply; only this evidence record and
   the committed docs are kept.

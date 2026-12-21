@@ -11,9 +11,10 @@
     "docs/memory/pdfxi-design-system.md",
     "docs/memory/provenance.json",
     "MEMORY.md",
-    "docs/evidence/T-0577/review.md"
+    "docs/evidence/T-0577/review.md",
+    "docs/evidence/ui/README.md"
   ],
   "depends_on": [],
-  "acceptance": "Using taste-skill, stitch-skill, soft-skill and redesign-skill, author docs/design/DESIGN.md as the single current target design source of truth for the native PDFXI viewer with explicitly calibrated desktop variance/motion/density, palette roles, typography, spacing/radius/elevation tokens, component state matrix, responsive/narrow and DPI rules, motion philosophy, icon language, anti-patterns and preserved strengths; reconcile docs/design/UI_REVIEW.md so the stale v16 acceptance target/checklist is removed or clearly historical and DESIGN.md is named current; record one reviewed memory note; run the memory check, cargo xtask docs and cargo xtask goal-verify --all on the final commit; pass independent Review.",
+  "acceptance": "Using taste-skill, stitch-skill, soft-skill and redesign-skill, author docs/design/DESIGN.md as the single current target design source of truth for the native PDFXI viewer with explicitly calibrated desktop variance/motion/density, palette roles, typography, spacing/radius/elevation tokens, component state matrix, responsive/narrow and DPI rules, motion philosophy, icon language, anti-patterns and preserved strengths; reconcile docs/design/UI_REVIEW.md and the UI evidence pointer so the stale v16 material is clearly historical and DESIGN.md is named current; record one reviewed memory note; run the memory check, cargo xtask docs and cargo xtask goal-verify --all on the final commit; pass independent Review.",
   "evidence": "docs/evidence/T-0577/review.md"
 }
