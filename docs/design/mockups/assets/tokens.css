@@ -1,0 +1,1669 @@
+/* ==========================================================================
+   PDFXI redesign mockups - shared design tokens and components (T-0578)
+   Source of truth: docs/design/DESIGN.md (target design contract).
+   Static HTML/CSS only; no build tooling. Light and dark are one warm neutral
+   family at different lightness, with one crimson accent.
+
+   Calibration: VARIANCE 4 / MOTION 3 / DENSITY 6 (DESIGN.md section 2).
+   Web-only rules from the design skills are deliberately not carried over:
+   this is a desktop document tool, not a landing page.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Tokens
+   -------------------------------------------------------------------------- */
+
+:root {
+  /* Type families: Geist + JetBrains Mono, never Inter. */
+  --font-sans: "Geist", "Segoe UI Variable Text", "Segoe UI", system-ui,
+    -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, "Courier New",
+    monospace;
+
+  /* Type scale (DESIGN.md 4.2), in points == CSS px at 100% DPI. */
+  --fs-display: 24px;
+  --lh-display: 30px;
+  --fs-heading: 16px;
+  --lh-heading: 22px;
+  --fs-title: 13px;
+  --lh-title: 18px;
+  --fs-body: 12px;
+  --lh-body: 17px;
+  --fs-label: 11.5px;
+  --lh-label: 16px;
+  --fs-caption: 10.5px;
+  --lh-caption: 14px;
+  --fs-micro: 9.5px;
+  --lh-micro: 12px;
+  --fs-mono: 11px;
+  --lh-mono: 15px;
+
+  /* Spacing scale 4/8 (DESIGN.md 5.1). */
+  --s-2: 2px;
+  --s-4: 4px;
+  --s-8: 8px;
+  --s-12: 12px;
+  --s-16: 16px;
+  --s-20: 20px;
+  --s-24: 24px;
+  --s-32: 32px;
+  --s-40: 40px;
+
+  /* Radii (DESIGN.md 5.3), concentric. */
+  --r-1: 3px;
+  --r-2: 6px;
+  --r-3: 8px;
+  --r-4: 12px;
+  --r-full: 999px;
+
+  /* Chrome metrics (DESIGN.md 5.2). */
+  --h-titlebar: 46px;
+  --h-toolbar: 56px;
+  --w-rail: 72px;
+  --w-panel: 224px;
+  --h-statusbar: 44px;
+  --h-statusline: 24px;
+  --h-control: 32px;
+  --h-compact: 28px;
+  --h-toolrow: 28px;
+  --h-railitem: 56px;
+  --h-tab: 30px;
+  --icon: 16px;
+
+  /* Motion (DESIGN.md 9.1): restrained, state feedback only. */
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --m-fast: 90ms;
+  --m-base: 140ms;
+  --m-slow: 200ms;
+  --m-overlay: 240ms;
+}
+
+/* Light shell palette - DESIGN.md 3.2 and 3.6. */
+.theme-light {
+  --app-bg: #f3f0ec;
+  --panel: #fbfaf8;
+  --surface: #f0ede8;
+  --surface-hover: #e7e2db;
+  --canvas: #ede9e3;
+  --border: #ddd7cf;
+  --divider: #e8e3dc;
+  --field: #fffdfb;
+  --control-border: #837c74;
+  --text: #201c18;
+  --text-muted: #665f57;
+  --accent: #c2402f;
+  --danger: #9f1d1d;
+  --accent-soft: #f7e4e0;
+  --accent-border: #e9bdb3;
+  --shadow: rgba(46, 35, 26, 0.16);
+  --shadow-strong: rgba(46, 35, 26, 0.26);
+  --on-accent: #ffffff;
+  --disabled-fill: #e0e0e0;
+  --disabled-border: #adadad;
+  --disabled-text: #474747;
+
+  /* Paper palette - DESIGN.md 3.5 (document content, not chrome). */
+  --paper: #ffffff;
+  --ink: #241f1c;
+  --paper-muted: #6f6862;
+  --paper-rule: #e4ddd6;
+  --paper-highlight: #fbe3df;
+  --paper-accent: #c8342b;
+  --paper-card: #ffffff;
+  --paper-card-border: #eadfd7;
+  --paper-shadow: rgba(46, 35, 26, 0.08);
+
+  /* Derived values (documented derivations, not new palette roles). */
+  --hover-accent: #b03a2b;
+  --active-accent: #9c3325;
+  --scroll-thumb: rgba(102, 95, 87, 0.4);
+  --hairline-soft: rgba(221, 215, 207, 0.65);
+  --inset-highlight: rgba(255, 255, 255, 0.65);
+  --paper-lines: rgba(111, 104, 98, 0.35);
+  color-scheme: light;
+}
+
+/* Dark shell palette - DESIGN.md 3.3 and 3.6. Warm charcoal, never blue-black. */
+.theme-dark {
+  --app-bg: #161310;
+  --panel: #1e1a16;
+  --surface: #27221d;
+  --surface-hover: #332d26;
+  --canvas: #100e0c;
+  --border: #3b342c;
+  --divider: #2c2620;
+  --field: #17130f;
+  --control-border: #8a8178;
+  --text: #f2ede7;
+  --text-muted: #a69c91;
+  --accent: #d4604f;
+  --danger: #ff9b90;
+  --accent-soft: #3a221c;
+  --accent-border: #5c332a;
+  --shadow: rgba(10, 6, 3, 0.55);
+  --shadow-strong: rgba(10, 6, 3, 0.7);
+  --on-accent: #161310;
+  --disabled-fill: #1a1a1a;
+  --disabled-border: #4e4e4e;
+  --disabled-text: #a0a0a0;
+
+  --paper: #1c1b18;
+  --ink: #f5f2ee;
+  --paper-muted: #a8a29b;
+  --paper-rule: #33302b;
+  --paper-highlight: #4a2024;
+  --paper-accent: #ff5c5c;
+  --paper-card: #262321;
+  --paper-card-border: #363028;
+  --paper-shadow: rgba(10, 6, 3, 0.35);
+
+  --hover-accent: #df7263;
+  --active-accent: #c25343;
+  --scroll-thumb: rgba(166, 156, 145, 0.4);
+  --hairline-soft: rgba(59, 52, 44, 0.65);
+  --inset-highlight: rgba(242, 237, 231, 0.08);
+  --paper-lines: rgba(168, 162, 155, 0.35);
+  color-scheme: dark;
+}
+
+/* --------------------------------------------------------------------------
+   2. Base
+   -------------------------------------------------------------------------- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  color: var(--text);
+  background: var(--app-bg);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: var(--accent);
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+/* Floating scrollbars (DESIGN.md 6.12). */
+.scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) transparent;
+  overflow: auto;
+}
+
+.scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.scroll::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  border: 2px solid transparent;
+  border-radius: var(--r-full);
+  background-clip: padding-box;
+}
+
+/* --------------------------------------------------------------------------
+   3. Typography roles (DESIGN.md 4.2)
+   -------------------------------------------------------------------------- */
+
+.t-display {
+  font-size: var(--fs-display);
+  line-height: var(--lh-display);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.t-heading {
+  font-size: var(--fs-heading);
+  line-height: var(--lh-heading);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.t-title {
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
+  font-weight: 600;
+}
+
+.t-body {
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  font-weight: 400;
+}
+
+.t-body-strong {
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  font-weight: 600;
+}
+
+.t-label {
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  font-weight: 500;
+}
+
+.t-caption {
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-weight: 400;
+}
+
+.t-micro {
+  font-size: var(--fs-micro);
+  line-height: var(--lh-micro);
+  font-weight: 500;
+}
+
+.t-overline {
+  font-size: var(--fs-micro);
+  line-height: var(--lh-micro);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.t-mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  line-height: var(--lh-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+.accent {
+  color: var(--accent);
+}
+
+.danger {
+  color: var(--danger);
+}
+
+/* --------------------------------------------------------------------------
+   4. Icons: one 16 pt box, 1.7 primary / 1.4 secondary stroke
+   -------------------------------------------------------------------------- */
+
+.icon {
+  width: var(--icon);
+  height: var(--icon);
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  overflow: visible;
+}
+
+.icon .s2 {
+  stroke-width: 1.4;
+}
+
+.icon-sm {
+  width: 14px;
+  height: 14px;
+}
+
+.icon-lg {
+  width: 20px;
+  height: 20px;
+}
+
+/* --------------------------------------------------------------------------
+   5. App shell
+   -------------------------------------------------------------------------- */
+
+.app {
+  height: 100%;
+  display: grid;
+  grid-template-rows: var(--h-titlebar) var(--h-toolbar) minmax(0, 1fr)
+    var(--h-statusbar) var(--h-statusline);
+  background: var(--app-bg);
+  overflow: hidden;
+}
+
+.body {
+  display: grid;
+  grid-template-columns: var(--w-rail) var(--w-panel) minmax(0, 1fr) var(--w-panel);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.body.is-home {
+  grid-template-columns: var(--w-rail) minmax(0, 1fr) var(--w-panel);
+}
+
+/* --------------------------------------------------------------------------
+   6. Title bar (46 pt)
+   -------------------------------------------------------------------------- */
+
+.titlebar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  padding: 0 var(--s-8) 0 var(--s-12);
+  background: var(--app-bg);
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  padding-right: var(--s-4);
+  flex: none;
+}
+
+.brand-mark {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-3);
+  background: var(--accent);
+  color: var(--on-accent);
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 1px 0 var(--inset-highlight),
+    0 1px 2px var(--paper-shadow);
+}
+
+.brand-mark .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.brand-name {
+  font-size: var(--fs-title);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s-4);
+  height: 100%;
+  padding-top: 8px;
+  min-width: 0;
+}
+
+.tab {
+  height: var(--h-tab);
+  max-width: 220px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  padding: 0 var(--s-8) 0 var(--s-12);
+  border: 1px solid var(--border);
+  border-bottom: none;
+  border-radius: var(--r-2) var(--r-2) 0 0;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  font-weight: 500;
+  position: relative;
+  transition: background-color var(--m-fast) var(--ease),
+    color var(--m-fast) var(--ease);
+}
+
+.tab .icon {
+  color: var(--text-muted);
+}
+
+.tab:hover {
+  background: var(--surface-hover);
+}
+
+.tab.is-active {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.tab.is-active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--accent);
+}
+
+.tab-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tab-close {
+  margin-left: auto;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border: none;
+  background: transparent;
+  border-radius: var(--r-1);
+  color: var(--text-muted);
+}
+
+.tab-close:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.titlebar-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+}
+
+.caption-btn {
+  width: 38px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: var(--r-2);
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.caption-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.caption-btn.is-close:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* --------------------------------------------------------------------------
+   7. Command toolbar (56 pt)
+   -------------------------------------------------------------------------- */
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 0 var(--s-12);
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.tool-group {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+}
+
+.toolbar-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+}
+
+.tool-sep {
+  width: 1px;
+  height: 20px;
+  background: var(--border);
+  margin: 0 var(--s-8);
+  flex: none;
+}
+
+.tool-btn {
+  height: var(--h-control);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-8);
+  padding: 0 var(--s-8);
+  border: 1px solid transparent;
+  border-radius: var(--r-2);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color var(--m-fast) var(--ease),
+    border-color var(--m-fast) var(--ease), color var(--m-fast) var(--ease);
+}
+
+.tool-btn .icon {
+  color: var(--text-muted);
+}
+
+.tool-btn:hover {
+  background: var(--surface-hover);
+}
+
+.tool-btn.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--text);
+}
+
+.tool-btn.is-active .icon {
+  color: var(--accent);
+}
+
+.tool-btn.is-pressed {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.tool-btn.is-disabled {
+  color: var(--disabled-text);
+  background: transparent;
+  border-color: transparent;
+}
+
+.tool-btn.is-disabled .icon {
+  color: var(--disabled-border);
+}
+
+.tool-btn .tool-label {
+  white-space: nowrap;
+}
+
+/* --------------------------------------------------------------------------
+   8. Icon buttons
+   -------------------------------------------------------------------------- */
+
+.icon-btn {
+  width: var(--h-compact);
+  height: var(--h-compact);
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--r-2);
+  background: transparent;
+  color: var(--text-muted);
+  transition: background-color var(--m-fast) var(--ease),
+    color var(--m-fast) var(--ease), border-color var(--m-fast) var(--ease);
+}
+
+.icon-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.icon-btn.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.icon-btn.is-pressed {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.icon-btn.is-disabled {
+  color: var(--disabled-border);
+  background: transparent;
+}
+
+.icon-btn.is-focus {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+/* --------------------------------------------------------------------------
+   9. Rail (72 pt)
+   -------------------------------------------------------------------------- */
+
+.rail {
+  width: var(--w-rail);
+  background: var(--app-bg);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-4);
+  padding: var(--s-8) 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.rail-brand {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-3);
+  background: var(--accent);
+  color: var(--on-accent);
+  display: grid;
+  place-items: center;
+  margin-bottom: var(--s-8);
+  flex: none;
+  box-shadow: inset 0 1px 0 var(--inset-highlight),
+    0 2px 6px var(--paper-shadow);
+}
+
+.rail-brand .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.rail-item {
+  width: 56px;
+  min-height: var(--h-railitem);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-4);
+  border: 1px solid transparent;
+  border-radius: var(--r-2);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--fs-micro);
+  line-height: var(--lh-micro);
+  font-weight: 500;
+  position: relative;
+  flex: none;
+  transition: background-color var(--m-fast) var(--ease),
+    color var(--m-fast) var(--ease), border-color var(--m-fast) var(--ease);
+}
+
+.rail-item span:not(.rail-badge) {
+  white-space: nowrap;
+}
+
+.rail-item:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.rail-item.is-selected {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.rail-item.is-selected .icon {
+  color: var(--accent);
+}
+
+.rail-badge {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--r-full);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 16px;
+  font-weight: 500;
+  text-align: center;
+}
+
+/* --------------------------------------------------------------------------
+   10. Panels
+   -------------------------------------------------------------------------- */
+
+.panel {
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.panel-pages {
+  border-right: 1px solid var(--border);
+}
+
+.panel-tools {
+  border-left: 1px solid var(--border);
+}
+
+.panel-header {
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  padding: 0 var(--s-12);
+  flex: none;
+}
+
+.panel-title {
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.panel-header .spacer {
+  margin-left: auto;
+}
+
+.panel-scroll {
+  flex: 1;
+  min-height: 0;
+}
+
+.panel-body {
+  padding: 0 var(--s-12) var(--s-12);
+}
+
+.panel-divider {
+  height: 1px;
+  background: var(--divider);
+  margin: 0 var(--s-12);
+}
+
+/* --------------------------------------------------------------------------
+   11. Pages panel: thumbnail grid, bookmarks, library storage
+   -------------------------------------------------------------------------- */
+
+.thumb-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-8);
+  padding: var(--s-4) var(--s-12) var(--s-12);
+}
+
+.thumb {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  min-width: 0;
+}
+
+.thumb-shell {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-2);
+  padding: 4px;
+  transition: background-color var(--m-fast) var(--ease),
+    border-color var(--m-fast) var(--ease);
+}
+
+.thumb:hover .thumb-shell {
+  background: var(--surface-hover);
+}
+
+.thumb-page {
+  position: relative;
+  aspect-ratio: 0.773;
+  background: var(--paper);
+  border: 1px solid var(--paper-rule);
+  border-radius: var(--r-1);
+  overflow: hidden;
+  box-shadow: 0 1px 2px var(--paper-shadow);
+}
+
+.thumb-page::before {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 24px;
+  bottom: 12px;
+  background: repeating-linear-gradient(
+    to bottom,
+    currentColor 0 1px,
+    transparent 1px 5px
+  );
+  color: var(--paper-muted);
+  opacity: 0.3;
+}
+
+.thumb-page::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 12px;
+  width: 44%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--ink);
+  opacity: 0.65;
+}
+
+.thumb.is-selected .thumb-shell {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.thumb-label {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  line-height: var(--lh-micro);
+  color: var(--text-muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.thumb.is-selected .thumb-label {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.bookmarks {
+  flex: none;
+  padding-bottom: var(--s-8);
+}
+
+.bookmark-head {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  padding: 0 var(--s-8) 0 var(--s-4);
+  color: var(--text);
+}
+
+.bookmark-head .t-title {
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  font-weight: 600;
+}
+
+.bookmark-count {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  color: var(--text-muted);
+}
+
+.bookmark-list {
+  padding: 0 var(--s-8);
+}
+
+.bookmark-row {
+  height: var(--h-toolrow);
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  padding: 0 var(--s-8);
+  border: 1px solid transparent;
+  border-radius: var(--r-2);
+  font-size: var(--fs-body);
+  color: var(--text);
+  min-width: 0;
+}
+
+.bookmark-row .icon {
+  color: var(--text-muted);
+}
+
+.bookmark-row .bookmark-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bookmark-row:hover {
+  background: var(--surface-hover);
+}
+
+.bookmark-row.is-selected {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.bookmark-row.is-selected .icon {
+  color: var(--accent);
+}
+
+.bookmark-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  padding: var(--s-8) var(--s-8) 0;
+  flex-wrap: wrap;
+}
+
+.btn-compact {
+  height: var(--h-compact);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-4);
+  padding: 0 var(--s-8);
+  border: 1px solid var(--control-border);
+  border-radius: var(--r-2);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-weight: 500;
+  transition: background-color var(--m-fast) var(--ease);
+}
+
+.btn-compact:hover {
+  background: var(--surface-hover);
+}
+
+.btn-compact.is-icon {
+  width: var(--h-compact);
+  padding: 0;
+  color: var(--text-muted);
+}
+
+.storage {
+  margin-top: auto;
+  border-top: 1px solid var(--divider);
+  padding: var(--s-8) var(--s-12) var(--s-12);
+  flex: none;
+}
+
+.storage-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-8);
+}
+
+.storage-meter {
+  margin-top: var(--s-8);
+  height: 3px;
+  border-radius: var(--r-full);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.storage-meter span {
+  display: block;
+  width: 14%;
+  height: 100%;
+  background: var(--accent);
+  border-radius: var(--r-full);
+}
+
+/* --------------------------------------------------------------------------
+   12. Tools panel
+   -------------------------------------------------------------------------- */
+
+.tools-search {
+  padding: var(--s-4) var(--s-12) var(--s-8);
+}
+
+.field {
+  height: var(--h-control);
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  padding: 0 var(--s-8);
+  border: 1px solid var(--control-border);
+  border-radius: var(--r-2);
+  background: var(--field);
+  color: var(--text);
+}
+
+.field .icon {
+  color: var(--text-muted);
+}
+
+.field-hint {
+  font-size: var(--fs-label);
+  color: var(--text-muted);
+}
+
+.field.is-focus {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+.tool-list {
+  padding: 0 var(--s-8) var(--s-12);
+}
+
+.tool-row {
+  height: var(--h-toolrow);
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  padding: 0 var(--s-8);
+  border-radius: var(--r-2);
+  border: 1px solid transparent;
+  color: var(--text);
+  font-size: var(--fs-body);
+}
+
+.tool-row .icon {
+  color: var(--text-muted);
+}
+
+.tool-row:hover {
+  background: var(--surface-hover);
+}
+
+.tool-row.is-hover {
+  background: var(--surface-hover);
+}
+
+.tool-row.is-selected {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.tool-row .shortcut {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  color: var(--text-muted);
+}
+
+/* --------------------------------------------------------------------------
+   13. Canvas and document page
+   -------------------------------------------------------------------------- */
+
+.canvas {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  background: var(--canvas);
+  display: flex;
+  flex-direction: column;
+}
+
+.canvas-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: var(--s-24);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+
+.page {
+  width: 640px;
+  max-width: 100%;
+  min-height: 828px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--paper-rule);
+  border-radius: var(--r-1);
+  box-shadow: 0 0 0 1px var(--paper-shadow), 0 10px 30px var(--shadow),
+    0 2px 6px var(--paper-shadow);
+  padding: 40px 40px 32px;
+  position: relative;
+  flex: none;
+}
+
+.page-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-16);
+  padding-bottom: var(--s-12);
+  border-bottom: 1px solid var(--paper-rule);
+  color: var(--paper-muted);
+}
+
+.page-head .overline {
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 600;
+}
+
+.page-head .folio {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.page h1 {
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin: 24px 0 12px;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.page p {
+  font-size: 11px;
+  line-height: 17px;
+  margin: 0 0 10px;
+  color: var(--ink);
+  text-wrap: pretty;
+}
+
+.page .lede {
+  font-size: 11px;
+  line-height: 17px;
+  color: var(--paper-muted);
+}
+
+.page .mark {
+  background: var(--paper-highlight);
+  color: var(--ink);
+  border-radius: 2px;
+  padding: 0 2px;
+  box-shadow: 0 0 0 1px var(--paper-highlight);
+}
+
+.page h2 {
+  font-size: 11px;
+  line-height: 15px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  margin: 20px 0 8px;
+}
+
+.page-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0 4px;
+}
+
+.page-table caption {
+  text-align: left;
+  font-size: 9px;
+  color: var(--paper-muted);
+  padding-bottom: 4px;
+}
+
+.page-table th {
+  text-align: left;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--paper-muted);
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--paper-rule);
+}
+
+.page-table td {
+  font-size: 10px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--paper-rule);
+  color: var(--ink);
+}
+
+.page-table td.num,
+.page-table th.num {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.figure {
+  margin: 16px 0 8px;
+  border: 1px solid var(--paper-rule);
+  border-radius: var(--r-1);
+  padding: 10px 12px 8px;
+  background: var(--paper);
+}
+
+.figure svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.figure figcaption {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 6px;
+  font-size: 9px;
+  line-height: 12px;
+  color: var(--paper-muted);
+}
+
+.figure .fig-id {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.page-note {
+  margin: 12px 0 0;
+  padding: 8px 10px;
+  background: var(--paper-card);
+  border: 1px solid var(--paper-card-border);
+  border-left: 2px solid var(--paper-accent);
+  border-radius: var(--r-1);
+  box-shadow: 0 1px 2px var(--paper-shadow);
+  font-size: 9px;
+  line-height: 14px;
+  color: var(--paper-muted);
+}
+
+.page-note strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.page-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-16);
+  margin-top: 24px;
+  padding-top: 8px;
+  border-top: 1px solid var(--paper-rule);
+  font-size: 9px;
+  color: var(--paper-muted);
+}
+
+.page-foot .folio {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Home empty state (DESIGN.md 6.11) */
+.home {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--s-24);
+}
+
+.home-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--s-16);
+  max-width: 360px;
+  padding-bottom: var(--s-40);
+}
+
+.home-mark {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--r-4);
+  background: var(--accent);
+  color: var(--on-accent);
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 1px 0 var(--inset-highlight),
+    0 8px 24px var(--shadow);
+}
+
+.home-mark .icon {
+  width: 24px;
+  height: 24px;
+}
+
+.home-title {
+  font-size: var(--fs-display);
+  line-height: var(--lh-display);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.home-drop {
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  color: var(--text-muted);
+}
+
+.home-hint {
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  line-height: var(--lh-mono);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --------------------------------------------------------------------------
+   14. Buttons (DESIGN.md 6.2 and state matrix 6.1)
+   -------------------------------------------------------------------------- */
+
+.btn {
+  height: var(--h-control);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-8);
+  padding: 0 var(--s-12);
+  border: 1px solid transparent;
+  border-radius: var(--r-2);
+  font-family: var(--font-sans);
+  font-size: var(--fs-label);
+  line-height: 1;
+  font-weight: 500;
+  transition: background-color var(--m-fast) var(--ease),
+    border-color var(--m-fast) var(--ease), color var(--m-fast) var(--ease),
+    box-shadow var(--m-fast) var(--ease);
+}
+
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  box-shadow: inset 0 1px 0 var(--inset-highlight);
+}
+
+.btn-primary:hover {
+  background: var(--hover-accent);
+  border-color: var(--hover-accent);
+}
+
+.btn-primary.is-pressed {
+  background: var(--active-accent);
+  border-color: var(--active-accent);
+  box-shadow: inset 0 1px 2px var(--shadow);
+  transform: translateY(1px);
+}
+
+.btn-secondary {
+  background: var(--surface);
+  border-color: var(--control-border);
+  color: var(--text);
+}
+
+.btn-secondary:hover {
+  background: var(--surface-hover);
+}
+
+.btn-secondary.is-pressed {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--text);
+}
+
+.btn-ghost:hover {
+  background: var(--surface-hover);
+}
+
+.btn-danger {
+  background: var(--panel);
+  border-color: var(--accent);
+  color: var(--danger);
+}
+
+.btn-danger:hover {
+  background: var(--accent-soft);
+}
+
+.btn.is-disabled,
+.btn:disabled {
+  background: var(--disabled-fill);
+  border-color: var(--disabled-border);
+  color: var(--disabled-text);
+  box-shadow: none;
+}
+
+.btn.is-focus {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+/* Static hover specimens for the gallery (the live components use :hover). */
+.btn-primary.is-hover {
+  background: var(--hover-accent);
+  border-color: var(--hover-accent);
+}
+
+.btn-secondary.is-hover,
+.btn-ghost.is-hover {
+  background: var(--surface-hover);
+}
+
+.btn-danger.is-hover {
+  background: var(--accent-soft);
+}
+
+/* --------------------------------------------------------------------------
+   15. Bottom bar (44 pt) and status line (24 pt)
+   -------------------------------------------------------------------------- */
+
+.statusbar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  padding: 0 var(--s-12);
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.status-group {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  flex: none;
+}
+
+.page-field {
+  width: 52px;
+  height: var(--h-compact);
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--control-border);
+  border-radius: var(--r-2);
+  background: var(--field);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.page-total {
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  padding: 0 var(--s-2);
+}
+
+.page-field.is-disabled {
+  background: var(--disabled-fill);
+  border-color: var(--disabled-border);
+  color: var(--disabled-text);
+}
+
+.page-field.is-focus {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+.combo {
+  height: var(--h-compact);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-8);
+  padding: 0 var(--s-8);
+  border: 1px solid var(--control-border);
+  border-radius: var(--r-2);
+  background: var(--field);
+  color: var(--text);
+  font-size: var(--fs-label);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.combo .icon {
+  color: var(--text-muted);
+}
+
+.combo .combo-value {
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.combo.is-disabled {
+  color: var(--disabled-text);
+  border-color: var(--disabled-border);
+  background: var(--disabled-fill);
+}
+
+.combo.is-disabled .icon {
+  color: var(--disabled-text);
+}
+
+.status-sep {
+  width: 1px;
+  height: 20px;
+  background: var(--border);
+  margin: 0 var(--s-8);
+  flex: none;
+}
+
+.statusline {
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  padding: 0 var(--s-12);
+  background: var(--panel);
+  border-top: 1px solid var(--divider);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-muted);
+  min-width: 0;
+}
+
+.statusline .spacer {
+  margin-left: auto;
+}
+
+.statusline .mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --------------------------------------------------------------------------
+   16. Narrow-window adaptations (DESIGN.md 8.1)
+   -------------------------------------------------------------------------- */
+
+.is-narrow .toolbar .tool-label {
+  display: none;
+}
+
+.is-narrow .tool-btn {
+  width: var(--h-control);
+  padding: 0;
+  justify-content: center;
+}
+
+.is-narrow .tool-sep {
+  margin: 0 var(--s-4);
+}
+
+.is-narrow .tab {
+  max-width: 180px;
+}
+
+.is-narrow .brand-name {
+  display: none;
+}
+
+.is-narrow .page {
+  width: 560px;
+  min-height: 724px;
+  padding: 40px 40px 28px;
+}
+
+.is-narrow .hide-narrow {
+  display: none;
+}
+
+.is-narrow .pages-thumbs {
+  max-height: 246px;
+}
+
+/* The tools panel keeps a collapse affordance in narrow layout. */
+.panel-collapse {
+  display: none;
+}
+
+.is-narrow .panel-collapse {
+  display: inline-grid;
+}
+
+/* --------------------------------------------------------------------------
+   17. Shared state specimens (used by the gallery)
+   -------------------------------------------------------------------------- */
+
+.specimen-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-12);
+  flex-wrap: wrap;
+}
+
+.specimen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-8);
+  align-items: flex-start;
+}
+
+.specimen-label {
+  font-size: var(--fs-micro);
+  line-height: var(--lh-micro);
+  color: var(--text-muted);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.swatch {
+  width: 56px;
+  height: 40px;
+  border-radius: var(--r-2);
+  border: 1px solid var(--border);
+}
+
+.swatch-name {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--text-muted);
+}

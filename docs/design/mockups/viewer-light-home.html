@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDFXI redesign mockup - Home, light</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/tokens.css">
+</head>
+<body class="theme-light">
+
+<!-- One custom vector icon set: 16 pt box, 1.7 primary / 1.4 secondary stroke, round caps and joins. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-doc" viewBox="0 0 16 16">
+      <path d="M4.25 2h4.9l2.6 2.6v9.4h-7.5z"/>
+      <path d="M9.1 2.1v2.6h2.6M6 8h4M6 10.3h4" class="s2"/>
+    </symbol>
+    <symbol id="i-home" viewBox="0 0 16 16">
+      <path d="M2.75 7.4 8 2.75l5.25 4.65"/>
+      <path d="M4.4 6.7v6.5h7.2V6.7"/>
+      <path d="M6.6 13.2v-3.4h2.8v3.4" class="s2"/>
+    </symbol>
+    <symbol id="i-folder" viewBox="0 0 16 16">
+      <path d="M2.2 12.6V4.4h4.1l1.4 1.7h6.1v6.5z"/>
+      <path d="M2.2 6.1h11.6" class="s2"/>
+    </symbol>
+    <symbol id="i-clock" viewBox="0 0 16 16">
+      <circle cx="8" cy="8" r="5.6"/>
+      <path d="M8 4.8V8l2.2 1.4" class="s2"/>
+    </symbol>
+    <symbol id="i-star" viewBox="0 0 16 16">
+      <path d="m8 2.5 1.65 3.5 3.6.45-2.7 2.55.75 3.65L8 10.8l-3.3 1.85.75-3.65-2.7-2.55 3.6-.45z"/>
+    </symbol>
+    <symbol id="i-pages" viewBox="0 0 16 16">
+      <path d="M5 4.2h1.6v1.6H5zM9.4 4.2H11v1.6H9.4zM5 7.2h1.6v1.6H5zM9.4 7.2H11v1.6H9.4zM5 10.2h1.6v1.6H5zM9.4 10.2H11v1.6H9.4z" class="s2"/>
+    </symbol>
+    <symbol id="i-comment" viewBox="0 0 16 16">
+      <path d="M2.6 3.4h10.8v7.2H8.2L5.2 13v-2.4H2.6z"/>
+    </symbol>
+    <symbol id="i-sparkle" viewBox="0 0 16 16">
+      <path d="M7 2.4c.45 2.3 1.2 3.05 3.5 3.5-2.3.45-3.05 1.2-3.5 3.5-.45-2.3-1.2-3.05-3.5-3.5 2.3-.45 3.05-1.2 3.5-3.5Z"/>
+      <path d="M12 9.4c.2.95.55 1.3 1.5 1.5-.95.2-1.3.55-1.5 1.5-.2-.95-.55-1.3-1.5-1.5.95-.2 1.3-.55 1.5-1.5Z" class="s2"/>
+    </symbol>
+    <symbol id="i-open" viewBox="0 0 16 16">
+      <path d="M2.2 12.8V5h4l1.2 1.5h6.4"/>
+      <path d="M2.6 12.8 4.4 7h10l-1.8 5.8z"/>
+    </symbol>
+    <symbol id="i-print" viewBox="0 0 16 16">
+      <path d="M4.6 6V2.8h6.8V6"/>
+      <path d="M3 6h10a1 1 0 0 1 1 1v4.4H2V7a1 1 0 0 1 1-1Z"/>
+      <path d="M4.6 9.4h6.8v3.8H4.6z" class="s2"/>
+    </symbol>
+    <symbol id="i-rotate-left" viewBox="0 0 16 16">
+      <path d="M3.4 8a4.6 4.6 0 1 0 1.5-3.4"/>
+      <path d="M3.1 2.9v2.6h2.6"/>
+    </symbol>
+    <symbol id="i-rotate-right" viewBox="0 0 16 16">
+      <path d="M12.6 8a4.6 4.6 0 1 1-1.5-3.4"/>
+      <path d="M12.9 2.9v2.6h-2.6"/>
+    </symbol>
+    <symbol id="i-fit" viewBox="0 0 16 16">
+      <path d="M2.8 6V2.8H6M10 2.8h3.2V6M13.2 10v3.2H10M6 13.2H2.8V10"/>
+    </symbol>
+    <symbol id="i-actual" viewBox="0 0 16 16">
+      <path d="M2.8 3.2h10.4v9.6H2.8z"/>
+      <path d="M5.6 5.8h4.8v4.4H5.6z" class="s2"/>
+    </symbol>
+    <symbol id="i-edit" viewBox="0 0 16 16">
+      <path d="m3 13 .7-2.8L10.9 3a1.4 1.4 0 0 1 2 0l.1.1a1.4 1.4 0 0 1 0 2L5.8 12.3z"/>
+      <path d="m9.8 4.1 2.1 2.1" class="s2"/>
+    </symbol>
+    <symbol id="i-highlight" viewBox="0 0 16 16">
+      <path d="M3.2 13h4.6" class="s2"/>
+      <path d="m4.4 10.9 6.2-6.2a1.3 1.3 0 0 1 1.8 0l.5.5a1.3 1.3 0 0 1 0 1.8l-6.2 6.2z"/>
+      <path d="m4.4 10.9 1.4 1.4" class="s2"/>
+    </symbol>
+    <symbol id="i-sign" viewBox="0 0 16 16">
+      <path d="M2.8 11.6c1.8-4.6 3.1.5 4.6-2.6 1-2 1.4-3.6 2.2-1.5.7 1.9.4 4 2.2 3.3 1-.4 1.2-1.1 1.4-1.6"/>
+      <path d="M2.8 13.6h10.4" class="s2"/>
+    </symbol>
+    <symbol id="i-organize" viewBox="0 0 16 16">
+      <path d="M3 2.6h5.4l2.2 2.2v8.6H3z"/>
+      <path d="M8.2 2.8v2.4h2.4" class="s2"/>
+      <path d="M10.8 9.6v4M8.8 11.6h4"/>
+    </symbol>
+    <symbol id="i-export" viewBox="0 0 16 16">
+      <path d="M8 2.8v6.4"/>
+      <path d="m5.4 6.6 2.6 2.6 2.6-2.6"/>
+      <path d="M2.9 11v2.2h10.2V11"/>
+    </symbol>
+    <symbol id="i-find" viewBox="0 0 16 16">
+      <circle cx="7.1" cy="7.1" r="4.3"/>
+      <path d="m10.4 10.4 3 3"/>
+    </symbol>
+    <symbol id="i-zoom-out" viewBox="0 0 16 16">
+      <circle cx="7.1" cy="7.1" r="4.3"/>
+      <path d="m10.4 10.4 3 3"/>
+      <path d="M5.2 7.1h3.8" class="s2"/>
+    </symbol>
+    <symbol id="i-zoom-in" viewBox="0 0 16 16">
+      <circle cx="7.1" cy="7.1" r="4.3"/>
+      <path d="m10.4 10.4 3 3"/>
+      <path d="M5.2 7.1h3.8M7.1 5.2v3.8" class="s2"/>
+    </symbol>
+    <symbol id="i-tools" viewBox="0 0 16 16">
+      <path d="M2.6 4.4h10.8M2.6 8h10.8M2.6 11.6h10.8" class="s2"/>
+      <circle cx="5.2" cy="4.4" r="1.2"/>
+      <circle cx="10.4" cy="8" r="1.2"/>
+      <circle cx="6.8" cy="11.6" r="1.2"/>
+    </symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16">
+      <path d="M8 3v10M3 8h10"/>
+    </symbol>
+    <symbol id="i-gear" viewBox="0 0 16 16">
+      <circle cx="8" cy="8" r="2.2"/>
+      <path d="M8 1.9v1.7M8 12.4v1.7M1.9 8h1.7M12.4 8h1.7M3.7 3.7l1.2 1.2M11.1 11.1l1.2 1.2M12.3 3.7l-1.2 1.2M4.9 11.1l-1.2 1.2" class="s2"/>
+    </symbol>
+    <symbol id="i-sun" viewBox="0 0 16 16">
+      <circle cx="8" cy="8" r="3"/>
+      <path d="M8 1.8v1.8M8 12.4v1.8M1.8 8h1.8M12.4 8h1.8M3.6 3.6l1.3 1.3M11.1 11.1l1.3 1.3M12.4 3.6l-1.3 1.3M4.9 11.1l-1.3 1.3" class="s2"/>
+    </symbol>
+    <symbol id="i-moon" viewBox="0 0 16 16">
+      <path d="M12.8 9.4A5.4 5.4 0 0 1 6.6 3.2a5.4 5.4 0 1 0 6.2 6.2Z"/>
+    </symbol>
+    <symbol id="i-help" viewBox="0 0 16 16">
+      <circle cx="8" cy="8" r="5.8"/>
+      <path d="M6.2 6.2a1.9 1.9 0 0 1 3.7.6c0 1.2-1.9 1.4-1.9 2.7" class="s2"/>
+      <path d="M8 11.7v.1"/>
+    </symbol>
+    <symbol id="i-min" viewBox="0 0 16 16">
+      <path d="M3.2 8h9.6"/>
+    </symbol>
+    <symbol id="i-max" viewBox="0 0 16 16">
+      <path d="M3.4 3.4h9.2v9.2H3.4z" class="s2"/>
+    </symbol>
+    <symbol id="i-close" viewBox="0 0 16 16">
+      <path d="m3.6 3.6 8.8 8.8M12.4 3.6l-8.8 8.8"/>
+    </symbol>
+    <symbol id="i-chev-left" viewBox="0 0 16 16">
+      <path d="m9.8 3.8-4.2 4.2 4.2 4.2"/>
+    </symbol>
+    <symbol id="i-chev-right" viewBox="0 0 16 16">
+      <path d="m6.2 3.8 4.2 4.2-4.2 4.2"/>
+    </symbol>
+    <symbol id="i-chev-down" viewBox="0 0 16 16">
+      <path d="m3.8 6.2 4.2 4.2 4.2-4.2"/>
+    </symbol>
+    <symbol id="i-bookmark" viewBox="0 0 16 16">
+      <path d="M4.2 2.4h7.6v11.2L8 10.6l-3.8 3z"/>
+    </symbol>
+    <symbol id="i-trash" viewBox="0 0 16 16">
+      <path d="M3 4.4h10" class="s2"/>
+      <path d="M5.4 4.4V2.9h5.2v1.5" class="s2"/>
+      <path d="m4.2 4.4.6 8.7h6.4l.6-8.7"/>
+      <path d="M6.7 6.8v4M9.3 6.8v4" class="s2"/>
+    </symbol>
+    <symbol id="i-search" viewBox="0 0 16 16">
+      <circle cx="7.1" cy="7.1" r="4.3"/>
+      <path d="m10.4 10.4 3 3"/>
+    </symbol>
+    <symbol id="i-shield" viewBox="0 0 16 16">
+      <path d="M8 2.2 13 4v3.9c0 3-2.1 5.1-5 6-2.9-.9-5-3-5-6V4z"/>
+      <path d="m5.9 8 1.5 1.5 2.7-2.7" class="s2"/>
+    </symbol>
+    <symbol id="i-redact" viewBox="0 0 16 16">
+      <path d="M4 2.8h8v10.4H4z"/>
+      <path d="M4.8 7.2h6.4v2.4H4.8z" class="s2"/>
+    </symbol>
+    <symbol id="i-convert" viewBox="0 0 16 16">
+      <path d="M3 5.4h8.2M9 3.2l2.2 2.2L9 7.6"/>
+      <path d="M13 10.6H4.8M7 8.4l-2.2 2.2L7 12.8"/>
+    </symbol>
+    <symbol id="i-combine" viewBox="0 0 16 16">
+      <path d="M2.8 2.8h4.4v10.4H2.8zM8.8 2.8h4.4v10.4H8.8z"/>
+    </symbol>
+    <symbol id="i-properties" viewBox="0 0 16 16">
+      <path d="M5 3.4h8M5 6.4h8M5 9.4h5.6M5 12.4h5.6" class="s2"/>
+      <path d="M2.8 3.4h.01M2.8 6.4h.01M2.8 9.4h.01M2.8 12.4h.01"/>
+    </symbol>
+    <symbol id="i-more" viewBox="0 0 16 16">
+      <path d="M4 8h.01M8 8h.01M12 8h.01"/>
+    </symbol>
+    <symbol id="i-grid" viewBox="0 0 16 16">
+      <path d="M3 3h4.2v4.2H3zM8.8 3H13v4.2H8.8zM3 8.8h4.2V13H3zM8.8 8.8H13V13H8.8z" class="s2"/>
+    </symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 16 16">
+      <path d="M8 12.8V3.4M4.6 6.8 8 3.4l3.4 3.4"/>
+    </symbol>
+    <symbol id="i-arrow-down" viewBox="0 0 16 16">
+      <path d="M8 3.2v9.4M4.6 9.2 8 12.6l3.4-3.4"/>
+    </symbol>
+    <symbol id="i-check" viewBox="0 0 16 16">
+      <path d="m3.4 8.4 3 3 6.2-7"/>
+    </symbol>
+    <symbol id="i-sign-request" viewBox="0 0 16 16">
+      <path d="M3 2.6h6.2l2 2v8.8H3z"/>
+      <path d="M9 2.8v2.2h2.2" class="s2"/>
+      <path d="M8.2 11.6h4.4M10.8 9.8l1.8 1.8-1.8 1.8"/>
+    </symbol>  </defs>
+</svg>
+
+<div class="app">
+
+  <header class="titlebar">
+    <div class="brand">
+      <span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#i-doc"/></svg></span>
+      <span class="brand-name">PDFXI</span>
+    </div>
+    <div class="tabs">
+      <button class="icon-btn" title="New tab" aria-label="New tab"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+    </div>
+    <div class="titlebar-actions">
+      <button class="icon-btn" title="Settings" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-gear"/></svg></button>
+      <button class="icon-btn" title="Switch to dark theme" aria-label="Switch to dark theme"><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg></button>
+      <button class="icon-btn" title="Help (F1)" aria-label="Help"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg></button>
+      <div class="tool-sep" aria-hidden="true"></div>
+      <button class="caption-btn" title="Minimize" aria-label="Minimize"><svg class="icon" aria-hidden="true"><use href="#i-min"/></svg></button>
+      <button class="caption-btn" title="Maximize" aria-label="Maximize"><svg class="icon" aria-hidden="true"><use href="#i-max"/></svg></button>
+      <button class="caption-btn is-close" title="Close" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <div class="tool-group">
+      <button class="tool-btn"><svg class="icon" aria-hidden="true"><use href="#i-open"/></svg><span class="tool-label">Open</span></button>
+      <button class="tool-btn"><svg class="icon" aria-hidden="true"><use href="#i-print"/></svg><span class="tool-label">Print</span></button>
+    </div>
+    <div class="tool-sep" aria-hidden="true"></div>
+    <div class="tool-group">
+      <button class="tool-btn is-disabled" disabled><svg class="icon" aria-hidden="true"><use href="#i-rotate-left"/></svg><span class="tool-label">Rotate left</span></button>
+      <button class="tool-btn is-disabled" disabled><svg class="icon" aria-hidden="true"><use href="#i-rotate-right"/></svg><span class="tool-label">Rotate right</span></button>
+      <button class="tool-btn is-disabled" disabled><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg><span class="tool-label">Fit</span></button>
+      <button class="tool-btn is-disabled" disabled><svg class="icon" aria-hidden="true"><use href="#i-actual"/></svg><span class="tool-label">1:1 Actual</span></button>
+    </div>
+    <div class="tool-sep" aria-hidden="true"></div>
+    <div class="tool-group">
+      <button class="tool-btn is-disabled" disabled><svg class="icon" aria-hidden="true"><use href="#i-edit"/></svg><span class="tool-label">Edit</span></button>
+      <button class="tool-btn is-disabled" disabled><svg class="icon" aria-hidden="true"><use href="#i-comment"/></svg><span class="tool-label">Comment</span></button>
+      <button class="tool-btn is-disabled" disabled><svg class="icon" aria-hidden="true"><use href="#i-highlight"/></svg><span class="tool-label">Highlight</span></button>
+      <button class="tool-btn is-disabled" disabled><svg class="icon" aria-hidden="true"><use href="#i-sign-request"/></svg><span class="tool-label">Sign request</span></button>
+      <button class="tool-btn is-disabled" disabled><svg class="icon" aria-hidden="true"><use href="#i-organize"/></svg><span class="tool-label">Organize</span></button>
+      <button class="tool-btn is-disabled" disabled><svg class="icon" aria-hidden="true"><use href="#i-export"/></svg><span class="tool-label">Export</span></button>
+      <button class="tool-btn"><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg><span class="tool-label">Assistant</span></button>
+    </div>
+    <div class="toolbar-right">
+      <button class="icon-btn is-disabled" title="Zoom out" aria-label="Zoom out" disabled><svg class="icon" aria-hidden="true"><use href="#i-zoom-out"/></svg></button>
+      <button class="icon-btn is-disabled" title="Zoom in" aria-label="Zoom in" disabled><svg class="icon" aria-hidden="true"><use href="#i-zoom-in"/></svg></button>
+      <button class="tool-btn is-disabled" title="Find" aria-label="Find" disabled><svg class="icon" aria-hidden="true"><use href="#i-find"/></svg><span class="tool-label">Find</span></button>
+      <button class="tool-btn is-active"><svg class="icon" aria-hidden="true"><use href="#i-tools"/></svg><span class="tool-label">Tools</span></button>
+    </div>
+  </div>
+
+  <div class="body is-home">
+
+    <nav class="rail" aria-label="Workspace">
+      <span class="rail-brand"><svg class="icon" aria-hidden="true"><use href="#i-doc"/></svg></span>
+      <button class="rail-item is-selected"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg><span>Home</span></button>
+      <button class="rail-item"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Files</span></button>
+      <button class="rail-item"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><span>Recent</span></button>
+      <button class="rail-item"><svg class="icon" aria-hidden="true"><use href="#i-star"/></svg><span>Starred</span></button>
+      <button class="rail-item"><svg class="icon" aria-hidden="true"><use href="#i-pages"/></svg><span>Pages</span></button>
+      <button class="rail-item"><svg class="icon" aria-hidden="true"><use href="#i-comment"/></svg><span>Comments</span></button>
+      <button class="rail-item"><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg><span>AI Assistant</span></button>
+    </nav>
+
+    <main class="canvas" aria-label="Home">
+      <div class="home">
+        <div class="home-inner">
+          <span class="home-mark"><svg class="icon" aria-hidden="true"><use href="#i-doc"/></svg></span>
+          <h1 class="home-title">Open a PDF</h1>
+          <button class="btn btn-primary">Open a PDF</button>
+          <span class="home-drop">or drop a file here</span>
+          <span class="home-hint">Ctrl+N</span>
+        </div>
+      </div>
+    </main>
+
+    <aside class="panel panel-tools" aria-label="Tools">
+      <div class="panel-header">
+        <span class="panel-title">Tools</span>
+        <span class="spacer"></span>
+        <button class="icon-btn panel-collapse" title="Collapse tools panel" aria-label="Collapse tools panel"><svg class="icon" aria-hidden="true"><use href="#i-chev-right"/></svg></button>
+      </div>
+      <div class="tools-search">
+        <div class="field"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span class="field-hint">Search tools</span></div>
+      </div>
+      <div class="panel-scroll scroll">
+        <div class="tool-list">
+          <div class="tool-row"><svg class="icon" aria-hidden="true"><use href="#i-edit"/></svg><span>Edit PDF</span></div>
+          <div class="tool-row"><svg class="icon" aria-hidden="true"><use href="#i-comment"/></svg><span>Comment</span></div>
+          <div class="tool-row"><svg class="icon" aria-hidden="true"><use href="#i-sign"/></svg><span>Place signature</span></div>
+          <div class="tool-row"><svg class="icon" aria-hidden="true"><use href="#i-sign-request"/></svg><span>Request signature</span></div>
+          <div class="tool-row"><svg class="icon" aria-hidden="true"><use href="#i-organize"/></svg><span>Organize Pages</span></div>
+          <div class="tool-row"><svg class="icon" aria-hidden="true"><use href="#i-export"/></svg><span>Export PDF</span></div>
+          <div class="tool-row"><svg class="icon" aria-hidden="true"><use href="#i-convert"/></svg><span>Convert to PDF</span></div>
+          <div class="tool-row"><svg class="icon" aria-hidden="true"><use href="#i-combine"/></svg><span>Combine Files</span></div>
+          <div class="tool-row"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><span>Protect PDF</span></div>
+          <div class="tool-row"><svg class="icon" aria-hidden="true"><use href="#i-redact"/></svg><span>Redact</span></div>
+          <div class="tool-row"><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg><span>AI Assistant</span></div>
+          <div class="tool-row"><svg class="icon" aria-hidden="true"><use href="#i-properties"/></svg><span>Document properties</span></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="statusbar">
+    <div class="status-group">
+      <button class="icon-btn is-disabled" title="Previous page" aria-label="Previous page" disabled><svg class="icon" aria-hidden="true"><use href="#i-chev-left"/></svg></button>
+      <span class="page-field is-disabled">1</span>
+      <span class="page-total">of 1</span>
+      <button class="icon-btn is-disabled" title="Next page" aria-label="Next page" disabled><svg class="icon" aria-hidden="true"><use href="#i-chev-right"/></svg></button>
+    </div>
+    <div class="status-sep" aria-hidden="true"></div>
+    <div class="status-group">
+      <button class="combo is-disabled">Continuous<svg class="icon" aria-hidden="true"><use href="#i-chev-down"/></svg></button>
+      <button class="combo is-disabled">100%<svg class="icon" aria-hidden="true"><use href="#i-chev-down"/></svg></button>
+      <button class="icon-btn is-disabled" title="Zoom out" aria-label="Zoom out" disabled><svg class="icon" aria-hidden="true"><use href="#i-zoom-out"/></svg></button>
+      <button class="icon-btn is-disabled" title="Zoom in" aria-label="Zoom in" disabled><svg class="icon" aria-hidden="true"><use href="#i-zoom-in"/></svg></button>
+      <button class="icon-btn is-disabled" title="Fit page" aria-label="Fit page" disabled><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg></button>
+      <button class="icon-btn is-disabled" title="Actual size" aria-label="Actual size" disabled><svg class="icon" aria-hidden="true"><use href="#i-actual"/></svg></button>
+    </div>
+    <div class="status-sep" aria-hidden="true"></div>
+    <div class="status-group">
+      <button class="combo is-disabled">Single pane<svg class="icon" aria-hidden="true"><use href="#i-chev-down"/></svg></button>
+    </div>
+  </div>
+  <div class="statusline">
+    <span>Ready</span>
+  </div>
+
+</div>
+</body>
+</html>

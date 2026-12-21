@@ -1,0 +1,17 @@
+{
+  "id": "T-0578",
+  "lane": "integrator",
+  "priority": "P1",
+  "status": "in-progress",
+  "title": "Create redesign mockups for owner acceptance",
+  "owns": [
+    "orchestration/tasks/T-0578.json",
+    "docs/design/mockups/",
+    "docs/evidence/T-0578/review.md"
+  ],
+  "depends_on": [
+    "T-0577"
+  ],
+  "acceptance": "Using taste-skill, stitch-skill, soft-skill and redesign-skill and docs/design/DESIGN.md as the target, build a self-contained static HTML/CSS mockup set under docs/design/mockups/ (no build tooling, relative links only) covering light and dark themes for the Home empty state and an open document at 1440x900, plus narrow 1200x768 open-document layouts with an icon-only command bar, a More bottom bar and no clipping or overlap; use synthetic data only, custom inline SVG icons, and the exact DESIGN.md target tokens (warm-neutral palettes, crimson accent, Geist + JetBrains Mono, 4/8 spacing, concentric radii, warm elevation, typographic roles, and hover/pressed/focus/selected/disabled states); provide an index.html gallery that previews every state; record paths, state mapping, checks and the pending owner-acceptance gate in docs/evidence/T-0578/review.md; and keep D-01..D-05 blocked until the owner accepts the displayed mockup.",
+  "evidence": "docs/evidence/T-0578/review.md"
+}
