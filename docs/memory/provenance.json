@@ -50,24 +50,24 @@
       "verified": "2026-12-13"
     },
     "egui-test-harness-lessons": {
-      "applied": "2026-12-13T20:20:56+00:00",
-      "note_sha256": "a6a388a70a2c7b1b03f80dc678b7756b21bb61ec733b694e6f0d0fb092d00759",
-      "origin": "tested-lesson",
+      "applied": "2026-12-21T16:30:58+00:00",
+      "note_sha256": "3f9e92011d765a01fe4a02472be940e04b43f1c25d31360f514b9e47465556d6",
+      "origin": "observed-result",
       "review": {
-        "basis": "tested-lesson",
-        "recorded": "2026-12-13T20:20:56+00:00",
-        "reference": "Correction: evidence added from docs/evidence/release/T-0394.md and docs/evidence/app/T-0462.md; Copy-Item mtime downgraded to observation; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+        "basis": "observed-result",
+        "recorded": "2026-12-21T16:30:58+00:00",
+        "reference": "T-0579 D-01 typography revalidation: widgets.rs and rail.rs re-read, claims unchanged, source hashes refreshed (card mxwjfky6-v-jh7yke)"
       },
       "sources": {
         "crates/pdfxi-app/src/shell/keyboard.rs": "82c6677f893a64e8f9795fc1e731b852197d7d4206d25fac227ab01dce627b74",
-        "crates/pdfxi-app/src/shell/widgets.rs": "16189cb1d843fe86759668efe2568b5634d8b361125eff6e38e0dcc189d5cc10",
+        "crates/pdfxi-app/src/shell/widgets.rs": "6b11380d0d51215cdced15af77c62cec42e541678adb1770b0a857b7b572ce69",
         "crates/pdfxi-app/src/ui/widget_tests.rs": "ec32ad6a10fcb180c599cf57970c000d4050c6a9ce4220ecb4607b9115933cda",
         "docs/evidence/review/2026-11-23-finish.md": "502bde6d9746e022289889c91d24472354b04ecfd08a6c6ff98ce17333e882ec",
         "docs/evidence/ui/T-0443.md": "154ee195df7e650ce4f5d97d16b4d7d21d5d9c7f1516c4b600780209395d1217",
         "docs/testing/e2e.md": "7c446f2b2589090ad13bc643ced79436da1c0747a5e41b7c87d489919aeb08a0"
       },
-      "updated": "2026-12-13",
-      "verified": "2026-12-13"
+      "updated": "2026-12-21",
+      "verified": "2026-12-21"
     },
     "fail-closed-security-boundary": {
       "applied": "2026-12-21T00:33:58+00:00",
@@ -386,20 +386,20 @@
       "verified": "2026-12-20"
     },
     "rail-short-window-scroll": {
-      "applied": "2026-12-19T00:06:46+00:00",
-      "note_sha256": "d2eaccf510ae99b752da71602cde6e1a3695c87f5e8a4f3182b7fe1b8c51af9f",
-      "origin": "tested-lesson",
+      "applied": "2026-12-21T16:30:58+00:00",
+      "note_sha256": "754c119816d39acfeb6dc2ffffcfa3cf4b0239120ba9bdb2ae22b5cc4582c66e",
+      "origin": "observed-result",
       "review": {
-        "basis": "tested-lesson",
-        "recorded": "2026-12-19T00:06:46+00:00",
-        "reference": "T-0570 host narrow-layout retest passed on b26b42d-B"
+        "basis": "observed-result",
+        "recorded": "2026-12-21T16:30:58+00:00",
+        "reference": "T-0579 D-01 typography revalidation: widgets.rs and rail.rs re-read, claims unchanged, source hashes refreshed (card mxwjfky6-v-jh7yke)"
       },
       "sources": {
-        "crates/pdfxi-app/src/shell/rail.rs": "e4dac7473ed5dd75aaf3b14ac72f5e652ba8cdaea58a8305d861c42c66146bb2",
+        "crates/pdfxi-app/src/shell/rail.rs": "1b47c4dbe92c5e94082183f04b307886439e36c3f7743dbef7fbdc67446e6f4d",
         "docs/evidence/T-0570/review.md": "57c18467aca488468c913977fe178e5c1adc6f64169c5bfffa52f9e98ced3d6b"
       },
-      "updated": "2026-12-18",
-      "verified": "2026-12-18"
+      "updated": "2026-12-21",
+      "verified": "2026-12-21"
     },
     "real-input-human-checks": {
       "applied": "2026-12-21T00:33:58+00:00",
