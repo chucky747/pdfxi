@@ -1,0 +1,19 @@
+{
+  "id": "T-0577",
+  "lane": "integrator",
+  "priority": "P1",
+  "status": "in-progress",
+  "title": "Author target DESIGN.md and reconcile UI review",
+  "owns": [
+    "orchestration/tasks/T-0577.json",
+    "docs/design/DESIGN.md",
+    "docs/design/UI_REVIEW.md",
+    "docs/memory/pdfxi-design-system.md",
+    "docs/memory/provenance.json",
+    "MEMORY.md",
+    "docs/evidence/T-0577/review.md"
+  ],
+  "depends_on": [],
+  "acceptance": "Using taste-skill, stitch-skill, soft-skill and redesign-skill, author docs/design/DESIGN.md as the single current target design source of truth for the native PDFXI viewer with explicitly calibrated desktop variance/motion/density, palette roles, typography, spacing/radius/elevation tokens, component state matrix, responsive/narrow and DPI rules, motion philosophy, icon language, anti-patterns and preserved strengths; reconcile docs/design/UI_REVIEW.md so the stale v16 acceptance target/checklist is removed or clearly historical and DESIGN.md is named current; record one reviewed memory note; run the memory check, cargo xtask docs and cargo xtask goal-verify --all on the final commit; pass independent Review.",
+  "evidence": "docs/evidence/T-0577/review.md"
+}

@@ -1,134 +1,84 @@
 # Product shell UI review
 
-> **2026-11-20 — historical note.** The v16 mock-up shell described below was
-> replaced by the honest shell in T-0203. The viewer now starts on an empty Home
-> screen, and the demo documents, proposal page, comment thread, cloud storage,
-> avatar, notifications, AI assistant, tools/export cards, left rail,
-> print dialog, split/tile panes, and layers/bookmarks/attachments/links panes
-> shown in the v16 captures were removed from the product. `light-v16.png`,
-> `dark-v16.png`, and `acceptance-b.png` therefore show removed content and are
-> not evidence of the shipped UI. Current evidence:
-> `docs/evidence/ui/T-0203.md` (five captures and limitations) and
-> `docs/evidence/ui/T-0201.md` (window controls and settings). The review
-> process and the requirement that every visible control works or is removed
-> still apply to the replacement shell.
+> **Historical record, reconciled 2026-12-20 (T-0577).** The current design
+> source of truth is [`DESIGN.md`](DESIGN.md): it declares the target
+> atmosphere, calibrated desktop variance/motion/density, palette roles,
+> typography, component matrix, responsive/DPI rules, motion, icon language
+> and anti-patterns for the native PDFXI viewer. This file no longer defines
+> an acceptance target or checklist. The v16 acceptance target and checklist
+> were removed because they described a shell that no longer exists; only the
+> short historical summary below remains.
 
-## Acceptance target
+## Current design source of truth
 
-The acceptance target is **image 2**, the light/dark Acrobat-style reference
-supplied with the goal. It was recovered from the planning session and is kept
-at [`docs/evidence/ui/acceptance-b.png`](../evidence/ui/acceptance-b.png). It is
-the visual contract for this review; image 1 is the rejected starting point.
+- [`DESIGN.md`](DESIGN.md) - the target design contract. Every redesign,
+  mockup and implementation subtask reads it first.
+- [`DESIGN_AUDIT.md`](DESIGN_AUDIT.md) - the evidence-backed audit (D-01 to
+  D-06) that produced the contract.
+- [`../book/src/gui.md`](../book/src/gui.md) - what the shipped shell
+  actually does today.
+- The project frontend skills `taste-skill`, `stitch-skill`, `soft-skill` and
+  `redesign-skill` are mandatory for any UI work (`RULES.md` section 13).
 
-The target has these regions in both themes:
+## Historical v16 shell (removed)
 
-- a light title bar in light mode and a charcoal title bar in dark mode, with
-  macOS-style traffic lights, a brand mark, two document tabs, a new-tab button,
-  theme control, notifications, help, and an avatar;
-- a command bar with undo/redo outside a rounded pill containing Edit, Comment,
-  Highlight, Sign, Organize, Export, and an AI Assistant pill;
-- a left rail with a brand tile, Home, Files, Recent, Starred, Shared, Pages,
-  Comments, and AI;
-- a pages panel headed `Pages (12)` with grid/list/add controls, page
-  thumbnails, and a cloud-storage footer;
-- a document page with a red cover crop, proposal title, executive summary with
-  a blue selected-text frame and comment marker, a comment card, key benefits,
-  a 38% stat card, a timeline, an E-signed signature block, an investment card,
-  and a footer;
-- a right tools panel with Edit PDF highlighted, the remaining tool rows, a
-  compact AI Assistant card, and an Export card;
-- a floating page/zoom pill over the bottom of the canvas.
+The v16 shell reviewed here was a demo-style mock-up. It was replaced by the
+honest shell in T-0203: the viewer now starts on an empty Home screen, and
+the demo documents, proposal page, comment thread, cloud storage, avatar,
+notifications, AI assistant, tools/export cards, left rail, print dialog,
+split/tile panes, and layers/bookmarks/attachments/links panes shown in the
+v16 captures were removed from the product. The v16 acceptance target
+(`docs/evidence/ui/acceptance-b.png`) and the `light-v16.png` /
+`dark-v16.png` captures show removed content and are **not** evidence of the
+shipped UI. The full v16 target text, checklist and findings log remain in
+git history before this reconciliation; nothing here overrides the current
+process below.
 
-The shell is the product surface for the verified library and CLI features. It
-is not a feature-matrix row and does not replace
-`cargo xtask goal-verify --all`.
+Historical v16 sign-off (superseded): 2026-11-20, UI author + visual review,
+shell light/dark, accepted at v16.
 
-## Review process
+## Current visual review process
 
 Every shell change follows this loop:
 
-1. Build the release viewer:
+1. Read `DESIGN.md` and name the standard it must meet before building.
+2. Build the release viewer:
    `cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium`.
-2. Capture both themes with `scripts/capture-ui.ps1`.
-3. Inspect both screenshots against the acceptance target and the checklist
-   below **using vision**, not code inspection alone.
-4. Record a findings row with the build, screenshot, issue, and action.
-5. Fix and recapture until every checklist item passes in both themes.
-6. Sign the result. A later shell change reopens the review.
+3. Capture **both themes** with `scripts/capture-ui.ps1` (light and dark) and
+   the narrow window (1200x768 physical, both themes where practical).
+4. Inspect the captures **with vision** against `DESIGN.md` and the audit
+   findings - not code inspection alone. Walk the relevant component matrix
+   and the anti-pattern list item by item; "looks fine" is not a review.
+5. Record a findings row (build, capture, issue, action), fix, recapture, and
+   repeat until every item passes or is recorded as a stated limit.
+6. For any redesign work, the mockup gate applies first: a displayed mockup
+   must be accepted by the owner before implementation starts.
 7. Run `cargo fmt --all --check`, workspace clippy with `-D warnings`, the app
    tests, and `cargo xtask goal-verify --all` on the clean checkpoint.
 
 A change that compiles but clips a primary action, breaks dark-mode paper
-contrast, or loses a region is rejected. The screenshots are the visual gate.
+contrast, loses a region, or contradicts `DESIGN.md` is rejected. The
+screenshots are the visual gate, and the reviewer reads them too.
 
-## Checklist (v16)
+## Current evidence baseline
 
-| Area | Criteria | Light | Dark |
-|---|---|---|---|
-| Structure | Title bar, command bar, rail, pages panel, canvas, tools panel, and floating page bar are all visible at 1920x1200 physical; no region overlaps | pass | pass |
-| Title bar | Traffic lights, brand tile and wordmark, two named tabs, active-tab close, new-tab button, theme toggle, notifications, help, avatar | pass | pass |
-| Command bar | Undo/redo, rounded command pill, Edit (active), Comment, Highlight, Sign, Organize, Export menu, AI Assistant pill | pass | pass |
-| Rail | Brand tile, Home, Files, Recent, Starred, Shared, Pages, Comments with badge, AI; selected Pages has the pink pill | pass | pass |
-| Pages panel | `Pages (12)`, grid/list/add controls, thumbnails with red active border and page numbers, cloud-storage footer and progress | pass | pass |
-| Document | Proposal title, cover crop, executive summary with blue selection and comment marker, comment card, red check benefits, 38% stat, timeline, E-signed signature, investment, footer | pass | pass |
-| Tools | Edit PDF highlighted; Comment, Fill & Sign, Organize Pages, Export PDF, Convert to PDF, Combine Files, Protect PDF; compact AI and Export cards fully visible | pass | pass |
-| Page bar | Floating pill, previous/next, `1 of 12`, zoom menu, zoom out/in, fit | pass | pass |
-| Color | Neutral gray light palette; charcoal dark palette; title bar follows the theme; dark paper is genuinely dark; accent reserved for primary actions and selection | pass | pass |
-| Contrast | Shell text at least 7:1; muted text at least 4.5:1; paper ink at least 12:1; paper accent at least 3:1; unit tests enforce these | pass | pass |
-| Density | Rail 78 pt, pages 206 pt, tools 248 pt; primary actions visible without scrolling at 1920x1200 | pass | pass |
-| States | Active tab, active rail item, active page, hover surfaces, comment badge, AI focus, page/zoom state | pass | pass |
-| Evidence | `acceptance-b.png`, `light-v16.png`, `dark-v16.png`; capture command is reproducible | pass | pass |
+- **T-0570** (`docs/evidence/T-0570/review.md`, screenshots under
+  `docs/evidence/T-0570/screenshots/`): the accepted 0.1.16 host
+  qualification. The real-input pass recorded 23 PASS / 0 FAIL. The visual
+  baseline captures are `host3-viewer-home-empty.png` (dark Home),
+  `host3-viewer-open.png` (dark, open document),
+  `host3-viewer-light-open.png` (light, open document),
+  `host3-viewer-narrow-top.png` / `host3-viewer-narrow-scrolled.png`
+  (1200x768 narrow rail), and `host3-viewer-keyboard-focus.png`. Normal 100%
+  DPI is a stated host limit (the host is fixed at 150% scaling).
+- **T-0572** (`docs/evidence/T-0572/review.md`): the published 0.1.16 release
+  verification. Its host-qualification pass observed four pre-existing UI
+  anomalies on the same baseline (no UI source changed): Save button centre
+  clicks ignored (Enter worked), rail wheel also scrolled the document, the
+  Tools panel clipped document text at narrow width, and the Light theme
+  radio only hit on its circle. The design audit tracks the wheel scroll,
+  narrow clipping and radio hit target under D-03/D-04, and the Save centre
+  click under D-04; they are defects to fix, not accepted behaviour.
 
-## Findings log
-
-| Round | Finding | Action | Result |
-|---|---|---|---|
-| R1 (v1) | Default egui shell: gray canvas, no product chrome, no pages or tools panels | Rebuilt as a design system and product shell | Rejected |
-| R2 (v4) | Shell present but the Export card was clipped; the native title bar produced double chrome; dark paper reused shell accent backgrounds | Custom window chrome, density pass, and a separate `PaperPalette` | Rejected |
-| R3 (v6) | Product chrome and full cards; missing command search, active-tab underline, saved indicator, and comment badge | Added search, tab underline, saved dot, and comment badge | Pass with notes |
-| R4 (v8) | Final density and document type pass | Larger proposal type, prepared-for line, 1-reply label, tools subtitle removed | Accepted |
-| R5 (v9) | Tool rows were monochrome and the tab read as a fixture | Real document title and color-coded tool icons | Accepted |
-| R6 (v10) | Light title bar blended into the body; Acrobat's dark top bar was missing | Added a dark `TitlePalette` and light title controls in both themes | Accepted at v10 |
-| R7 (v10 → v11) | The actual acceptance image was recovered. It showed a neutral gray palette, a light title bar in light mode, traffic lights on the left, two tabs, a floating page bar instead of a full-width status bar, a narrower tools column, a genuinely dark page in dark mode, and a 12-page demo | Rebuilt the title bar, command pill, rail, pages panel, page bar, dark `PaperPalette`, AI card, and Export card against the recovered image | Pass |
-| R8 (v12 → v16) | Side-by-side vision review: page was too wide, summary was five lines, selection frame was too tall, checks were green, tab labels did not match the reference, and the demo had only three pages | Set the page ratio to 0.67, trimmed the summary to three lines, tightened the selection frame, made checks red, used `Proposal_Final.pdf` and `Quarterly Report.pdf`, set the demo to 12 pages, and reordered the zoom controls | Accepted at v16 |
-
-## Evidence
-
-- [`acceptance-b.png`](../evidence/ui/acceptance-b.png) — the recovered
-  acceptance target (image 2), light and dark.
-- [`light-v16.png`](../evidence/ui/light-v16.png) — final light shell.
-- [`dark-v16.png`](../evidence/ui/dark-v16.png) — final dark shell.
-
-Capture:
-
-```powershell
-cargo build --release -p pdfxi-app --bin pdfxi-ui --features ui,pdfium
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/capture-ui.ps1 `
-    -Out docs/evidence/ui/light-v16.png `
-    -Exe target/integration/release/pdfxi-ui.exe -Arguments '--light'
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/capture-ui.ps1 `
-    -Out docs/evidence/ui/dark-v16.png `
-    -Exe target/integration/release/pdfxi-ui.exe -Arguments '--dark'
-```
-
-The capture script uses `PrintWindow` with DPI awareness, so the image is the
-viewer surface rather than the desktop behind it.
-
-## Verification
-
-- `cargo test -p pdfxi-app --features ui,pdfium`: **493 passed**, 0 failed.
-- `cargo fmt --all --check`: clean.
-- `cargo clippy --workspace --all-targets --all-features -- -D warnings`: clean.
-- Historical verification of the v16 tree only: `cargo xtask goal-verify --all`: `GOAL VERIFIED:
-  00275de2e0cf753c64675a4f9549b85fdf4f62c7`; transcript at
-  `docs/evidence/ui/goal-verify.log`. The current matrix gate is intentionally
-  not green under ADR 0009; see `docs/evidence/ACCEPTANCE.md`.
-
-## Sign-off
-
-| Date | Reviewer | Scope | Result |
-|---|---|---|---|
-| 2026-11-20 | UI author + visual review | Shell light/dark, title bar, command pill, rail, pages, document, tools, page bar | Accepted at v16 |
-
-A future shell change must add a new findings row and recapture both themes
-before it is accepted.
+New captures that will be committed use synthetic data only - never the
+owner's real sessions, logs, mail or documents.
