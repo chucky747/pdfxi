@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use egui::{Color32, ColorImage, TextureId, pos2, vec2};
+use egui::{pos2, vec2, Color32, ColorImage, TextureId};
 
 use crate::design::ButtonKind;
 use crate::settings::{ThemePreference, WindowControlStyle};
@@ -749,11 +749,7 @@ fn layout_review_pictures() {
 /// with hover, pressed, focused, selected and disabled states.
 #[test]
 fn interaction_review_pictures() {
-    use crate::design::{Palette as BodyPalette, ThemeMode};
-    use crate::ui::shell::widgets::{
-        ChoiceMark, shell_busy, shell_button, shell_choice_row, shell_compact_tool_button,
-        shell_icon_button, shell_tool_button, shell_tool_row,
-    };
+    use crate::design::ThemeMode;
 
     let Some(dir) = std::env::var_os("PDFXI_SHOTS")
         .filter(|value| !value.is_empty())
@@ -773,47 +769,6 @@ fn interaction_review_pictures() {
         "pages",
         "tools",
     ];
-
-    fn state_sheet(
-        ui: &mut egui::Ui,
-        palette: BodyPalette,
-        target: &std::cell::Cell<Option<egui::Rect>>,
-    ) {
-        use crate::design::ButtonKind;
-        use crate::design::Icon;
-
-        ui.add_space(8.0);
-        ui.label(egui::RichText::new("Interaction states").strong());
-        ui.add_space(4.0);
-        ui.label("Choice rows: the whole row is the target");
-        let _ = shell_choice_row(ui, palette, ChoiceMark::Radio, true, "Selected radio");
-        let _ = shell_choice_row(ui, palette, ChoiceMark::Radio, false, "Idle radio");
-        let _ = shell_choice_row(ui, palette, ChoiceMark::Checkbox, true, "Checked box");
-        let _ = shell_choice_row(ui, palette, ChoiceMark::Checkbox, false, "Unchecked box");
-        ui.add_space(6.0);
-        ui.label("Icon and tool buttons: idle, active, labelled, row");
-        ui.horizontal(|ui| {
-            let _ = shell_icon_button(ui, palette, Icon::Search, 24.0, "Find");
-            let _ = shell_compact_tool_button(ui, palette, Icon::Export, "Export", false);
-            let _ = shell_compact_tool_button(ui, palette, Icon::Edit, "Edit", true);
-            let _ = shell_tool_button(ui, palette, Icon::Undo, "Undo", false);
-        });
-        let _ = shell_tool_row(ui, palette, Icon::Highlight, "Highlight", false);
-        ui.add_space(6.0);
-        ui.label("Buttons: hover target, focused, disabled");
-        ui.horizontal(|ui| {
-            let hovered = shell_button(ui, palette, "Hover me", ButtonKind::Normal);
-            target.set(Some(hovered.rect));
-            let focused = shell_button(ui, palette, "Focused", ButtonKind::Main);
-            ui.memory_mut(|memory| memory.request_focus(focused.id));
-            ui.add_enabled_ui(false, |ui| {
-                let _ = shell_button(ui, palette, "Disabled", ButtonKind::Normal);
-            });
-        });
-        ui.add_space(6.0);
-        ui.label("Busy indicator: state-bound 1.2 s pulse");
-        let _ = shell_busy(ui, "Rendering page 3 of 12", palette);
-    }
 
     for (theme, theme_name) in [
         (ThemePreference::Dark, "dark"),
@@ -845,7 +800,7 @@ fn interaction_review_pictures() {
         } else {
             ThemeMode::Light
         };
-        let palette = BodyPalette::for_mode(mode);
+        let palette = crate::design::Palette::for_mode(mode);
         let size = egui::vec2(560.0, 480.0);
         let target: std::rc::Rc<std::cell::Cell<Option<egui::Rect>>> =
             std::rc::Rc::new(std::cell::Cell::new(None));
@@ -855,7 +810,7 @@ fn interaction_review_pictures() {
             egui::CentralPanel::default()
                 .frame(egui::Frame::new().fill(palette.panel))
                 .show(ctx, |ui| {
-                    state_sheet(ui, palette, &draw_target);
+                    super::widgets::tests::state_sheet(ui, palette, &draw_target);
                 });
         };
         // Discover the hover target before asking for a pointer position.

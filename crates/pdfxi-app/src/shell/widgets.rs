@@ -2642,6 +2642,47 @@ pub(crate) mod tests {
         );
     }
 
+    /// One frame of the D-04 component state sheet used by the evidence
+    /// suite: choice rows, icon/tool buttons, animated buttons and the busy
+    /// indicator.
+    pub(crate) fn state_sheet(
+        ui: &mut egui::Ui,
+        palette: Palette,
+        target: &Cell<Option<egui::Rect>>,
+    ) {
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new("Interaction states").strong());
+        ui.add_space(4.0);
+        ui.label("Choice rows: the whole row is the target");
+        let _ = shell_choice_row(ui, palette, ChoiceMark::Radio, true, "Selected radio");
+        let _ = shell_choice_row(ui, palette, ChoiceMark::Radio, false, "Idle radio");
+        let _ = shell_choice_row(ui, palette, ChoiceMark::Checkbox, true, "Checked box");
+        let _ = shell_choice_row(ui, palette, ChoiceMark::Checkbox, false, "Unchecked box");
+        ui.add_space(6.0);
+        ui.label("Icon and tool buttons: idle, active, labelled, row");
+        ui.horizontal(|ui| {
+            let _ = shell_icon_button(ui, palette, Icon::Search, 24.0, "Find");
+            let _ = shell_compact_tool_button(ui, palette, Icon::Export, "Export", false);
+            let _ = shell_compact_tool_button(ui, palette, Icon::Edit, "Edit", true);
+            let _ = shell_tool_button(ui, palette, Icon::Undo, "Undo", false);
+        });
+        let _ = shell_tool_row(ui, palette, Icon::Highlight, "Highlight", false);
+        ui.add_space(6.0);
+        ui.label("Buttons: hover target, focused, disabled");
+        ui.horizontal(|ui| {
+            let hovered = shell_button(ui, palette, "Hover me", ButtonKind::Normal);
+            target.set(Some(hovered.rect));
+            let focused = shell_button(ui, palette, "Focused", ButtonKind::Main);
+            ui.memory_mut(|memory| memory.request_focus(focused.id));
+            ui.add_enabled_ui(false, |ui| {
+                let _ = shell_button(ui, palette, "Disabled", ButtonKind::Normal);
+            });
+        });
+        ui.add_space(6.0);
+        ui.label("Busy indicator: state-bound 1.2 s pulse");
+        let _ = shell_busy(ui, "Rendering page 3 of 12", palette);
+    }
+
     /// DESIGN.md 9.2: the busy pulse is a 1.2 s opacity loop in 0..=1.
     #[test]
     fn busy_pulse_has_a_one_point_two_second_period() {
