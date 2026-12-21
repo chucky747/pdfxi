@@ -311,6 +311,8 @@ commit rather than waived.
 
 ## Status
 
-Implementation and pre-commit evidence are complete. **Pending independent
-Review** — this record does not claim Reviewer acceptance and no kanban state
-is changed by this subtask.
+**Independent Reviewer ACCEPT on 2026-12-21** — the Reviewer returned ACCEPT
+with non-blocking suggestions only (no blocking defects). The suggestions are
+recorded on the card as follow-ups and were deliberately not applied here: no
+code change was made for this acceptance. The card is Done and this task is
+marked verified.

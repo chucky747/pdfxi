@@ -2,7 +2,7 @@
   "id": "T-0579",
   "lane": "integrator",
   "priority": "P1",
-  "status": "in-progress",
+  "status": "verified",
   "title": "Implement D-01 typography system",
   "owns": [
     "orchestration/tasks/T-0579.json",
