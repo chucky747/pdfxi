@@ -141,7 +141,8 @@ typography-only change.
 New or strengthened tests (all in `design::tests` unless noted):
 
 - `corrupt_font_bytes_are_rejected_and_fall_back` (strengthened: ≥13-byte
-  bad-magic inputs, truncated directories, out-of-range table records, missing
+  bad-magic inputs, structurally corrupt or truncated directories, out-of-range
+  table records, missing
   required tables, real bundled faces accepted)
 - `dpi_pass_resolves_real_font_metrics_and_the_body_floor` (strengthened: the
   floor is now asserted in laid-out points, not as `height * ppp` against
@@ -240,5 +241,9 @@ drawn surfaces and were not regenerated.
 
 ## Status
 
-**Pending independent Review.** The implementer does not claim Reviewer
-acceptance; the card stays in Review until the Reviewer returns a verdict.
+**Independent Reviewer ACCEPT on 2026-12-22** (session
+`ses_d63ea6c93ffeqGNMA7quvStLlo`), with non-blocking notes only. All round-1
+and round-2 blocking and non-blocking findings are resolved across `00a72fd`
+and `eedbd92`; the final suite is 1520 passed, 0 failed, 6 ignored. The
+remaining non-blocking notes are recorded on the card for later passes; this
+closure changes no code.

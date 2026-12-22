@@ -2,7 +2,7 @@
   "id": "T-0584",
   "lane": "integrator",
   "priority": "P2",
-  "status": "in-progress",
+  "status": "verified",
   "title": "Implement D-01 typography follow-up nits",
   "owns": [
     "orchestration/tasks/T-0584.json",
