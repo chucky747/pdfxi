@@ -823,6 +823,30 @@ fn interaction_review_pictures() {
             }
         }
 
+        // A focused title tab, so the inside ring is visible in a full frame.
+        if wanted("tab-focus") {
+            let mut app = with_document();
+            let tab = app.state.active_tab_id().expect("a tab is open");
+            let frame = draw_with_scale(
+                &mut app,
+                egui::vec2(1280.0, 800.0),
+                None,
+                SCALE,
+                &mut |app, ctx| {
+                    // Keep requesting: the tab strip can move focus on the
+                    // frames before it is laid out.
+                    ctx.memory_mut(|memory| {
+                        memory.request_focus(egui::Id::new(("title-tab", tab)));
+                    });
+                    app.frame_ui(ctx);
+                },
+            );
+            write_bmp(
+                &dir.join(format!("{theme_name}-tab-focus-1280x800.bmp")),
+                &frame,
+            );
+        }
+
         let mode = if theme == ThemePreference::Dark {
             ThemeMode::Dark
         } else {

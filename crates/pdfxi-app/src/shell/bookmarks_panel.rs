@@ -569,7 +569,9 @@ impl PdfxiApp {
             }
             Err(error) => {
                 self.bookmarks.error = Some(error.clone());
-                self.status = format!("Bookmarks: {error}");
+                // "error:" keeps the status-line classifier (bottom_bar)
+                // able to paint registry failures as danger.
+                self.status = format!("Bookmark error: {error}");
                 Err(error)
             }
         }
@@ -1027,7 +1029,7 @@ mod tests {
             .expect_err("renaming without a selection fails");
         assert!(error.contains("Select a bookmark"));
         assert_eq!(app.bookmarks.outline.as_ref(), Some(&before));
-        assert!(app.status().starts_with("Bookmarks:"));
+        assert!(app.status().starts_with("Bookmark error:"));
         assert!(app.bookmarks.error.is_some());
     }
 

@@ -133,12 +133,14 @@ blocking finding was fixed in a follow-up round on top of `f337a65`.
 | 3 | `rail-short-window-scroll.md` changed without an owning claim | The memory note was revalidated from an unclaimed path | The path is in `T-0582.json` owns and in the refreshed claim (`cargo xtask claim T-0582 --lane integrator`); this round records the correction | `orchestration/claims/T-0582.json` lists the path; the memory section below records the revalidations |
 | 4 | Focus-ring inconsistency and overclaim | The focused title tab painted 4 pt outside with no offset, the focused recent row painted the accent outside, and the tab close x had no focus cue and was only painted when active/hovered | The title tab and recent row paint a 2 pt text ring 1 pt inside; the close x paints while focused and carries its own inside ring; tests sample inside at >=3:1 | `title_tab_paints_a_focus_ring`, `a_focused_tab_close_x_is_painted_and_ringed`, `rail_item_paints_a_focus_ring_inside...`; the checklist below is narrowed to the verified surfaces |
 | 5 | The assistant "Thinking..." spinner looped under Reduce motion | `assistant_chat.rs` used `ui.spinner()` | It uses `shell_busy`: the state-bound 1.2 s pulse normally, the static `Working…` label under reduced motion; the file is claimed | `assistant_chat::tests::reduced_motion_turns_the_thinking_indicator_static`; the busy inventory now names all three sites |
-| 6 | Status-line slide changed layout | `ui.add_space((1 - reveal) * 8)` each frame | A fixed 24 pt row; the text is laid out once per frame inside it and painted at a `(1 - reveal) * 8` offset with a faded colour | The row and paint position are recorded in test data; `status_is_error` is unit-tested; the OCR card/footer test that exposed the missing label node is green again |
+| 6 | Status-line slide changed layout | `ui.add_space((1 - reveal) * 8)` each frame | A fixed 24 pt row; the text is laid out once per frame inside it and painted at a `(1 - reveal) * 8` offset with a faded colour | `the_status_line_row_stays_fixed_while_the_text_slides` (row rect identical, paint position moves left), `the_status_line_paints_info_muted_and_failure_danger`, `the_rendered_status_text_uses_the_classified_colour` and the classifier tests |
 
 Non-blocking suggestions addressed:
 
 - The status text is `text_muted`, and failures are `danger`
-  (`status_is_error`; `Could not …`, `Error`, `failed`, `Invalid …`).
+  (`status_is_error`: a documented failure vocabulary covering the typed
+  errors and producer sentences the app really emits, with tests for both
+  directions; ordinary results, warnings and guidance stay muted).
 - The choice-row marks are the 16 pt contract: an 8 pt-radius radio circle and
   a full 16x16 checkbox.
 - The wheel gate is `CanvasGate::owns`, so the 18 pt paint margin beside the
@@ -158,6 +160,47 @@ Non-blocking suggestions addressed:
   not implemented in this round).
 
 
+
+## Review round 3 (accuracy and test gap)
+
+Reviewer verdict: CHANGES REQUESTED (card comment `mxxxjezc-2b-uedu8z`), on the
+claim that the status-line fix had no regression test. That was correct: the
+round-2 record was written but never read, and the classifier had no tests.
+This round adds the missing coverage and corrects the claims.
+
+- **Classifier.** `status_is_error` is now a documented marker vocabulary
+  (`ERROR_MARKERS`) covering the typed errors and producer sentences the app
+  really assigns to the status line. `status_is_error_flags_real_failure_wording`
+  drives it with real `Display` output from `AppError`, `OpenError`,
+  `PrintModelError` and `pdfxi_document::SessionError`, plus producer sentences
+  (save settings, render error, permissions, assistant not sent, convert
+  failed, bookmark error). `status_is_error_keeps_ordinary_results_muted`
+  proves ordinary results, warnings and guidance stay muted. It remains a
+  conservative heuristic: an unrecognised failure sentence stays muted, and a
+  new producer with unusual wording adds a marker and a test.
+- **Explicit producer path.** The bookmark registry report now says
+  `Bookmark error: …` (it is always a failure) so the `error:` marker catches
+  registry wording such as "no bookmark with id", and its test asserts the new
+  prefix. No other producer needed a copy change: the main typed-error sources
+  are covered by the vocabulary above.
+- **Row and paint offset.** `the_status_line_row_stays_fixed_while_the_text_slides`
+  reads the test record (now carrying the painted colour as well) across two
+  frames at 60 fps: the allocated row rect is identical and 24 pt high while
+  the text position moves left to the row origin. The old `ui.add_space`
+  implementation moved the label rect itself, so the fixed-rect assertion is
+  the regression.
+- **Colour.** `the_status_line_paints_info_muted_and_failure_danger` asserts the
+  recorded colour is `text_muted` for an ordinary result and `danger` for a
+  failure, and `the_rendered_status_text_uses_the_classified_colour` samples the
+  rasterised frame: the strongest glyph pixel must be nearer the classified
+  token than the other one.
+- **Recent-row ring.** `recent_row_focus_ring_is_inside_and_clears_three_to_one`
+  renders the real Home recent row in both themes and asserts the inside ring
+  differs from the rest state at >=3:1 (parity with the title-tab test).
+- **Full-frame focus capture.** `light/dark-tab-focus-1280x800.png` shows a
+  focused title tab; the inside ring is visible when the tab is magnified. A
+  focused recent-row full-frame capture is a stated limit: the row id is
+  internal, so the pixel test above is the evidence.
 
 ## Motion token mapping
 
@@ -193,7 +236,7 @@ Run in this repository with `CARGO_TARGET_DIR=target/integration`.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Full library suite | `cargo test -p pdfxi-app --features ui,pdfium --lib` | **1486 passed, 0 failed, 6 ignored** (48.11 s; log `target/integration/T0582-r2-tests3.log`). The D-03 baseline was 1463 passed + 6 ignored; this task adds 23 test attributes. |
+| Full library suite | `cargo test -p pdfxi-app --features ui,pdfium --lib` | **1492 passed, 0 failed, 6 ignored** (48.41 s; log `target/integration/T0582-r3-tests.log`). The D-03 baseline was 1463 passed + 6 ignored; this task adds 29 test attributes. |
 | Clippy | `cargo clippy -p pdfxi-app --all-targets --features ui,pdfium -- -D warnings` | exit 0 (`target/integration/T0582-clippy.log`) |
 | Format | `cargo fmt --all -- --check` | exit 0 (final gate) |
 
@@ -238,6 +281,36 @@ New tests:
 - `shell::shots::interaction_review_pictures` - the evidence picture suite (no
   assertions; skipped without `PDFXI_SHOTS`).
 
+Round 2 (review `mxxvgzox-24-f6qcdv`):
+
+- `title_bar::tests::settings_popover_stays_bounded_and_scrolls_at_the_minimum`
+  - the row is 200-260 pt at 1280x800 and 800x512, and the last control is
+  reachable by wheel at 800x400.
+- `widgets::tests::a_settled_pressed_frame_paints_the_pressed_tokens` - a
+  settled press paints the `Normal` pressed fill, distinct from idle and hover.
+- `title_bar::tests::a_focused_tab_close_x_is_painted_and_ringed` - the close x
+  appears on focus and carries the inside ring.
+- `assistant_chat::tests::reduced_motion_turns_the_thinking_indicator_static` -
+  the assistant busy site is the static `Working…` label under reduced motion.
+
+Round 3 (review `mxxxjezc-2b-uedu8z`):
+
+- `bottom_bar::tests::status_is_error_flags_real_failure_wording` - typed error
+  `Display` output (`AppError`, `OpenError`, `PrintModelError`,
+  `pdfxi_document::SessionError`) and real producer sentences classify danger.
+- `bottom_bar::tests::status_is_error_keeps_ordinary_results_muted` - real
+  info, warning and guidance sentences stay muted.
+- `bottom_bar::tests::the_status_line_row_stays_fixed_while_the_text_slides` -
+  the 24 pt row rect is identical across frames while the text paint position
+  moves left.
+- `bottom_bar::tests::the_status_line_paints_info_muted_and_failure_danger` -
+  the recorded painted colour is the classified token.
+- `bottom_bar::tests::the_rendered_status_text_uses_the_classified_colour` -
+  the strongest rasterised glyph pixel is nearer the classified token.
+- `empty_state::tests::recent_row_focus_ring_is_inside_and_clears_three_to_one`
+  - the Home recent row's inside ring differs from rest at >=3:1 in both
+  themes.
+
 Updated tests (contract changed, with justification):
 
 - `main_button_hover_ring_is_visible_in_a_real_frame` became
@@ -253,7 +326,7 @@ Updated tests (contract changed, with justification):
 Real-frame offscreen captures of the shipped shell (software rasterizer via
 `shell::shots`, no owner data; fixture
 `fixtures/realworld/microsoft-excel-2019-sample.pdf` and an empty Home state)
-were rendered at 150% DPI into `docs/evidence/T-0582/screenshots/` (34 PNGs):
+were rendered at 150% DPI into `docs/evidence/T-0582/screenshots/` (36 PNGs):
 
 | Logical size (pt) | Physical | Class | Frames |
 | --- | --- | --- | --- |
@@ -285,7 +358,7 @@ pressed button on `accent_soft` with an accent edge, and the static
 | 6.1 hover/pressed/focus-visible/disabled/selected ladder | PASS - animated m-fast hover/press, inside focus ring, shared disabled/selection tokens; state sheet inspected |
 | 6.2 buttons, icon-only 28/32 with tooltip and accessible name | PASS - compact button is 32x32 with its label as AccessKit name and a caption tooltip; animated states |
 | 6.7 inputs: label rows, invalid danger text | PASS for the observed surface - choice rows full target; the banner and field errors use danger text |
-| 6.10/6.11 error state | PASS - banner on `accent_soft` with danger text/rule and recovery actions; busy indicator state-bound |
+| 6.10/6.11 error state | PASS - banner on `accent_soft` with danger text/rule and recovery actions; busy indicator state-bound; the status line paints failures danger through the tested conservative classifier and stays muted for info/warnings |
 | 6.12 wheel over a panel scrolls that panel | PASS - document gate and regression test |
 | 6.13 focus ring 2 pt text, 1 pt offset, inside, focus-visible only | PASS on the verified surfaces - shared widget ring, title tabs and close x, rail, choice rows, recent rows; all inside and only on `has_focus`; on-accent on accent fills. Generic egui buttons without the shared helper (Help window actions, most card actions) still use egui's default active visual: stated limit, D-05 owns the component matrix |
 | 9.1 tokens exactly 0/90/140/200/240 | PASS - `motion_tokens_match_the_design_contract` |
@@ -367,6 +440,14 @@ check: exit 0, `count=25`, `source_changed=0`, `unrecorded=0`,
   copy moved to the canonical Ctrl+N.
 - Tooltips outside the command bar still use egui's default body size; the
   10.5 pt caption is applied on the icon-only toolbar path the contract names.
+- The status-line classifier is a conservative vocabulary, not a typed
+  severity: an unrecognised failure sentence stays muted. The marker list, the
+  real error types it is tested with, and the rule for adding a marker are
+  documented at `ERROR_MARKERS` in `bottom_bar.rs`.
+- A full-frame capture of a focused Home recent row is a stated limit: the row
+  id is internal, so the inside-ring evidence for it is the rendered pixel test
+  (`recent_row_focus_ring_is_inside_and_clears_three_to_one`). The focused
+  title tab is captured (`light/dark-tab-focus-1280x800.png`).
 - `crates/pdfxi-app/src/shell/edit_tool.rs` (T-0558) and
   `crates/pdfxi-app/src/shell/session.rs` (T-0565) are claimed by other lanes and
   were not edited.

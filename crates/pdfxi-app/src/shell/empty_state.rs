@@ -896,7 +896,7 @@ impl PdfxiApp {
                                         egui::Layout::top_down(egui::Align::LEFT),
                                         |ui| {
                                             ui.spacing_mut().item_spacing.y = 0.0;
-                                            self.recent_row_ui(
+                                            let _ = self.recent_row_ui(
                                                 ui,
                                                 palette,
                                                 entry,
@@ -925,7 +925,7 @@ impl PdfxiApp {
         entry: &RecentEntry,
         missing: bool,
         profile_root: Option<&Path>,
-    ) {
+    ) -> egui::Response {
         let title = if missing {
             format!("{}{MISSING_SUFFIX}", entry.title)
         } else {
@@ -1065,6 +1065,7 @@ impl PdfxiApp {
                 egui::StrokeKind::Inside,
             );
         }
+        response
     }
 }
 
@@ -2809,6 +2810,53 @@ mod tests {
                     &frame,
                 );
             }
+        }
+    }
+
+    /// D-04 review: the Home recent row's keyboard focus ring is painted
+    /// inside the row and clears 3:1, matching the title-tab ring contract.
+    #[test]
+    fn recent_row_focus_ring_is_inside_and_clears_three_to_one() {
+        use crate::design::{ThemeMode, contrast_ratio};
+        use crate::ui::shell::widgets::tests::{draw_scene, pixel};
+
+        let entry = crate::ui::library::RecentEntry {
+            path: PathBuf::from("C:/Documents/quarterly-budget.pdf"),
+            title: "Quarterly budget".to_owned(),
+            last_opened: "2026-12-21T10:00:00Z".to_owned(),
+            last_page: 3,
+        };
+        for theme in [ThemeMode::Light, ThemeMode::Dark] {
+            let palette = Palette::for_mode(theme);
+            let render = |focus: bool| {
+                let mut app = PdfxiApp::new();
+                let (frame, rect) = draw_scene(
+                    theme,
+                    egui::vec2(420.0, 120.0),
+                    None,
+                    false,
+                    6,
+                    &mut |ui, target: &std::cell::Cell<Option<egui::Rect>>| {
+                        ui.add_space(8.0);
+                        let response = app.recent_row_ui(ui, palette, &entry, false, None);
+                        if focus {
+                            ui.memory_mut(|memory| memory.request_focus(response.id));
+                        }
+                        target.set(Some(response.rect));
+                    },
+                );
+                (frame, rect.expect("the recent row was drawn"))
+            };
+            let (plain, rect) = render(false);
+            let (focused, focused_rect) = render(true);
+            assert_eq!(rect, focused_rect, "{theme:?}: the row moved");
+            let x = rect.left() + 2.0;
+            let y = rect.center().y;
+            let plain_pixel = pixel(&plain, x, y);
+            let focus_pixel = pixel(&focused, x, y);
+            assert_ne!(focus_pixel, plain_pixel, "{theme:?}: no focus ring");
+            let ratio = contrast_ratio(focus_pixel, plain_pixel);
+            assert!(ratio >= 3.0, "{theme:?}: focus ring contrast {ratio}");
         }
     }
 }
