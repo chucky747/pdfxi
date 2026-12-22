@@ -269,14 +269,20 @@ impl PdfxiApp {
                         };
                         if ui
                             .add_enabled(enabled, egui::Button::new(before_label))
-                            .on_disabled_hover_text("Open a document with pages")
+                            .on_disabled_hover_text(crate::ui::shell::widgets::tooltip_text(
+                                ui,
+                                "Open a document with pages",
+                            ))
                             .clicked()
                         {
                             action = Some(PageMenuAction::InsertBefore);
                         }
                         if ui
                             .add_enabled(enabled, egui::Button::new(after_label))
-                            .on_disabled_hover_text("Open a document with pages")
+                            .on_disabled_hover_text(crate::ui::shell::widgets::tooltip_text(
+                                ui,
+                                "Open a document with pages",
+                            ))
                             .clicked()
                         {
                             action = Some(PageMenuAction::InsertAfter);
@@ -284,14 +290,20 @@ impl PdfxiApp {
                         ui.separator();
                         if ui
                             .add_enabled(enabled, egui::Button::new("Rotate left"))
-                            .on_disabled_hover_text("Open a document with pages")
+                            .on_disabled_hover_text(crate::ui::shell::widgets::tooltip_text(
+                                ui,
+                                "Open a document with pages",
+                            ))
                             .clicked()
                         {
                             action = Some(PageMenuAction::RotateLeft);
                         }
                         if ui
                             .add_enabled(enabled, egui::Button::new("Rotate right"))
-                            .on_disabled_hover_text("Open a document with pages")
+                            .on_disabled_hover_text(crate::ui::shell::widgets::tooltip_text(
+                                ui,
+                                "Open a document with pages",
+                            ))
                             .clicked()
                         {
                             action = Some(PageMenuAction::RotateRight);
@@ -301,13 +313,19 @@ impl PdfxiApp {
                                 shell_button(ui, palette, "Delete page", ButtonKind::Danger)
                             })
                             .inner
-                            .on_disabled_hover_text("Open a document with pages");
+                            .on_disabled_hover_text(crate::ui::shell::widgets::tooltip_text(
+                                ui,
+                                "Open a document with pages",
+                            ));
                         if delete.clicked() {
                             action = Some(PageMenuAction::Delete);
                         }
                         if ui
                             .add_enabled(enabled, egui::Button::new("Extract page"))
-                            .on_disabled_hover_text("Open a document with pages")
+                            .on_disabled_hover_text(crate::ui::shell::widgets::tooltip_text(
+                                ui,
+                                "Open a document with pages",
+                            ))
                             .clicked()
                         {
                             action = Some(PageMenuAction::Extract);
@@ -574,7 +592,10 @@ impl PdfxiApp {
                     };
                     let insert_before_button = ui
                         .add_enabled(!self.is_empty_document(), egui::Button::new(before_label))
-                        .on_disabled_hover_text("Open a document with pages");
+                        .on_disabled_hover_text(crate::ui::shell::widgets::tooltip_text(
+                            ui,
+                            "Open a document with pages",
+                        ));
                     if narrow {
                         super::widgets::accessible_name(
                             &insert_before_button,
@@ -586,7 +607,10 @@ impl PdfxiApp {
                     }
                     let insert_after_button = ui
                         .add_enabled(!self.is_empty_document(), egui::Button::new(after_label))
-                        .on_disabled_hover_text("Open a document with pages");
+                        .on_disabled_hover_text(crate::ui::shell::widgets::tooltip_text(
+                            ui,
+                            "Open a document with pages",
+                        ));
                     if narrow {
                         super::widgets::accessible_name(
                             &insert_after_button,
@@ -598,7 +622,10 @@ impl PdfxiApp {
                     }
                     if ui
                         .add_enabled(action_enabled, egui::Button::new("Extract selected"))
-                        .on_disabled_hover_text("Select at least one page")
+                        .on_disabled_hover_text(crate::ui::shell::widgets::tooltip_text(
+                            ui,
+                            "Select at least one page",
+                        ))
                         .clicked()
                     {
                         extract = true;
@@ -608,7 +635,10 @@ impl PdfxiApp {
                             !self.is_empty_document(),
                             egui::Button::new("Split each page"),
                         )
-                        .on_disabled_hover_text("Open a document with pages")
+                        .on_disabled_hover_text(crate::ui::shell::widgets::tooltip_text(
+                            ui,
+                            "Open a document with pages",
+                        ))
                         .clicked()
                     {
                         split = true;
@@ -622,12 +652,14 @@ impl PdfxiApp {
                 });
                 ui.separator();
                 ui.horizontal_wrapped(|ui| {
-                    let delete_page = ui
-                        .add_enabled_ui(action_enabled, |ui| {
+                    let delete_page =
+                        ui.add_enabled_ui(action_enabled, |ui| {
                             shell_button(ui, palette, "Delete", ButtonKind::Danger)
                         })
                         .inner
-                        .on_disabled_hover_text("Select at least one page");
+                        .on_disabled_hover_text(
+                            crate::ui::shell::widgets::tooltip_text(ui, "Select at least one page"),
+                        );
                     if delete_page.clicked() {
                         delete = true;
                     }
@@ -643,7 +675,10 @@ impl PdfxiApp {
                     };
                     let rotate_left_button = ui
                         .add_enabled(action_enabled, egui::Button::new(rotate_left_label))
-                        .on_disabled_hover_text("Select at least one page");
+                        .on_disabled_hover_text(crate::ui::shell::widgets::tooltip_text(
+                            ui,
+                            "Select at least one page",
+                        ));
                     if narrow {
                         super::widgets::accessible_name(&rotate_left_button, "Rotate left");
                     }
@@ -652,7 +687,10 @@ impl PdfxiApp {
                     }
                     let rotate_right_button = ui
                         .add_enabled(action_enabled, egui::Button::new(rotate_right_label))
-                        .on_disabled_hover_text("Select at least one page");
+                        .on_disabled_hover_text(crate::ui::shell::widgets::tooltip_text(
+                            ui,
+                            "Select at least one page",
+                        ));
                     if narrow {
                         super::widgets::accessible_name(&rotate_right_button, "Rotate right");
                     }
@@ -661,7 +699,10 @@ impl PdfxiApp {
                     }
                     let move_up_button = ui
                         .add_enabled(action_enabled, egui::Button::new(move_up_label))
-                        .on_disabled_hover_text("Select at least one page");
+                        .on_disabled_hover_text(crate::ui::shell::widgets::tooltip_text(
+                            ui,
+                            "Select at least one page",
+                        ));
                     if narrow {
                         super::widgets::accessible_name(&move_up_button, "Move up");
                     }
@@ -670,7 +711,10 @@ impl PdfxiApp {
                     }
                     let move_down_button = ui
                         .add_enabled(action_enabled, egui::Button::new(move_down_label))
-                        .on_disabled_hover_text("Select at least one page");
+                        .on_disabled_hover_text(crate::ui::shell::widgets::tooltip_text(
+                            ui,
+                            "Select at least one page",
+                        ));
                     if narrow {
                         super::widgets::accessible_name(&move_down_button, "Move down");
                     }
@@ -1017,7 +1061,10 @@ impl PdfxiApp {
                         shell_button(ui, palette, "Combine", ButtonKind::Main)
                     })
                     .inner
-                    .on_disabled_hover_text("Add at least two PDFs and choose an output");
+                    .on_disabled_hover_text(crate::ui::shell::widgets::tooltip_text(
+                        ui,
+                        "Add at least two PDFs and choose an output",
+                    ));
                 if combine_button.clicked() {
                     combine = true;
                 }

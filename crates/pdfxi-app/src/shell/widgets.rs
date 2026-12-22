@@ -249,11 +249,11 @@ pub(crate) fn paint_focus_ring(ui: &egui::Ui, response: &egui::Response) {
     if response.has_focus() {
         #[cfg(test)]
         FOCUS_RINGS.with(|rings| rings.borrow_mut().push(response.rect));
-        ui.painter().rect_stroke(
-            response.rect.shrink(1.0),
-            egui::CornerRadius::same(radii::inner(radii::R2, 1.0)),
-            egui::Stroke::new(2.0_f32, ui.visuals().text_color()),
-            egui::StrokeKind::Inside,
+        crate::design::components::paint_focus_ring(
+            ui.painter(),
+            response.rect,
+            radii::R2,
+            ui.visuals().text_color(),
         );
     }
 }
@@ -557,15 +557,6 @@ pub(crate) fn title_icon_button_badged(
     shell_tooltip(response, ui, explanation)
 }
 
-/// Font shared by the labelled tool button and the command bar's width probe.
-///
-/// 11.5 pt plus the tighter 24-point horizontal padding (21 left of the label
-/// plus 3 right) lets the full labels fit a 1920-wide screen at 150% (1280
-/// points) even after the first edit adds Undo and Redo (BUG-074 review).
-fn tool_button_font(ui: &egui::Ui) -> egui::FontId {
-    TypeRole::Label.font_id_in(ui)
-}
-
 /// Centre of the glyph inside a labelled tool button, from its left edge.
 const TOOL_GLYPH_CENTER: f32 = 11.0;
 /// Left edge of the painted label, from the button's left edge.
@@ -580,9 +571,14 @@ const TOOL_TEXT_RIGHT: f32 = 3.0;
 /// itself keeps the responsive decision and the painted geometry in sync.
 #[must_use]
 pub(crate) fn shell_tool_button_width(ui: &egui::Ui, label: &str) -> f32 {
+    tool_button_width_for(ui, label, TypeRole::Label)
+}
+
+/// Exact width of a labelled tool button in `role`, in UI points.
+fn tool_button_width_for(ui: &egui::Ui, label: &str, role: TypeRole) -> f32 {
     let galley =
         ui.painter()
-            .layout_no_wrap(label.to_owned(), tool_button_font(ui), egui::Color32::WHITE);
+            .layout_no_wrap(label.to_owned(), role.font_id_in(ui), egui::Color32::WHITE);
     galley.size().x + TOOL_TEXT_LEFT + TOOL_TEXT_RIGHT
 }
 
@@ -601,7 +597,15 @@ pub(crate) fn shell_tool_button(
     label: &str,
     active: bool,
 ) -> egui::Response {
-    tool_button_with_height(ui, palette, glyph, label, active, metrics::CONTROL)
+    tool_button_with_height(
+        ui,
+        palette,
+        glyph,
+        label,
+        active,
+        metrics::CONTROL,
+        TypeRole::Label,
+    )
 }
 
 /// One tool row in a panel: the labelled button at the 28 pt row height.
@@ -616,10 +620,19 @@ pub(crate) fn shell_tool_row(
     label: &str,
     active: bool,
 ) -> egui::Response {
-    tool_button_with_height(ui, palette, glyph, label, active, metrics::TOOL_ROW)
+    tool_button_with_height(
+        ui,
+        palette,
+        glyph,
+        label,
+        active,
+        crate::design::components::ROW_HEIGHT,
+        crate::design::components::ROW_LABEL,
+    )
 }
 
-/// Shared implementation of the labelled tool button at an explicit height.
+/// Shared implementation of the labelled tool button at an explicit height
+/// and label role.
 fn tool_button_with_height(
     ui: &mut egui::Ui,
     palette: Palette,
@@ -627,8 +640,9 @@ fn tool_button_with_height(
     label: &str,
     active: bool,
     height: f32,
+    label_role: TypeRole,
 ) -> egui::Response {
-    let width = shell_tool_button_width(ui, label);
+    let width = tool_button_width_for(ui, label, label_role);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
     let enabled = response.enabled();
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
@@ -677,7 +691,7 @@ fn tool_button_with_height(
         egui::pos2(rect.left() + TOOL_TEXT_LEFT, rect.center().y),
         egui::Align2::LEFT_CENTER,
         label,
-        tool_button_font(ui),
+        label_role.font_id_in(ui),
         tool_label_color(palette, enabled, active, hover > 0.5 || press > 0.5),
     );
     if enabled && response.has_focus() {
@@ -776,10 +790,10 @@ pub(crate) fn shell_divider(ui: &mut egui::Ui, palette: Palette) {
 pub(crate) fn text_box(text: &mut dyn egui::TextBuffer) -> egui::TextEdit<'_> {
     egui::TextEdit::singleline(text)
         .margin(egui::Margin::symmetric(
-            space::CONTROL_PADDING_X as i8,
-            space::CONTROL_PADDING_Y as i8,
+            crate::design::components::INPUT_PADDING.x as i8,
+            crate::design::components::INPUT_PADDING.y as i8,
         ))
-        .min_size(egui::vec2(0.0, metrics::CONTROL))
+        .min_size(egui::vec2(0.0, crate::design::components::INPUT_HEIGHT))
         .vertical_align(egui::Align::Center)
 }
 
@@ -984,7 +998,8 @@ pub(crate) const MIN_TARGET: f32 = 24.0;
 /// type role is caller-supplied, so the shell's icon-only controls pass their
 /// tooltip through this helper.
 pub(crate) fn tooltip_text(ui: &egui::Ui, label: &str) -> egui::RichText {
-    egui::RichText::new(label).font(TypeRole::Caption.font_id_in(ui))
+    // One source for the tooltip role: the design component contract.
+    crate::design::components::tooltip_text(ui, label)
 }
 
 /// Attach a tooltip at the shared caption role, panel fill and e2 shadow.
@@ -1089,7 +1104,10 @@ pub(crate) fn shell_checkbox(
     );
     // Inline form: the 8 pt leading inset and icon gap stay, the trailing
     // inset is dropped so a horizontal bar keeps its width.
-    let width = (space::S8 + metrics::GLYPH + space::ICON_LABEL + galley.size().x)
+    let width = (crate::design::components::ROW_INSET
+        + metrics::GLYPH
+        + space::ICON_LABEL
+        + galley.size().x)
         .clamp(MIN_TARGET, CHOICE_ROW_MAX);
     choice_row_impl(ui, palette, ChoiceMark::Checkbox, checked, label, width)
 }
@@ -1139,7 +1157,7 @@ fn choice_row_impl(
 
     let mark_rect = egui::Rect::from_center_size(
         egui::pos2(
-            rect.left() + space::S8 + metrics::GLYPH * 0.5,
+            rect.left() + crate::design::components::ROW_INSET + metrics::GLYPH * 0.5,
             rect.center().y,
         ),
         egui::Vec2::splat(metrics::GLYPH),
@@ -2933,6 +2951,67 @@ pub(crate) mod tests {
             dark.width() < CHOICE_ROW_MAX && dark.width() >= 150.0,
             "a row in a narrow popup must follow the popup width: {dark:?}"
         );
+    }
+
+    /// D-05 (DESIGN.md 6.7): the inline checkbox is a whole-label target, not
+    /// only its 16 pt box.
+    #[test]
+    fn the_inline_checkbox_is_a_whole_row_target() {
+        use egui_kittest::kittest::Queryable;
+
+        let checked = Rc::new(Cell::new(false));
+        let flag = Rc::clone(&checked);
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(260.0, 80.0))
+            .build_ui(move |ui| {
+                ui.spacing_mut().interact_size.y = 32.0;
+                if shell_checkbox(ui, Palette::light(), flag.get(), "Inline choice").clicked() {
+                    flag.set(!flag.get());
+                }
+            });
+        harness.run();
+        let rect = harness.get_by_label("Inline choice").rect();
+        // The far right edge: only the full-row sense reaches it.
+        let at = egui::pos2(rect.right() - 2.0, rect.center().y);
+        for pressed in [None, Some(true), Some(false)] {
+            match pressed {
+                None => harness.event(egui::Event::PointerMoved(at)),
+                Some(pressed) => harness.event(egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }),
+            }
+            harness.step();
+        }
+        harness.run_steps(2);
+        assert!(
+            checked.get(),
+            "the far edge of the label row must toggle the checkbox"
+        );
+    }
+
+    /// D-05 (DESIGN.md 6.7): the inline checkbox paints its 16 pt box at the
+    /// `r-1` token, not the button `r-2`.
+    #[test]
+    fn the_inline_checkbox_paints_the_r1_box() {
+        let ctx = egui::Context::default();
+        let output = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let _ = shell_checkbox(ui, Palette::light(), false, "Inline choice");
+            });
+        });
+        let mut boxes = Vec::new();
+        for clipped in output.shapes {
+            if let egui::Shape::Rect(shape) = clipped.shape
+                && (shape.rect.width() - metrics::GLYPH).abs() < 0.01
+                && (shape.rect.height() - metrics::GLYPH).abs() < 0.01
+            {
+                boxes.push(shape.corner_radius.nw);
+            }
+        }
+        assert_eq!(boxes, vec![radii::R1], "the checkbox box radius");
     }
 
     /// T-0515/DESIGN.md 6.1: even the smallest icon button keeps a 24-point

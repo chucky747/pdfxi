@@ -998,7 +998,7 @@ impl PdfxiApp {
             .resizable(false)
             .collapsible(false)
             .default_pos(page.min)
-            .max_width(super::widgets::card_window_width(page))
+            .max_width(crate::design::components::dialog_width(page.width()))
             .max_height(page.height())
             .constrain_to(page)
             .show(ctx, |ui| {
@@ -1496,18 +1496,27 @@ mod tests {
             let plain = render(false, false);
             let active = render(true, false);
             let modified = render(false, true);
-            // The rule is the bottom 2 pt of the active tab.
-            assert_eq!(
-                pixel(&active, tab_rect.center().x, tab_rect.bottom() - 1.0),
+            // The rule is exactly the bottom 2 pt of the active tab.
+            let bottom = tab_rect.bottom() as usize;
+            for row in [bottom - 1, bottom - 2] {
+                assert_eq!(
+                    pixel(&active, tab_rect.center().x, row as f32),
+                    palette.accent,
+                    "{mode:?}: the active tab has no 2 pt accent rule at row {row}"
+                );
+            }
+            assert_ne!(
+                pixel(&active, tab_rect.center().x, (bottom - 3) as f32),
                 palette.accent,
-                "{mode:?}: the active tab has no 2 pt accent rule"
+                "{mode:?}: the active rule is thicker than 2 pt"
             );
             assert_ne!(
                 pixel(&plain, tab_rect.center().x, tab_rect.bottom() - 1.0),
                 palette.accent,
                 "{mode:?}: an inactive tab painted the active rule"
             );
-            // The modified dot is the only accent ink on an inactive tab.
+            // The modified dot is the only accent ink on an inactive tab, and
+            // it is a round dot of the 4 pt token (never an asterisk).
             assert_eq!(
                 count_accent(&plain),
                 0,
@@ -1516,6 +1525,31 @@ mod tests {
             assert!(
                 count_accent(&modified) > 0,
                 "{mode:?}: a modified tab painted no dot"
+            );
+            let mut dot = Rect::NOTHING;
+            for y in (tab_rect.top() as usize)..(tab_rect.bottom() as usize) {
+                for x in (tab_rect.left() as usize)..(tab_rect.right() as usize) {
+                    if pixel(&modified, x as f32, y as f32) == palette.accent
+                        && (y as f32) < tab_rect.bottom() - 3.0
+                    {
+                        dot = dot.union(Rect::from_min_size(
+                            Pos2::new(x as f32, y as f32),
+                            Vec2::splat(1.0),
+                        ));
+                    }
+                }
+            }
+            let dot_size = dot.size();
+            let expected = crate::design::components::MODIFIED_DOT;
+            // The exact-accent core of a 4 pt disc is 2-3 px; a round mark is
+            // square-ish, while an asterisk or other text mark is not.
+            assert!(
+                dot_size.x >= expected - 2.0
+                    && dot_size.x <= expected + 2.0
+                    && dot_size.y >= expected - 2.0
+                    && dot_size.y <= expected + 2.0
+                    && (dot_size.x - dot_size.y).abs() <= 1.5,
+                "{mode:?}: the modified mark is {dot_size:?}, not a {expected} pt round dot"
             );
         }
     }

@@ -547,7 +547,10 @@ impl PdfxiApp {
             })
             .inner;
         if export_button
-            .on_disabled_hover_text("Open a document and choose an implemented format")
+            .on_disabled_hover_text(crate::ui::shell::widgets::tooltip_text(
+                ui,
+                "Open a document and choose an implemented format",
+            ))
             .clicked()
         {
             export = true;

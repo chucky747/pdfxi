@@ -1371,16 +1371,269 @@ fn take_glyph_strokes() -> Vec<(Icon, f32, Color32)> {
     GLYPH_STROKES.with(|strokes| std::mem::take(&mut *strokes.borrow_mut()))
 }
 
-/// Draw a closed polyline with round joins.
+/// The 0.5 pt icon lattice of one glyph box, relative to its centre.
 ///
-/// epaint only tessellates miter joins, which spike at the acute points of a
-/// star; DESIGN.md 7 asks for round joins. A small disc at every vertex plus
-/// the segments gives that join without a new renderer.
-fn round_closed_line(painter: &egui::Painter, points: Vec<egui::Pos2>, stroke: Stroke) {
-    let radius = stroke.width * 0.5;
-    for index in 0..points.len() {
-        painter.line_segment([points[index], points[(index + 1) % points.len()]], stroke);
-        painter.circle_filled(points[index], radius, stroke.color);
+/// DESIGN.md 7: shapes are built on a 0.5 pt grid. The grid is relative to the
+/// glyph centre, so the same glyph is identical at any box size or position.
+#[derive(Clone, Copy, Debug)]
+struct GlyphGrid {
+    center: egui::Pos2,
+}
+
+impl GlyphGrid {
+    fn new(center: egui::Pos2) -> Self {
+        Self { center }
+    }
+
+    /// Snap one offset from the centre, in points, to the lattice.
+    fn offset(&self, value: f32) -> f32 {
+        (value / components::ICON_GRID).round() * components::ICON_GRID
+    }
+
+    /// Snap an absolute point around the box centre.
+    fn point(&self, point: egui::Pos2) -> egui::Pos2 {
+        egui::pos2(
+            self.center.x + self.offset(point.x - self.center.x),
+            self.center.y + self.offset(point.y - self.center.y),
+        )
+    }
+
+    /// Snap a length (radius, extent) to the lattice.
+    fn length(&self, value: f32) -> f32 {
+        (value / components::ICON_GRID).round() * components::ICON_GRID
+    }
+
+    /// Snap a rectangle's centre and size.
+    fn rect(&self, rect: egui::Rect) -> egui::Rect {
+        egui::Rect::from_center_size(
+            self.point(rect.center()),
+            egui::vec2(self.length(rect.width()), self.length(rect.height())),
+        )
+    }
+}
+
+/// One primitive the icon pen emitted, recorded in tests.
+#[cfg(test)]
+#[derive(Clone, Debug, PartialEq)]
+enum GlyphPrimitive {
+    /// A stroked polyline.
+    Path {
+        points: Vec<egui::Pos2>,
+        closed: bool,
+        width: f32,
+    },
+    /// The round caps/joins drawn for a path: one disc per vertex.
+    RoundJoin {
+        points: Vec<egui::Pos2>,
+        radius: f32,
+    },
+    /// A filled polygon.
+    FilledPath { points: Vec<egui::Pos2> },
+    /// A stroked or filled circle.
+    Circle {
+        center: egui::Pos2,
+        radius: f32,
+        width: Option<f32>,
+    },
+    /// A stroked or filled rectangle.
+    Rect {
+        rect: egui::Rect,
+        radius: u8,
+        width: Option<f32>,
+    },
+    /// Text (only ActualSize draws it).
+    Text { pos: egui::Pos2 },
+}
+
+#[cfg(test)]
+thread_local! {
+    static GLYPH_PRIMITIVES: std::cell::RefCell<Vec<(Icon, GlyphPrimitive)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The one drawing surface inside [`icon`].
+///
+/// It shadows the real painter, so the glyph body cannot bypass it: every
+/// point, centre, extent and radius is snapped to the 0.5 pt lattice at
+/// emission, every polyline is stroked segment by segment and gets a filled
+/// disc of half the stroke width at every vertex and endpoint (round caps and
+/// joins - epaint 0.33 only tessellates miter joins), and tests record the
+/// emitted primitives.
+struct Pen<'a> {
+    painter: &'a egui::Painter,
+    /// Only the test recorder reads it.
+    #[cfg(test)]
+    glyph: Icon,
+    grid: GlyphGrid,
+}
+
+impl<'a> Pen<'a> {
+    fn new(painter: &'a egui::Painter, glyph: Icon, center: egui::Pos2) -> Self {
+        #[cfg(not(test))]
+        let _ = glyph;
+        Self {
+            painter,
+            #[cfg(test)]
+            glyph,
+            grid: GlyphGrid::new(center),
+        }
+    }
+
+    #[cfg(test)]
+    fn record(&self, primitive: GlyphPrimitive) {
+        GLYPH_PRIMITIVES.with(|primitives| primitives.borrow_mut().push((self.glyph, primitive)));
+    }
+
+    /// Stroke a polyline with round caps and joins after snapping it.
+    fn path(&self, points: Vec<egui::Pos2>, stroke: Stroke, closed: bool) {
+        if points.len() < 2 {
+            return;
+        }
+        let points: Vec<egui::Pos2> = points
+            .into_iter()
+            .map(|point| self.grid.point(point))
+            .collect();
+        self.snapped_path(points, stroke, closed);
+    }
+
+    /// Stroke an already snapped polyline with round caps and joins.
+    fn snapped_path(&self, points: Vec<egui::Pos2>, stroke: Stroke, closed: bool) {
+        #[cfg(test)]
+        self.record(GlyphPrimitive::Path {
+            points: points.clone(),
+            closed,
+            width: stroke.width,
+        });
+        for index in 0..points.len() {
+            let next = (index + 1) % points.len();
+            if closed || index + 1 < points.len() {
+                self.painter
+                    .line_segment([points[index], points[next]], stroke);
+            }
+        }
+        // Round caps and joins: epaint has no join style, so the disc at each
+        // vertex is the join (and the endpoint cap).
+        let radius = stroke.width * 0.5;
+        #[cfg(test)]
+        self.record(GlyphPrimitive::RoundJoin {
+            points: points.clone(),
+            radius,
+        });
+        for point in points {
+            self.painter.circle_filled(point, radius, stroke.color);
+        }
+    }
+
+    fn add(&self, shape: egui::Shape) {
+        match shape {
+            egui::Shape::Path(path) => {
+                let fill = path.fill;
+                let width = path.stroke.width;
+                let stroke_color = match path.stroke.color {
+                    egui::epaint::ColorMode::Solid(color) => Some(color),
+                    egui::epaint::ColorMode::UV(_) => None,
+                };
+                let points: Vec<egui::Pos2> = path
+                    .points
+                    .into_iter()
+                    .map(|point| self.grid.point(point))
+                    .collect();
+                if fill != Color32::TRANSPARENT && points.len() >= 3 {
+                    #[cfg(test)]
+                    self.record(GlyphPrimitive::FilledPath {
+                        points: points.clone(),
+                    });
+                    self.painter.add(egui::Shape::convex_polygon(
+                        points.clone(),
+                        fill,
+                        Stroke::NONE,
+                    ));
+                }
+                if let Some(color) = stroke_color
+                    && width > 0.0
+                    && color.a() > 0
+                {
+                    self.snapped_path(points, Stroke::new(width, color), path.closed);
+                }
+            }
+            egui::Shape::LineSegment { points, stroke } => {
+                self.path(points.to_vec(), stroke, false);
+            }
+            other => {
+                self.painter.add(other);
+            }
+        }
+    }
+
+    fn circle_stroke(&self, center: egui::Pos2, radius: f32, stroke: Stroke) {
+        let center = self.grid.point(center);
+        let radius = self.grid.length(radius);
+        #[cfg(test)]
+        self.record(GlyphPrimitive::Circle {
+            center,
+            radius,
+            width: Some(stroke.width),
+        });
+        self.painter.circle_stroke(center, radius, stroke);
+    }
+
+    fn circle_filled(&self, center: egui::Pos2, radius: f32, color: Color32) {
+        let center = self.grid.point(center);
+        let radius = self.grid.length(radius);
+        #[cfg(test)]
+        self.record(GlyphPrimitive::Circle {
+            center,
+            radius,
+            width: None,
+        });
+        self.painter.circle_filled(center, radius, color);
+    }
+
+    fn rect_stroke(
+        &self,
+        rect: egui::Rect,
+        radius: impl Into<egui::CornerRadius>,
+        stroke: impl Into<Stroke>,
+        kind: egui::StrokeKind,
+    ) {
+        let rect = self.grid.rect(rect);
+        let stroke = stroke.into();
+        let corner = radius.into();
+        let corner = egui::CornerRadius::same(self.grid.length(f32::from(corner.nw)).round() as u8);
+        #[cfg(test)]
+        self.record(GlyphPrimitive::Rect {
+            rect,
+            radius: corner.nw,
+            width: Some(stroke.width),
+        });
+        self.painter.rect_stroke(rect, corner, stroke, kind);
+    }
+
+    fn rect_filled(&self, rect: egui::Rect, radius: impl Into<egui::CornerRadius>, color: Color32) {
+        let rect = self.grid.rect(rect);
+        let corner = radius.into();
+        let corner = egui::CornerRadius::same(self.grid.length(f32::from(corner.nw)).round() as u8);
+        #[cfg(test)]
+        self.record(GlyphPrimitive::Rect {
+            rect,
+            radius: corner.nw,
+            width: None,
+        });
+        self.painter.rect_filled(rect, corner, color);
+    }
+
+    fn text(
+        &self,
+        pos: egui::Pos2,
+        anchor: egui::Align2,
+        text: impl ToString,
+        font_id: egui::FontId,
+        color: Color32,
+    ) {
+        let pos = self.grid.point(pos);
+        #[cfg(test)]
+        self.record(GlyphPrimitive::Text { pos });
+        self.painter.text(pos, anchor, text, font_id, color);
     }
 }
 
@@ -1400,6 +1653,9 @@ pub fn icon(painter: &egui::Painter, rect: Rect, glyph: Icon, color: Color32) {
         let snap = |value: f32, origin: f32| origin + (value * s / grid).round() * grid;
         pos2(snap(x, c.x), snap(y, c.y))
     };
+    // Shadow the painter: every primitive below goes through the pen, which
+    // snaps to the grid and applies round caps/joins.
+    let painter = Pen::new(painter, glyph, c);
     match glyph {
         Icon::Home => {
             painter.add(egui::Shape::line(
@@ -1423,8 +1679,7 @@ pub fn icon(painter: &egui::Painter, rect: Rect, glyph: Icon, color: Color32) {
             painter.add(egui::Shape::line(vec![p(-0.16, 0.14), p(0.10, 0.14)], thin));
         }
         Icon::Folder => {
-            round_closed_line(
-                painter,
+            painter.add(egui::Shape::closed_line(
                 vec![
                     p(-0.36, -0.22),
                     p(-0.12, -0.22),
@@ -1434,7 +1689,7 @@ pub fn icon(painter: &egui::Painter, rect: Rect, glyph: Icon, color: Color32) {
                     p(-0.36, 0.28),
                 ],
                 stroke,
-            );
+            ));
         }
         Icon::Properties => {
             for (index, (y, start, end)) in [
@@ -1494,7 +1749,7 @@ pub fn icon(painter: &egui::Painter, rect: Rect, glyph: Icon, color: Color32) {
                 let radius = if index % 2 == 0 { 0.30 } else { 0.16 };
                 points.push(p(angle.cos() * radius, angle.sin() * radius));
             }
-            round_closed_line(painter, points, stroke);
+            painter.add(egui::Shape::closed_line(points, stroke));
         }
         Icon::Shared => {
             painter.circle_stroke(p(-0.16, -0.16), half * 0.22, stroke);
@@ -1535,7 +1790,7 @@ pub fn icon(painter: &egui::Painter, rect: Rect, glyph: Icon, color: Color32) {
                 let radius = if index % 2 == 0 { 0.30 } else { 0.12 };
                 points.push(p(angle.cos() * radius, angle.sin() * radius));
             }
-            round_closed_line(painter, points, stroke);
+            painter.add(egui::Shape::closed_line(points, stroke));
         }
         Icon::Edit => {
             painter.add(egui::Shape::line(
@@ -1615,8 +1870,7 @@ pub fn icon(painter: &egui::Painter, rect: Rect, glyph: Icon, color: Color32) {
             painter.rect_stroke(right, 2.0, thin, egui::StrokeKind::Inside);
         }
         Icon::Protect => {
-            round_closed_line(
-                painter,
+            painter.add(egui::Shape::closed_line(
                 vec![
                     p(0.0, -0.36),
                     p(0.30, -0.22),
@@ -1626,7 +1880,7 @@ pub fn icon(painter: &egui::Painter, rect: Rect, glyph: Icon, color: Color32) {
                     p(-0.30, -0.22),
                 ],
                 stroke,
-            );
+            ));
         }
         Icon::Search => {
             painter.circle_stroke(p(-0.08, -0.08), half * 0.36, stroke);
@@ -1670,8 +1924,8 @@ pub fn icon(painter: &egui::Painter, rect: Rect, glyph: Icon, color: Color32) {
                 let angle = std::f32::consts::PI * 2.0 * index as f32 / 8.0;
                 // The rays stay inside the 16 pt box's 1 pt safe margin: the
                 // old 0.60 outer radius painted 10.6 pt from the centre.
-                let inner = 0.30;
-                let outer = 0.42;
+                let inner = 0.28;
+                let outer = 0.38;
                 painter.add(egui::Shape::line(
                     vec![
                         p(angle.cos() * inner, angle.sin() * inner),
@@ -1883,7 +2137,7 @@ pub fn icon(painter: &egui::Painter, rect: Rect, glyph: Icon, color: Color32) {
             let direction = if glyph == Icon::RotateLeft { 1.0 } else { -1.0 };
             let start = 0.40_f32;
             let sweep = 1.72 * std::f32::consts::PI;
-            let radius = half * 0.72;
+            let radius = half * 0.70;
             let point = |r: f32, angle: f32| p(angle.cos() * r / s, angle.sin() * r / s);
             let mut points = Vec::with_capacity(25);
             for step in 0..=24 {
@@ -1892,7 +2146,7 @@ pub fn icon(painter: &egui::Painter, rect: Rect, glyph: Icon, color: Color32) {
             }
             painter.add(egui::Shape::line(points, stroke));
             let tip_angle = start + direction * sweep;
-            let tip = point(radius * 1.18, tip_angle);
+            let tip = point(radius * 1.10, tip_angle);
             let back = point(radius * 0.66, tip_angle);
             let tangent = (-tip_angle.sin() * direction, tip_angle.cos() * direction);
             let wing = 0.30 * half;
@@ -2018,8 +2272,8 @@ pub fn icon(painter: &egui::Painter, rect: Rect, glyph: Icon, color: Color32) {
                     vec![
                         pos2(c.x + angle.cos() * ring, c.y + angle.sin() * ring),
                         pos2(
-                            c.x + angle.cos() * half * 0.80,
-                            c.y + angle.sin() * half * 0.80,
+                            c.x + angle.cos() * half * 0.74,
+                            c.y + angle.sin() * half * 0.74,
                         ),
                     ],
                     thin,
@@ -2027,11 +2281,10 @@ pub fn icon(painter: &egui::Painter, rect: Rect, glyph: Icon, color: Color32) {
             }
         }
         Icon::Send => {
-            round_closed_line(
-                painter,
+            painter.add(egui::Shape::closed_line(
                 vec![p(-0.30, -0.28), p(0.34, 0.0), p(-0.30, 0.28), p(-0.18, 0.0)],
                 stroke,
-            );
+            ));
         }
         Icon::Share => {
             painter.circle_filled(p(0.24, -0.24), half * 0.15, color);
@@ -2354,6 +2607,26 @@ pub mod components {
         }
     }
 
+    /// A card frame: panel fill, `r-4`, a 1 pt border, the e3 shadow and 16 pt
+    /// padding (6.8).
+    pub fn card_frame(palette: &Palette) -> egui::Frame {
+        egui::Frame::new()
+            .fill(palette.panel)
+            .stroke(egui::Stroke::new(1.0_f32, palette.border))
+            .corner_radius(radii::corner(CARD_RADIUS))
+            .shadow(super::elevation::shadow(
+                super::elevation::Level::E3,
+                palette,
+            ))
+            .inner_margin(egui::Margin::same(CARD_PADDING as i8))
+    }
+
+    /// The width a dialog may claim on a page: `min(560, page - 32)` (6.8).
+    #[must_use]
+    pub fn dialog_width(page_width: f32) -> f32 {
+        (page_width - 2.0 * space::S16).clamp(0.0, DIALOG_MAX_WIDTH)
+    }
+
     /// The shared focus-ring rectangle: 1 pt inside the control (6.13).
     #[must_use]
     pub fn focus_ring_rect(rect: egui::Rect) -> egui::Rect {
@@ -2414,18 +2687,24 @@ pub mod components {
 
         /// The label role: counts are mono, status text is caption (6.6).
         #[must_use]
-        fn role(self) -> TypeRole {
+        pub fn role(self) -> TypeRole {
             match self {
                 Self::Neutral | Self::Danger => TypeRole::Caption,
                 Self::Accent => TypeRole::MonoData,
             }
+        }
+
+        /// The label font: the role at the 10.5 pt pill size (6.6).
+        #[must_use]
+        pub fn font(self, ui: &egui::Ui) -> egui::FontId {
+            self.role().font_id_sized_in(ui, PILL_LABEL)
         }
     }
 
     /// The size a standard pill needs for `label`.
     #[must_use]
     pub fn pill_size(ui: &egui::Ui, label: &str, kind: BadgeKind) -> egui::Vec2 {
-        let font = kind.role().font_id_in(ui);
+        let font = kind.font(ui);
         let galley = ui
             .painter()
             .layout_no_wrap(label.to_owned(), font, egui::Color32::WHITE);
@@ -2463,7 +2742,7 @@ pub mod components {
             rect.center(),
             egui::Align2::CENTER_CENTER,
             label,
-            kind.role().font_id_in(ui),
+            kind.font(ui),
             text,
         );
         rect
@@ -4508,44 +4787,129 @@ mod tests {
                 style.visuals.widgets.inactive.corner_radius.nw,
                 components::CONTROL_RADIUS
             );
+            assert_eq!(style.spacing.combo_width, 120.0, "{mode:?}");
+            assert_eq!(style.spacing.menu_spacing, space::S4, "{mode:?}");
+            assert_eq!(style.spacing.menu_margin, egui::Margin::same(8), "{mode:?}");
+            assert_eq!(style.spacing.icon_width_inner, 10.0, "{mode:?}");
         }
     }
 
-    /// D-05 (DESIGN.md 6.6): a standard pill is one caption line plus 4x8
-    /// padding with a full radius, and the compact badge is the 16 pt form.
+    /// D-05 (DESIGN.md 6.6): a standard pill is one 10.5 pt label plus 4x8
+    /// padding with a full radius; the three roles carry their documented
+    /// colours, and the compact badge is the 16 pt rail form.
     #[test]
     fn pill_and_badge_follow_the_component_geometry() {
-        let ctx = egui::Context::default();
+        use components::BadgeKind;
         let palette = Palette::light();
-        let mut measured = None;
+        // The roles: neutral surface/muted/border, accent fill/on-accent,
+        // danger ink on the soft accent with a danger edge.
+        for (kind, expected) in [
+            (
+                BadgeKind::Neutral,
+                (palette.surface, palette.text_muted, Some(palette.border)),
+            ),
+            (
+                BadgeKind::Accent,
+                (palette.accent, palette.on_accent(), None),
+            ),
+            (
+                BadgeKind::Danger,
+                (palette.accent_soft, palette.danger, Some(palette.danger)),
+            ),
+        ] {
+            assert_eq!(kind.colors(&palette), expected, "{kind:?} colours");
+        }
+        assert_eq!(BadgeKind::Neutral.role(), typography::TypeRole::Caption);
+        assert_eq!(BadgeKind::Danger.role(), typography::TypeRole::Caption);
+        assert_eq!(BadgeKind::Accent.role(), typography::TypeRole::MonoData);
+        assert!(BadgeKind::Accent.role().is_mono(), "counts are mono (6.6)");
+        // Danger ink clears the 4.5:1 text floor on its fill.
+        assert!(contrast_ratio(palette.danger, palette.accent_soft) >= 4.5);
+
+        let ctx = egui::Context::default();
+        let mut measured = Vec::new();
         let mut badge = None;
         let _ = ctx.run(Default::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                let size = components::pill_size(ui, "12", components::BadgeKind::Accent);
-                measured = Some(size);
-                let slot = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(100.0, 40.0));
+                for (label, kind) in [
+                    ("Status", BadgeKind::Neutral),
+                    ("12", BadgeKind::Accent),
+                    ("3", BadgeKind::Danger),
+                ] {
+                    // Every role's label is exactly the 10.5 pt contract size.
+                    assert_eq!(kind.font(ui).size, components::PILL_LABEL, "{kind:?}");
+                    measured.push((kind, components::pill_size(ui, label, kind)));
+                    let slot = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(120.0, 40.0));
+                    let pill = components::paint_pill(ui, slot, label, kind, &palette);
+                    assert_eq!(
+                        pill,
+                        egui::Rect::from_center_size(slot.center(), pill.size())
+                    );
+                }
                 badge = Some(components::paint_badge(
                     ui,
                     egui::pos2(80.0, 10.0),
                     "12",
                     &palette,
                 ));
-                let _ =
-                    components::paint_pill(ui, slot, "12", components::BadgeKind::Accent, &palette);
             });
         });
-        let measured = measured.expect("the pill was measured");
-        assert!(measured.y >= components::PILL_HEIGHT, "{measured:?}");
-        assert_eq!(
-            measured.x,
-            measured.x.max(2.0 * components::PILL_PADDING.x),
-            "the pill carries its horizontal padding"
-        );
+        for (kind, size) in measured {
+            assert!(size.y >= components::PILL_HEIGHT, "{kind:?} {size:?}");
+            assert!(
+                size.x >= 2.0 * components::PILL_PADDING.x,
+                "{kind:?} {size:?} has no horizontal padding"
+            );
+        }
         let badge = badge.expect("the badge was painted");
         assert_eq!(badge.height(), components::BADGE_HEIGHT);
         assert!(badge.width() >= components::BADGE_HEIGHT);
         assert_eq!(badge.right(), 80.0);
         assert_eq!(badge.top(), 10.0);
+    }
+
+    /// D-05 (DESIGN.md 6.3): the overflow edge fade is a transparent-to-opaque
+    /// horizontal gradient anchored on the named edge, within the strip.
+    #[test]
+    fn edge_fade_is_a_transparent_to_opaque_gradient() {
+        let color = Palette::light().app_bg;
+        let rect = Rect::from_min_size(egui::pos2(10.0, 5.0), egui::vec2(100.0, 30.0));
+        for toward_start in [true, false] {
+            let ctx = egui::Context::default();
+            let output = ctx.run(Default::default(), |ctx| {
+                let painter = ctx.layer_painter(egui::LayerId::new(
+                    egui::Order::Background,
+                    egui::Id::new(("edge-fade", toward_start)),
+                ));
+                components::edge_fade(&painter, rect, toward_start, color);
+            });
+            let mut vertices = Vec::new();
+            for clipped in ctx.tessellate(output.shapes, 1.0) {
+                if let egui::epaint::Primitive::Mesh(mesh) = clipped.primitive {
+                    vertices.extend(mesh.vertices);
+                }
+            }
+            assert_eq!(vertices.len(), 4, "the fade is one gradient quad");
+            let outer = if toward_start {
+                rect.left()
+            } else {
+                rect.right()
+            };
+            let mut opaque = 0;
+            let mut clear = 0;
+            for vertex in vertices {
+                assert!(vertex.pos.y >= rect.top() && vertex.pos.y <= rect.bottom());
+                assert!(vertex.pos.x >= rect.left() && vertex.pos.x <= rect.right());
+                if (vertex.pos.x - outer).abs() < 0.01 {
+                    assert_eq!(vertex.color, color, "the outer edge is opaque");
+                    opaque += 1;
+                } else {
+                    assert_eq!(vertex.color.a(), 0, "the inner edge is transparent");
+                    clear += 1;
+                }
+            }
+            assert_eq!((opaque, clear), (2, 2), "the gradient spans both edges");
+        }
     }
 
     /// D-05: the shared component language carries the DESIGN.md 5/6 metrics
@@ -4609,6 +4973,83 @@ mod tests {
         assert_eq!(components::ICON_SAFE, 1.0);
     }
 
+    /// Take the icon primitives recorded since the last call (tests only).
+    fn take_glyph_primitives() -> Vec<(Icon, GlyphPrimitive)> {
+        GLYPH_PRIMITIVES.with(|primitives| std::mem::take(&mut *primitives.borrow_mut()))
+    }
+
+    /// Paint `glyph` once and return the primitives the pen emitted.
+    fn glyph_primitives(glyph: Icon) -> Vec<GlyphPrimitive> {
+        let _ = take_glyph_primitives();
+        let ctx = egui::Context::default();
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            let painter = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Background,
+                egui::Id::new("icon-primitives"),
+            ));
+            icon(
+                &painter,
+                Rect::from_center_size(egui::pos2(32.0, 32.0), egui::Vec2::splat(metrics::GLYPH)),
+                glyph,
+                Color32::BLACK,
+            );
+        });
+        take_glyph_primitives()
+            .into_iter()
+            .filter_map(|(drawn, primitive)| (drawn == glyph).then_some(primitive))
+            .collect()
+    }
+
+    impl GlyphPrimitive {
+        /// The stroke width of a stroked primitive.
+        fn width(&self) -> Option<f32> {
+            match self {
+                Self::Path { width, .. }
+                | Self::Circle {
+                    width: Some(width), ..
+                }
+                | Self::Rect {
+                    width: Some(width), ..
+                } => Some(*width),
+                Self::RoundJoin { .. }
+                | Self::FilledPath { .. }
+                | Self::Circle { width: None, .. }
+                | Self::Rect { width: None, .. }
+                | Self::Text { .. } => None,
+            }
+        }
+
+        /// The painted bounds of the primitive's geometry, without the
+        /// anti-aliasing feather.
+        fn bounds(&self) -> Option<Rect> {
+            match self {
+                Self::Path { points, width, .. } => {
+                    Some(Rect::from_points(points).expand(*width * 0.5))
+                }
+                Self::RoundJoin { points, radius } => {
+                    Some(Rect::from_points(points).expand(*radius))
+                }
+                Self::FilledPath { points } => Some(Rect::from_points(points)),
+                Self::Circle {
+                    center,
+                    radius,
+                    width,
+                } => Some(Rect::from_center_size(
+                    *center,
+                    Vec2::splat(2.0 * (radius + width.unwrap_or(0.0) * 0.5)),
+                )),
+                Self::Rect { rect, .. } => Some(*rect),
+                Self::Text { pos } => Some(Rect::from_center_size(*pos, Vec2::ZERO)),
+            }
+        }
+    }
+
+    /// Snap check: a value is a multiple of the 0.5 pt icon grid.
+    fn on_grid(value: f32) -> bool {
+        let steps = value / components::ICON_GRID;
+        (steps - steps.round()).abs() < 1e-3
+    }
+
     /// Paint `glyph` once in a real egui frame and return its tessellated
     /// vertices, for geometry and stroke checks.
     fn glyph_vertices(glyph: Icon, color: Color32) -> Vec<egui::epaint::Vertex> {
@@ -4650,41 +5091,131 @@ mod tests {
         Rect::from_points(&vertices.iter().map(|vertex| vertex.pos).collect::<Vec<_>>())
     }
 
-    /// D-05 (DESIGN.md 7): every glyph stays inside the 16 pt box with a 1 pt
-    /// safe margin, and none collapses to an unreadable speck.
+    /// D-05 (DESIGN.md 7): every glyph's geometry stays inside the 16 pt box
+    /// with a 1 pt safe margin (the rasterised frame may feather up to the box
+    /// edge), and none collapses to an unreadable speck.
     #[test]
     fn every_icon_fits_the_glyph_box_with_a_safe_margin() {
         let box_rect =
             Rect::from_center_size(egui::pos2(32.0, 32.0), egui::Vec2::splat(metrics::GLYPH));
-        // The anti-aliasing feather reaches about 1 point past the stroke path,
-        // so the margin check allows it once; the hard box containment does not.
-        let margin = components::ICON_SAFE - 1.0;
+        let safe = box_rect.shrink(components::ICON_SAFE);
         let mut offenders = Vec::new();
         for glyph in Icon::ALL {
-            let bounds = glyph_bounds(glyph);
+            let painted = glyph_bounds(glyph);
             assert!(
-                box_rect.expand(0.01).contains_rect(bounds),
-                "{glyph:?} {bounds:?} spills out of the {box_rect:?} box"
+                box_rect.expand(0.01).contains_rect(painted),
+                "{glyph:?} {painted:?} spills out of the {box_rect:?} box"
             );
-            if bounds.min.x < box_rect.min.x + margin
-                || bounds.min.y < box_rect.min.y + margin
-                || bounds.max.x > box_rect.max.x - margin
-                || bounds.max.y > box_rect.max.y - margin
-            {
-                offenders.push((glyph, bounds));
+            // The emitted geometry (centre lines plus half the stroke, radii and
+            // rect extents) is what the 1 pt safe margin applies to; the
+            // anti-aliasing feather is a raster detail.
+            let mut geometry = Rect::NOTHING;
+            for primitive in glyph_primitives(glyph) {
+                if let Some(bounds) = primitive.bounds() {
+                    geometry = geometry.union(bounds);
+                }
+            }
+            if !safe.expand(0.01).contains_rect(geometry) {
+                offenders.push((glyph, geometry));
             }
             // A glyph may be a thin line (More is three dots in a column), so
             // only its longer axis has a readability floor.
             assert!(
-                bounds.width().max(bounds.height()) >= 4.0
-                    && bounds.width().min(bounds.height()) >= 1.0,
-                "{glyph:?} {bounds:?} is too small to read"
+                painted.width().max(painted.height()) >= 4.0
+                    && painted.width().min(painted.height()) >= 1.0,
+                "{glyph:?} {painted:?} is too small to read"
             );
         }
         assert!(
             offenders.is_empty(),
             "glyphs break the 1 pt safe margin: {offenders:?}"
         );
+    }
+
+    /// D-05 (DESIGN.md 7): every emitted point, centre, extent and radius is a
+    /// multiple of the 0.5 pt icon grid, relative to the box centre.
+    #[test]
+    fn every_icon_primitive_snaps_to_the_half_point_grid() {
+        let center = egui::pos2(32.0, 32.0);
+        for glyph in Icon::ALL {
+            let primitives = glyph_primitives(glyph);
+            assert!(!primitives.is_empty(), "{glyph:?} emitted no primitives");
+            for primitive in primitives {
+                match primitive {
+                    GlyphPrimitive::Path { points, .. }
+                    | GlyphPrimitive::RoundJoin { points, .. }
+                    | GlyphPrimitive::FilledPath { points } => {
+                        for point in points {
+                            let offset = point - center;
+                            assert!(
+                                on_grid(offset.x) && on_grid(offset.y),
+                                "{glyph:?} emits {point:?}, off the 0.5 pt grid"
+                            );
+                        }
+                    }
+                    GlyphPrimitive::Circle {
+                        center: circle,
+                        radius,
+                        ..
+                    } => {
+                        let offset = circle - center;
+                        assert!(
+                            on_grid(offset.x) && on_grid(offset.y) && on_grid(radius),
+                            "{glyph:?} circle {circle:?} r{radius} is off the grid"
+                        );
+                    }
+                    GlyphPrimitive::Rect { rect, radius, .. } => {
+                        let offset = rect.center() - center;
+                        assert!(
+                            on_grid(offset.x)
+                                && on_grid(offset.y)
+                                && on_grid(rect.width())
+                                && on_grid(rect.height())
+                                && on_grid(f32::from(radius)),
+                            "{glyph:?} rect {rect:?} r{radius} is off the grid"
+                        );
+                    }
+                    GlyphPrimitive::Text { pos } => {
+                        let offset = pos - center;
+                        assert!(
+                            on_grid(offset.x) && on_grid(offset.y),
+                            "{glyph:?} text at {pos:?} is off the grid"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// D-05 (DESIGN.md 7): every stroked polyline is painted with round caps
+    /// and joins - a disc of half the stroke width at every vertex and
+    /// endpoint - because epaint 0.33 only tessellates miter joins.
+    #[test]
+    fn every_stroked_path_gets_round_caps_and_joins() {
+        for glyph in Icon::ALL {
+            let mut pending: Option<(Vec<egui::Pos2>, f32)> = None;
+            let mut joins = 0;
+            for primitive in glyph_primitives(glyph) {
+                match primitive {
+                    GlyphPrimitive::Path { points, width, .. } => {
+                        assert!(pending.is_none(), "{glyph:?}: two paths without a join");
+                        pending = Some((points, width));
+                    }
+                    GlyphPrimitive::RoundJoin { points, radius } => {
+                        let (path, width) = pending.take().expect("a round join without a path");
+                        assert_eq!(points, path, "{glyph:?}: join discs miss the vertices");
+                        assert!(
+                            (radius - width * 0.5).abs() < 1e-4,
+                            "{glyph:?}: join radius {radius} is not half the {width} stroke"
+                        );
+                        joins += 1;
+                    }
+                    _ => {}
+                }
+            }
+            assert!(pending.is_none(), "{glyph:?}: a path has no round join");
+            let _ = joins;
+        }
     }
 
     /// D-05 (DESIGN.md 7): a glyph is drawn centred optically, not by accident:
@@ -4751,9 +5282,19 @@ mod tests {
                 for vertex in &vertices {
                     let painted = vertex.color;
                     if painted.a() == 0 {
-                        // The anti-aliasing feather is fully transparent.
+                        // The anti-aliasing feather is fully transparent black.
+                        assert_eq!(
+                            painted,
+                            Color32::TRANSPARENT,
+                            "{glyph:?} painted a translucent non-black vertex {painted:?}"
+                        );
                         continue;
                     }
+                    assert_eq!(
+                        painted.a(),
+                        255,
+                        "{glyph:?} painted a partially transparent vertex {painted:?}"
+                    );
                     assert_eq!(
                         (painted.r(), painted.g(), painted.b()),
                         (color.r(), color.g(), color.b()),
@@ -4784,6 +5325,18 @@ mod tests {
                 "{glyph:?} has no check-weight stroke: {strokes:?}"
             );
         }
+        // The pen is the only paint path, so every width it emitted is also
+        // checked: a raw `Stroke::new` slipped into the glyph body fails here.
+        for glyph in Icon::ALL {
+            for primitive in glyph_primitives(glyph) {
+                if let Some(width) = primitive.width() {
+                    let allowed = width == components::ICON_STROKE
+                        || width == components::ICON_DETAIL
+                        || (components::ICON_CHECK_MIN..=components::ICON_CHECK).contains(&width);
+                    assert!(allowed, "{glyph:?} emits a raw stroke width {width}");
+                }
+            }
+        }
     }
 
     /// All widths recorded for `glyph` since the last [`take_glyph_strokes`].
@@ -4799,10 +5352,89 @@ mod tests {
     }
 
     /// D-05 (DESIGN.md 7): the enum audit list is complete and duplicate-free.
+    ///
+    /// The match is exhaustive with no wildcard, so a new `Icon` variant stops
+    /// compiling here until it has a position; the range check then fails until
+    /// it is also in `Icon::ALL`.
     #[test]
     fn the_icon_list_covers_every_variant_once() {
+        fn position(glyph: Icon) -> usize {
+            match glyph {
+                Icon::Home => 0,
+                Icon::File => 1,
+                Icon::Folder => 2,
+                Icon::Properties => 3,
+                Icon::Recent => 4,
+                Icon::Refresh => 5,
+                Icon::Star => 6,
+                Icon::Shared => 7,
+                Icon::Pages => 8,
+                Icon::Comment => 9,
+                Icon::Sparkle => 10,
+                Icon::Edit => 11,
+                Icon::Highlight => 12,
+                Icon::Sign => 13,
+                Icon::Organize => 14,
+                Icon::Export => 15,
+                Icon::Convert => 16,
+                Icon::Combine => 17,
+                Icon::Protect => 18,
+                Icon::Search => 19,
+                Icon::Bell => 20,
+                Icon::Help => 21,
+                Icon::Sun => 22,
+                Icon::Moon => 23,
+                Icon::ChevronLeft => 24,
+                Icon::ChevronRight => 25,
+                Icon::ChevronDown => 26,
+                Icon::Plus => 27,
+                Icon::Minus => 28,
+                Icon::Grid => 29,
+                Icon::List => 30,
+                Icon::ZoomIn => 31,
+                Icon::ZoomOut => 32,
+                Icon::FitPage => 33,
+                Icon::Fullscreen => 34,
+                Icon::ActualSize => 35,
+                Icon::Present => 36,
+                Icon::Check => 37,
+                Icon::ArrowLeft => 38,
+                Icon::ArrowRight => 39,
+                Icon::Undo => 40,
+                Icon::Redo => 41,
+                Icon::RotateLeft => 42,
+                Icon::RotateRight => 43,
+                Icon::Tools => 44,
+                Icon::Form => 45,
+                Icon::Redact => 46,
+                Icon::Close => 47,
+                Icon::Minimize => 48,
+                Icon::Maximize => 49,
+                Icon::Restore => 50,
+                Icon::Gear => 51,
+                Icon::Send => 52,
+                Icon::Share => 53,
+                Icon::More => 54,
+                Icon::Ellipsis => 55,
+                Icon::Lock => 56,
+                Icon::ChevronUp => 57,
+                Icon::Print => 58,
+            }
+        }
         assert_eq!(Icon::ALL.len(), 59);
-        let unique: std::collections::HashSet<Icon> = Icon::ALL.iter().copied().collect();
-        assert_eq!(unique.len(), Icon::ALL.len(), "Icon::ALL repeats a glyph");
+        for glyph in Icon::ALL {
+            assert_eq!(
+                Icon::ALL[position(glyph)],
+                glyph,
+                "Icon::ALL and the variant positions disagree"
+            );
+        }
+        let positions: std::collections::HashSet<usize> =
+            Icon::ALL.iter().map(|glyph| position(*glyph)).collect();
+        let expected: std::collections::HashSet<usize> = (0..Icon::ALL.len()).collect();
+        assert_eq!(
+            positions, expected,
+            "Icon::ALL omits a variant or repeats a position"
+        );
     }
 }

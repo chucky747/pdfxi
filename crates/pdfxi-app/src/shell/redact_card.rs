@@ -268,7 +268,10 @@ impl PdfxiApp {
                         )
                     })
                     .inner
-                    .on_disabled_hover_text("Select text on the page first");
+                    .on_disabled_hover_text(crate::ui::shell::widgets::tooltip_text(
+                        ui,
+                        "Select text on the page first",
+                    ));
                 if redact_button.clicked() {
                     redact = true;
                 }

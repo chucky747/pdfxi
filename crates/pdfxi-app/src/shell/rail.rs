@@ -83,7 +83,7 @@ impl PdfxiApp {
                             }
                             self.dispatch(AppCommand::ShowRail(item), Some(ui.ctx()));
                         }
-                        ui.add_space(space::S4);
+                        ui.add_space(crate::design::components::RAIL_GAP);
                     }
                 });
             });

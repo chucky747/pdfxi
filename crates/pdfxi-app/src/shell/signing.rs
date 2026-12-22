@@ -1153,7 +1153,10 @@ impl PdfxiApp {
                         })
                         .inner;
                     if load_button
-                        .on_disabled_hover_text("Choose a PFX file and type its password first")
+                        .on_disabled_hover_text(crate::ui::shell::widgets::tooltip_text(
+                            ui,
+                            "Choose a PFX file and type its password first",
+                        ))
                         .clicked()
                     {
                         load = true;
@@ -3178,17 +3181,28 @@ mod tests {
             texts.iter().any(|(text, _)| text.contains("E-signed")),
             "the chip keeps its readable label: {texts:?}"
         );
-        let check_lines = harness
-            .output()
-            .shapes
+        // The icon pen draws a stroked path as its segments plus round discs,
+        // so the vector check is a pair of white line segments with white
+        // vertex discs - never a text glyph.
+        let shapes = &harness.output().shapes;
+        let check_segments = shapes
             .iter()
             .filter(|clipped| {
-                matches!(&clipped.shape, egui::Shape::Path(path) if path.points.len() == 3)
+                matches!(&clipped.shape, egui::Shape::LineSegment { stroke, .. }
+                    if stroke.color == egui::Color32::WHITE)
+            })
+            .count();
+        let check_discs = shapes
+            .iter()
+            .filter(|clipped| {
+                matches!(&clipped.shape, egui::Shape::Circle(circle)
+                    if circle.fill == egui::Color32::WHITE)
             })
             .count();
         assert!(
-            check_lines >= 1,
-            "the check mark is drawn as a vector path, not a font glyph"
+            check_segments >= 2 && check_discs >= 1,
+            "the check mark is drawn as a vector path, not a font glyph \
+             ({check_segments} segments, {check_discs} discs)"
         );
         let _ = std::fs::remove_file(&path);
     }

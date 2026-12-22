@@ -826,6 +826,7 @@ fn interaction_review_pictures() {
         // A focused title tab, so the inside ring is visible in a full frame.
         if wanted("tab-focus") {
             let mut app = with_document();
+            app.set_theme_for_picture(theme);
             let tab = app.state.active_tab_id().expect("a tab is open");
             let frame = draw_with_scale(
                 &mut app,
@@ -1089,7 +1090,7 @@ fn component_sheet_a(ui: &mut egui::Ui, palette: crate::design::Palette) {
 fn component_sheet_b(ui: &mut egui::Ui, palette: crate::design::Palette) {
     use super::widgets::{ChoiceMark, shell_button, shell_checkbox, shell_choice_row, text_box};
     use crate::design::typography::TypeRole;
-    use crate::design::{ButtonKind, elevation, radii};
+    use crate::design::{ButtonKind, radii};
 
     ui.label(TypeRole::Heading.rich_in(ui, "Inputs"));
     // Two columns keep the sheet inside 800x512.
@@ -1133,28 +1134,25 @@ fn component_sheet_b(ui: &mut egui::Ui, palette: crate::design::Palette) {
     ui.add_space(8.0);
 
     ui.label(TypeRole::Heading.rich_in(ui, "Card"));
-    egui::Frame::new()
-        .fill(palette.panel)
-        .stroke(egui::Stroke::new(1.0_f32, palette.border))
-        .corner_radius(radii::corner(radii::R4))
-        .shadow(elevation::shadow(elevation::Level::E3, &palette))
-        .inner_margin(egui::Margin::same(16))
-        .show(ui, |ui| {
-            ui.set_width(320.0);
-            ui.label(TypeRole::Heading.rich_in(ui, "Card title"));
-            ui.label("Body copy explains the choice in one sentence.");
-            ui.horizontal(|ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let _ = shell_button(ui, palette, "Save", ButtonKind::Main);
-                    let _ = shell_button(ui, palette, "Cancel", ButtonKind::Normal);
-                });
+    crate::design::components::card_frame(&palette).show(ui, |ui| {
+        ui.set_width(320.0);
+        ui.label(TypeRole::Heading.rich_in(ui, "Card title"));
+        ui.label("Body copy explains the choice in one sentence.");
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let _ = shell_button(ui, palette, "Save", ButtonKind::Main);
+                let _ = shell_button(ui, palette, "Cancel", ButtonKind::Normal);
             });
         });
+    });
     ui.add_space(8.0);
 
+    // The shipped banner structure (error_banner.rs): full-width soft accent
+    // surface, 2 pt danger left rule, danger message and four 32 pt actions
+    // right-aligned.
     ui.label(TypeRole::Heading.rich_in(ui, "Error banner"));
     let (rect, _) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 56.0), egui::Sense::hover());
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 89.0), egui::Sense::hover());
     ui.painter()
         .rect_filled(rect, radii::corner(radii::R2), palette.accent_soft);
     ui.painter().rect_filled(
@@ -1163,13 +1161,25 @@ fn component_sheet_b(ui: &mut egui::Ui, palette: crate::design::Palette) {
         palette.danger,
     );
     ui.painter().text(
-        rect.left_top() + egui::vec2(12.0, 10.0),
+        rect.left_top() + egui::vec2(12.0, 12.0),
         egui::Align2::LEFT_TOP,
         "PDFXI could not open \"report.pdf\".",
         TypeRole::Body.font_id_in(ui),
         palette.danger,
     );
-    let _ = shell_button(ui, palette, "Dismiss", ButtonKind::Normal);
+    let actions = egui::Rect::from_min_max(
+        egui::pos2(rect.left() + 12.0, rect.bottom() - 40.0),
+        egui::pos2(rect.right() - 12.0, rect.bottom() - 8.0),
+    );
+    let mut row = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(actions)
+            .layout(egui::Layout::right_to_left(egui::Align::Center)),
+    );
+    let _ = shell_button(&mut row, palette, "Dismiss", ButtonKind::Normal);
+    let _ = shell_button(&mut row, palette, "Copy", ButtonKind::Normal);
+    let _ = shell_button(&mut row, palette, "Details", ButtonKind::Normal);
+    let _ = shell_button(&mut row, palette, "Diagnose", ButtonKind::Normal);
 }
 
 /// The Diagnose preview opens from the error banner, which needs a live

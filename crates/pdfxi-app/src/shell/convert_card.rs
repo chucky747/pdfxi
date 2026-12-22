@@ -157,7 +157,10 @@ impl PdfxiApp {
                         shell_button(ui, palette, "Convert", ButtonKind::Main)
                     })
                     .inner
-                    .on_disabled_hover_text("Add at least one file and choose an output");
+                    .on_disabled_hover_text(crate::ui::shell::widgets::tooltip_text(
+                        ui,
+                        "Add at least one file and choose an output",
+                    ));
                 if convert_button.clicked() {
                     convert = true;
                 }

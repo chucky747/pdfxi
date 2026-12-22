@@ -50,17 +50,17 @@
       "verified": "2026-12-13"
     },
     "egui-test-harness-lessons": {
-      "applied": "2026-12-22T01:31:30+00:00",
-      "note_sha256": "89dee0a60a21cb0e0a6bd0018a1a2035f327e36e70e09b5c2369a809676d07b4",
+      "applied": "2026-12-22T02:46:19+00:00",
+      "note_sha256": "01188eb6620468c11c81facb29180433a4221b3d8def6f090205af42a4217efa",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-22T01:31:30+00:00",
-        "reference": "T-0583 D-05 component-language work: sources re-read and claims unchanged (card mxwjfrdo-1d-5sryxs)"
+        "recorded": "2026-12-22T02:46:19+00:00",
+        "reference": "T-0583 D-05 round 2: sources re-read after the pen and token wiring; claims unchanged (card mxwjfrdo-1d-5sryxs)"
       },
       "sources": {
         "crates/pdfxi-app/src/shell/keyboard.rs": "8911a6e616d7dac1a4bbe5a6c609ee8aac1588536859ab74667f841d42f45c43",
-        "crates/pdfxi-app/src/shell/widgets.rs": "cc3b44287976395b89555a207288c3ca0fd28fe0d2fededb4917f7af120d8fbf",
+        "crates/pdfxi-app/src/shell/widgets.rs": "13c48c6edb12bca8c607afa8bae5b01057240e488d63907cf554d191c185a97c",
         "crates/pdfxi-app/src/ui/widget_tests.rs": "23705b58a71fefda0689eb2f3d491df8e254b6d3d452cafe717a492163101f0c",
         "docs/evidence/review/2026-11-23-finish.md": "502bde6d9746e022289889c91d24472354b04ecfd08a6c6ff98ce17333e882ec",
         "docs/evidence/ui/T-0443.md": "154ee195df7e650ce4f5d97d16b4d7d21d5d9c7f1516c4b600780209395d1217",
@@ -313,16 +313,16 @@
       "verified": "2026-12-17"
     },
     "pdfxi-design-system": {
-      "applied": "2026-12-22T01:32:40+00:00",
-      "note_sha256": "7c21d49b61034d5313bce0d1b8ac3349e2e681e41acbbdcb3baa55b0c5f69cfb",
+      "applied": "2026-12-22T02:45:35+00:00",
+      "note_sha256": "22347925938a4cdf326518503bdb8d34f8372c2c0da4876e0c64fe29b708e8e3",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-22T01:32:40+00:00",
-        "reference": "T-0583 D-05 component-language work: DESIGN.md badge clarification re-read; claims unchanged (card mxwjfrdo-1d-5sryxs)"
+        "recorded": "2026-12-22T02:45:35+00:00",
+        "reference": "T-0583 D-05 round 2: DESIGN.md 6.4/6.6 re-read after the badge and danger-pill clarifications; claims unchanged (card mxwjfrdo-1d-5sryxs)"
       },
       "sources": {
-        "docs/design/DESIGN.md": "9651e80890f21f52baed171bd280dc4a61678df17e4111ca0af62e9ec5262fb3",
+        "docs/design/DESIGN.md": "0cf500497d849767c9ea8c36b20dea290680236ec5e134f41e0efe6525fe99fd",
         "docs/design/DESIGN_AUDIT.md": "af66134701c7b8e6cf2c6bfea423f1053572b1879f16f3e27820b7f2b9f4d5d2",
         "docs/design/UI_REVIEW.md": "077c65954ec94904571a9bb5ed7c47ff95ae718380956fe2aeff2e2fb5bc31bf"
       },
@@ -386,16 +386,16 @@
       "verified": "2026-12-20"
     },
     "rail-short-window-scroll": {
-      "applied": "2026-12-22T01:31:30+00:00",
-      "note_sha256": "0d2c579f0c92933a04e886b576f15d7ecab5933f8cd04a9a3e71e587fef4abe0",
+      "applied": "2026-12-22T02:46:19+00:00",
+      "note_sha256": "f64991127524df1f6bbfee5a7f787b9e76747a9f05c2c177405be4a98b54822d",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-22T01:31:30+00:00",
-        "reference": "T-0583 D-05 component-language work: sources re-read and claims unchanged (card mxwjfrdo-1d-5sryxs)"
+        "recorded": "2026-12-22T02:46:19+00:00",
+        "reference": "T-0583 D-05 round 2: sources re-read after the pen and token wiring; claims unchanged (card mxwjfrdo-1d-5sryxs)"
       },
       "sources": {
-        "crates/pdfxi-app/src/shell/rail.rs": "52c11f660313e379246a59502629383624ae9a417f72956fbc62a5f1028dcad7",
+        "crates/pdfxi-app/src/shell/rail.rs": "6bae44d2880b5f9f2f4ef1a63c1df932533ad8625c980ce4ae0bcafa9ae36cb5",
         "docs/evidence/T-0570/review.md": "57c18467aca488468c913977fe178e5c1adc6f64169c5bfffa52f9e98ced3d6b"
       },
       "updated": "2026-12-21",

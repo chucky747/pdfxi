@@ -120,24 +120,55 @@ acceptance; the independent Reviewer decides that.
 | 6.11 loading/empty/error | existing busy/skeleton/empty states preserved | busy tests, Home and empty-panel captures |
 | 6.12 scrollbars | one floating scroll style in `design::apply` | existing scroll tests |
 | 6.13 focus ring | `components::paint_focus_ring` + inside-ring tests | ring tests in widgets, title bar, rail, Home |
-| 7 icons | `Icon::ALL`, stroke tokens, grid snap, round joins | `every_icon_fits_the_glyph_box_with_a_safe_margin`, `every_icon_is_optically_centred`, `icon_geometry_is_unique_per_glyph`, `icon_strokes_use_the_three_weights_and_the_passed_colour`, `the_icon_list_covers_every_variant_once` |
+| 7 icons | `Icon::ALL`, stroke tokens, grid snap, round joins | `every_icon_fits_the_glyph_box_with_a_safe_margin`, `every_icon_is_optically_centred`, `every_icon_primitive_snaps_to_the_half_point_grid`, `every_stroked_path_gets_round_caps_and_joins`, `icon_geometry_is_unique_per_glyph`, `icon_strokes_use_the_three_weights_and_the_passed_colour`, `the_icon_list_covers_every_variant_once` |
 | 10 tooltips | `shell_tooltip` / `components::tooltip_text` | `component_tokens_match_the_design_contract`, `apply_installs_the_materiality_tokens` |
 
 ## Icon audit
 
+- **One paint path.** Inside `icon` the real painter is shadowed by `Pen`, so
+  the glyph body cannot bypass the contract: every primitive is snapped, every
+  polyline gets round caps/joins, and every emitted primitive is recorded in
+  tests.
 - **Uniqueness.** Tessellated geometry (positions x4, alpha) is fingerprinted
   for all 59 glyphs; a copy-pasted body fails even under a new enum name. The
   command-bar chrome uniqueness test is kept.
-- **Box and safe margin.** Every glyph paints inside the 16 pt box; none
-  crosses the 1 pt safe margin (allowing the anti-aliasing feather once).
+- **Box and safe margin.** Every glyph paints inside the 16 pt box on screen
+  (the anti-aliasing feather may touch the edge). The emitted geometry -
+  centre lines plus half the stroke, circle centres/radii and rectangle
+  centres/extents - stays inside the 1 pt safe margin
+  (`every_icon_fits_the_glyph_box_with_a_safe_margin`).
 - **Optical centring.** Every painted bound's centre is within 1 pt of the box
   centre in both axes.
-- **Stroke.** Every recorded stroke is 1.7, 1.4 or inside 2.0-2.2; `Check` and
-  `Form` carry a check-weight stroke.
+- **Grid.** Every emitted point, centre, extent and radius is a multiple of the
+  0.5 pt lattice relative to the box centre
+  (`every_icon_primitive_snaps_to_the_half_point_grid`).
+- **Round caps and joins.** Every stroked polyline is painted segment by
+  segment with a filled disc of half the stroke width at every vertex and
+  endpoint; the test pairs each recorded path with its join discs and checks
+  the radius (`every_stroked_path_gets_round_caps_and_joins`).
+- **Stroke.** Every pen-emitted stroke width is 1.7, 1.4 or inside 2.0-2.2;
+  `Check` and `Form` carry a check-weight stroke.
 - **Colour roles.** Each glyph is rendered with `text_muted`, `text`, `accent`
-  and `disabled_text`; every non-transparent vertex is exactly the passed role
-  colour, so an icon can never introduce another colour.
-- **Grid.** All points snap to the 0.5 pt lattice.
+  and `disabled_text`; every vertex is either fully transparent black (the
+  anti-aliasing feather) or exactly the passed role colour at full alpha, so an
+  icon can never introduce another colour or a translucent tint.
+- **Complete list.** `Icon::ALL` is checked against an exhaustive match with no
+  wildcard: a new variant stops compiling until it has a position, and the
+  position range fails until it is in `ALL`.
+
+## Review round 2 (CHANGES REQUESTED)
+
+Reviewer verdict: CHANGES REQUESTED (card comment `mxy2f01c-2q-pxoiux`). Every
+blocking finding and the non-blocking items were fixed in follow-up commits on
+top of `59d5ee5` (no amend, rebase or push).
+
+| # | Finding | Fix | Proof |
+| --- | --- | --- | --- |
+| 1 | DESIGN.md 7 grid/round-join contract not met (only `p()` snapped; only 5 closed polylines round-joined) | `Pen` now shadows the painter inside `icon`: every emitted point/centre/extent/radius is snapped to the 0.5 pt lattice, every open and closed polyline is painted segment by segment with a half-stroke disc at every vertex and endpoint (epaint 0.33 has no join style), and filled paths keep their fill. Remaining unsnapped geometry (Refresh, Help, Moon, Rotate, Gear) is snapped at emission, and normalised where the new tests measured a box violation (Sun, Star/Sparkle, Rotate, Gear) | `every_icon_primitive_snaps_to_the_half_point_grid`, `every_stroked_path_gets_round_caps_and_joins`, strengthened colour/width/box tests; review and gui.md wording corrected |
+| 2 | Component sheet B banner misrepresented the shipped banner | Sheet B now mirrors the shipped structure: full-width `accent_soft` surface, 2 pt danger left rule, danger message, four 32 pt shared actions right-aligned (Diagnose, Details, Copy, Dismiss); the card uses the shared `card_frame` | regenerated `light/dark-components-b-1280x800/800x512`, inspected with vision |
+| 3 | `dark-tab-focus-1280x800.png` was a light frame | The tab-focus capture now calls `set_theme_for_picture(theme)`; the T-0583 file was regenerated and the pre-existing mislabeled `docs/evidence/T-0582/screenshots/dark-tab-focus-1280x800.png` was corrected from the same dark capture (no checkout was made: git checkout is forbidden in this workspace) | both dark images inspected: dark shell, focused tab with visible inside ring |
+| 4 | Stale gate hash in review.md | The final gate log hash is recorded in the final checks table after the last commit | `target/integration/T0583-fix-goal-verify.log` sha256 |
+| 5 | Pill test tautology, 11 pt mono count, unused tokens, missing apply assertions, icon-test gaps, missing checkbox/edge-fade/tab assertions, disabled-hover body text | The pill test asserts role colours, `r-full` radius, label role and the exact 10.5 pt font; the accent count is 10.5 pt mono; `BadgeKind::Danger` is defined in DESIGN.md 6.6 (sheet demo only) with a 4.5:1 check; `INPUT_*`, `RAIL_GAP`, `ROW_LABEL`, `CARD_*` (via `card_frame`) and `DIALOG_MAX_WIDTH` (via `dialog_width`) are wired into paint paths, while `DIALOG_PADDING` and `ROW_SHORTCUT` are honestly contract-only (egui owns window padding; no current row carries a shortcut); `widgets::tooltip_text` and `widgets::paint_focus_ring` now delegate to the component helpers; the apply test asserts combo width, menu spacing/margin and icon inner width; the icon recorder checks every emitted width and full-alpha colour; an exhaustive match guards `Icon::ALL`; new tests cover the inline checkbox row/`r-1` paint and the edge fade; the tab test asserts the 2 pt rule rows and a round dot; every `on_disabled_hover_text` explanation uses the 10.5 pt caption role | full suite below |
 
 ## Tests and checks
 
@@ -145,7 +176,7 @@ Run in this repository with `CARGO_TARGET_DIR=target/integration`.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Full library suite | `cargo test -p pdfxi-app --features ui,pdfium --lib` | **1503 passed, 0 failed, 6 ignored** (47.94 s; log `target/integration/T0583-tests.log`). Baseline at HEAD was 1492 + 6 ignored; this task adds 11 tests. |
+| Full library suite | `cargo test -p pdfxi-app --features ui,pdfium --lib` | **1508 passed, 0 failed, 6 ignored** (48.42 s; log `target/integration/T0583-fix-tests.log`). Baseline at HEAD was 1492 + 6 ignored; this task adds 16 tests across both rounds. |
 | Clippy | `cargo clippy -p pdfxi-app --all-targets --features ui,pdfium -- -D warnings` | exit 0, no warnings |
 | Format | `cargo fmt --all -- --check` | exit 0 after `cargo fmt --all` |
 
@@ -159,16 +190,21 @@ dispatch, so they are named with a reason in the no-dead-controls scanner's
 `FUNCTION_ALLOWLIST` (`crates/pdfxi-app/tests/ui_controls.rs`);
 `repository_shell_has_no_dead_controls` passes.
 
-New tests (11):
+New tests (16):
 
 - `design::tests::component_tokens_match_the_design_contract`
 - `design::tests::pill_and_badge_follow_the_component_geometry`
 - `design::tests::every_icon_fits_the_glyph_box_with_a_safe_margin`
 - `design::tests::every_icon_is_optically_centred`
+- `design::tests::every_icon_primitive_snaps_to_the_half_point_grid`
+- `design::tests::every_stroked_path_gets_round_caps_and_joins`
 - `design::tests::icon_geometry_is_unique_per_glyph`
 - `design::tests::icon_strokes_use_the_three_weights_and_the_passed_colour`
 - `design::tests::the_icon_list_covers_every_variant_once`
+- `design::tests::edge_fade_is_a_transparent_to_opaque_gradient`
 - `ui::shell::widgets::tests::the_shared_component_heights_match_the_contract`
+- `ui::shell::widgets::tests::the_inline_checkbox_is_a_whole_row_target`
+- `ui::shell::widgets::tests::the_inline_checkbox_paints_the_r1_box`
 - `ui::shell::title_bar::tests::the_active_tab_has_an_accent_rule_and_a_modified_dot`
 - `ui::shell::side_panel::tests::thumbnail_tiles_use_the_r2_component_radius`
 - `ui::shell::shots::component_review_pictures` (picture suite, no assertions;
@@ -197,20 +233,24 @@ state and the design fixture set) were converted to PNG in
 | Real shell surfaces | 1280x800 and 800x512, light and dark | Home empty, Settings popover, unsaved prompt, file-changed dialog, error banner, Pages panel, Tools panel |
 | State sheet | 560x480 | hover, settled pressed, reduced motion (from the D-04 suite) |
 
-Inspected with vision in this session: `light-components-a-1280x800`,
-`light-components-b-1280x800`, `light-components-a-800x512`,
-`light-components-b-800x512`, `dark-components-a-800x512`,
-`dark-components-b-800x512`, `light-tabs-modified-1280x800`,
-`dark-tabs-modified-1280x800`, `light-settings-800x512`,
-`light-tools-800x512`, `light-pages-800x512`, `light-error-banner-800x512`.
-They show: one button paint across variants and sizes, the pressed/selection
-accent wash, the 16 pt glyph box in tool rows, the pill and compact badge
-forms, 28 pt menu rows with one highlight, the muted status line and the
-danger failure line, the field/hint/invalid/search/combo/checkbox/radio inputs,
-the `r-4` card with its warm e3 shadow and bottom-right actions, the danger
-banner with its left rule and shared actions, the active tab rule with the
-modified dot and close x, the 56x56 rail items with micro labels and the
-count pill, and the `r-2` thumbnail tile in the Pages panel.
+Inspected with vision in this session (round 1 and the regenerated round 2
+set): `light-components-a-1280x800`, `light-components-b-1280x800`,
+`light-components-a-800x512`, `light-components-b-800x512`,
+`dark-components-a-800x512`, `dark-components-b-800x512`,
+`light-tabs-modified-1280x800`, `dark-tabs-modified-1280x800`,
+`light-tab-focus-1280x800`, `dark-tab-focus-1280x800` (and the corrected
+`docs/evidence/T-0582/screenshots/dark-tab-focus-1280x800.png`),
+`light-settings-800x512`, `light-tools-800x512`, `light-pages-800x512`,
+`light-error-banner-800x512`. They show: one button paint across variants and
+sizes, the pressed/selection accent wash, the 16 pt glyph box in tool rows, the
+pill and compact badge forms, 28 pt menu rows with one highlight, the muted
+status line and the danger failure line, the
+field/hint/invalid/search/combo/checkbox/radio inputs, the `r-4` card with its
+warm e3 shadow and bottom-right actions, the danger banner with its left rule
+and four right-aligned shared actions, the active tab rule with the modified
+dot and close x, the dark focused tab with its inside ring, the 56x56 rail
+items with micro labels and the count pill, and the `r-2` thumbnail tile in the
+Pages panel.
 
 ### DESIGN.md / D-05 checklist
 
@@ -233,7 +273,7 @@ count pill, and the `r-2` thumbnail tile in the Pages panel.
 | 6.11 loading/empty/error | PASS - D-04 busy/skeleton states kept; Home and panel empty states captured |
 | 6.12 scrollbars one style, wheel isolation | PASS - D-04 wheel gate kept |
 | 6.13 ring 2 pt text, 1 pt offset, `r-2`, inside, focus-visible only, on-accent on accent fills | PASS - shared helper; converted buttons get it |
-| 7 icon set, uniqueness, 16 box, strokes, round caps/joins, 0.5 grid, 1 pt margin, optical centre, colour roles | PASS - the five icon contract tests above |
+| 7 icon set, uniqueness, 16 box, strokes, round caps/joins, 0.5 grid, 1 pt margin, optical centre, colour roles | PASS - the seven icon contract tests above |
 | 10 tooltips 500 ms, 10.5 pt, panel, e2 shadow; keyboard path | PASS for shell tooltips; delay and role pinned |
 | 11 accessibility: names, disabled in tree, no colour-only status, focus order | PASS - existing a11y tests green; converted widgets keep names and enabled state |
 | 12 anti-patterns | PASS - no emoji, icon font, second accent, glow, custom cursor, one-off radii or >240 ms motion |
@@ -293,7 +333,16 @@ After committing only the owned paths, these ran on the clean worktree:
   applies inside a 56 pt item and 6.6 is for standalone pills.
 - Menu and row shortcut slots are part of the token contract
   (`ROW_SHORTCUT`, mono right-aligned) but no current shell row or menu item
-  carries a shortcut, so none was invented.
+  carries a shortcut, so none was invented. `DIALOG_PADDING` is likewise
+  contract-only: egui windows own their frame margin, and every card's inner
+  padding is part of its own layout.
+- Menus opened by egui's own `ComboBox` and `Popup::menu` (zoom, layout, split,
+  app-log level) inherit the shared popup fill, shadow, radius and widget
+  tokens, but their item height is egui's own; only the shell-painted menu rows
+  use the 28 pt `shell_menu_item`.
+- All shell `on_hover_text`/`on_disabled_hover_text` call sites now use the
+  caption role. Tooltips egui itself creates inside a widget (for example a
+  text edit's internal affordances) are outside that list.
 - egui-native widgets that were not converted keep the global token style
   (radius, fill, edge, hint, danger, focus visual) but not the shell button
   helper: some actions in `dialogs.rs`, `diagnose.rs`, `organize_card.rs`,
@@ -312,6 +361,11 @@ After committing only the owned paths, these ran on the clean worktree:
 - Per-window card padding still varies with each card's own layout; the
   shared card tokens are defined and used by the component sheet and the
   bounded-dialog helpers, not retrofitted into every window.
+- The corrected `docs/evidence/T-0582/screenshots/dark-tab-focus-1280x800.png`
+  is a dark-theme capture from the current tree (T-0583), because this
+  workspace forbids `git checkout` of the old commit. It proves the D-04 claim
+  (dark theme, inside focus ring) but its pixels include the later D-05 tab
+  rule and dot.
 
 ## Status
 

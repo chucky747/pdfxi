@@ -421,7 +421,9 @@ tooltip.
   4x8 pt padding (both values on the spacing scale).
 - Neutral pill: `surface` fill, `text_muted` label, `border` edge.
 - Accent badge: `accent` fill, on-accent text, mono numerals for counts.
-- Danger pill for a blocking count only; never decoration.
+- Danger pill: `accent_soft` fill, `danger` label and edge; a blocking count
+  only, never decoration. No shipped surface uses one yet - the component sheet
+  is its token demonstration.
 - Never use a pill as a button unless it is one (then it follows 6.2).
 
 ### 6.7 Inputs

@@ -467,7 +467,10 @@ impl PdfxiApp {
                 let import_response = if exists {
                     import_response
                 } else {
-                    import_response.on_disabled_hover_text("Share this document's review first")
+                    import_response.on_disabled_hover_text(crate::ui::shell::widgets::tooltip_text(
+                        ui,
+                        "Share this document's review first",
+                    ))
                 };
                 if import_response.clicked() {
                     import = true;

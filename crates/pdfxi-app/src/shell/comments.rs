@@ -2050,7 +2050,10 @@ impl PdfxiApp {
                 let checkbox =
                     ui.add_enabled(!locked, egui::Checkbox::new(&mut resolved, "Resolved"));
                 let checkbox = if locked {
-                    checkbox.on_disabled_hover_text(LOCKED_COMMENT_HINT)
+                    checkbox.on_disabled_hover_text(crate::ui::shell::widgets::tooltip_text(
+                        ui,
+                        LOCKED_COMMENT_HINT,
+                    ))
                 } else {
                     checkbox
                 };
@@ -2541,12 +2544,16 @@ impl PdfxiApp {
                         .desired_width(ui.available_width()),
                 );
                 if locked {
-                    let _ = reply_field.on_disabled_hover_text(LOCKED_COMMENT_HINT);
+                    let _ = reply_field.on_disabled_hover_text(
+                        crate::ui::shell::widgets::tooltip_text(ui, LOCKED_COMMENT_HINT),
+                    );
                 }
                 ui.horizontal(|ui| {
                     let reply_button = ui.add_enabled(!locked, egui::Button::new("Reply"));
                     let reply_button = if locked {
-                        reply_button.on_disabled_hover_text(LOCKED_COMMENT_HINT)
+                        reply_button.on_disabled_hover_text(
+                            crate::ui::shell::widgets::tooltip_text(ui, LOCKED_COMMENT_HINT),
+                        )
                     } else {
                         reply_button
                     };
@@ -2566,7 +2573,9 @@ impl PdfxiApp {
                         egui::Button::new(if resolved { "Reopen" } else { "Resolve" }),
                     );
                     let resolve_button = if locked {
-                        resolve_button.on_disabled_hover_text(LOCKED_COMMENT_HINT)
+                        resolve_button.on_disabled_hover_text(
+                            crate::ui::shell::widgets::tooltip_text(ui, LOCKED_COMMENT_HINT),
+                        )
                     } else {
                         resolve_button
                     };
@@ -2591,7 +2600,10 @@ impl PdfxiApp {
                         })
                         .inner;
                     let edit_button = if locked {
-                        edit_button.on_disabled_hover_text(LOCKED_COMMENT_HINT)
+                        edit_button.on_disabled_hover_text(crate::ui::shell::widgets::tooltip_text(
+                            ui,
+                            LOCKED_COMMENT_HINT,
+                        ))
                     } else {
                         edit_button
                     };

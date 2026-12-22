@@ -23,6 +23,8 @@
     "crates/pdfxi-app/src/shell/signing.rs",
     "crates/pdfxi-app/src/shell/redact_card.rs",
     "crates/pdfxi-app/src/shell/protect_card.rs",
+    "crates/pdfxi-app/src/shell/organize_card.rs",
+    "crates/pdfxi-app/src/shell/convert_card.rs",
     "crates/pdfxi-app/src/shell/export_card.rs",
     "crates/pdfxi-app/src/shell/shots.rs",
     "crates/pdfxi-app/tests/ui_controls.rs",
@@ -36,7 +38,8 @@
     "docs/memory/rail-short-window-scroll.md",
     "docs/memory/no-dead-controls-gate.md",
     "docs/memory/provenance.json",
-    "docs/evidence/T-0583/"
+    "docs/evidence/T-0583/",
+    "docs/evidence/T-0582/screenshots/dark-tab-focus-1280x800.png"
   ],
   "depends_on": [
     "T-0582"
