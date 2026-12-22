@@ -237,7 +237,7 @@ Run in this repository with `CARGO_TARGET_DIR=target/integration`.
 | Check | Command | Result |
 | --- | --- | --- |
 | Full library suite | `cargo test -p pdfxi-app --features ui,pdfium --lib` | **1492 passed, 0 failed, 6 ignored** (48.41 s; log `target/integration/T0582-r3-tests.log`). The D-03 baseline was 1463 passed + 6 ignored; this task adds 29 test attributes. |
-| Clippy | `cargo clippy -p pdfxi-app --all-targets --features ui,pdfium -- -D warnings` | exit 0 (`target/integration/T0582-clippy.log`) |
+| Clippy | `cargo clippy -p pdfxi-app --all-targets --features ui,pdfium -- -D warnings` | exit 0 (`target/integration/T0582-r3-clippy.log`) |
 | Format | `cargo fmt --all -- --check` | exit 0 (final gate) |
 
 New tests:
@@ -339,15 +339,16 @@ Inspected with vision in this session: `light-settings-800x512`,
 `light-unsaved-800x512`, `light-file-changed-800x512`,
 `light-home-empty-800x512`, `dark-tools-800x512`, `light-error-banner-800x512`,
 `light-states-hover`, `light-states-pressed`, `light-states-reduced`,
-`dark-states-pressed`. They show: the Ctrl+N Home hint; the bounded Settings
-rows (about 233 pt wide, fully visible at 1280x800 and 800x512) with the
-selected radio dot, the Reduce motion checkbox and the shared-folder controls;
-the Save prompt with its inside focus ring on Save; the file-changed dialog;
-the tools drawer at its end state; the error banner on the danger surface with
-its left rule; the state sheets with selected/idle/checked/unchecked rows,
-idle/active icon and tool buttons, idle/hovered/focused/disabled buttons, the
-pressed button on `accent_soft` with an accent edge, and the static
-`Working…` label under reduced motion.
+`dark-states-pressed`, `light-tab-focus-1280x800`. They show: the Ctrl+N Home
+hint; the bounded Settings rows (about 233 pt wide, fully visible at 1280x800
+and 800x512) with the selected radio dot, the Reduce motion checkbox and the
+shared-folder controls; the Save prompt with its inside focus ring on Save; the
+file-changed dialog; the tools drawer at its end state; the error banner on
+the danger surface with its left rule; the state sheets with
+selected/idle/checked/unchecked rows, idle/active icon and tool buttons,
+idle/hovered/focused/disabled buttons, the pressed button on `accent_soft` with
+an accent edge, and the static `Working…` label under reduced motion; and the
+focused title tab with its inside ring.
 
 ### DESIGN.md / D-04 checklist
 
@@ -399,11 +400,11 @@ widget_tests.rs), `pdfxi-design-system` (DESIGN.md) and
 `rail-short-window-scroll` (rail.rs). Each note was re-read against the current
 sources and revalidated through the reviewed helper (`propose --draft`, then
 `apply --reviewed`); no claim text was weakened and no note or `MEMORY.md` was
-hand-edited. The review round changed `widgets.rs` again, so
-`egui-test-harness-lessons` was revalidated once more on the final source. Fresh
-check: exit 0, `count=25`, `source_changed=0`, `unrecorded=0`,
-`unresolved_claims=0`, `incomplete=0`
-(`target/integration/T0582-r2-memory-check.log`).
+hand-edited. The review rounds changed `widgets.rs` again, so
+`egui-test-harness-lessons` was revalidated once more after those changes; the
+final round changed no memory source. Fresh check: exit 0, `count=25`,
+`source_changed=0`, `unrecorded=0`, `unresolved_claims=0`, `incomplete=0`
+(`target/integration/T0582-r3-memory-check.log`).
 
 ## Stated limits and follow-ups
 
