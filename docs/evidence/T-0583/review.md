@@ -312,13 +312,14 @@ or `provenance.json` was hand-edited. Fresh check: `count=25`,
 
 ## Final clean-commit checks
 
-After committing only the owned paths, these ran on the clean worktree:
+After committing only the owned paths, these ran on the clean worktree at
+`632fa55c0e555f06dc96fedd82d80245705af3d7` (round 2):
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Goal verification | `cargo xtask goal-verify --all` | `GOAL VERIFIED: 6d575bba...`; `VERIFY OK`; `FEATURES OK: 146 rows, 142 verified (58 gui, 84 cli)` (`target/integration/T0583-final-goal-verify.log`) |
-| Documentation check | `cargo xtask docs` | `DOCS OK`; mdBook is not installed on this host, so the book build was skipped with a warning (`target/integration/T0583-final-docs.log`) |
-| Repository memory | `repo_memory.py check .` | exit 0, `count=25`, `source_changed=0`, `unrecorded=0`, `unresolved_claims=0`, `incomplete=0` (`target/integration/T0583-final-memory-check.log`) |
+| Goal verification | `cargo xtask goal-verify --all` | `GOAL VERIFIED: 632fa55c0e555f06dc96fedd82d80245705af3d7`; `VERIFY OK`; `FEATURES OK: 146 rows, 142 verified (58 gui, 84 cli)`; log sha256 `710640d1e6b6a200251e1d727ad1bebdfbbfbdc3c3c7bad9bb3b30f260ccaccd` (`target/integration/T0583-fix-goal-verify.log`) |
+| Documentation check | `cargo xtask docs` | `DOCS OK`; mdBook is not installed on this host, so the book build was skipped with a warning (`target/integration/T0583-fix-docs.log`) |
+| Repository memory | `repo_memory.py check .` | exit 0, `count=25`, `source_changed=0`, `unrecorded=0`, `unresolved_claims=0`, `incomplete=0` (`target/integration/T0583-fix-memory-check.log`) |
 
 ## Stated limits and follow-ups
 
