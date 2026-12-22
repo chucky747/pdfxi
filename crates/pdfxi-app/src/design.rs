@@ -5,7 +5,7 @@
 //! [`contrast_ratio`] lets tests enforce readable text on every surface. No
 //! widget in this module touches document state.
 
-use egui::{pos2, vec2, Color32, Rect, Stroke, Vec2};
+use egui::{Color32, Rect, Stroke, Vec2, pos2, vec2};
 
 /// Typography: the bundled Geist/JetBrains Mono families and the DESIGN.md
 /// type scale.
@@ -2250,7 +2250,7 @@ pub mod space {
 /// helpers instead of repeating literals.
 pub mod components {
     use super::typography::TypeRole;
-    use super::{metrics, radii, space, Palette};
+    use super::{Palette, metrics, radii, space};
 
     /// Standard control height: buttons and inputs (6.2, 6.7).
     pub const CONTROL_HEIGHT: f32 = metrics::CONTROL;
@@ -2620,11 +2620,7 @@ pub mod motion {
     /// Pure so the mapping is testable without an egui context.
     #[must_use]
     pub fn duration_for(token: Token, reduced: bool) -> f32 {
-        if reduced {
-            INSTANT
-        } else {
-            token.seconds()
-        }
+        if reduced { INSTANT } else { token.seconds() }
     }
 
     /// Id under which the frame's reduced-motion preference is stored.
@@ -3199,7 +3195,7 @@ mod tests {
     /// a hostile width degrades instead of panicking.
     #[test]
     fn viewport_classes_cover_the_design_thresholds() {
-        use viewport::{panel_presentation, PanelPlacement, ViewportClass};
+        use viewport::{PanelPlacement, ViewportClass, panel_presentation};
 
         assert_eq!(ViewportClass::from_width(f32::NAN), ViewportClass::Compact);
         assert_eq!(ViewportClass::from_width(-40.0), ViewportClass::Compact);
@@ -3237,7 +3233,7 @@ mod tests {
     /// canvas below 320 points, and panels are docked only where allowed.
     #[test]
     fn panel_presentation_never_squeezes_the_canvas() {
-        use viewport::{panel_presentation, PanelPlacement, ViewportClass};
+        use viewport::{PanelPlacement, ViewportClass, panel_presentation};
 
         let docked = |placement: PanelPlacement, width: f32| {
             if placement == PanelPlacement::Docked {
@@ -3783,7 +3779,7 @@ mod tests {
     #[test]
     fn roles_resolve_to_the_expected_families() {
         use egui::FontFamily;
-        use typography::{TypeRole, SANS_MEDIUM_FAMILY, SANS_SEMIBOLD_FAMILY};
+        use typography::{SANS_MEDIUM_FAMILY, SANS_SEMIBOLD_FAMILY, TypeRole};
 
         assert_eq!(TypeRole::Body.family(), FontFamily::Proportional);
         assert_eq!(TypeRole::Caption.family(), FontFamily::Proportional);
@@ -3880,7 +3876,7 @@ mod tests {
     #[test]
     fn late_apply_falls_back_for_the_installing_pass_then_settles() {
         use egui::FontFamily;
-        use typography::{is_settled, TypeRole};
+        use typography::{TypeRole, is_settled};
 
         let ctx = egui::Context::default();
         let _ = ctx.run(egui::RawInput::default(), |_| {});
@@ -3957,11 +3953,7 @@ mod tests {
     fn hsv_saturation(color: Color32) -> f64 {
         let max = f64::from(color.r().max(color.g()).max(color.b()));
         let min = f64::from(color.r().min(color.g()).min(color.b()));
-        if max == 0.0 {
-            0.0
-        } else {
-            (max - min) / max
-        }
+        if max == 0.0 { 0.0 } else { (max - min) / max }
     }
 
     /// Hue in degrees, 0..360.
