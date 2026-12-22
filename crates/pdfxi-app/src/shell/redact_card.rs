@@ -139,15 +139,29 @@ impl PdfxiApp {
                     .weak(),
                 );
                 ui.label("Cleanup");
-                ui.checkbox(&mut self.redact.keep_images, "Keep images");
-                let remove_annotations = ui.checkbox(
-                    &mut self.redact.remove_annotations,
+                if super::widgets::shell_checkbox(
+                    ui,
+                    palette,
+                    self.redact.keep_images,
+                    "Keep images",
+                )
+                .clicked()
+                {
+                    self.redact.keep_images = !self.redact.keep_images;
+                }
+                let remove_annotations = super::widgets::shell_checkbox(
+                    ui,
+                    palette,
+                    self.redact.remove_annotations,
                     if narrow {
                         "Remove annotations"
                     } else {
                         "Remove intersecting annotations"
                     },
                 );
+                if remove_annotations.clicked() {
+                    self.redact.remove_annotations = !self.redact.remove_annotations;
+                }
                 if narrow {
                     super::widgets::accessible_name_as(
                         &remove_annotations,
@@ -155,14 +169,19 @@ impl PdfxiApp {
                         "Remove intersecting annotations",
                     );
                 }
-                let remove_links = ui.checkbox(
-                    &mut self.redact.remove_links,
+                let remove_links = super::widgets::shell_checkbox(
+                    ui,
+                    palette,
+                    self.redact.remove_links,
                     if narrow {
                         "Remove links"
                     } else {
                         "Remove intersecting links"
                     },
                 );
+                if remove_links.clicked() {
+                    self.redact.remove_links = !self.redact.remove_links;
+                }
                 if narrow {
                     super::widgets::accessible_name_as(
                         &remove_links,
@@ -170,14 +189,19 @@ impl PdfxiApp {
                         "Remove intersecting links",
                     );
                 }
-                let remove_form_fields = ui.checkbox(
-                    &mut self.redact.remove_form_fields,
+                let remove_form_fields = super::widgets::shell_checkbox(
+                    ui,
+                    palette,
+                    self.redact.remove_form_fields,
                     if narrow {
                         "Remove form fields"
                     } else {
                         "Remove intersecting form fields"
                     },
                 );
+                if remove_form_fields.clicked() {
+                    self.redact.remove_form_fields = !self.redact.remove_form_fields;
+                }
                 if narrow {
                     super::widgets::accessible_name_as(
                         &remove_form_fields,
@@ -185,14 +209,19 @@ impl PdfxiApp {
                         "Remove intersecting form fields",
                     );
                 }
-                let remove_metadata = ui.checkbox(
-                    &mut self.redact.remove_metadata,
+                let remove_metadata = super::widgets::shell_checkbox(
+                    ui,
+                    palette,
+                    self.redact.remove_metadata,
                     if narrow {
                         "Remove metadata"
                     } else {
                         "Remove /Info metadata"
                     },
                 );
+                if remove_metadata.clicked() {
+                    self.redact.remove_metadata = !self.redact.remove_metadata;
+                }
                 if narrow {
                     super::widgets::accessible_name_as(
                         &remove_metadata,

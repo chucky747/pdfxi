@@ -31,7 +31,7 @@ use crate::design::{ButtonKind, Palette};
 use crate::ui::{AppCommand, PdfxiApp};
 
 use super::capabilities::Capability;
-use super::widgets::{accessible_name, shell_button_sized};
+use super::widgets::{accessible_name, shell_button, shell_button_sized, shell_tooltip};
 
 /// Horizontal text inset inside the bookmark buttons (BUG-076 review: the
 /// painted label was touching the border at 2 points).
@@ -225,8 +225,8 @@ impl PdfxiApp {
                             .num_columns(2)
                             .spacing(egui::vec2(spacing, 6.0))
                             .show(ui, |ui| {
-                                let add_button = ui
-                                    .add_enabled_ui(writable, |ui| {
+                                let add_button = shell_tooltip(
+                                    ui.add_enabled_ui(writable, |ui| {
                                         shell_button_sized(
                                             ui,
                                             palette,
@@ -235,8 +235,10 @@ impl PdfxiApp {
                                             egui::vec2(button_width, 32.0),
                                         )
                                     })
-                                    .inner
-                                    .on_hover_text("Add a bookmark at the current page");
+                                    .inner,
+                                    ui,
+                                    "Add a bookmark at the current page",
+                                );
                                 // The painted label is short so the 8-point
                                 // inset fits two columns; keep the full name.
                                 accessible_name(&add_button, "Add bookmark");
@@ -325,13 +327,13 @@ impl PdfxiApp {
                                 )
                                 .desired_width(180.0),
                             );
-                            if ui.button("Save").clicked()
+                            if shell_button(ui, palette, "Save", ButtonKind::Main).clicked()
                                 || (response.lost_focus()
                                     && ui.input(|input| input.key_pressed(egui::Key::Enter)))
                             {
                                 commit_rename = true;
                             }
-                            if ui.button("Cancel").clicked() {
+                            if shell_button(ui, palette, "Cancel", ButtonKind::Normal).clicked() {
                                 self.bookmarks.renaming = None;
                             }
                         });
@@ -343,9 +345,11 @@ impl PdfxiApp {
                         ui.horizontal(|ui| {
                             ui.add_space(indent);
                             if let Some(page) = row.page {
-                                let response = ui
-                                    .selectable_label(is_selected, row.title.clone())
-                                    .on_hover_text(format!("Page {}", page + 1));
+                                let response = shell_tooltip(
+                                    ui.selectable_label(is_selected, row.title.clone()),
+                                    ui,
+                                    format!("Page {}", page + 1),
+                                );
                                 reveal_on_focus(&response);
                                 if response.clicked() {
                                     navigate = Some((page, row.path.clone()));
@@ -355,12 +359,14 @@ impl PdfxiApp {
                                     .reason
                                     .clone()
                                     .unwrap_or_else(|| "no destination".to_owned());
-                                let response = ui
-                                    .selectable_label(
+                                let response = shell_tooltip(
+                                    ui.selectable_label(
                                         is_selected,
                                         egui::RichText::new(row.title.clone()).weak(),
-                                    )
-                                    .on_hover_text(reason);
+                                    ),
+                                    ui,
+                                    reason,
+                                );
                                 reveal_on_focus(&response);
                                 if response.clicked() {
                                     // Select only: a destination-less item cannot navigate.

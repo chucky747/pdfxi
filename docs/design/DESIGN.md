@@ -398,7 +398,10 @@ tooltip.
 - The rail scrolls vertically when items overflow (the T-0570 fix is
   preserved); the scrollbar cue stays visible on hover and keyboard focus.
 - Badges (for example the Comments count) are small pills at the glyph's top
-  right, `accent` fill with on-accent text, mono numerals.
+  right, `accent` fill with on-accent text, mono numerals. Inside a 56 pt item
+  the badge uses the compact form the accepted mockup draws: 16 pt high, 4 pt
+  horizontal padding, mono numerals; the 10.5 pt 4x8 pill of 6.6 is for
+  standalone status and count pills with room around them.
 - Every rail item maps to a real surface; no placeholder item without a
   stated empty state.
 

@@ -188,7 +188,8 @@ impl PdfxiApp {
         if !self.help_open {
             return;
         }
-        let accent = Palette::for_mode(self.theme).accent;
+        let palette = Palette::for_mode(self.theme);
+        let accent = palette.accent;
         let mut open = self.help_open;
         // Scrolling is requested once, on the frame the topic was opened, so the
         // scroll area stays usable afterwards.
@@ -282,14 +283,24 @@ impl PdfxiApp {
                     // buttons make the card wider than the page itself.
                     let guide = if narrow { "Guide" } else { "Open user guide" };
                     let log = if narrow { "Log" } else { "App log" };
-                    let guide_button = ui.button(guide);
+                    let guide_button = super::widgets::shell_button(
+                        ui,
+                        palette,
+                        guide,
+                        crate::design::ButtonKind::Normal,
+                    );
                     if narrow {
                         super::widgets::accessible_name(&guide_button, "Open user guide");
                     }
                     if guide_button.clicked() {
                         self.dispatch(AppCommand::OpenUserGuide, Some(ui.ctx()));
                     }
-                    let log_button = ui.button(log);
+                    let log_button = super::widgets::shell_button(
+                        ui,
+                        palette,
+                        log,
+                        crate::design::ButtonKind::Normal,
+                    );
                     if narrow {
                         super::widgets::accessible_name(&log_button, "App log");
                     }

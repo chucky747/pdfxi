@@ -474,15 +474,29 @@ impl PdfxiApp {
                         // A tight list keeps the whole card above the bottom bar.
                         ui.spacing_mut().interact_size.y = 24.0;
                         ui.spacing_mut().item_spacing.y = 4.0;
-                        ui.checkbox(&mut self.protect.allow_print, "Printing");
-                        let allow_copy = ui.checkbox(
-                            &mut self.protect.allow_copy,
+                        if super::widgets::shell_checkbox(
+                            ui,
+                            palette,
+                            self.protect.allow_print,
+                            "Printing",
+                        )
+                        .clicked()
+                        {
+                            self.protect.allow_print = !self.protect.allow_print;
+                        }
+                        let allow_copy = super::widgets::shell_checkbox(
+                            ui,
+                            palette,
+                            self.protect.allow_copy,
                             if narrow {
                                 "Copying"
                             } else {
                                 "Copying text and images"
                             },
                         );
+                        if allow_copy.clicked() {
+                            self.protect.allow_copy = !self.protect.allow_copy;
+                        }
                         if narrow {
                             super::widgets::accessible_name_as(
                                 &allow_copy,
@@ -490,8 +504,26 @@ impl PdfxiApp {
                                 "Copying text and images",
                             );
                         }
-                        ui.checkbox(&mut self.protect.allow_annotate, "Annotations");
-                        ui.checkbox(&mut self.protect.allow_forms, "Form filling");
+                        if super::widgets::shell_checkbox(
+                            ui,
+                            palette,
+                            self.protect.allow_annotate,
+                            "Annotations",
+                        )
+                        .clicked()
+                        {
+                            self.protect.allow_annotate = !self.protect.allow_annotate;
+                        }
+                        if super::widgets::shell_checkbox(
+                            ui,
+                            palette,
+                            self.protect.allow_forms,
+                            "Form filling",
+                        )
+                        .clicked()
+                        {
+                            self.protect.allow_forms = !self.protect.allow_forms;
+                        }
                     });
                     ui.separator();
                     ui.heading("Remove protection");

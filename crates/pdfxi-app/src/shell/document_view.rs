@@ -1,6 +1,6 @@
 //! Document canvas, page pill, and raster/texture helpers.
 
-use crate::design::{Palette, motion};
+use crate::design::{Palette, motion, radii};
 #[cfg(feature = "pdfium")]
 use crate::raster::RasterKey;
 #[cfg(feature = "pdfium")]
@@ -778,11 +778,11 @@ impl PdfxiApp {
                     } else {
                         egui::Color32::from_rgba_unmultiplied(255, 230, 80, 70)
                     };
-                    painter.rect_filled(rect, 2.0, fill);
+                    painter.rect_filled(rect, radii::corner(radii::R1), fill);
                     if is_current {
                         painter.rect_stroke(
                             rect,
-                            2.0,
+                            radii::corner(radii::R1),
                             egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(255, 180, 0)),
                             egui::StrokeKind::Outside,
                         );
@@ -794,7 +794,7 @@ impl PdfxiApp {
                 for rect in self.selection_screen_rects(&layout, origin, pad_x) {
                     painter.rect_filled(
                         rect,
-                        2.0,
+                        radii::corner(radii::R1),
                         egui::Color32::from_rgba_unmultiplied(40, 110, 200, 95),
                     );
                 }

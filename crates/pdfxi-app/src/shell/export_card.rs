@@ -573,18 +573,27 @@ impl PdfxiApp {
                 // name stay out of the panel. The full path is one hover or one
                 // Copy away for the person who needs it.
                 let full = path.display().to_string();
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(format!("Last export: {}", short_export_path(path)))
+                super::widgets::shell_tooltip(
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(format!(
+                                "Last export: {}",
+                                short_export_path(path)
+                            ))
                             .font(TypeRole::MonoCode.font_id_in(ui))
                             .color(palette.text_muted),
-                    )
-                    .wrap(),
+                        )
+                        .wrap(),
+                    ),
+                    ui,
+                    full.clone(),
+                );
+                if super::widgets::shell_tooltip(
+                    super::widgets::shell_small_button(ui, "Copy path"),
+                    ui,
+                    "Copy the full path to the clipboard",
                 )
-                .on_hover_text(full.clone());
-                if super::widgets::shell_small_button(ui, "Copy path")
-                    .on_hover_text("Copy the full path to the clipboard")
-                    .clicked()
+                .clicked()
                 {
                     ui.ctx().copy_text(full);
                 }

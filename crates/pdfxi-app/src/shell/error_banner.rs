@@ -246,9 +246,12 @@ impl PdfxiApp {
                 let spacer = (available - row_width).max(0.0);
                 ui.horizontal(|ui| {
                     ui.add_space(spacer);
-                    let diagnose = ui.add_sized(
+                    let diagnose = super::widgets::shell_button_sized(
+                        ui,
+                        palette,
+                        "Diagnose",
+                        crate::design::ButtonKind::Normal,
                         egui::vec2(button_width, metrics::CONTROL),
-                        egui::Button::new("Diagnose"),
                     );
                     let diagnose_enabled = diagnose.enabled();
                     diagnose.widget_info(|| {
@@ -266,9 +269,12 @@ impl PdfxiApp {
                     } else {
                         "Details"
                     };
-                    let details_button = ui.add_sized(
+                    let details_button = super::widgets::shell_button_sized(
+                        ui,
+                        palette,
+                        label,
+                        crate::design::ButtonKind::Normal,
                         egui::vec2(button_width, metrics::CONTROL),
-                        egui::Button::new(label),
                     );
                     let details_enabled = details_button.enabled();
                     details_button.widget_info(|| {
@@ -285,9 +291,12 @@ impl PdfxiApp {
                     if details_button.clicked() {
                         self.dispatch(AppCommand::ErrorDetailsToggle, Some(ui.ctx()));
                     }
-                    let copy = ui.add_sized(
+                    let copy = super::widgets::shell_button_sized(
+                        ui,
+                        palette,
+                        "Copy",
+                        crate::design::ButtonKind::Normal,
                         egui::vec2(button_width, metrics::CONTROL),
-                        egui::Button::new("Copy"),
                     );
                     let copy_enabled = copy.enabled();
                     copy.widget_info(|| {
@@ -300,9 +309,12 @@ impl PdfxiApp {
                     if copy.clicked() {
                         self.dispatch(AppCommand::ErrorCopy, Some(ui.ctx()));
                     }
-                    let dismiss = ui.add_sized(
+                    let dismiss = super::widgets::shell_button_sized(
+                        ui,
+                        palette,
+                        "Dismiss",
+                        crate::design::ButtonKind::Normal,
                         egui::vec2(button_width, metrics::CONTROL),
-                        egui::Button::new("Dismiss"),
                     );
                     let dismiss_enabled = dismiss.enabled();
                     dismiss.widget_info(|| {

@@ -906,6 +906,272 @@ fn interaction_review_pictures() {
     }
 }
 
+/// D-05 component review: explicit sheets for the shared component language
+/// (buttons, tool rows, pills, menu, status line, inputs, card, banner) at
+/// Standard 1280x800 and Minimum 800x512 in both themes, plus a full frame
+/// with a modified document tab.
+#[test]
+fn component_review_pictures() {
+    use crate::design::{ThemeMode, apply};
+
+    let Some(dir) = std::env::var_os("PDFXI_SHOTS")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+    else {
+        return;
+    };
+    std::fs::create_dir_all(&dir).expect("picture folder");
+    // 1920x1200 and 1200x768 physical at 150%.
+    const CONFIGS: [(f32, f32); 2] = [(1280.0, 800.0), (800.0, 512.0)];
+
+    for (theme, theme_name) in [
+        (ThemePreference::Dark, "dark"),
+        (ThemePreference::Light, "light"),
+    ] {
+        let mode = if theme == ThemePreference::Dark {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        };
+        for (width, height) in CONFIGS {
+            for (sheet_name, sheet) in [
+                (
+                    "components-a",
+                    component_sheet_a as fn(&mut egui::Ui, crate::design::Palette),
+                ),
+                ("components-b", component_sheet_b),
+            ] {
+                let mut scene = |_app: &mut PdfxiApp, ctx: &egui::Context| {
+                    apply(ctx, mode);
+                    let palette = crate::design::Palette::for_mode(mode);
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::new().fill(palette.panel))
+                        .show(ctx, |ui| {
+                            egui::ScrollArea::vertical().show(ui, |ui| {
+                                sheet(ui, palette);
+                            });
+                        });
+                };
+                let frame = draw_with_scale_frames(
+                    &mut PdfxiApp::new(),
+                    egui::vec2(width, height),
+                    None,
+                    SCALE,
+                    3,
+                    &mut scene,
+                );
+                write_bmp(
+                    &dir.join(format!(
+                        "{theme_name}-{sheet_name}-{width:.0}x{height:.0}.bmp"
+                    )),
+                    &frame,
+                );
+            }
+        }
+
+        // Two tabs, the active one modified: the dot, the active rule and the
+        // always-shown close x in one real frame.
+        let mut app = with_document();
+        let second = app.state.open_tab("notes.pdf");
+        app.state
+            .tab_mut(second)
+            .expect("the second tab")
+            .set_dirty(true);
+        app.set_theme_for_picture(theme);
+        let frame = draw_with_scale(
+            &mut app,
+            egui::vec2(1280.0, 800.0),
+            None,
+            SCALE,
+            &mut |app, ctx| app.frame_ui(ctx),
+        );
+        write_bmp(
+            &dir.join(format!("{theme_name}-tabs-modified-1280x800.bmp")),
+            &frame,
+        );
+    }
+}
+
+/// Sheet A of the component review: buttons, tool rows, pills, menu and the
+/// status line.
+fn component_sheet_a(ui: &mut egui::Ui, palette: crate::design::Palette) {
+    use super::widgets::{
+        shell_button, shell_compact_button, shell_icon_button, shell_menu_item, shell_tool_row,
+    };
+    use crate::design::typography::TypeRole;
+    use crate::design::{Icon, components};
+
+    ui.label(TypeRole::Heading.rich_in(ui, "Buttons"));
+    ui.horizontal_wrapped(|ui| {
+        let _ = shell_button(ui, palette, "Save", ButtonKind::Main);
+        let _ = shell_button(ui, palette, "Cancel", ButtonKind::Normal);
+        let _ = shell_button(ui, palette, "Delete", ButtonKind::Danger);
+    });
+    ui.horizontal_wrapped(|ui| {
+        let _ = shell_compact_button(ui, palette, "Compact", ButtonKind::Main);
+        let _ = shell_compact_button(ui, palette, "Compact", ButtonKind::Normal);
+        let _ = shell_icon_button(ui, palette, Icon::Search, 28.0, "Search");
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.add_enabled_ui(false, |ui| {
+            let _ = shell_button(ui, palette, "Disabled", ButtonKind::Main);
+            let _ = shell_button(ui, palette, "Disabled", ButtonKind::Normal);
+        });
+    });
+    ui.add_space(8.0);
+
+    ui.label(TypeRole::Heading.rich_in(ui, "Tool rows"));
+    let _ = shell_tool_row(ui, palette, Icon::Pages, "Pages", false);
+    let _ = shell_tool_row(ui, palette, Icon::Tools, "Tools", true);
+    ui.add_space(8.0);
+
+    ui.label(TypeRole::Heading.rich_in(ui, "Pills and badges"));
+    ui.horizontal_wrapped(|ui| {
+        let slot = |ui: &mut egui::Ui| {
+            let (rect, _) = ui.allocate_exact_size(
+                egui::vec2(72.0, components::PILL_HEIGHT),
+                egui::Sense::hover(),
+            );
+            rect
+        };
+        for (label, kind) in [
+            ("Status", components::BadgeKind::Neutral),
+            ("12", components::BadgeKind::Accent),
+            ("3", components::BadgeKind::Danger),
+        ] {
+            let rect = slot(ui);
+            let _ = components::paint_pill(ui, rect, label, kind, &palette);
+        }
+        let (badge_slot, _) = ui.allocate_exact_size(
+            egui::vec2(24.0, components::BADGE_HEIGHT),
+            egui::Sense::hover(),
+        );
+        let _ = components::paint_badge(ui, badge_slot.right_top(), "2", &palette);
+    });
+    ui.add_space(8.0);
+
+    // Side by side so the sheet still fits 800x512.
+    ui.horizontal_top(|ui| {
+        ui.vertical(|ui| {
+            ui.set_width(300.0);
+            ui.label(TypeRole::Heading.rich_in(ui, "Menu"));
+            let _ = shell_menu_item(ui, palette, "Menu row", false);
+            let _ = shell_menu_item(ui, palette, "Selected row", true);
+            ui.add_enabled_ui(false, |ui| {
+                let _ = shell_menu_item(ui, palette, "Disabled row", false);
+            });
+        });
+        ui.vertical(|ui| {
+            ui.label(TypeRole::Heading.rich_in(ui, "Status line"));
+            let (rect, _) = ui
+                .allocate_exact_size(egui::vec2(ui.available_width(), 24.0), egui::Sense::hover());
+            ui.painter().text(
+                rect.left_center(),
+                egui::Align2::LEFT_CENTER,
+                "Saved report.pdf",
+                TypeRole::Body.font_id_in(ui),
+                palette.text_muted,
+            );
+            let (rect, _) = ui
+                .allocate_exact_size(egui::vec2(ui.available_width(), 24.0), egui::Sense::hover());
+            ui.painter().text(
+                rect.left_center(),
+                egui::Align2::LEFT_CENTER,
+                "Error: the document could not be saved",
+                TypeRole::Body.font_id_in(ui),
+                palette.danger,
+            );
+        });
+    });
+}
+
+/// Sheet B of the component review: inputs, a card and the error banner.
+fn component_sheet_b(ui: &mut egui::Ui, palette: crate::design::Palette) {
+    use super::widgets::{ChoiceMark, shell_button, shell_checkbox, shell_choice_row, text_box};
+    use crate::design::typography::TypeRole;
+    use crate::design::{ButtonKind, elevation, radii};
+
+    ui.label(TypeRole::Heading.rich_in(ui, "Inputs"));
+    // Two columns keep the sheet inside 800x512.
+    ui.horizontal_top(|ui| {
+        ui.vertical(|ui| {
+            let mut name = "cedar-basin-survey.pdf".to_owned();
+            ui.label(TypeRole::Label.rich_in(ui, "File name"));
+            let _ = ui.add(text_box(&mut name).desired_width(260.0));
+            let mut empty = String::new();
+            let _ = ui.add(
+                text_box(&mut empty)
+                    .hint_text("Search the log")
+                    .desired_width(260.0),
+            );
+            let mut bad = "wrong".to_owned();
+            ui.scope(|ui| {
+                ui.visuals_mut().widgets.inactive.bg_stroke =
+                    egui::Stroke::new(1.0_f32, palette.danger);
+                ui.visuals_mut().widgets.hovered.bg_stroke =
+                    egui::Stroke::new(1.0_f32, palette.danger);
+                let _ = ui.add(
+                    text_box(&mut bad)
+                        .text_color(palette.danger)
+                        .desired_width(260.0),
+                );
+                ui.colored_label(palette.danger, "That password is not right.");
+            });
+        });
+        ui.vertical(|ui| {
+            egui::ComboBox::from_id_salt("component-sheet-combo")
+                .selected_text("Single page")
+                .show_ui(ui, |ui| {
+                    let _ = super::widgets::shell_menu_item(ui, palette, "Single page", true);
+                    let _ = super::widgets::shell_menu_item(ui, palette, "Two pages", false);
+                });
+            let _ = shell_checkbox(ui, palette, true, "Inline choice");
+            let _ = shell_choice_row(ui, palette, ChoiceMark::Radio, true, "Light theme");
+            let _ = shell_choice_row(ui, palette, ChoiceMark::Radio, false, "Dark theme");
+        });
+    });
+    ui.add_space(8.0);
+
+    ui.label(TypeRole::Heading.rich_in(ui, "Card"));
+    egui::Frame::new()
+        .fill(palette.panel)
+        .stroke(egui::Stroke::new(1.0_f32, palette.border))
+        .corner_radius(radii::corner(radii::R4))
+        .shadow(elevation::shadow(elevation::Level::E3, &palette))
+        .inner_margin(egui::Margin::same(16))
+        .show(ui, |ui| {
+            ui.set_width(320.0);
+            ui.label(TypeRole::Heading.rich_in(ui, "Card title"));
+            ui.label("Body copy explains the choice in one sentence.");
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let _ = shell_button(ui, palette, "Save", ButtonKind::Main);
+                    let _ = shell_button(ui, palette, "Cancel", ButtonKind::Normal);
+                });
+            });
+        });
+    ui.add_space(8.0);
+
+    ui.label(TypeRole::Heading.rich_in(ui, "Error banner"));
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 56.0), egui::Sense::hover());
+    ui.painter()
+        .rect_filled(rect, radii::corner(radii::R2), palette.accent_soft);
+    ui.painter().rect_filled(
+        egui::Rect::from_min_size(rect.min, egui::vec2(2.0, rect.height())),
+        0.0,
+        palette.danger,
+    );
+    ui.painter().text(
+        rect.left_top() + egui::vec2(12.0, 10.0),
+        egui::Align2::LEFT_TOP,
+        "PDFXI could not open \"report.pdf\".",
+        TypeRole::Body.font_id_in(ui),
+        palette.danger,
+    );
+    let _ = shell_button(ui, palette, "Dismiss", ButtonKind::Normal);
+}
+
 /// The Diagnose preview opens from the error banner, which needs a live
 /// `egui::Context`, so it is drawn here rather than from [`screens`].
 #[test]

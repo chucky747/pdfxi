@@ -2,10 +2,10 @@
 
 use crate::ViewMode;
 use crate::design::typography::TypeRole;
-use crate::design::{Icon, Palette, metrics, motion, space};
+use crate::design::{ButtonKind, Icon, Palette, metrics, motion, space};
 use crate::ui::{AppCommand, PdfxiApp, SplitChoice};
 
-use super::widgets::{shell_divider, shell_icon_button};
+use super::widgets::{shell_divider, shell_icon_button, shell_tooltip};
 
 /// Bar width, in points, that fits every control with the longest layout name.
 ///
@@ -156,16 +156,15 @@ impl PdfxiApp {
     fn bottom_bar_more(
         &mut self,
         ui: &mut egui::Ui,
+        palette: Palette,
         room: f32,
         current_mode: ViewMode,
         fullscreen: bool,
         facts: &[String],
     ) {
         let mut chosen = None;
-        let button = ui.button("More");
-        button.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "More view options")
-        });
+        let button = super::widgets::shell_button(ui, palette, "More", ButtonKind::Normal);
+        super::widgets::accessible_name(&button, "More view options");
         // The bar is at the bottom, so the menu always opens upward.
         let above = egui::Popup::menu(&button)
             .align(egui::RectAlign::TOP_START)
@@ -191,7 +190,8 @@ impl PdfxiApp {
                             ("Fit width", AppCommand::FitWidth),
                             ("Actual size", AppCommand::ActualSize),
                         ] {
-                            if ui.button(label).clicked() {
+                            if super::widgets::shell_menu_item(ui, palette, label, false).clicked()
+                            {
                                 chosen = Some(command);
                             }
                         }
@@ -208,7 +208,8 @@ impl PdfxiApp {
                             (full, AppCommand::ToggleFullscreen),
                             ("Present", AppCommand::StartPresentation),
                         ] {
-                            if ui.button(label).clicked() {
+                            if super::widgets::shell_menu_item(ui, palette, label, false).clicked()
+                            {
                                 chosen = Some(command);
                             }
                         }
@@ -216,9 +217,13 @@ impl PdfxiApp {
                     }
                     ui.weak("Page layout");
                     for &mode in ViewMode::ALL {
-                        if ui
-                            .selectable_label(mode == current_mode, mode.label())
-                            .clicked()
+                        if super::widgets::shell_menu_item(
+                            ui,
+                            palette,
+                            mode.label(),
+                            mode == current_mode,
+                        )
+                        .clicked()
                         {
                             chosen = Some(AppCommand::SetViewMode(mode));
                         }
@@ -227,9 +232,13 @@ impl PdfxiApp {
                     ui.weak("Split view");
                     let split = self.split_choice();
                     for &choice in SplitChoice::ALL {
-                        if ui
-                            .selectable_label(choice == split, choice.label())
-                            .clicked()
+                        if super::widgets::shell_menu_item(
+                            ui,
+                            palette,
+                            choice.label(),
+                            choice == split,
+                        )
+                        .clicked()
                         {
                             chosen = Some(AppCommand::SetSplit(choice));
                         }
@@ -262,9 +271,12 @@ impl PdfxiApp {
 
         ui.horizontal_centered(|ui| {
             let room = ui.available_width();
-            if shell_icon_button(ui, palette, ICON_PREVIOUS_PAGE, 24.0, "Previous page")
-                .on_hover_text("Previous page")
-                .clicked()
+            if shell_tooltip(
+                shell_icon_button(ui, palette, ICON_PREVIOUS_PAGE, 24.0, "Previous page"),
+                ui,
+                "Previous page",
+            )
+            .clicked()
             {
                 self.dispatch(AppCommand::PreviousPage, Some(ui.ctx()));
             }
@@ -297,9 +309,12 @@ impl PdfxiApp {
                 ui.add_space(space::S8);
             }
 
-            if shell_icon_button(ui, palette, ICON_NEXT_PAGE, 24.0, "Next page")
-                .on_hover_text("Next page")
-                .clicked()
+            if shell_tooltip(
+                shell_icon_button(ui, palette, ICON_NEXT_PAGE, 24.0, "Next page"),
+                ui,
+                "Next page",
+            )
+            .clicked()
             {
                 self.dispatch(AppCommand::NextPage, Some(ui.ctx()));
             }
@@ -316,19 +331,27 @@ impl PdfxiApp {
                     .width(78.0)
                     .show_ui(ui, |ui| {
                         for percent in [50_u32, 75, 100, 125, 150, 200] {
-                            if ui.selectable_label(false, format!("{percent}%")).clicked() {
+                            if super::widgets::shell_menu_item(
+                                ui,
+                                palette,
+                                &format!("{percent}%"),
+                                false,
+                            )
+                            .clicked()
+                            {
                                 self.dispatch(AppCommand::SetZoomPercent(percent), Some(ui.ctx()));
                             }
                         }
                         ui.separator();
-                        if ui.button("Fit page").clicked() {
-                            self.dispatch(AppCommand::FitPage, Some(ui.ctx()));
-                        }
-                        if ui.button("Fit width").clicked() {
-                            self.dispatch(AppCommand::FitWidth, Some(ui.ctx()));
-                        }
-                        if ui.button("Actual size").clicked() {
-                            self.dispatch(AppCommand::ActualSize, Some(ui.ctx()));
+                        for (label, command) in [
+                            ("Fit page", AppCommand::FitPage),
+                            ("Fit width", AppCommand::FitWidth),
+                            ("Actual size", AppCommand::ActualSize),
+                        ] {
+                            if super::widgets::shell_menu_item(ui, palette, label, false).clicked()
+                            {
+                                self.dispatch(command, Some(ui.ctx()));
+                            }
                         }
                     });
                 zoom.response.widget_info(|| {
@@ -337,31 +360,43 @@ impl PdfxiApp {
             }
 
             if room >= ROOM_FOR_ICONS {
-                if shell_icon_button(ui, palette, ICON_ZOOM_OUT, 24.0, "Zoom out")
-                    .on_hover_text("Zoom out")
-                    .clicked()
+                if shell_tooltip(
+                    shell_icon_button(ui, palette, ICON_ZOOM_OUT, 24.0, "Zoom out"),
+                    ui,
+                    "Zoom out",
+                )
+                .clicked()
                 {
                     self.dispatch(AppCommand::ZoomOut, Some(ui.ctx()));
                 }
-                if shell_icon_button(ui, palette, ICON_ZOOM_IN, 24.0, "Zoom in")
-                    .on_hover_text("Zoom in")
-                    .clicked()
+                if shell_tooltip(
+                    shell_icon_button(ui, palette, ICON_ZOOM_IN, 24.0, "Zoom in"),
+                    ui,
+                    "Zoom in",
+                )
+                .clicked()
                 {
                     self.dispatch(AppCommand::ZoomIn, Some(ui.ctx()));
                 }
-                if shell_icon_button(ui, palette, ICON_FULLSCREEN, 24.0, "Full screen")
-                    .on_hover_text(if fullscreen {
+                if shell_tooltip(
+                    shell_icon_button(ui, palette, ICON_FULLSCREEN, 24.0, "Full screen"),
+                    ui,
+                    if fullscreen {
                         "Exit full screen"
                     } else {
                         "Full screen"
-                    })
-                    .clicked()
+                    },
+                )
+                .clicked()
                 {
                     self.dispatch(AppCommand::ToggleFullscreen, Some(ui.ctx()));
                 }
-                if shell_icon_button(ui, palette, ICON_PRESENT, 24.0, "Present")
-                    .on_hover_text("Present full screen (Esc to exit)")
-                    .clicked()
+                if shell_tooltip(
+                    shell_icon_button(ui, palette, ICON_PRESENT, 24.0, "Present"),
+                    ui,
+                    "Present full screen (Esc to exit)",
+                )
+                .clicked()
                 {
                     self.dispatch(AppCommand::StartPresentation, Some(ui.ctx()));
                 }
@@ -377,9 +412,13 @@ impl PdfxiApp {
                     .width(112.0)
                     .show_ui(ui, |ui| {
                         for &mode in ViewMode::ALL {
-                            if ui
-                                .selectable_label(mode == current_mode, mode.label())
-                                .clicked()
+                            if super::widgets::shell_menu_item(
+                                ui,
+                                palette,
+                                mode.label(),
+                                mode == current_mode,
+                            )
+                            .clicked()
                             {
                                 self.dispatch(AppCommand::SetViewMode(mode), Some(ui.ctx()));
                             }
@@ -400,9 +439,13 @@ impl PdfxiApp {
                     .width(104.0)
                     .show_ui(ui, |ui| {
                         for &choice in SplitChoice::ALL {
-                            if ui
-                                .selectable_label(choice == split_choice, choice.label())
-                                .clicked()
+                            if super::widgets::shell_menu_item(
+                                ui,
+                                palette,
+                                choice.label(),
+                                choice == split_choice,
+                            )
+                            .clicked()
                             {
                                 self.dispatch(AppCommand::SetSplit(choice), Some(ui.ctx()));
                             }
@@ -423,7 +466,7 @@ impl PdfxiApp {
                 if room < ROOM_FOR_ZOOM {
                     facts.push(format!("Zoom {zoom_label}"));
                 }
-                self.bottom_bar_more(ui, room, current_mode, fullscreen, &facts);
+                self.bottom_bar_more(ui, palette, room, current_mode, fullscreen, &facts);
             }
         });
     }

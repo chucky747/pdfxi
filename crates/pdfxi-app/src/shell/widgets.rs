@@ -338,7 +338,7 @@ pub(crate) fn traffic_light(
             egui::Color32::from_black_alpha(160),
         );
     }
-    response.on_hover_text(hover_text)
+    shell_tooltip(response, ui, hover_text)
 }
 
 /// Width of one Windows caption button in the title bar, in UI points.
@@ -507,16 +507,6 @@ pub(crate) fn title_icon_button(
     response
 }
 
-/// Center of the unread badge on a square title-bar button (BUG-076).
-///
-/// The dot sits inside the button's top-right corner, on the bell itself,
-/// rather than occupying a separate label slot that pushes the other title-bar
-/// buttons apart.
-#[must_use]
-pub(crate) fn badge_center(rect: egui::Rect) -> egui::Pos2 {
-    egui::pos2(rect.right() - 6.0, rect.top() + 6.0)
-}
-
 /// Text inside the unread badge: the real count up to 99, then `99+`.
 #[must_use]
 pub(crate) fn badge_text(unread: usize) -> String {
@@ -545,21 +535,13 @@ pub(crate) fn title_icon_button_badged(
     let name = format!("{label}, {} unread", badge_text(unread));
     accessible_name(&response, &name);
     if unread > 0 {
-        let center = badge_center(response.rect);
-        ui.painter().circle_filled(center, 6.0, palette.accent);
-        let font = if unread > 99 {
-            6.0
-        } else if unread > 9 {
-            7.0
-        } else {
-            8.5
-        };
-        ui.painter().text(
-            center,
-            egui::Align2::CENTER_CENTER,
-            badge_text(unread),
-            TypeRole::MonoData.font_id_sized_in(ui, font),
-            palette.on_accent(),
+        // The same compact pill as the rail badge: r-full, accent fill,
+        // on-accent mono numerals (DESIGN.md 6.4/6.6).
+        crate::design::components::paint_badge(
+            ui,
+            egui::pos2(response.rect.right(), response.rect.top()),
+            &badge_text(unread),
+            &Palette::for_mode(palette.mode()),
         );
     }
     // BUG-115: the healthy zero state used to return before the tooltip, so the
@@ -572,7 +554,7 @@ pub(crate) fn title_icon_button_badged(
         2..=99 => format!("{unread} unread notifications"),
         _ => "99+ unread notifications".to_owned(),
     };
-    response.on_hover_text(explanation)
+    shell_tooltip(response, ui, explanation)
 }
 
 /// Font shared by the labelled tool button and the command bar's width probe.
@@ -827,7 +809,7 @@ pub(crate) fn explained_field(
     help: &str,
     field: egui::TextEdit<'_>,
 ) -> egui::Response {
-    let name = ui.label(label).on_hover_text(help);
+    let name = shell_tooltip(ui.label(label), ui, help);
     ui.add(field.desired_width(f32::INFINITY))
         .labelled_by(name.id)
 }
@@ -863,7 +845,17 @@ pub(crate) fn shell_button(
     label: &str,
     kind: ButtonKind,
 ) -> egui::Response {
-    shell_button_impl(ui, palette, label, kind, None)
+    shell_button_impl(ui, palette, label, kind, None, metrics::CONTROL)
+}
+
+/// The 28 pt compact form of [`shell_button`] for dense rows (DESIGN.md 6.2).
+pub(crate) fn shell_compact_button(
+    ui: &mut egui::Ui,
+    palette: Palette,
+    label: &str,
+    kind: ButtonKind,
+) -> egui::Response {
+    shell_button_impl(ui, palette, label, kind, None, metrics::COMPACT)
 }
 
 /// [`shell_button`] with a caller-chosen rectangle, for grid rows.
@@ -878,7 +870,7 @@ pub(crate) fn shell_button_sized(
     kind: ButtonKind,
     size: egui::Vec2,
 ) -> egui::Response {
-    shell_button_impl(ui, palette, label, kind, Some(size))
+    shell_button_impl(ui, palette, label, kind, Some(size), metrics::CONTROL)
 }
 
 fn shell_button_impl(
@@ -887,11 +879,16 @@ fn shell_button_impl(
     label: &str,
     kind: ButtonKind,
     size: Option<egui::Vec2>,
+    height: f32,
 ) -> egui::Response {
     let style = palette.button_style(kind);
     let enabled = ui.is_enabled();
     let response = ui
         .scope(|ui| {
+            // The requested component height is also the minimum interact
+            // height, so a compact button really is 28 pt instead of egui's
+            // 32 pt default floor (DESIGN.md 6.2).
+            ui.spacing_mut().interact_size.y = height;
             // DESIGN.md 9.2: hover/press colour transitions run at m-fast. egui
             // paints a Button before returning its response, so the transition
             // reads the previous frame's state for this widget's auto id; the
@@ -937,8 +934,7 @@ fn shell_button_impl(
             paint_button_state(&mut widgets.hovered, hovered);
             paint_button_state(&mut widgets.active, pressed);
             paint_button_state(&mut widgets.noninteractive, style.disabled);
-            let button = egui::Button::new(label)
-                .min_size(size.unwrap_or(egui::vec2(0.0, crate::design::metrics::CONTROL)));
+            let button = egui::Button::new(label).min_size(size.unwrap_or(egui::vec2(0.0, height)));
             match size {
                 Some(size) => ui.add_sized(size, button),
                 None => ui.add(button),
@@ -989,6 +985,21 @@ pub(crate) const MIN_TARGET: f32 = 24.0;
 /// tooltip through this helper.
 pub(crate) fn tooltip_text(ui: &egui::Ui, label: &str) -> egui::RichText {
     egui::RichText::new(label).font(TypeRole::Caption.font_id_in(ui))
+}
+
+/// Attach a tooltip at the shared caption role, panel fill and e2 shadow.
+///
+/// Every shell tooltip goes through this instead of `Response::on_hover_text`,
+/// so the 10.5 pt caption size from DESIGN.md 10 is not only on the command
+/// bar. The frame fill, popup shadow and 500 ms delay come from
+/// [`crate::design::apply`].
+pub(crate) fn shell_tooltip(
+    response: egui::Response,
+    ui: &egui::Ui,
+    label: impl Into<String>,
+) -> egui::Response {
+    let label = label.into();
+    response.on_hover_text(tooltip_text(ui, &label))
 }
 
 /// A compact secondary action that still meets the 24-point target.
@@ -1047,7 +1058,6 @@ pub(crate) fn shell_choice_row(
     selected: bool,
     label: &str,
 ) -> egui::Response {
-    let height = metrics::CONTROL.max(MIN_TARGET);
     // A bounded row: inside an auto-sized popup `available_width` can be the
     // whole screen, which used to stretch the Settings popover to ~600 pt.
     // A hostile non-finite width degrades to the minimum instead of NaN.
@@ -1057,6 +1067,45 @@ pub(crate) fn shell_choice_row(
     } else {
         MIN_TARGET
     };
+    choice_row_impl(ui, palette, mark, selected, label, width)
+}
+
+/// An inline checkbox on the shared choice-row paint path.
+///
+/// The row is only as wide as its mark, gap, label and inset, so it fits in a
+/// horizontal bar (the find bar) while keeping the 16 pt `r-1` box, the accent
+/// checked fill, the whole-label hit target and the shared focus ring. The
+/// caller owns the boolean, exactly like `Ui::checkbox`.
+pub(crate) fn shell_checkbox(
+    ui: &mut egui::Ui,
+    palette: Palette,
+    checked: bool,
+    label: &str,
+) -> egui::Response {
+    let galley = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        TypeRole::Body.font_id_in(ui),
+        palette.text,
+    );
+    // Inline form: the 8 pt leading inset and icon gap stay, the trailing
+    // inset is dropped so a horizontal bar keeps its width.
+    let width = (space::S8 + metrics::GLYPH + space::ICON_LABEL + galley.size().x)
+        .clamp(MIN_TARGET, CHOICE_ROW_MAX);
+    choice_row_impl(ui, palette, ChoiceMark::Checkbox, checked, label, width)
+}
+
+/// Shared paint path of the full-row choice and the inline checkbox.
+fn choice_row_impl(
+    ui: &mut egui::Ui,
+    palette: Palette,
+    mark: ChoiceMark,
+    selected: bool,
+    label: &str,
+    width: f32,
+) -> egui::Response {
+    // The standard control height, or the caller's tighter row (a dense card
+    // list sets 24), never below the pointer minimum.
+    let height = ui.spacing().interact_size.y.max(MIN_TARGET);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
     let enabled = response.enabled();
     let widget = match mark {
@@ -1145,6 +1194,73 @@ pub(crate) fn shell_choice_row(
             egui::Stroke::new(2.0_f32, palette.text),
             egui::StrokeKind::Inside,
         );
+    }
+    response
+}
+
+/// One menu row on the shared menu language (DESIGN.md 6.9).
+///
+/// The row is 28 pt high with an 8 pt inset and a 12 pt label, fills the menu
+/// width, and gives hover and keyboard focus the same `surface_hover`
+/// highlight (never two different ones). `selected` paints the shared
+/// selection style for a menu that lists the current choice. The caller keeps
+/// its click handling and closes the menu.
+pub(crate) fn shell_menu_item(
+    ui: &mut egui::Ui,
+    palette: Palette,
+    label: &str,
+    selected: bool,
+) -> egui::Response {
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(width, crate::design::components::MENU_ITEM_HEIGHT),
+        egui::Sense::click(),
+    );
+    let enabled = response.enabled();
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Button, enabled, selected, label)
+    });
+    let selection = palette.selection();
+    let highlighted = response.hovered() || response.has_focus();
+    let fill = if !enabled {
+        palette.disabled_fill()
+    } else if selected {
+        selection.fill
+    } else if response.is_pointer_button_down_on() {
+        palette.accent_soft
+    } else if highlighted {
+        palette.surface_hover
+    } else {
+        egui::Color32::TRANSPARENT
+    };
+    if fill != egui::Color32::TRANSPARENT {
+        ui.painter()
+            .rect_filled(rect, radii::corner(radii::R2), fill);
+    }
+    if selected {
+        ui.painter().rect_stroke(
+            rect,
+            radii::corner(radii::R2),
+            egui::Stroke::new(1.0_f32, selection.border),
+            egui::StrokeKind::Inside,
+        );
+    }
+    ui.painter().text(
+        egui::pos2(
+            rect.left() + crate::design::components::MENU_ITEM_INSET,
+            rect.center().y,
+        ),
+        egui::Align2::LEFT_CENTER,
+        label,
+        TypeRole::Body.font_id_in(ui),
+        if enabled {
+            palette.text
+        } else {
+            palette.disabled_text()
+        },
+    );
+    if enabled && response.has_focus() {
+        crate::design::components::paint_focus_ring(ui.painter(), rect, radii::R2, palette.text);
     }
     response
 }
@@ -1278,7 +1394,14 @@ impl egui::Widget for PrimaryButton<'_> {
         // the same paint path, and the no-dead-controls scanner reads the
         // factory name at a call site (the caller of `primary_button`
         // dispatches the action).
-        shell_button_impl(ui, self.palette, self.label, ButtonKind::Main, None)
+        shell_button_impl(
+            ui,
+            self.palette,
+            self.label,
+            ButtonKind::Main,
+            None,
+            metrics::CONTROL,
+        )
     }
 }
 
@@ -2510,6 +2633,35 @@ pub(crate) mod tests {
                 );
             }
         }
+    }
+
+    /// D-05 (DESIGN.md 6.2/6.5/6.9): one height per component role - the
+    /// standard control 32, the compact button and menu row 28, the inline
+    /// choice 32, and the icon-only target square at the requested size.
+    #[test]
+    fn the_shared_component_heights_match_the_contract() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable;
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(360.0, 260.0))
+            .build_ui(|ui| {
+                let palette = Palette::light();
+                // The shell's apply sets the 32 pt control height.
+                ui.spacing_mut().interact_size.y = 32.0;
+                let _ = shell_button(ui, palette, "Standard", ButtonKind::Normal);
+                let _ = shell_compact_button(ui, palette, "Compact", ButtonKind::Normal);
+                let _ = shell_menu_item(ui, palette, "Menu row", false);
+                let _ = shell_checkbox(ui, palette, true, "Inline choice");
+                let _ = shell_icon_button(ui, palette, Icon::Home, 28.0, "Icon target");
+            });
+        harness.run();
+        let rect = |label: &str| harness.get_by_label(label).rect();
+        assert_eq!(rect("Standard").height(), 32.0, "standard button");
+        assert_eq!(rect("Compact").height(), 28.0, "compact button");
+        assert_eq!(rect("Menu row").height(), 28.0, "menu row");
+        assert_eq!(rect("Inline choice").height(), 32.0, "inline choice");
+        let icon = rect("Icon target");
+        assert_eq!((icon.width(), icon.height()), (28.0, 28.0), "icon target");
     }
 
     fn glyph_extent(glyph: Icon) -> (usize, usize) {

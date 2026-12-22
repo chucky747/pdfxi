@@ -50,17 +50,17 @@
       "verified": "2026-12-13"
     },
     "egui-test-harness-lessons": {
-      "applied": "2026-12-21T23:35:43+00:00",
-      "note_sha256": "625fac01d2b4fe3aeb4753cbf833dd5cfbe1a32e0e0267064fed04403beb6e3d",
-      "origin": "unknown",
+      "applied": "2026-12-22T01:31:30+00:00",
+      "note_sha256": "89dee0a60a21cb0e0a6bd0018a1a2035f327e36e70e09b5c2369a809676d07b4",
+      "origin": "observed-result",
       "review": {
-        "basis": "unknown",
-        "recorded": "2026-12-21T23:35:43+00:00",
-        "reference": null
+        "basis": "observed-result",
+        "recorded": "2026-12-22T01:31:30+00:00",
+        "reference": "T-0583 D-05 component-language work: sources re-read and claims unchanged (card mxwjfrdo-1d-5sryxs)"
       },
       "sources": {
         "crates/pdfxi-app/src/shell/keyboard.rs": "8911a6e616d7dac1a4bbe5a6c609ee8aac1588536859ab74667f841d42f45c43",
-        "crates/pdfxi-app/src/shell/widgets.rs": "374f88cfa6b22dfb34c24f02d4d5ed20e4cd8517a573f0b32982e3d039c142af",
+        "crates/pdfxi-app/src/shell/widgets.rs": "cc3b44287976395b89555a207288c3ca0fd28fe0d2fededb4917f7af120d8fbf",
         "crates/pdfxi-app/src/ui/widget_tests.rs": "23705b58a71fefda0689eb2f3d491df8e254b6d3d452cafe717a492163101f0c",
         "docs/evidence/review/2026-11-23-finish.md": "502bde6d9746e022289889c91d24472354b04ecfd08a6c6ff98ce17333e882ec",
         "docs/evidence/ui/T-0443.md": "154ee195df7e650ce4f5d97d16b4d7d21d5d9c7f1516c4b600780209395d1217",
@@ -313,16 +313,16 @@
       "verified": "2026-12-17"
     },
     "pdfxi-design-system": {
-      "applied": "2026-12-21T22:13:20+00:00",
-      "note_sha256": "c0d2b9fdfab26ad716b428e701c27bbc8a360aeab291af03d8c28951f4167dfb",
-      "origin": "unknown",
+      "applied": "2026-12-22T01:32:40+00:00",
+      "note_sha256": "7c21d49b61034d5313bce0d1b8ac3349e2e681e41acbbdcb3baa55b0c5f69cfb",
+      "origin": "observed-result",
       "review": {
-        "basis": "unknown",
-        "recorded": "2026-12-21T22:13:20+00:00",
-        "reference": null
+        "basis": "observed-result",
+        "recorded": "2026-12-22T01:32:40+00:00",
+        "reference": "T-0583 D-05 component-language work: DESIGN.md badge clarification re-read; claims unchanged (card mxwjfrdo-1d-5sryxs)"
       },
       "sources": {
-        "docs/design/DESIGN.md": "ed9c3e0c68df6134a7e930b186ebb113c0f9b0147eae17ca828af6cb4f554687",
+        "docs/design/DESIGN.md": "9651e80890f21f52baed171bd280dc4a61678df17e4111ca0af62e9ec5262fb3",
         "docs/design/DESIGN_AUDIT.md": "af66134701c7b8e6cf2c6bfea423f1053572b1879f16f3e27820b7f2b9f4d5d2",
         "docs/design/UI_REVIEW.md": "077c65954ec94904571a9bb5ed7c47ff95ae718380956fe2aeff2e2fb5bc31bf"
       },
@@ -386,16 +386,16 @@
       "verified": "2026-12-20"
     },
     "rail-short-window-scroll": {
-      "applied": "2026-12-21T22:13:20+00:00",
-      "note_sha256": "c2377facf5547bc4574ea12c47e40553136f418b623febadc51be5bdb0b2a292",
-      "origin": "unknown",
+      "applied": "2026-12-22T01:31:30+00:00",
+      "note_sha256": "0d2c579f0c92933a04e886b576f15d7ecab5933f8cd04a9a3e71e587fef4abe0",
+      "origin": "observed-result",
       "review": {
-        "basis": "unknown",
-        "recorded": "2026-12-21T22:13:20+00:00",
-        "reference": null
+        "basis": "observed-result",
+        "recorded": "2026-12-22T01:31:30+00:00",
+        "reference": "T-0583 D-05 component-language work: sources re-read and claims unchanged (card mxwjfrdo-1d-5sryxs)"
       },
       "sources": {
-        "crates/pdfxi-app/src/shell/rail.rs": "e7b218c3b65aa7bb98cac8e630e65d356e556bc3b9f4a9c9505d90d6cb553835",
+        "crates/pdfxi-app/src/shell/rail.rs": "52c11f660313e379246a59502629383624ae9a417f72956fbc62a5f1028dcad7",
         "docs/evidence/T-0570/review.md": "57c18467aca488468c913977fe178e5c1adc6f64169c5bfffa52f9e98ced3d6b"
       },
       "updated": "2026-12-21",

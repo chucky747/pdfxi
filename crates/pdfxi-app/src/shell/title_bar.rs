@@ -1,7 +1,7 @@
 //! The product title bar: window controls, tabs, theme and settings.
 
 use super::widgets::{
-    CAPTION_BUTTON_WIDTH, CaptionAction, CaptionSide, caption_glyph, caption_layout,
+    CAPTION_BUTTON_WIDTH, CaptionAction, CaptionSide, caption_glyph, caption_layout, shell_tooltip,
     title_icon_button, title_icon_button_badged, traffic_light,
 };
 use crate::TabId;
@@ -385,6 +385,7 @@ impl PdfxiApp {
                 ui.add_space(space::S16);
 
                 let tabs = self.tab_strip_snapshot();
+                let dirty: Vec<bool> = self.state.tabs().map(|tab| tab.is_dirty()).collect();
                 let mut activate = None;
                 let mut close_tab = None;
                 let unread = self.notification_badge_count();
@@ -466,7 +467,8 @@ impl PdfxiApp {
                                 egui::pos2(x, strip_rect.center().y - metrics::TAB / 2.0),
                                 egui::vec2(width, metrics::TAB),
                             );
-                            match self.title_tab(ui, palette, rect, *id, title, *active) {
+                            let modified = dirty.get(index).copied().unwrap_or(false);
+                            match self.title_tab(ui, palette, rect, *id, title, *active, modified) {
                                 TabAction::None => {}
                                 TabAction::Activate => activate = Some(*id),
                                 TabAction::Close => close_tab = Some(*id),
@@ -474,6 +476,27 @@ impl PdfxiApp {
                             x += width + TAB_GAP;
                         }
                     });
+                    // DESIGN.md 6.3: an overflowing strip fades at the edge
+                    // that hides more tabs instead of cutting a label hard.
+                    if layout.needs_scroll {
+                        let max_offset = (layout.content_width - strip_width).max(0.0);
+                        if memory.offset > 0.5 {
+                            crate::design::components::edge_fade(
+                                ui.painter(),
+                                strip_rect,
+                                true,
+                                palette.background,
+                            );
+                        }
+                        if memory.offset < max_offset - 0.5 {
+                            crate::design::components::edge_fade(
+                                ui.painter(),
+                                strip_rect,
+                                false,
+                                palette.background,
+                            );
+                        }
+                    }
                     // The scope only allocates the space its widgets used, and
                     // the tab row is positioned by hand. Restore the cursor to
                     // the end of the reserved strip so New tab and the
@@ -481,9 +504,12 @@ impl PdfxiApp {
                     ui.advance_cursor_after_rect(strip_rect);
                 }
 
-                if title_icon_button(ui, palette, Icon::Plus, NEW_TAB_WIDTH, "New tab")
-                    .on_hover_text("Open a PDF")
-                    .clicked()
+                if shell_tooltip(
+                    title_icon_button(ui, palette, Icon::Plus, NEW_TAB_WIDTH, "New tab"),
+                    ui,
+                    "Open a PDF",
+                )
+                .clicked()
                 {
                     self.dispatch(AppCommand::OpenDialog, Some(ui.ctx()));
                 }
@@ -511,21 +537,30 @@ impl PdfxiApp {
                     {
                         self.dispatch(AppCommand::ToggleNotifications, Some(ui.ctx()));
                     }
-                    if title_icon_button(ui, palette, Icon::Help, TITLE_BUTTON, "Help")
-                        .on_hover_text("Help")
-                        .clicked()
+                    if shell_tooltip(
+                        title_icon_button(ui, palette, Icon::Help, TITLE_BUTTON, "Help"),
+                        ui,
+                        "Help",
+                    )
+                    .clicked()
                     {
                         self.dispatch(AppCommand::OpenHelp, Some(ui.ctx()));
                     }
                     let theme_glyph = theme_glyph(self.theme);
-                    if title_icon_button(ui, palette, theme_glyph, TITLE_BUTTON, "Switch theme")
-                        .on_hover_text("Switch light/dark")
-                        .clicked()
+                    if shell_tooltip(
+                        title_icon_button(ui, palette, theme_glyph, TITLE_BUTTON, "Switch theme"),
+                        ui,
+                        "Switch light/dark",
+                    )
+                    .clicked()
                     {
                         self.dispatch(AppCommand::ToggleTheme, Some(ui.ctx()));
                     }
-                    let gear = title_icon_button(ui, palette, Icon::Gear, TITLE_BUTTON, "Settings")
-                        .on_hover_text("Settings");
+                    let gear = shell_tooltip(
+                        title_icon_button(ui, palette, Icon::Gear, TITLE_BUTTON, "Settings"),
+                        ui,
+                        "Settings",
+                    );
                     let gear_rect = gear.rect;
                     let mut theme_choice = None;
                     let mut controls_choice = None;
@@ -590,14 +625,15 @@ impl PdfxiApp {
                                 } else {
                                     "Reduce motion"
                                 };
-                                if super::widgets::shell_choice_row(
+                                if shell_tooltip(
+                                    super::widgets::shell_choice_row(
+                                        ui,
+                                        body,
+                                        super::widgets::ChoiceMark::Checkbox,
+                                        self.shell_prefs.reduce_motion,
+                                        reduce_label,
+                                    ),
                                     ui,
-                                    body,
-                                    super::widgets::ChoiceMark::Checkbox,
-                                    self.shell_prefs.reduce_motion,
-                                    reduce_label,
-                                )
-                                .on_hover_text(
                                     "Turns animation off: drawers appear instantly and the busy \
                                  indicator becomes a static Working… label.",
                                 )
@@ -617,10 +653,24 @@ impl PdfxiApp {
                                         .color(palette.text_muted),
                                 );
                                 ui.horizontal(|ui| {
-                                    if ui.button("Choose folder").clicked() {
+                                    if super::widgets::shell_button(
+                                        ui,
+                                        body,
+                                        "Choose folder",
+                                        crate::design::ButtonKind::Normal,
+                                    )
+                                    .clicked()
+                                    {
                                         choose_shared = true;
                                     }
-                                    if ui.button("Clear").clicked() {
+                                    if super::widgets::shell_button(
+                                        ui,
+                                        body,
+                                        "Clear",
+                                        crate::design::ButtonKind::Normal,
+                                    )
+                                    .clicked()
+                                    {
                                         clear_shared = true;
                                     }
                                 });
@@ -672,6 +722,9 @@ impl PdfxiApp {
     /// clip tabs without letting them reach the fixed title-bar controls. The
     /// label is elided to the space left of the close button, and the response
     /// keeps the full title as its accessible name.
+    // One tab's paint inputs; a bundle struct would only move the same fields
+    // behind an extra name at every call site.
+    #[allow(clippy::too_many_arguments)]
     fn title_tab(
         &mut self,
         ui: &mut egui::Ui,
@@ -680,6 +733,7 @@ impl PdfxiApp {
         id: TabId,
         title: &str,
         active: bool,
+        modified: bool,
     ) -> TabAction {
         let response = ui.interact(rect, egui::Id::new(("title-tab", id)), egui::Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, title));
@@ -712,20 +766,39 @@ impl PdfxiApp {
         } else {
             TAB_LABEL_RIGHT_HIDDEN
         };
-        let max_label_width = (rect.width() - TAB_LABEL_LEFT - right_inset).max(0.0);
+        // A modified tab keeps room for its dot after the label (6.3).
+        let dot_reserve = if modified {
+            crate::design::components::MODIFIED_DOT + crate::design::components::MODIFIED_DOT_GAP
+        } else {
+            0.0
+        };
+        let max_label_width = (rect.width() - TAB_LABEL_LEFT - right_inset - dot_reserve).max(0.0);
         let (label, elided) = elide_tab_label(ui, title, max_label_width, palette.text);
         // BUG-076: an active tab uses the same selection tokens as the rail and
         // the page thumbnails, so the three surfaces cannot drift apart.
         let selection = palette.selection();
         if active {
-            ui.painter()
-                .rect_filled(rect, radii::corner(radii::R2), selection.fill);
+            ui.painter().rect_filled(
+                rect,
+                crate::design::components::tab_corner(),
+                selection.fill,
+            );
             ui.painter().rect_stroke(
                 rect,
-                radii::corner(radii::R2),
+                crate::design::components::tab_corner(),
                 egui::Stroke::new(1.0_f32, selection.border),
                 egui::StrokeKind::Inside,
             );
+            // DESIGN.md 6.3: the active tab carries a 2 pt accent rule.
+            let rule = egui::Rect::from_min_max(
+                egui::pos2(
+                    rect.left() + 2.0,
+                    rect.bottom() - crate::design::components::TAB_RULE,
+                ),
+                egui::pos2(rect.right() - 2.0, rect.bottom()),
+            );
+            ui.painter()
+                .rect_filled(rule, radii::corner(radii::R1), palette.accent);
         } else {
             // m-fast hover/press wash (DESIGN.md 9.2): colour only, no move.
             let hover = motion::animate(
@@ -747,7 +820,7 @@ impl PdfxiApp {
                     press,
                 );
                 ui.painter()
-                    .rect_filled(rect, radii::corner(radii::R2), wash);
+                    .rect_filled(rect, crate::design::components::tab_corner(), wash);
             }
         }
         icon(
@@ -763,27 +836,54 @@ impl PdfxiApp {
                 palette.text_muted
             },
         );
-        ui.painter().text(
-            egui::pos2(rect.left() + TAB_LABEL_LEFT, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            label,
-            tab_font(ui),
-            if active {
-                selection.text
-            } else {
-                palette.text_muted
-            },
+        let label_color = if active {
+            selection.text
+        } else {
+            palette.text_muted
+        };
+        let galley = ui
+            .painter()
+            .layout_no_wrap(label, tab_font(ui), label_color);
+        let label_width = galley.size().x;
+        ui.painter().galley(
+            egui::pos2(
+                rect.left() + TAB_LABEL_LEFT,
+                rect.center().y - galley.size().y * 0.5,
+            ),
+            galley,
+            label_color,
         );
+        if modified {
+            // A dot, never an asterisk (DESIGN.md 6.3).
+            let dot = crate::design::components::MODIFIED_DOT;
+            ui.painter().circle_filled(
+                egui::pos2(
+                    rect.left()
+                        + TAB_LABEL_LEFT
+                        + label_width
+                        + crate::design::components::MODIFIED_DOT_GAP
+                        + dot * 0.5,
+                    rect.center().y,
+                ),
+                dot * 0.5,
+                palette.accent,
+            );
+        }
         if close_shown {
             if close_response.hovered() {
-                ui.painter()
-                    .circle_filled(close_rect.center(), 7.0, palette.hover);
+                ui.painter().rect_filled(
+                    close_rect.shrink(5.0),
+                    radii::corner(radii::R1),
+                    palette.hover,
+                );
             }
-            // The painted x is 15 points across inside the 24-point hit
-            // square; the square is what the pointer and keyboard target.
+            // The painted x is the 16-point glyph contract inside the 24-point
+            // hit square; the square is what the pointer and keyboard target.
             icon(
                 ui.painter(),
-                close_rect.shrink(4.5),
+                close_rect.shrink(
+                    (super::widgets::MIN_TARGET - crate::design::components::TAB_CLOSE_GLYPH) * 0.5,
+                ),
                 Icon::Close,
                 if close_response.hovered() || close_response.has_focus() {
                     palette.text
@@ -796,7 +896,7 @@ impl PdfxiApp {
                 // hide its own affordance, and the ring follows DESIGN.md 6.13.
                 ui.painter().rect_stroke(
                     close_rect.shrink(1.0),
-                    radii::corner(radii::inner(radii::R2, 1.0)),
+                    radii::corner(radii::inner(radii::R1, 1.0)),
                     egui::Stroke::new(2.0_f32, palette.text),
                     egui::StrokeKind::Inside,
                 );
@@ -818,7 +918,7 @@ impl PdfxiApp {
         // A compressed tab shows an ellipsis, so hovering it reveals the full
         // title. Wide tabs do not need a tooltip.
         let response = if elided {
-            response.on_hover_text(title)
+            shell_tooltip(response, ui, title)
         } else {
             response
         };
@@ -891,6 +991,7 @@ impl PdfxiApp {
             return;
         }
         let mut open = self.identity_open;
+        let palette = Palette::for_mode(self.theme);
         let page = super::widgets::page_card_area(ctx);
         egui::Window::new("Your name")
             .open(&mut open)
@@ -913,7 +1014,14 @@ impl PdfxiApp {
                             crate::ui::shell::widgets::text_box(&mut self.identity_name)
                                 .desired_width(220.0_f32.min(page.width() - 30.0).max(80.0)),
                         );
-                        if ui.button("Save").clicked() {
+                        if super::widgets::shell_button(
+                            ui,
+                            palette,
+                            "Save",
+                            crate::design::ButtonKind::Main,
+                        )
+                        .clicked()
+                        {
                             self.dispatch(
                                 AppCommand::SetDisplayName(self.identity_name.clone()),
                                 Some(ui.ctx()),
@@ -942,7 +1050,7 @@ fn avatar_button(ui: &mut egui::Ui, palette: TitlePalette, initials: &str) -> eg
         TypeRole::Label.font_id_sized_in(ui, 10.0),
         palette.text,
     );
-    response.on_hover_text("Local display name")
+    shell_tooltip(response, ui, "Local display name")
 }
 
 #[cfg(test)]
@@ -1323,7 +1431,7 @@ mod tests {
                         ui.add_space(8.0);
                         let rect =
                             Rect::from_min_size(Pos2::new(8.0, 30.0), Vec2::new(200.0, 32.0));
-                        app.title_tab(ui, palette, rect, id, "Report", false);
+                        app.title_tab(ui, palette, rect, id, "Report", false, false);
                         if focus {
                             ui.memory_mut(|memory| memory.request_focus(tab_id));
                         }
@@ -1351,6 +1459,67 @@ mod tests {
         }
     }
 
+    /// D-05 (DESIGN.md 6.3): the active tab carries its 2 pt accent rule and a
+    /// modified tab paints a dot after the label, never an asterisk.
+    #[test]
+    fn the_active_tab_has_an_accent_rule_and_a_modified_dot() {
+        use crate::ui::shell::widgets::tests::Frame;
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let palette = TitlePalette::for_mode(mode);
+            let id = TabId::from_u64(79);
+            let tab_rect =
+                Rect::from_min_size(Pos2::new(8.0, 30.0), Vec2::new(220.0, metrics::TAB));
+            let render = |active: bool, modified: bool| {
+                let mut app = PdfxiApp::new();
+                let mut draw = |ui: &mut egui::Ui, _target: &Cell<Option<Rect>>| {
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(8.0);
+                        app.title_tab(ui, palette, tab_rect, id, "Report", active, modified);
+                    });
+                };
+                let (frame, _) =
+                    draw_scene(mode, Vec2::new(260.0, 100.0), None, false, 6, &mut draw);
+                frame
+            };
+            let count_accent = |frame: &Frame| {
+                let mut count = 0;
+                for y in (tab_rect.top() as usize)..(tab_rect.bottom() as usize) {
+                    for x in (tab_rect.left() as usize)..(tab_rect.right() as usize) {
+                        if pixel(frame, x as f32, y as f32) == palette.accent {
+                            count += 1;
+                        }
+                    }
+                }
+                count
+            };
+            let plain = render(false, false);
+            let active = render(true, false);
+            let modified = render(false, true);
+            // The rule is the bottom 2 pt of the active tab.
+            assert_eq!(
+                pixel(&active, tab_rect.center().x, tab_rect.bottom() - 1.0),
+                palette.accent,
+                "{mode:?}: the active tab has no 2 pt accent rule"
+            );
+            assert_ne!(
+                pixel(&plain, tab_rect.center().x, tab_rect.bottom() - 1.0),
+                palette.accent,
+                "{mode:?}: an inactive tab painted the active rule"
+            );
+            // The modified dot is the only accent ink on an inactive tab.
+            assert_eq!(
+                count_accent(&plain),
+                0,
+                "{mode:?}: an unmodified inactive tab painted accent ink"
+            );
+            assert!(
+                count_accent(&modified) > 0,
+                "{mode:?}: a modified tab painted no dot"
+            );
+        }
+    }
+
     /// D-04 review: the tab close x is a keyboard stop too. When it holds
     /// focus it must be painted (not only while active or hovered) and carry
     /// the inside 2 pt ring.
@@ -1371,7 +1540,7 @@ mod tests {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.add_space(8.0);
-                        app.title_tab(ui, palette, tab_rect, id, "Report", false);
+                        app.title_tab(ui, palette, tab_rect, id, "Report", false, false);
                         if focus {
                             ui.memory_mut(|memory| memory.request_focus(close_id));
                         }
@@ -2036,7 +2205,9 @@ mod tests {
                                     egui::vec2(200.0, 32.0),
                                 );
                                 if matches!(
-                                    state.app.title_tab(ui, palette, rect, id, "Report", false),
+                                    state
+                                        .app
+                                        .title_tab(ui, palette, rect, id, "Report", false, false),
                                     TabAction::Close
                                 ) {
                                     if index == 0 {

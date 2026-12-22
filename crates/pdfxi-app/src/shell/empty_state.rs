@@ -948,7 +948,7 @@ impl PdfxiApp {
 
         if !missing && response.hovered() {
             ui.painter()
-                .rect_filled(rect, 6.0_f32, palette.surface_hover);
+                .rect_filled(rect, radii::corner(radii::R2), palette.surface_hover);
         }
         ui.painter().hline(
             rect.x_range(),

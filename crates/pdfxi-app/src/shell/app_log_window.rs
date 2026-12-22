@@ -546,7 +546,15 @@ impl PdfxiApp {
                         }
                     });
 
-                    if narrow && ui.button("Open folder").clicked() {
+                    if narrow
+                        && super::widgets::shell_button(
+                            ui,
+                            palette,
+                            "Open folder",
+                            crate::design::ButtonKind::Normal,
+                        )
+                        .clicked()
+                    {
                         self.dispatch(AppCommand::AppLogOpenFolder, Some(ui.ctx()));
                     }
                     if let Some(notice) = &self.app_log_ui.notice {
@@ -642,9 +650,11 @@ impl PdfxiApp {
                                 for row in &rows {
                                     let is_selected = self.app_log_ui.selected.contains(&row.index);
                                     let color = level_color(row.level, &palette, ui);
-                                    let time = ui
-                                        .selectable_label(is_selected, &row.time)
-                                        .on_hover_text("Local time; the file and Copy use UTC");
+                                    let time = super::widgets::shell_tooltip(
+                                        ui.selectable_label(is_selected, &row.time),
+                                        ui,
+                                        "Local time; the file and Copy use UTC",
+                                    );
                                     let level = ui.selectable_label(
                                         is_selected,
                                         egui::RichText::new(level_badge(row.level))

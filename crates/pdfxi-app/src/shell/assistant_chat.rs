@@ -639,13 +639,29 @@ impl PdfxiApp {
                     response.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
                 ui.horizontal(|ui| {
                     let can_ask = !self.assistant_chat.input().trim().is_empty() && !thinking;
-                    if ui.add_enabled(can_ask, egui::Button::new("Ask")).clicked()
-                        || (submit && can_ask)
-                    {
+                    let ask = ui
+                        .add_enabled_ui(can_ask, |ui| {
+                            crate::ui::shell::widgets::shell_button(
+                                ui,
+                                palette,
+                                "Ask",
+                                crate::design::ButtonKind::Main,
+                            )
+                        })
+                        .inner;
+                    if ask.clicked() || (submit && can_ask) {
                         self.dispatch(AppCommand::AssistantAsk, Some(ui.ctx()));
                     }
                     // The only Stop control; the thinking row above is status only.
-                    if thinking && ui.button("Stop").clicked() {
+                    if thinking
+                        && crate::ui::shell::widgets::shell_button(
+                            ui,
+                            palette,
+                            "Stop",
+                            crate::design::ButtonKind::Normal,
+                        )
+                        .clicked()
+                    {
                         self.dispatch(AppCommand::AssistantStop, Some(ui.ctx()));
                     }
                 });

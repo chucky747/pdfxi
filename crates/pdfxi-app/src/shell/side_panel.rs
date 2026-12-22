@@ -5,14 +5,14 @@ use std::path::PathBuf;
 use pdfxi_edit::document_annotations::{export_xfdf, import_xfdf};
 
 use crate::design::typography::TypeRole;
-use crate::design::{Icon, Palette, space};
+use crate::design::{Icon, Palette, radii, space};
 use crate::shared_folder::SharedFolderSource;
 use crate::ui::{AppCommand, PdfxiApp};
 #[cfg(feature = "pdfium")]
 use pdfxi_render::{CancellationToken, thumbnail::ThumbnailSpec};
 
 use super::capabilities::{Capability, RailItem};
-use super::widgets::{shell_icon_button, shell_row_label, shell_small_button};
+use super::widgets::{shell_icon_button, shell_row_label, shell_small_button, shell_tooltip};
 
 /// Height of the library-storage strip at the bottom of the side panel.
 ///
@@ -202,7 +202,7 @@ impl PdfxiApp {
                 format!("Library storage, {used} used, bar up to {scale_text}"),
             )
         });
-        let label = label.on_hover_text(STORAGE_HINT);
+        let label = shell_tooltip(label, ui, STORAGE_HINT);
         let (rect, bar) =
             ui.allocate_exact_size(egui::vec2(ui.available_width(), 8.0), egui::Sense::click());
         let bar_name = if over_scale {
@@ -213,12 +213,13 @@ impl PdfxiApp {
         bar.widget_info(|| {
             egui::WidgetInfo::labeled(egui::WidgetType::Other, true, bar_name.clone())
         });
-        let bar = bar.on_hover_text(STORAGE_HINT);
+        let bar = shell_tooltip(bar, ui, STORAGE_HINT);
         let fraction = storage_fraction(self.storage_bytes);
-        ui.painter().rect_filled(rect, 4.0, palette.surface);
+        ui.painter()
+            .rect_filled(rect, radii::corner(radii::R1), palette.surface);
         ui.painter().rect_stroke(
             rect,
-            4.0,
+            radii::corner(radii::R1),
             egui::Stroke::new(1.0_f32, palette.border),
             egui::StrokeKind::Inside,
         );
@@ -226,7 +227,8 @@ impl PdfxiApp {
             egui::Rect::from_min_size(rect.min, egui::vec2(rect.width() * fraction, rect.height()))
         });
         if let Some(fill) = fill {
-            ui.painter().rect_filled(fill, 4.0, palette.accent);
+            ui.painter()
+                .rect_filled(fill, radii::corner(radii::R1), palette.accent);
         }
         #[cfg(test)]
         STORAGE_BAR_LAYOUT.with(|layout| {
@@ -246,9 +248,12 @@ impl PdfxiApp {
                     .color(palette.text_muted),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if shell_icon_button(ui, palette, ICON_REFRESH, 24.0, "Refresh")
-                    .on_hover_text("Refresh the library")
-                    .clicked()
+                if shell_tooltip(
+                    shell_icon_button(ui, palette, ICON_REFRESH, 24.0, "Refresh"),
+                    ui,
+                    "Refresh the library",
+                )
+                .clicked()
                 {
                     self.dispatch(AppCommand::RefreshLibrary, Some(ui.ctx()));
                 }
@@ -259,7 +264,14 @@ impl PdfxiApp {
         }
         if self.library_entries.is_empty() {
             ui.label(egui::RichText::new("No PDFs in this folder yet").color(palette.text_muted));
-            if ui.button("Open a PDF").clicked() {
+            if super::widgets::shell_button(
+                ui,
+                palette,
+                "Open a PDF",
+                crate::design::ButtonKind::Main,
+            )
+            .clicked()
+            {
                 self.dispatch(AppCommand::OpenDialog, Some(ui.ctx()));
             }
             return;
@@ -432,14 +444,32 @@ impl PdfxiApp {
             let mut share = false;
             let mut import = false;
             ui.horizontal_wrapped(|ui| {
-                if ui.button("Share review comments").clicked() {
+                if super::widgets::shell_button(
+                    ui,
+                    palette,
+                    "Share review comments",
+                    crate::design::ButtonKind::Normal,
+                )
+                .clicked()
+                {
                     share = true;
                 }
-                if ui
-                    .add_enabled(exists, egui::Button::new("Import review comments"))
-                    .on_disabled_hover_text("Share this document's review first")
-                    .clicked()
-                {
+                let import_response = ui
+                    .add_enabled_ui(exists, |ui| {
+                        super::widgets::shell_button(
+                            ui,
+                            palette,
+                            "Import review comments",
+                            crate::design::ButtonKind::Normal,
+                        )
+                    })
+                    .inner;
+                let import_response = if exists {
+                    import_response
+                } else {
+                    import_response.on_disabled_hover_text("Share this document's review first")
+                };
+                if import_response.clicked() {
                     import = true;
                 }
             });
@@ -609,15 +639,21 @@ impl PdfxiApp {
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if self.capabilities.contains(Capability::Export) {
-                    if shell_icon_button(ui, palette, ICON_PAGE_MENU, 24.0, "Page options")
-                        .on_hover_text("Page options")
-                        .clicked()
+                    if shell_tooltip(
+                        shell_icon_button(ui, palette, ICON_PAGE_MENU, 24.0, "Page options"),
+                        ui,
+                        "Page options",
+                    )
+                    .clicked()
                     {
                         self.dispatch(AppCommand::PageMenu, Some(ui.ctx()));
                     }
-                    if shell_icon_button(ui, palette, ICON_ADD_PAGE, 24.0, "Add page")
-                        .on_hover_text("Add page")
-                        .clicked()
+                    if shell_tooltip(
+                        shell_icon_button(ui, palette, ICON_ADD_PAGE, 24.0, "Add page"),
+                        ui,
+                        "Add page",
+                    )
+                    .clicked()
                     {
                         self.dispatch(AppCommand::AddPage, Some(ui.ctx()));
                     }
@@ -627,9 +663,12 @@ impl PdfxiApp {
                 } else {
                     ICON_TOGGLE_GRID
                 };
-                if shell_icon_button(ui, palette, glyph, 24.0, "Toggle page layout")
-                    .on_hover_text("Grid or list view")
-                    .clicked()
+                if shell_tooltip(
+                    shell_icon_button(ui, palette, glyph, 24.0, "Toggle page layout"),
+                    ui,
+                    "Grid or list view",
+                )
+                .clicked()
                 {
                     self.dispatch(AppCommand::ToggleGrid, Some(ui.ctx()));
                 }
@@ -885,9 +924,7 @@ impl PdfxiApp {
                         // near-white in dark mode and drew a white frame around
                         // the white page raster.
                         let (fill, stroke, label_color) = thumbnail_style(is_active, palette);
-                        ui.painter().rect_filled(rect, 3.0, fill);
-                        ui.painter()
-                            .rect_stroke(rect, 3.0, stroke, egui::StrokeKind::Outside);
+                        paint_thumbnail_tile(ui.painter(), rect, fill, stroke);
 
                         #[cfg(feature = "pdfium")]
                         if let Some(texture) = self.thumbnail_texture(ui.ctx(), page, &spec) {
@@ -975,9 +1012,7 @@ impl PdfxiApp {
                         )
                     });
                     let (fill, stroke, label_color) = thumbnail_style(is_active, palette);
-                    ui.painter().rect_filled(rect, 3.0, fill);
-                    ui.painter()
-                        .rect_stroke(rect, 3.0, stroke, egui::StrokeKind::Outside);
+                    paint_thumbnail_tile(ui.painter(), rect, fill, stroke);
 
                     #[cfg(feature = "pdfium")]
                     if let Some(texture) = self.thumbnail_texture(ui.ctx(), page, &spec) {
@@ -1111,6 +1146,25 @@ fn thumbnail_style(active: bool, palette: Palette) -> (egui::Color32, egui::Stro
     }
 }
 
+/// Paint one page-thumbnail tile on the shared component radius.
+///
+/// DESIGN.md 5.3 lists thumbnails under `r-2`; the tile used a one-off 3 pt
+/// radius before T-0583, so list and grid now share this exact call.
+fn paint_thumbnail_tile(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    fill: egui::Color32,
+    stroke: egui::Stroke,
+) {
+    painter.rect_filled(rect, radii::corner(radii::R2), fill);
+    painter.rect_stroke(
+        rect,
+        radii::corner(radii::R2),
+        stroke,
+        egui::StrokeKind::Outside,
+    );
+}
+
 /// Fit a texture of `size` inside `available`, preserving its aspect ratio.
 ///
 /// The thumbnail renderer already honours the page's aspect; the panel used to
@@ -1180,6 +1234,32 @@ mod tests {
     use crate::settings::ThemePreference;
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
+
+    /// D-05 (DESIGN.md 5.3, carried from the D-02 review): page thumbnail
+    /// tiles use the `r-2` component radius, not the old one-off 3 pt.
+    #[test]
+    fn thumbnail_tiles_use_the_r2_component_radius() {
+        let ctx = egui::Context::default();
+        let output = ctx.run(egui::RawInput::default(), |ctx| {
+            let painter = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Background,
+                egui::Id::new("thumbnail-radius"),
+            ));
+            paint_thumbnail_tile(
+                &painter,
+                egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(40.0, 40.0)),
+                egui::Color32::RED,
+                egui::Stroke::new(1.0_f32, egui::Color32::BLUE),
+            );
+        });
+        let mut corner_radii = Vec::new();
+        for clipped in output.shapes {
+            if let egui::Shape::Rect(shape) = clipped.shape {
+                corner_radii.push(shape.corner_radius.nw);
+            }
+        }
+        assert_eq!(corner_radii, vec![radii::R2, radii::R2]);
+    }
 
     /// The documented window sizes, in points.
     const SIZES: [(f32, f32); 3] = [(800.0, 400.0), (800.0, 600.0), (1280.0, 800.0)];

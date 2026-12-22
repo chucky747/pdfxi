@@ -20,7 +20,7 @@ use super::document_view::canvas_owns_canvas_pointer;
 use super::session::PageDisplayFrame;
 use crate::canvas::{CanvasLayout, CanvasRect};
 use crate::design::typography::TypeRole;
-use crate::design::{Icon, Palette, icon};
+use crate::design::{Icon, Palette, icon, radii};
 use crate::ui::{AppCommand, HelpTopic, PdfxiApp, screen_to_canvas};
 
 /// One annotation in the open document, with its zero-based page.
@@ -2083,6 +2083,7 @@ impl PdfxiApp {
         let Some(mut draft) = self.comments.note_draft.take() else {
             return;
         };
+        let palette = Palette::for_mode(self.theme);
         let mut save = false;
         let mut cancel = false;
         let mut help = false;
@@ -2137,13 +2138,34 @@ impl PdfxiApp {
                 });
                 ui.separator();
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button("Save").clicked() {
+                    if super::widgets::shell_button(
+                        ui,
+                        palette,
+                        "Save",
+                        crate::design::ButtonKind::Main,
+                    )
+                    .clicked()
+                    {
                         save = true;
                     }
-                    if ui.button("Cancel").clicked() {
+                    if super::widgets::shell_button(
+                        ui,
+                        palette,
+                        "Cancel",
+                        crate::design::ButtonKind::Normal,
+                    )
+                    .clicked()
+                    {
                         cancel = true;
                     }
-                    if ui.button("Comment help").clicked() {
+                    if super::widgets::shell_button(
+                        ui,
+                        palette,
+                        "Comment help",
+                        crate::design::ButtonKind::Normal,
+                    )
+                    .clicked()
+                    {
                         help = true;
                     }
                 });
@@ -2283,14 +2305,14 @@ impl PdfxiApp {
                 // translucent marker shows where the release will put it.
                 painter.rect_filled(
                     icon,
-                    3.0,
+                    radii::corner(radii::R1),
                     egui::Color32::from_rgba_unmultiplied(255, 209, 26, 90),
                 );
             }
             if selected || dragging {
                 painter.rect_stroke(
                     icon.expand(1.0),
-                    3.0,
+                    radii::corner(radii::R1),
                     egui::Stroke::new(2.0_f32, palette.accent),
                     egui::StrokeKind::Outside,
                 );
@@ -2340,7 +2362,7 @@ impl PdfxiApp {
                     .with(("comment-label", entry.page, entry.object.number)),
                 egui::Sense::hover(),
             );
-            response.on_hover_text(comment_tooltip(&entry.view.contents));
+            super::widgets::shell_tooltip(response, ui, comment_tooltip(&entry.view.contents));
         }
     }
 
@@ -2440,6 +2462,7 @@ impl PdfxiApp {
             return;
         }
         let ctx = ui.ctx().clone();
+        let palette = Palette::for_mode(self.theme);
         if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
             self.dispatch(AppCommand::CloseAnnotationPopup, Some(&ctx));
             return;
@@ -2557,7 +2580,16 @@ impl PdfxiApp {
                             Some(ui.ctx()),
                         );
                     }
-                    let edit_button = ui.add_enabled(!locked, egui::Button::new("Edit"));
+                    let edit_button = ui
+                        .add_enabled_ui(!locked, |ui| {
+                            super::widgets::shell_compact_button(
+                                ui,
+                                palette,
+                                "Edit",
+                                crate::design::ButtonKind::Normal,
+                            )
+                        })
+                        .inner;
                     let edit_button = if locked {
                         edit_button.on_disabled_hover_text(LOCKED_COMMENT_HINT)
                     } else {
@@ -2567,7 +2599,14 @@ impl PdfxiApp {
                         self.comments.editing = true;
                         self.comments.edit_text = view.contents.clone();
                     }
-                    if ui.button("Delete").clicked() {
+                    if super::widgets::shell_compact_button(
+                        ui,
+                        palette,
+                        "Delete",
+                        crate::design::ButtonKind::Normal,
+                    )
+                    .clicked()
+                    {
                         self.dispatch(
                             AppCommand::DeleteAnnotation {
                                 page,
@@ -2576,7 +2615,14 @@ impl PdfxiApp {
                             Some(ui.ctx()),
                         );
                     }
-                    if ui.button("Comment help").clicked() {
+                    if super::widgets::shell_compact_button(
+                        ui,
+                        palette,
+                        "Comment help",
+                        crate::design::ButtonKind::Normal,
+                    )
+                    .clicked()
+                    {
                         self.open_help_topic(HelpTopic::Comments);
                     }
                 });
@@ -2586,7 +2632,14 @@ impl PdfxiApp {
                             .desired_rows(3)
                             .desired_width(ui.available_width()),
                     );
-                    if ui.button("Save edit").clicked() {
+                    if super::widgets::shell_compact_button(
+                        ui,
+                        palette,
+                        "Save edit",
+                        crate::design::ButtonKind::Main,
+                    )
+                    .clicked()
+                    {
                         self.dispatch(
                             AppCommand::UpdateAnnotation {
                                 page,

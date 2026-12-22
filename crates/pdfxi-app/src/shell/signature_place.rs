@@ -16,7 +16,7 @@ use pdfxi_edit::{ImageFormat, Point, Rect};
 use super::capabilities::Capability;
 use super::document_view::canvas_owns_canvas_pointer;
 use crate::design::typography::TypeRole;
-use crate::design::{Palette, ThemeMode};
+use crate::design::{Palette, ThemeMode, radii};
 use crate::ui::{AppCommand, HelpTopic, PdfxiApp};
 use crate::{CanvasLayout, CanvasRect, Rotation, TabId};
 
@@ -1019,7 +1019,11 @@ impl PdfxiApp {
                         let (response, painter) =
                             ui.allocate_painter(egui::vec2(inner_width, 80.0), egui::Sense::drag());
                         let pad = response.rect;
-                        painter.rect_filled(pad, 4.0, ui.visuals().extreme_bg_color);
+                        painter.rect_filled(
+                            pad,
+                            radii::corner(radii::R1),
+                            ui.visuals().extreme_bg_color,
+                        );
                         if response.dragged()
                             && let Some(pos) = response.interact_pointer_pos()
                         {

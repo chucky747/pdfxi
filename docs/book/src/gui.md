@@ -66,6 +66,43 @@ corners follow the concentric radius tokens in `DESIGN.md` section 5.3. Every
 text and control pairing is checked against the contrast floors in section 3.7
 by unit tests.
 
+## Components and icons
+
+Every control is painted from one component language in `design.rs`
+(`design::components`), matching `DESIGN.md` section 6, so the same button, tab,
+row, pill, input, card, dialog or menu looks the same on every surface:
+
+- **Buttons** come in primary (accent fill), secondary (neutral surface), ghost
+  and danger variants, each with idle, hover, pressed, focused and disabled
+  states. Standard buttons are 32 pt high and compact ones 28 pt; an icon-only
+  button is square with a 16 pt glyph, a tooltip and an accessible name.
+- **Document tabs** are 30 pt with a top-corner radius. The active tab carries
+  a 2 pt accent rule, an unsaved document shows a dot after its name (never an
+  asterisk), and its close x is a 16 pt glyph inside a 24 pt target. An
+  overflowing tab strip fades at the edge that hides more tabs.
+- **Rail items** are 56x56 in the 72 pt rail, with a 16 pt glyph over a micro
+  label. A count badge (for example Comments) is a small full-radius pill in
+  the accent with mono numerals. The rail scrolls when items overflow.
+- **Tool rows and list rows** are 28 pt with an 8 pt inset, a 16 pt glyph and a
+  12 pt label; groups use dividers, not a border around every row.
+- **Pills and badges** use a full radius and only carry status, counts or short
+  metadata in neutral, accent or danger.
+- **Inputs** are 32 pt with a field fill, a 1 pt edge and `r-2`; hints stay muted
+  instead of inheriting the typed colour, and invalid fields use the danger
+  border and message. Checkbox and radio rows are clickable across the whole
+  label row, not only the glyph.
+- **Cards and dialogs** use the panel fill, a 1 pt border, the dialog radius and
+  the warm elevation shadow; dialog bodies scroll and their actions stay
+  visible. **Menus and popovers** use `r-3`, a 4 pt vertical inset and 28 pt
+  items with a shared hover/keyboard highlight. **Tooltips** appear after
+  500 ms at the 10.5 pt caption size on the panel surface.
+- **Icons** are the custom vector set (no icon font, emoji or external
+  package), drawn in one 16 pt box on a 0.5 pt grid: 1.7 pt primary strokes,
+  1.4 pt detail, 2.0-2.2 pt check marks, round joins, a 1 pt safe margin and
+  optical centring. They use the muted ink when passive, the body ink when
+  active, the accent only for the brand/selection rule, and the disabled ink
+  when disabled.
+
 ## Layout and window sizes
 
 Every size is in egui points, so the layout follows Windows display scaling

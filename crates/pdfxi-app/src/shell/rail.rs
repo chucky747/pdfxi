@@ -185,14 +185,14 @@ fn rail_item(
         label_color,
     );
     if let Some(count) = badge {
-        let center = egui::pos2(rect.right() - space::S8, rect.top() + space::S8);
-        ui.painter().circle_filled(center, 7.0, palette.accent);
-        ui.painter().text(
-            center,
-            egui::Align2::CENTER_CENTER,
-            count.to_string(),
-            TypeRole::MonoData.font_id_sized_in(ui, 9.0),
-            palette.on_accent(),
+        // DESIGN.md 6.4: a small pill at the glyph's top right, accent fill,
+        // on-accent mono numerals. The compact pill form is shared with the
+        // title-bar count badge.
+        crate::design::components::paint_badge(
+            ui,
+            egui::pos2(rect.right() - space::S8, rect.top() + space::S8),
+            &count.to_string(),
+            &palette,
         );
     }
     if response.has_focus() {

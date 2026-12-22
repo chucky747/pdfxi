@@ -23,7 +23,7 @@ use super::capabilities::Capability;
 use super::sign_request::{SignRequestStatus, SignRequestTracker, open_mailto, request_mailto_url};
 use super::widgets::{explained_field, text_area, text_box};
 use crate::design::typography::TypeRole;
-use crate::design::{Icon, Palette, icon};
+use crate::design::{Icon, Palette, icon, radii};
 use crate::ui::{AppCommand, HelpTopic, PdfxiApp};
 
 /// State of the Sign card and the last verification readout.
@@ -691,10 +691,10 @@ impl PdfxiApp {
         let surface = ui.visuals().extreme_bg_color;
         let border = ui.visuals().widgets.noninteractive.bg_stroke.color;
         let text = ui.visuals().text_color();
-        painter.rect_filled(block_rect, 6.0, surface);
+        painter.rect_filled(block_rect, radii::corner(radii::R2), surface);
         painter.rect_stroke(
             block_rect,
-            6.0,
+            radii::corner(radii::R2),
             egui::Stroke::new(1.0_f32, border),
             egui::StrokeKind::Inside,
         );
@@ -736,7 +736,11 @@ impl PdfxiApp {
         // The check mark is a vector path: the bundled font has no `✓`, so a
         // text glyph painted an empty square (BUG-046).
         let chip_painter = ui.painter().with_clip_rect(chip_rect.intersect(clip));
-        chip_painter.rect_filled(chip_rect, 4.0, egui::Color32::from_rgb(0x1f, 0x7a, 0x3d));
+        chip_painter.rect_filled(
+            chip_rect,
+            radii::corner(radii::R1),
+            egui::Color32::from_rgb(0x1f, 0x7a, 0x3d),
+        );
         let chip_scale = (chip_rect.height() / SIGNATURE_CHIP_HEIGHT_PT).clamp(0.0, 1.5);
         let check_side = (chip_rect.height() * 0.72).clamp(3.0, 13.0);
         let check_rect = egui::Rect::from_min_size(
@@ -1078,7 +1082,9 @@ impl PdfxiApp {
 
             let body =
                 super::widgets::card_scroll("sign-card-body", body_max_height).show(ui, |ui| {
-                    ui.label("Identity").on_hover_text(
+                    super::widgets::shell_tooltip(
+                        ui.label("Identity"),
+                        ui,
                         "The certificate and private key that sign this document. \
                      They stay on this machine.",
                     );
@@ -1102,12 +1108,17 @@ impl PdfxiApp {
                         |path| path.display().to_string(),
                     );
                     ui.label(path_label);
-                    if ui
-                        .button("Choose PFX...")
-                        .on_hover_text(
-                            "Open a PKCS#12 file (.pfx or .p12) from your certificate issuer or IT",
-                        )
-                        .clicked()
+                    if super::widgets::shell_tooltip(
+                        super::widgets::shell_button(
+                            ui,
+                            palette,
+                            "Choose PFX...",
+                            crate::design::ButtonKind::Normal,
+                        ),
+                        ui,
+                        "Open a PKCS#12 file (.pfx or .p12) from your certificate issuer or IT",
+                    )
+                    .clicked()
                     {
                         choose = true;
                     }
@@ -1320,13 +1331,16 @@ impl PdfxiApp {
             let footer_top = ui.cursor().top();
             ui.separator();
             let close_row = ui.horizontal(|ui| {
-                if super::widgets::shell_button(
+                if super::widgets::shell_tooltip(
+                    super::widgets::shell_button(
+                        ui,
+                        palette,
+                        "Close",
+                        crate::design::ButtonKind::Normal,
+                    ),
                     ui,
-                    palette,
-                    "Close",
-                    crate::design::ButtonKind::Normal,
+                    "Close this card; the loaded identity is kept",
                 )
-                .on_hover_text("Close this card; the loaded identity is kept")
                 .clicked()
                 {
                     close = true;

@@ -1,6 +1,9 @@
 //! The in-document find bar.
 
+use crate::design::{ButtonKind, Palette};
 use crate::ui::{AppCommand, PdfxiApp};
+
+use super::widgets::{shell_button, shell_button_named, shell_checkbox};
 
 /// Select all of `text` in the text edit behind `response`.
 ///
@@ -37,11 +40,12 @@ impl PdfxiApp {
         {
             self.find_bar_rect = Some(ui.max_rect());
         }
+        let palette = Palette::for_mode(self.theme);
         ui.horizontal_centered(|ui| {
             // `scripts/ui-smoke.ps1` waits for this exact text.
             ui.label("Find:");
             let response =
-                ui.add(super::widgets::text_box(&mut self.find_query).desired_width(260.0));
+                ui.add(super::widgets::text_box(&mut self.find_query).desired_width(240.0));
             response.widget_info(|| {
                 egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Find text")
             });
@@ -83,7 +87,8 @@ impl PdfxiApp {
                     response.request_focus();
                 }
             }
-            if ui.checkbox(&mut self.find_case, "Match case").changed() {
+            if shell_checkbox(ui, palette, self.find_case, "Match case").clicked() {
+                self.find_case = !self.find_case;
                 self.dispatch(
                     AppCommand::SetFindOptions {
                         case_sensitive: self.find_case,
@@ -92,7 +97,8 @@ impl PdfxiApp {
                     Some(ui.ctx()),
                 );
             }
-            if ui.checkbox(&mut self.find_word, "Whole word").changed() {
+            if shell_checkbox(ui, palette, self.find_word, "Whole word").clicked() {
+                self.find_word = !self.find_word;
                 self.dispatch(
                     AppCommand::SetFindOptions {
                         case_sensitive: self.find_case,
@@ -101,20 +107,17 @@ impl PdfxiApp {
                     Some(ui.ctx()),
                 );
             }
-            if ui.button("Previous").clicked() {
+            if shell_button(ui, palette, "Previous", ButtonKind::Normal).clicked() {
                 self.dispatch(AppCommand::FindPrevious, Some(ui.ctx()));
             }
-            if ui.button("Next").clicked() {
+            if shell_button(ui, palette, "Next", ButtonKind::Normal).clicked() {
                 self.dispatch(AppCommand::FindNext, Some(ui.ctx()));
             }
             ui.label(self.find.match_summary());
-            let close = ui.button("Close");
             // Several windows and the tab strip also offer a "Close", so the
             // find bar's one names itself for assistive technology.
-            close.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Close find")
-            });
-            if close.clicked() {
+            if shell_button_named(ui, palette, "Close", "Close find", ButtonKind::Normal).clicked()
+            {
                 self.dispatch(AppCommand::CloseFind, Some(ui.ctx()));
             }
         });

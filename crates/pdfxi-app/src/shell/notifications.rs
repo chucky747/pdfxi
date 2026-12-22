@@ -10,6 +10,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::design::Palette;
 use crate::design::typography::TypeRole;
 use crate::ui::PdfxiApp;
 
@@ -361,7 +362,14 @@ impl PdfxiApp {
                 });
                 ui.separator();
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button("Mark all read").clicked()
+                    let palette = Palette::for_mode(self.theme);
+                    if super::widgets::shell_button(
+                        ui,
+                        palette,
+                        "Mark all read",
+                        crate::design::ButtonKind::Normal,
+                    )
+                    .clicked()
                         && let Some(store) = self.notifications.store.as_mut()
                     {
                         store.mark_all_read();
