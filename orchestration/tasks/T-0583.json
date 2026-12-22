@@ -25,6 +25,7 @@
     "crates/pdfxi-app/src/shell/protect_card.rs",
     "crates/pdfxi-app/src/shell/export_card.rs",
     "crates/pdfxi-app/src/shell/shots.rs",
+    "crates/pdfxi-app/tests/ui_controls.rs",
     "crates/pdfxi-app/src/shell/empty_state.rs",
     "crates/pdfxi-app/src/shell/document_view.rs",
     "crates/pdfxi-app/src/shell/signature_place.rs",

@@ -2455,6 +2455,14 @@ const FUNCTION_ALLOWLIST: &[(&str, &str)] = &[
         "Edit PDF window: Done closes the tool, Delete calls delete_selection, Edit text calls arm_text_edit, Add text arms placement, Add image opens the rfd picker and arms load_image_file, Apply text calls apply_edit_text, the OCR buttons start one bounded job and Cancel dispatches CancelOcr; the EditDocument/CancelOcr command proofs and the edit_tool unit tests cover activation, automatic OCR, progress, cancel, hit-testing, move, resize, delete, reflow replacement and add image without a window",
     ),
     (
+        "component_sheet_a",
+        "test-only D-05 component sheet: paints button, tool-row, pill, menu and status variants for visual review; it has no action to dispatch and is never part of the shipped UI",
+    ),
+    (
+        "component_sheet_b",
+        "test-only D-05 component sheet: paints input, card and banner variants for visual review; it has no action to dispatch and is never part of the shipped UI",
+    ),
+    (
         "shell_button",
         "control factory: returns egui::Response; the caller dispatches the action",
     ),

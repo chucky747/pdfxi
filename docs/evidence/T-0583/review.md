@@ -154,6 +154,11 @@ The shell tool reports a non-zero wrapper status for cargo because PowerShell
 itself exits 0 (`LASTEXITCODE=0` checked) and the test result line above is the
 authority.
 
+The two picture-sheet functions paint variants for review and have no action to
+dispatch, so they are named with a reason in the no-dead-controls scanner's
+`FUNCTION_ALLOWLIST` (`crates/pdfxi-app/tests/ui_controls.rs`);
+`repository_shell_has_no_dead_controls` passes.
+
 New tests (11):
 
 - `design::tests::component_tokens_match_the_design_contract`
