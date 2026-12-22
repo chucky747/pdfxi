@@ -370,7 +370,16 @@ After committing only the owned paths, these ran on the clean worktree at
 
 ## Status
 
-Implementation, tests and visual evidence are complete. **Pending independent
-Review** by the Reviewer subagent - the implementer does not accept its own
-work, and this card is not Done until the Reviewer's `ACCEPT` is recorded by
-the orchestrator.
+**Independent Reviewer ACCEPT on 2026-12-21** (session
+`ses_d6487051effeIg5nwCjGq9uCqU`) with no blocking findings. Every blocking and
+non-blocking review finding is resolved across commits `421b1b4`, `4f88dc3`,
+`6d575bb`, `59d5ee5`, `632fa55` and `5316511`; the final library suite is
+1508 passed / 0 failed / 6 ignored. The card is marked verified in
+`orchestration/tasks/T-0583.json`.
+
+The one non-blocking observation the Reviewer left is recorded and stays: the
+constant-range assertion in `component_tokens_match_the_design_contract`
+(`ICON_CHECK_MIN..=ICON_CHECK` contains `ICON_CHECK`) is vacuous on its own; it
+is superseded by the real stroke tests, `icon_strokes_use_the_three_weights_and_the_passed_colour`
+and `every_stroked_path_gets_round_caps_and_joins`, which check every emitted
+width and join radius from the pen.

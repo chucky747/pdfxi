@@ -2,7 +2,7 @@
   "id": "T-0583",
   "lane": "integrator",
   "priority": "P1",
-  "status": "in_progress",
+  "status": "verified",
   "title": "Implement D-05 component and icon language",
   "owns": [
     "orchestration/tasks/T-0583.json",
