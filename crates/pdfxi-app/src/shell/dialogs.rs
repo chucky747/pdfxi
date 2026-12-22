@@ -2,6 +2,7 @@
 
 use super::session::SecretText;
 use super::widgets::{shell_button, shell_button_named, text_box};
+use crate::design::typography::TypeRole;
 use crate::design::{ButtonKind, Palette, metrics};
 use crate::ui::{AppCommand, CloseChoice, PdfxiApp};
 use pdfxi_document::SessionError;
@@ -97,8 +98,8 @@ impl PdfxiApp {
                     ui.set_width(card_width.min(ui.available_width()));
                     ui.add(
                         egui::Label::new(
-                            egui::RichText::new(&prompt.title)
-                                .strong()
+                            TypeRole::Body
+                                .strong_in(ui, &prompt.title)
                                 .color(palette.text),
                         )
                         .truncate(),

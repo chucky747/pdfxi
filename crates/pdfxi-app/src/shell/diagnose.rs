@@ -1334,8 +1334,8 @@ impl PdfxiApp {
             PreviewPhase::Replied(reply) => {
                 ui.separator();
                 ui.label(
-                    egui::RichText::new("Advice from the assistant")
-                        .strong()
+                    TypeRole::Body
+                        .strong_in(ui, "Advice from the assistant")
                         .color(palette.text),
                 );
                 egui::ScrollArea::vertical()

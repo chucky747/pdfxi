@@ -50,17 +50,17 @@
       "verified": "2026-12-13"
     },
     "egui-test-harness-lessons": {
-      "applied": "2026-12-22T02:46:19+00:00",
-      "note_sha256": "01188eb6620468c11c81facb29180433a4221b3d8def6f090205af42a4217efa",
+      "applied": "2026-12-22T04:42:43+00:00",
+      "note_sha256": "58181012eb40356b81263c0840c1973a754efe2d8b24298cf43b9c0457785d5f",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-22T02:46:19+00:00",
-        "reference": "T-0583 D-05 round 2: sources re-read after the pen and token wiring; claims unchanged (card mxwjfrdo-1d-5sryxs)"
+        "recorded": "2026-12-22T04:42:43+00:00",
+        "reference": "T-0584 D-01 typography follow-up: widgets.rs changed for the shared inline-emphasis helper; existing egui/kittest claims re-read, unchanged (card mxxiioii-y-5nnpxj)"
       },
       "sources": {
         "crates/pdfxi-app/src/shell/keyboard.rs": "8911a6e616d7dac1a4bbe5a6c609ee8aac1588536859ab74667f841d42f45c43",
-        "crates/pdfxi-app/src/shell/widgets.rs": "13c48c6edb12bca8c607afa8bae5b01057240e488d63907cf554d191c185a97c",
+        "crates/pdfxi-app/src/shell/widgets.rs": "5143de88c01dd1603ef2c87dfb1cf3c0c1035b396f2d3153c86de3a2f922afac",
         "crates/pdfxi-app/src/ui/widget_tests.rs": "23705b58a71fefda0689eb2f3d491df8e254b6d3d452cafe717a492163101f0c",
         "docs/evidence/review/2026-11-23-finish.md": "502bde6d9746e022289889c91d24472354b04ecfd08a6c6ff98ce17333e882ec",
         "docs/evidence/ui/T-0443.md": "154ee195df7e650ce4f5d97d16b4d7d21d5d9c7f1516c4b600780209395d1217",

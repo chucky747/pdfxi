@@ -1,6 +1,7 @@
 //! Help window: genuine local guide sections, task topics and the bundled docs folder.
 
 use crate::design::Palette;
+use crate::design::typography::TypeRole;
 use crate::ui::{AppCommand, PdfxiApp};
 
 /// The "Privacy: what leaves this machine" help section.
@@ -217,18 +218,18 @@ impl PdfxiApp {
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                 super::widgets::card_scroll("help-body", body_height).show(ui, |ui| {
                     let starting = HelpTopic::GettingStarted;
-                    ui.label(egui::RichText::new(starting.title()).strong());
+                    ui.label(TypeRole::Body.strong_in(ui, starting.title()));
                     ui.label(starting.body());
 
                     ui.separator();
-                    ui.label(egui::RichText::new("Task topics").strong());
+                    ui.label(TypeRole::Body.strong_in(ui, "Task topics"));
                     for topic in HelpTopic::ALL {
                         if topic == HelpTopic::GettingStarted {
                             // The opening section above already covers it.
                             continue;
                         }
                         let active = self.help_topic == Some(topic);
-                        let title = egui::RichText::new(topic.title()).strong();
+                        let title = TypeRole::Body.strong_in(ui, topic.title());
                         let title = if active { title.color(accent) } else { title };
                         let mut header = egui::CollapsingHeader::new(title)
                             .id_salt(topic.id())
@@ -252,7 +253,7 @@ impl PdfxiApp {
                         ("Keyboard shortcuts", KEYBOARD_SHORTCUTS_TEXT),
                         ("Themes and window controls", THEMES_TEXT),
                     ] {
-                        ui.label(egui::RichText::new(title).strong());
+                        ui.label(TypeRole::Body.strong_in(ui, title));
                         ui.label(body);
                         ui.add_space(6.0);
                     }

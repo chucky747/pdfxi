@@ -316,3 +316,13 @@ with non-blocking suggestions only (no blocking defects). The suggestions are
 recorded on the card as follow-ups and were deliberately not applied here: no
 code change was made for this acceptance. The card is Done and this task is
 marked verified.
+
+## Follow-up (T-0584, 2026-12-21)
+
+The non-blocking D-01 typography findings from this review are fixed in T-0584
+(card `mxxiioii-y-5nnpxj`): the storage/bookmarks/Home/app-log counts paint in
+mono data roles, inline emphasis now maps to the SemiBold family through
+`TypeRole::strong_in` instead of egui's colour-only `strong`, and new
+corrupt-font and real-DPI tests cover the fallback and the 11 pt floor. The
+explicit PASS/FAIL typography checklist against DESIGN.md section 4 lives in
+[`docs/evidence/T-0584/review.md`](../T-0584/review.md).

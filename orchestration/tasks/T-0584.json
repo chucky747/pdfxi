@@ -1,0 +1,31 @@
+{
+  "id": "T-0584",
+  "lane": "integrator",
+  "priority": "P2",
+  "status": "in-progress",
+  "title": "Implement D-01 typography follow-up nits",
+  "owns": [
+    "orchestration/tasks/T-0584.json",
+    "crates/pdfxi-app/src/design.rs",
+    "crates/pdfxi-app/src/shell/side_panel.rs",
+    "crates/pdfxi-app/src/shell/bookmarks_panel.rs",
+    "crates/pdfxi-app/src/shell/signing.rs",
+    "crates/pdfxi-app/src/shell/comments.rs",
+    "crates/pdfxi-app/src/shell/notifications.rs",
+    "crates/pdfxi-app/src/shell/widgets.rs",
+    "crates/pdfxi-app/src/shell/app_log_window.rs",
+    "crates/pdfxi-app/src/shell/dialogs.rs",
+    "crates/pdfxi-app/src/shell/diagnose.rs",
+    "crates/pdfxi-app/src/shell/help.rs",
+    "crates/pdfxi-app/src/shell/shots.rs",
+    "docs/evidence/T-0584/",
+    "docs/evidence/T-0579/review.md",
+    "docs/memory/egui-test-harness-lessons.md",
+    "docs/memory/provenance.json"
+  ],
+  "depends_on": [
+    "T-0579"
+  ],
+  "acceptance": "Design audit D-01 follow-up (card mxxiioii-y-5nnpxj under epic mxwjes9q-c-v559og). Fix the non-blocking typography nits while preserving D-02 palette, D-03 layout/viewport, D-04 states/motion/focus, D-05 component/icon contracts and all existing tests: (1) storage byte counts, the bookmarks count, the Home recent count and the app-log time column use the mono data face instead of proportional roles; (2) inline emphasis (egui RichText::strong only changes colour) maps to the SemiBold family through a shared design helper in every owned shell file found by grep, with accessible text unchanged and no truncation regression; (3) design.rs gains a corrupt-font fallback negative test and a real egui pass at 1.5/2.0 pixels per point that resolves the roles and checks the 11 pt body floor from real font metrics; (4) docs/evidence/T-0584/review.md carries an item-by-item PASS/FAIL checklist against DESIGN.md section 4 and the card items, including the T-0558 edit_tool.rs limits, and T-0579's review references it. Keep tests green, capture light/dark real frames at 1280x800 and 800x512 with synthetic fixtures, inspect them with vision, and record honest limits. Claim stays active at delivery; closure releases after ACCEPT.",
+  "evidence": "docs/evidence/T-0584/review.md"
+}

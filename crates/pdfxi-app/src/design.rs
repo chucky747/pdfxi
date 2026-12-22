@@ -81,6 +81,14 @@ pub mod typography {
         true
     }
 
+    /// Test-only: run a face through the same header check and insertion the
+    /// real font set uses, and report whether it was accepted.
+    #[cfg(test)]
+    pub(crate) fn face_is_accepted(bytes: &'static [u8]) -> bool {
+        let mut definitions = FontDefinitions::default();
+        insert_font(&mut definitions, "test-face", bytes)
+    }
+
     /// One family list: the chosen primary first, then the default fallbacks.
     fn family_list(primary: Option<&str>, fallbacks: &[String]) -> Vec<String> {
         primary
@@ -353,6 +361,34 @@ pub mod typography {
                 .extra_letter_spacing(self.tracking_em() * self.size())
         }
 
+        /// A rich-text run for emphasised inline text at this role's size.
+        ///
+        /// egui's [`egui::RichText::strong`] only changes the text colour, so
+        /// it never gives the SemiBold face DESIGN.md 4.2 asks of emphasised
+        /// inline copy. This keeps the role's size, line height and tracking
+        /// and swaps the family for the SemiBold one; mono roles use the
+        /// Medium mono face, the heaviest mono face registered. Before the
+        /// bundled fonts are active it falls back to the default family,
+        /// exactly like [`Self::rich_in`].
+        #[must_use]
+        pub fn strong_in(self, ui: &egui::Ui, text: impl Into<String>) -> egui::RichText {
+            let family = if is_settled(ui.ctx()) {
+                if self.is_mono() {
+                    TypeWeight::SemiBold.mono_family()
+                } else {
+                    TypeWeight::SemiBold.family()
+                }
+            } else if self.is_mono() {
+                egui::FontFamily::Monospace
+            } else {
+                egui::FontFamily::Proportional
+            };
+            egui::RichText::new(text)
+                .font(egui::FontId::new(self.size(), family))
+                .line_height(Some(self.line_height()))
+                .extra_letter_spacing(self.tracking_em() * self.size())
+        }
+
         /// Font size in points.
         #[must_use]
         pub fn size(self) -> f32 {
@@ -439,6 +475,35 @@ pub mod typography {
         pub fn font_id_sized(self, size: f32) -> FontId {
             FontId::new(size, self.family())
         }
+    }
+
+    /// One label that mixes type roles, such as prose followed by a mono count.
+    ///
+    /// Returning a single [`egui::text::LayoutJob`] keeps the line as one
+    /// widget, so its accessible text is exactly the concatenation of the runs
+    /// while each run keeps its own face, size and line height. This is how a
+    /// sentence carries a tabular numeral without splitting into two labels.
+    #[must_use]
+    pub fn mixed_line_in(
+        ui: &egui::Ui,
+        runs: &[(TypeRole, String)],
+        color: egui::Color32,
+    ) -> egui::text::LayoutJob {
+        let mut job = egui::text::LayoutJob::default();
+        for (role, text) in runs {
+            job.append(
+                text,
+                0.0,
+                egui::TextFormat {
+                    font_id: role.font_id_in(ui),
+                    line_height: Some(role.line_height()),
+                    extra_letter_spacing: role.tracking_em() * role.size(),
+                    color,
+                    ..Default::default()
+                },
+            );
+        }
+        job
     }
 }
 
@@ -4215,6 +4280,262 @@ mod tests {
                 "micro stays legible at {pixels_per_point}x"
             );
         }
+    }
+
+    /// A context with the shell typography installed and settled: egui binds a
+    /// new font set at the start of the pass after `set_fonts`, so two passes
+    /// are needed before the weight families resolve.
+    fn settled_typography_context() -> egui::Context {
+        let ctx = egui::Context::default();
+        for _ in 0..2 {
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                apply(ctx, ThemeMode::Light);
+            });
+        }
+        assert!(
+            typography::is_settled(&ctx),
+            "the typography must be settled for this test"
+        );
+        ctx
+    }
+
+    /// D-01 follow-up: corrupt or truncated font bytes never reach the font
+    /// loader. The runtime header check rejects them, the default UI and mono
+    /// families stay defined, and a real pass lays text out in both.
+    #[test]
+    fn corrupt_font_bytes_are_rejected_and_fall_back() {
+        use egui::FontFamily;
+        use typography::{TypeRole, face_is_accepted};
+
+        assert!(!face_is_accepted(b""), "empty bytes");
+        assert!(!face_is_accepted(b"not a font"), "bad magic");
+        assert!(
+            !face_is_accepted(b"\x00\x01\x00\x00"),
+            "a valid tag with a truncated header"
+        );
+        assert!(!face_is_accepted(b"OTTO"), "a tag only");
+        assert!(!face_is_accepted(b"ttcf"), "a collection tag only");
+
+        let definitions = typography::font_definitions();
+        for family in [FontFamily::Proportional, FontFamily::Monospace] {
+            let faces = definitions
+                .families
+                .get(&family)
+                .unwrap_or_else(|| panic!("{family:?} must stay defined"));
+            assert!(!faces.is_empty(), "{family:?} must keep a usable face");
+        }
+
+        let ctx = egui::Context::default();
+        ctx.set_fonts(definitions);
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                for (text, role) in [
+                    ("Shared review", TypeRole::BodyStrong),
+                    ("0.0 MB of 10.0 GB", TypeRole::MonoData),
+                ] {
+                    let galley = ui.fonts_mut(|fonts| {
+                        fonts.layout_no_wrap(text.to_owned(), role.font_id(), egui::Color32::WHITE)
+                    });
+                    assert!(
+                        galley.size().x > 0.0,
+                        "{role:?} must lay out {text:?} on the fallback families"
+                    );
+                }
+            });
+        });
+    }
+
+    /// D-01 follow-up: a real egui pass at 1.5 and 2.0 pixels per point
+    /// resolves the roles through the actual font system, and the body floor
+    /// is checked from laid-out metrics rather than by multiplying constants.
+    #[test]
+    fn dpi_pass_resolves_real_font_metrics_and_the_body_floor() {
+        use egui::FontFamily;
+        use typography::{SANS_SEMIBOLD_FAMILY, TypeRole};
+
+        for pixels_per_point in [1.5_f32, 2.0] {
+            let ctx = egui::Context::default();
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 600.0),
+                )),
+                ..Default::default()
+            };
+            input
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .expect("the root viewport")
+                .native_pixels_per_point = Some(pixels_per_point);
+
+            let mut observed = Vec::new();
+            for pass in 0..3 {
+                let mut seen = Vec::new();
+                let _ = ctx.run(input.clone(), |ctx| {
+                    apply(ctx, ThemeMode::Light);
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        assert_eq!(ui.ctx().pixels_per_point(), pixels_per_point);
+                        for role in [TypeRole::Body, TypeRole::MonoData, TypeRole::BodyStrong] {
+                            let font = role.font_id_in(ui);
+                            let galley = ui.fonts_mut(|fonts| {
+                                fonts.layout_no_wrap(
+                                    "Hg 0123".to_owned(),
+                                    font.clone(),
+                                    egui::Color32::WHITE,
+                                )
+                            });
+                            let mono_widths = if role == TypeRole::MonoData {
+                                let width = |digits: &str| {
+                                    ui.fonts_mut(|fonts| {
+                                        fonts
+                                            .layout_no_wrap(
+                                                digits.to_owned(),
+                                                font.clone(),
+                                                egui::Color32::WHITE,
+                                            )
+                                            .size()
+                                            .x
+                                    })
+                                };
+                                Some((width("0000"), width("1111")))
+                            } else {
+                                None
+                            };
+                            seen.push((role, font, galley.size().y, galley.size().x, mono_widths));
+                        }
+                    });
+                });
+                if pass == 2 {
+                    observed = seen;
+                }
+            }
+            assert_eq!(
+                ctx.pixels_per_point(),
+                pixels_per_point,
+                "the pass kept the requested DPI"
+            );
+            for (role, font, height, width, mono_widths) in &observed {
+                assert_eq!(font.size, role.size(), "{role:?} resolved size");
+                assert!(
+                    *height >= role.size(),
+                    "{role:?} laid out only {height} points tall"
+                );
+                assert!(*width > 0.0, "{role:?} painted no width");
+                let physical = height * pixels_per_point;
+                assert!(
+                    physical >= 11.0 * pixels_per_point,
+                    "{role:?} is {physical} physical pixels tall at {pixels_per_point}x"
+                );
+                if let Some((zero, one)) = *mono_widths {
+                    assert!(
+                        (zero - one).abs() < 0.01,
+                        "the data face must use tabular figures: {zero} vs {one}"
+                    );
+                }
+            }
+            let families: Vec<(TypeRole, FontFamily)> = observed
+                .iter()
+                .map(|(role, font, ..)| (*role, font.family.clone()))
+                .collect();
+            assert_eq!(families[0], (TypeRole::Body, FontFamily::Proportional));
+            assert_eq!(families[1], (TypeRole::MonoData, FontFamily::Monospace));
+            assert_eq!(
+                families[2],
+                (
+                    TypeRole::BodyStrong,
+                    FontFamily::Name(SANS_SEMIBOLD_FAMILY.into())
+                )
+            );
+        }
+    }
+
+    /// D-01 follow-up: egui's `strong` only changes colour, so the shared
+    /// helper must select the SemiBold face and keep the role's size, leading
+    /// and text.
+    #[test]
+    fn inline_emphasis_uses_the_semibold_face_at_the_role_size() {
+        use egui::FontFamily;
+        use typography::{SANS_SEMIBOLD_FAMILY, TypeRole, TypeWeight};
+
+        let ctx = settled_typography_context();
+        let mut observed = Vec::new();
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                for role in [TypeRole::Body, TypeRole::Caption, TypeRole::MonoData] {
+                    let galley = egui::WidgetText::from(role.strong_in(ui, "Emphasised"))
+                        .into_galley(
+                            ui,
+                            Some(egui::TextWrapMode::Extend),
+                            f32::INFINITY,
+                            egui::TextStyle::Body,
+                        );
+                    observed.push((
+                        role,
+                        galley.job.sections[0].format.clone(),
+                        galley.job.text.clone(),
+                    ));
+                }
+            });
+        });
+        assert_eq!(observed.len(), 3, "one pass captured every role");
+        for (role, format, text) in observed {
+            assert_eq!(text, "Emphasised", "{role:?} text must be unchanged");
+            assert_eq!(format.font_id.size, role.size(), "{role:?} size");
+            assert_eq!(
+                format.line_height,
+                Some(role.line_height()),
+                "{role:?} leading"
+            );
+            let expected = if role.is_mono() {
+                TypeWeight::SemiBold.mono_family()
+            } else {
+                FontFamily::Name(SANS_SEMIBOLD_FAMILY.into())
+            };
+            assert_eq!(format.font_id.family, expected, "{role:?} family");
+        }
+    }
+
+    /// D-01 follow-up: a mixed-role line stays one label and keeps each run's
+    /// font, so a sentence can carry a mono numeral with unchanged text.
+    #[test]
+    fn mixed_role_line_keeps_one_text_and_each_run_font() {
+        use egui::FontFamily;
+        use typography::{TypeRole, mixed_line_in};
+
+        let ctx = settled_typography_context();
+        let mut job = None;
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                job = Some(mixed_line_in(
+                    ui,
+                    &[
+                        (TypeRole::Caption, "Library storage · ".to_owned()),
+                        (TypeRole::MonoData, "2.5 MB of 10.0 GB".to_owned()),
+                    ],
+                    egui::Color32::WHITE,
+                ));
+            });
+        });
+        let job = job.expect("one pass ran");
+        assert_eq!(job.text, "Library storage · 2.5 MB of 10.0 GB");
+        assert_eq!(job.sections.len(), 2, "one run per role");
+        assert_eq!(
+            job.sections[0].format.font_id.size,
+            TypeRole::Caption.size()
+        );
+        assert_eq!(
+            job.sections[1].format.font_id.size,
+            TypeRole::MonoData.size()
+        );
+        assert_eq!(job.sections[1].format.font_id.family, FontFamily::Monospace);
+        assert_eq!(
+            job.sections[0].format.line_height,
+            Some(TypeRole::Caption.line_height())
+        );
+        assert_eq!(
+            job.sections[1].format.line_height,
+            Some(TypeRole::MonoData.line_height())
+        );
     }
 
     // ---- D-02: palette, accent and surface materiality -------------------

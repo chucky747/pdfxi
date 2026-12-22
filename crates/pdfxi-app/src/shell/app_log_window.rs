@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use crate::app_log::{
     AppLogReader, AppLogRecord, ClearOutcome, DEFAULT_READ_LIMIT, Level, ReadOptions,
 };
+use crate::design::typography::TypeRole;
 use crate::ui::{AppCommand, PdfxiApp};
 
 /// How long the window waits before re-reading after a queued Clear.
@@ -644,22 +645,24 @@ impl PdfxiApp {
                             .spacing([14.0, 6.0])
                             .show(ui, |ui| {
                                 for heading in ["Time", "Level", "Area", "Message", "Action"] {
-                                    ui.label(egui::RichText::new(heading).strong().small());
+                                    ui.label(TypeRole::Caption.strong_in(ui, heading));
                                 }
                                 ui.end_row();
                                 for row in &rows {
                                     let is_selected = self.app_log_ui.selected.contains(&row.index);
                                     let color = level_color(row.level, &palette, ui);
                                     let time = super::widgets::shell_tooltip(
-                                        ui.selectable_label(is_selected, &row.time),
+                                        ui.selectable_label(
+                                            is_selected,
+                                            TypeRole::MonoData.rich_in(ui, &row.time),
+                                        ),
                                         ui,
                                         "Local time; the file and Copy use UTC",
                                     );
                                     let level = ui.selectable_label(
                                         is_selected,
-                                        egui::RichText::new(level_badge(row.level))
-                                            .small()
-                                            .strong()
+                                        TypeRole::Caption
+                                            .strong_in(ui, level_badge(row.level))
                                             .color(color),
                                     );
                                     let area = ui.selectable_label(is_selected, &row.area);

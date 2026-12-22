@@ -1410,7 +1410,7 @@ impl PdfxiApp {
         ui.separator();
         ui.heading("Signature verification");
         if self.signature_badge_visible() {
-            ui.label(egui::RichText::new("E-signed — digest verified").strong());
+            ui.label(TypeRole::Body.strong_in(ui, "E-signed — digest verified"));
         }
         ui.label(format!("Status: {:?}", verification.status()));
         ui.label(format!("Signer: {}", verification.signer_subject()));

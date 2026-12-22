@@ -347,7 +347,7 @@ impl PdfxiApp {
                         ui.label(EMPTY_MESSAGE);
                     }
                     for (title, detail, time, read) in &rows {
-                        ui.label(egui::RichText::new(title).strong());
+                        ui.label(TypeRole::Body.strong_in(ui, title.as_str()));
                         ui.label(detail);
                         ui.label(
                             egui::RichText::new(time)

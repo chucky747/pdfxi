@@ -767,6 +767,61 @@ fn layout_review_pictures() {
     }
 }
 
+/// D-01 follow-up typography review: the mono data counts (storage, bookmarks)
+/// and the inline emphasis (notification titles) at the reference widths in
+/// both themes.
+#[test]
+fn typography_followup_pictures() {
+    let Some(dir) = std::env::var_os("PDFXI_SHOTS")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+    else {
+        return;
+    };
+    std::fs::create_dir_all(&dir).expect("picture folder");
+    for (theme, theme_name) in [
+        (ThemePreference::Dark, "dark"),
+        (ThemePreference::Light, "light"),
+    ] {
+        for (width, height) in [(1280.0_f32, 800.0_f32), (800.0, 512.0)] {
+            let mut pages = with_named_document("powerpoint-slides.pdf");
+            pages.active_rail = super::capabilities::RailItem::Pages;
+            pages.storage_bytes = 273_000;
+            pages.set_theme_for_picture(theme);
+            let frame = draw_with_scale(
+                &mut pages,
+                egui::vec2(width, height),
+                None,
+                SCALE,
+                &mut |app, ctx| app.frame_ui(ctx),
+            );
+            write_bmp(
+                &dir.join(format!(
+                    "{theme_name}-typography-pages-{width:.0}x{height:.0}.bmp"
+                )),
+                &frame,
+            );
+
+            let mut notifications = with_unread(2);
+            notifications.dispatch(AppCommand::ToggleNotifications, None);
+            notifications.set_theme_for_picture(theme);
+            let frame = draw_with_scale(
+                &mut notifications,
+                egui::vec2(width, height),
+                None,
+                SCALE,
+                &mut |app, ctx| app.frame_ui(ctx),
+            );
+            write_bmp(
+                &dir.join(format!(
+                    "{theme_name}-typography-notifications-{width:.0}x{height:.0}.bmp"
+                )),
+                &frame,
+            );
+        }
+    }
+}
+
 /// D-04 interaction review: the observed surfaces (Home hint, Settings radio
 /// rows, the Save prompt, an error dialog, the banner and the drawers) at the
 /// DESIGN.md 8.2 reference sizes in both themes, plus a component state sheet

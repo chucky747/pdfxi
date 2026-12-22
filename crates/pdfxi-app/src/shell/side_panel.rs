@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use pdfxi_edit::document_annotations::{export_xfdf, import_xfdf};
 
-use crate::design::typography::TypeRole;
+use crate::design::typography::{TypeRole, mixed_line_in};
 use crate::design::{Icon, Palette, radii, space};
 use crate::shared_folder::SharedFolderSource;
 use crate::ui::{AppCommand, PdfxiApp};
@@ -46,6 +46,23 @@ pub(crate) fn storage_fraction(used: u64) -> Option<f32> {
     } else {
         Some((used as f64 / STORAGE_BAR_SCALE_BYTES as f64).clamp(0.0, 1.0) as f32)
     }
+}
+
+/// The storage line split into prose and data runs.
+///
+/// DESIGN.md 4.2 asks file sizes to use the mono data face, so the label is one
+/// mixed-role line: the sentence stays Caption and the byte counts paint in
+/// MonoData. Keeping it a single widget leaves the accessible text unchanged.
+fn storage_line_runs(used: &str, scale_text: &str, over_scale: bool) -> Vec<(TypeRole, String)> {
+    let value = if over_scale {
+        format!("{used} (over {scale_text})")
+    } else {
+        format!("{used} of {scale_text}")
+    };
+    vec![
+        (TypeRole::Caption, "Library storage · ".to_owned()),
+        (TypeRole::MonoData, value),
+    ]
 }
 
 /// Icons the side panel paints, shared with the chrome icon-uniqueness test.
@@ -176,20 +193,14 @@ impl PdfxiApp {
         let scale_text = crate::ui::library::format_bytes(STORAGE_BAR_SCALE_BYTES);
         let over_scale = self.storage_bytes > STORAGE_BAR_SCALE_BYTES;
         // State the denominator in the painted line as well as the hover text;
-        // a 6 pt hairline with no scale read as an unexplained bar.
-        let text = if over_scale {
-            format!("Library storage · {used} (over {scale_text})")
-        } else {
-            format!("Library storage · {used} of {scale_text}")
-        };
+        // a 6 pt hairline with no scale read as an unexplained bar. The byte
+        // counts paint in the mono data face (DESIGN.md 4.2) while the line
+        // stays one label, so its accessible text is unchanged.
+        let runs = storage_line_runs(&used, &scale_text, over_scale);
         let label = ui.add(
-            egui::Label::new(
-                TypeRole::Caption
-                    .rich_in(ui, text)
-                    .color(palette.text_muted),
-            )
-            .wrap_mode(egui::TextWrapMode::Extend)
-            .sense(egui::Sense::click()),
+            egui::Label::new(mixed_line_in(ui, &runs, palette.text_muted))
+                .wrap_mode(egui::TextWrapMode::Extend)
+                .sense(egui::Sense::click()),
         );
         // The value must survive into AccessKit; the old node said only
         // "Library storage" and dropped the number (BUG-076 review). BUG-115:
@@ -427,7 +438,7 @@ impl PdfxiApp {
 
         if let Some(sidecar) = self.shared_review_sidecar() {
             ui.separator();
-            ui.label(egui::RichText::new("Shared review").strong());
+            ui.label(TypeRole::Body.strong_in(ui, "Shared review"));
             let review_name = sidecar.file_name().map_or_else(
                 || sidecar.display().to_string(),
                 |name| name.to_string_lossy().into_owned(),
@@ -840,7 +851,12 @@ impl PdfxiApp {
             1 => "1 recent document".to_owned(),
             _ => format!("{count} recent documents"),
         };
-        ui.label(egui::RichText::new(message).color(palette.text_muted));
+        let message = if count == 0 {
+            egui::RichText::new(message)
+        } else {
+            TypeRole::MonoData.rich_in(ui, message)
+        };
+        ui.label(message.color(palette.text_muted));
     }
 
     /// Generate the visible thumbnails, then draw them as a list or a grid.
@@ -959,8 +975,8 @@ impl PdfxiApp {
                             response.scroll_to_me(Some(egui::Align::Center));
                         }
                         ui.label(
-                            egui::RichText::new(format!("Page {}", page + 1))
-                                .strong()
+                            TypeRole::MonoData
+                                .strong_in(ui, format!("Page {}", page + 1))
                                 .color(label_color),
                         );
                         (rect, response)
@@ -1399,6 +1415,32 @@ mod tests {
             "the hover text must distinguish the recursive meter from the shallow Files list: \
              {STORAGE_HINT}"
         );
+    }
+
+    /// D-01 follow-up: the storage byte counts paint in the mono data face
+    /// while the sentence stays Caption; both runs form one label whose text is
+    /// unchanged.
+    #[test]
+    fn storage_line_paints_byte_counts_in_mono_data() {
+        for over_scale in [false, true] {
+            let runs = storage_line_runs("2.5 MB", "10.0 GB", over_scale);
+            assert_eq!(
+                runs[0],
+                (TypeRole::Caption, "Library storage · ".to_owned())
+            );
+            assert_eq!(runs[1].0, TypeRole::MonoData, "the byte count is data");
+            assert!(runs[1].1.contains("2.5 MB"), "{:?}", runs[1].1);
+            assert!(runs[1].1.contains("10.0 GB"), "{:?}", runs[1].1);
+            let joined: String = runs.iter().map(|(_, text)| text.as_str()).collect();
+            assert_eq!(
+                joined,
+                if over_scale {
+                    "Library storage · 2.5 MB (over 10.0 GB)"
+                } else {
+                    "Library storage · 2.5 MB of 10.0 GB"
+                }
+            );
+        }
     }
 
     /// Render the storage meter alone and return the frame, the bar rect and the

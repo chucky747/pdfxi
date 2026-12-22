@@ -2837,7 +2837,7 @@ pub(crate) mod tests {
         target: &Cell<Option<egui::Rect>>,
     ) {
         ui.add_space(8.0);
-        ui.label(egui::RichText::new("Interaction states").strong());
+        ui.label(TypeRole::Body.strong_in(ui, "Interaction states"));
         ui.add_space(4.0);
         ui.label("Choice rows: the whole row is the target");
         let _ = shell_choice_row(ui, palette, ChoiceMark::Radio, true, "Selected radio");

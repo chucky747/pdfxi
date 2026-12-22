@@ -2519,7 +2519,7 @@ impl PdfxiApp {
             .open(&mut open)
             .show(&ctx, |ui| {
                 ui.set_max_width(360.0);
-                ui.label(egui::RichText::new(&view.contents).strong());
+                ui.label(TypeRole::Body.strong_in(ui, &view.contents));
                 ui.label(
                     egui::RichText::new(format!(
                         "{}  {}",
@@ -2533,7 +2533,7 @@ impl PdfxiApp {
                 let locked = self.comment_target_locked(page, view.object);
                 for reply in &replies {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(egui::RichText::new(&reply.author).strong());
+                        ui.label(TypeRole::Body.strong_in(ui, &reply.author));
                         ui.label(egui::RichText::new(&reply.contents));
                     });
                 }

@@ -200,12 +200,12 @@ impl PdfxiApp {
                 // panel (BUG-091). One scrollbar now reaches every control.
                 ui.scope(|ui| {
                     let count = rows.len();
-                    let count_label = if count == 1 {
-                        "1 bookmark".to_owned()
-                    } else {
-                        format!("{count} bookmarks")
-                    };
-                    ui.label(egui::RichText::new(count_label).color(palette.text_muted));
+                    let count_label = bookmark_count_label(count);
+                    ui.label(
+                        TypeRole::MonoData
+                            .rich_in(ui, count_label)
+                            .color(palette.text_muted),
+                    );
                     ui.add_space(4.0);
                     // BUG-076: the five actions used to wrap at their natural
                     // widths into uneven rows. Two equal grid columns and one
@@ -492,7 +492,7 @@ impl PdfxiApp {
                     // A two-column grid keeps its widest value on one
                     // line; stack the pair on a narrow page instead.
                     for (label, value) in &view.rows {
-                        ui.label(egui::RichText::new(*label).strong());
+                        ui.label(TypeRole::Body.strong_in(ui, *label));
                         ui.add(egui::Label::new(value.as_str()).wrap());
                     }
                 } else {
@@ -529,7 +529,7 @@ impl PdfxiApp {
                         .show(ui, |ui| {
                             for (label, value) in &view.rows {
                                 ui.add(
-                                    egui::Label::new(egui::RichText::new(*label).strong())
+                                    egui::Label::new(TypeRole::Body.strong_in(ui, *label))
                                         .truncate(),
                                 );
                                 ui.add(egui::Label::new(value).truncate());
@@ -731,6 +731,15 @@ impl PdfxiApp {
 fn reveal_on_focus(response: &egui::Response) {
     if response.gained_focus() {
         response.scroll_to_me(Some(egui::Align::Center));
+    }
+}
+
+/// The bookmark count line's text: one bookmark stays singular.
+fn bookmark_count_label(count: usize) -> String {
+    if count == 1 {
+        "1 bookmark".to_owned()
+    } else {
+        format!("{count} bookmarks")
     }
 }
 
@@ -1117,6 +1126,14 @@ mod tests {
                 "{label} should be disabled with no selection"
             );
         }
+    }
+
+    /// D-01 follow-up: the count line reads as data and stays singular at one.
+    #[test]
+    fn bookmark_count_label_is_singular_at_one() {
+        assert_eq!(bookmark_count_label(0), "0 bookmarks");
+        assert_eq!(bookmark_count_label(1), "1 bookmark");
+        assert_eq!(bookmark_count_label(3), "3 bookmarks");
     }
 
     /// BUG-103: picture the disabled Rename/Delete actions in both themes. The
