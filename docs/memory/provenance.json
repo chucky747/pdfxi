@@ -249,17 +249,17 @@
       "verified": "2026-12-17"
     },
     "no-dead-controls-gate": {
-      "applied": "2026-12-21T00:33:58+00:00",
-      "note_sha256": "85ac8125f8264a77951184e21cc8ac74cdfb914e15e159b6c0b74755d5e3ed92",
+      "applied": "2026-12-22T01:52:38+00:00",
+      "note_sha256": "74a90a4d914d0a3acc54981a6480e922a6221956ac1f82408744ea86e048a6d5",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-21T00:33:58+00:00",
-        "reference": "T-0576: RULES.md section 13 mandatory frontend design skills and mockup acceptance; existing notes revalidated"
+        "recorded": "2026-12-22T01:52:38+00:00",
+        "reference": "T-0583 D-05 component-language work: ui_controls.rs function allowlist entries re-read; claims unchanged (card mxwjfrdo-1d-5sryxs)"
       },
       "sources": {
         "RULES.md": "92d8788b176a89f14f6a0c81f57202fe9176bccbf0076c90d867406b4b4111d4",
-        "crates/pdfxi-app/tests/ui_controls.rs": "c64749048866591a0a58c63f7aa993df860267107405e82c106856532b351b3a"
+        "crates/pdfxi-app/tests/ui_controls.rs": "db6bc70132d131d288f6cb097079cdcf31b66df6038965840ec89418ce3b9aaf"
       },
       "updated": "2026-12-20",
       "verified": "2026-12-20"

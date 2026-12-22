@@ -262,10 +262,23 @@ are unchanged - and were revalidated through the reviewed helper (`propose
 --draft` for both, `--origin observed-result`, then `apply --reviewed`, batch
 `c7f87002a1d6b74b`). The DESIGN.md 6.4 badge clarification later changed a
 source of `pdfxi-design-system`; that note was re-read and revalidated the same
-way (`propose`, then `apply --reviewed`). No note, `MEMORY.md` or
-`provenance.json` was hand-edited. Fresh check: exit 0, `count=25`,
-`findings=[]`, `source_changed=0`, `unrecorded=0`, `unresolved_claims=0`,
-`incomplete=0`.
+way (`propose`, then `apply --reviewed`). The no-dead-controls allowlist entry
+for the two picture sheets changed a source of `no-dead-controls-gate`, which
+was also re-read (the two-entry command allowlist and the literal-pattern
+lesson are unchanged) and revalidated through the helper. No note, `MEMORY.md`
+or `provenance.json` was hand-edited. Fresh check: `count=25`,
+`source_changed=0`, `unrecorded=0`, `unresolved_claims=0`, `incomplete=0`
+(`target/integration/T0583-final-memory-check.log`).
+
+## Final clean-commit checks
+
+After committing only the owned paths, these ran on the clean worktree:
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Goal verification | `cargo xtask goal-verify --all` | `GOAL VERIFIED: 6d575bba...`; `VERIFY OK`; `FEATURES OK: 146 rows, 142 verified (58 gui, 84 cli)` (`target/integration/T0583-final-goal-verify.log`) |
+| Documentation check | `cargo xtask docs` | `DOCS OK`; mdBook is not installed on this host, so the book build was skipped with a warning (`target/integration/T0583-final-docs.log`) |
+| Repository memory | `repo_memory.py check .` | exit 0, `count=25`, `source_changed=0`, `unrecorded=0`, `unresolved_claims=0`, `incomplete=0` (`target/integration/T0583-final-memory-check.log`) |
 
 ## Stated limits and follow-ups
 
