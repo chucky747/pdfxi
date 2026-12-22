@@ -1136,6 +1136,43 @@ mod tests {
         assert_eq!(bookmark_count_label(3), "3 bookmarks");
     }
 
+    /// D-01 follow-up: the painted count line is mono, not only its text. If
+    /// the label reverts to the default `Body` face this test turns red.
+    #[test]
+    fn bookmark_count_paints_in_the_mono_data_face() {
+        use crate::design::ThemeMode;
+        let app = open_fixture("powerpoint-slides.pdf");
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(360.0, 520.0))
+            .build_state(
+                |ctx, app| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        app.bookmarks_section_ui(ui, Palette::for_mode(ThemeMode::Light));
+                    });
+                },
+                app,
+            );
+        harness.run_steps(2);
+        let painted = crate::ui::shell::shots::painted_text(harness.output());
+        let (text, formats) = painted
+            .iter()
+            .find(|(text, _)| text.ends_with("bookmark") || text.ends_with("bookmarks"))
+            .unwrap_or_else(|| {
+                panic!(
+                    "the count line was not painted; painted texts were {:?}",
+                    painted.iter().map(|(text, _)| text).collect::<Vec<_>>()
+                )
+            });
+        assert_eq!(text, "3 bookmarks", "the fixture's outline count");
+        assert_eq!(formats.len(), 1, "the count line is one run");
+        assert_eq!(
+            formats[0].font_id.family,
+            egui::FontFamily::Monospace,
+            "the count line is numeric data"
+        );
+        assert_eq!(formats[0].font_id.size, TypeRole::MonoData.size());
+    }
+
     /// BUG-103: picture the disabled Rename/Delete actions in both themes. The
     /// enabled Normal controls use the surface; the disabled ones must use the
     /// dimmer shared cue.

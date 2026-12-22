@@ -28,10 +28,10 @@ D-05 component/icon contracts.
   that mixes roles (for example prose plus a mono count). It stays a single
   widget, so the accessible text is exactly the concatenation of the runs,
   while each run keeps its own face, size, line height and tracking.
-- `typography::face_is_accepted(bytes)` (`#[cfg(test)]` only) — runs a face
-  through the same header check and `insert_font` path the real font set uses,
-  so the corrupt-font negative test exercises the install path rather than a
-  copy of it.
+- `typography::face_is_accepted` / `face_is_valid` (`#[cfg(test)]` only) —
+  run a face through the same sfnt check and `insert_font` path the real font
+  set uses (or the check alone for non-static slices), so the corrupt-font
+  negative test exercises the install path rather than a copy of it.
 
 ### Numeric/data typography
 
@@ -72,9 +72,9 @@ nothing.
 
 | # | Item | Resolution |
 | --- | --- | --- |
-| 1 | Storage byte counts `Caption` → mono; "N bookmarks" default `Body` → mono; scan dense counts | **PASS** — storage value run is `MonoData` (test `storage_line_paints_byte_counts_in_mono_data`), bookmarks count is `MonoData` (`bookmark_count_label_is_singular_at_one`), Home recent count and the app-log time column are `MonoData` too; remaining prose-with-a-number sites are listed above as intentionally left |
+| 1 | Storage byte counts `Caption` → mono; "N bookmarks" default `Body` → mono; scan dense counts | **PASS** — storage value run is `MonoData` (helper test `storage_line_paints_byte_counts_in_mono_data`, painted-run test `storage_label_paints_mixed_caption_and_mono_runs`), bookmarks count is `MonoData` (painted-font test `bookmark_count_paints_in_the_mono_data_face`), Home recent count (`home_recent_count_paints_in_the_mono_data_face`), the thumbnail page label (`thumbnail_page_label_paints_in_mono_medium`) and the app-log time column (`app_log_time_column_paints_in_the_mono_data_face`) are `MonoData` too; remaining prose-with-a-number sites are listed above as intentionally left |
 | 2 | Inline `.strong()` stays regular weight → SemiBold | **PASS** — shared `TypeRole::strong_in`; 17 sites in 10 shell files; no `.strong()` remains in owned shell code; accessible text unchanged (same `&str`/`String` content); the properties-grid truncation test, tab-width test and full suite stay green |
-| 3 | Corrupt-font fallback negative test; real egui DPI pass at 1.5/2.0; strengthen vacuous assertions | **PASS** — `corrupt_font_bytes_are_rejected_and_fall_back` (empty/short/bad-magic/truncated faces rejected through the install path, fallback families defined and laid out in a real pass) and `dpi_pass_resolves_real_font_metrics_and_the_body_floor` (real 1.5x/2.0x passes, resolved role sizes and families, laid-out body height ≥ 11 pt in physical pixels, tabular mono widths). The pre-existing arithmetic DPI test is retained as a fast invariant beside the real-metrics check. |
+| 3 | Corrupt-font fallback negative test; real egui DPI pass at 1.5/2.0; strengthen vacuous assertions | **PASS** — `corrupt_font_bytes_are_rejected_and_fall_back` rejects ≥13-byte bad-magic faces (tag guard), valid-magic faces with an empty/truncated directory, a full directory with out-of-range table records, and a directory without `head`/`hhea`/`maxp`/`cmap`; the two bundled faces still pass the same check through `insert_font`, and the fallback families lay out text in a real pass. `dpi_pass_resolves_real_font_metrics_and_the_body_floor` runs real 1.5x/2.0x passes, resolves role sizes and families from the live style, checks the laid-out 11 pt floor in points and asserts tabular mono widths. The pre-existing arithmetic DPI test is retained as a fast invariant beside the real-metrics check. |
 | 4 | Explicit PASS/FAIL checklist vs DESIGN.md §4; reference from T-0579 | **PASS** — checklist below; link added to `T-0579/review.md` |
 | 5 | `edit_tool.rs` two `.size(10.0)` | **LIMIT** — T-0558 still holds an active claim on `edit_tool.rs` (claim file confirmed at edit time), so lines 998 and 1032 are untouched; follow-up when the claim is released |
 | 6 | `edit_tool.rs:899` cool blue literal | **LIMIT** — same active T-0558 claim; `Color32::from_rgb(0, 122, 204)` and its white stroke remain; follow-up when the claim is released |
@@ -89,7 +89,7 @@ honest boundary recorded below.
 | 4.1 UI sans is Geist, fallback egui proportional, never Inter | PASS | `fonts_register_geist_and_jetbrains_mono_with_fallbacks`; no Inter anywhere |
 | 4.1 Data mono is JetBrains Mono, fallback egui monospace | PASS | same test; `MonoData` resolves to `Monospace` in the real DPI pass |
 | 4.1 Both OFL, bundled, registered through `FontDefinitions` in `apply`, fallbacks appended | PASS | existing registration test; `NOTICE` and `assets/fonts/README.md` from T-0579 |
-| 4.1 Missing/corrupt font degrades with no error text in the UI | PASS | `corrupt_font_bytes_are_rejected_and_fall_back` |
+| 4.1 Missing/corrupt font degrades with no error text in the UI | PASS by code inspection: `font_definitions` has no error channel and a rejected face adds no UI text; `corrupt_font_bytes_are_rejected_and_fall_back` proves the fallback families stay defined and usable |
 | 4.1 Sizes in egui points, scale with DPI | PASS | `dpi_pass_resolves_real_font_metrics_and_the_body_floor` |
 | 4.2 Exactly the ten roles with DESIGN sizes, line heights and weights | PASS | `type_scale_matches_the_design_contract` |
 | 4.2 Body copy never below 11 pt | PASS | real laid-out height at 1.5x and 2.0x, not arithmetic |
@@ -104,9 +104,11 @@ honest boundary recorded below.
 
 Real offscreen frames of the shipped shell (software rasterizer through
 `shell::shots`, synthetic fixtures only: `powerpoint-slides.pdf` with a seeded
-273,000-byte storage total for the pages frames, and an in-memory notification
-store for the popup frames) at 150% DPI, saved under
-`docs/evidence/T-0584/screenshots/`:
+273,000-byte storage total for the pages frames; the popup frames open
+`microsoft-excel-2019-sample.pdf`, whose open records one "Document opened"
+notification that the popup then reloads from the headless test path - the
+`with_unread` rows seeded in memory are not what the popup displays) at 150%
+DPI, saved under `docs/evidence/T-0584/screenshots/`:
 
 | Capture | Logical size | Shows |
 | --- | --- | --- |
@@ -138,17 +140,36 @@ typography-only change.
 
 New or strengthened tests (all in `design::tests` unless noted):
 
-- `corrupt_font_bytes_are_rejected_and_fall_back`
-- `dpi_pass_resolves_real_font_metrics_and_the_body_floor`
+- `corrupt_font_bytes_are_rejected_and_fall_back` (strengthened: ≥13-byte
+  bad-magic inputs, truncated directories, out-of-range table records, missing
+  required tables, real bundled faces accepted)
+- `dpi_pass_resolves_real_font_metrics_and_the_body_floor` (strengthened: the
+  floor is now asserted in laid-out points, not as `height * ppp` against
+  `11 * ppp`)
 - `inline_emphasis_uses_the_semibold_face_at_the_role_size`
 - `mixed_role_line_keeps_one_text_and_each_run_font`
-- `storage_line_paints_byte_counts_in_mono_data` (`shell::side_panel` tests)
-- `bookmark_count_label_is_singular_at_one` (`shell::bookmarks_panel` tests)
+- `storage_line_paints_byte_counts_in_mono_data` (`shell::side_panel` tests,
+  the run helper)
+- `storage_label_paints_mixed_caption_and_mono_runs` (`shell::side_panel`
+  tests, the painted label's two section fonts)
+- `home_recent_count_paints_in_the_mono_data_face` (`shell::side_panel` tests)
+- `thumbnail_page_label_paints_in_mono_medium` (`shell::side_panel` tests)
+- `bookmark_count_label_is_singular_at_one` (`shell::bookmarks_panel` tests,
+  text only - the singular/plural behaviour predates the role change)
+- `bookmark_count_paints_in_the_mono_data_face` (`shell::bookmarks_panel`
+  tests, the painted font)
+- `app_log_time_column_paints_in_the_mono_data_face` (`shell::app_log_window`
+  tests)
+
+The painted-font tests read the shapes of the last real frame
+(`shell::shots::painted_text`) and assert the actual section font of the
+widget, so reverting any of the role changes turns them red; the string-only
+test cannot make that claim on its own.
 
 Results on this working tree:
 
 - `cargo test -p pdfxi-app --features ui,pdfium --lib` —
-  **1515 passed, 0 failed, 6 ignored**, exit 0
+  **1520 passed, 0 failed, 6 ignored**, exit 0
   (`target/integration/T0584-lib-tests.log`).
 - `cargo test -p pdfxi-app --features ui,pdfium --lib -- design::tests` —
   **56 passed, 0 failed**, exit 0.
@@ -172,6 +193,40 @@ refreshed through the reviewed helper (`propose --origin observed-result
 --reviewed`), `docs/memory/provenance.json` was regenerated by the helper, and
 the T-0584 `owns` list was extended with both paths before re-claiming. A fresh
 check now reports `source_changed: 0`, `findings: []`, `count: 25`.
+
+## Review round 2 (2026-12-22)
+
+The independent Reviewer returned **CHANGES REQUESTED** (card comment
+`mxy8l633-4-8ba8ft`). Both blocking findings and the non-blocking items are
+addressed:
+
+1. **Corrupt-font validation (blocking).** `looks_like_font` now validates the
+   sfnt offset table and table directory instead of only the magic tag: the
+   table count must be sane, every table record must fit inside the file, the
+   directory must carry `head`, `hhea`, `maxp` and `cmap`, and a TrueType
+   collection is validated through its first font. The test now covers
+   ≥13-byte bad-magic input (only the tag guard rejects it), valid-magic but
+   empty/truncated directories, out-of-range table records, a directory with no
+   required table, and the two real bundled faces through `insert_font`.
+2. **Role-change tests (blocking).** New painted-font tests read the shapes of
+   the last real frame and assert the actual section fonts for the bookmarks
+   count, the Home recent count, the thumbnail page label, the app-log time
+   column and the storage label's mixed runs, so each role change now has a
+   test that fails without it. The singular/plural string test is kept but no
+   longer cited as evidence for the mono role.
+3. **Popup fixture wording.** The capture description now says what the frames
+   actually show: the popup reloads the headless test store and displays the
+   "Document opened" record written when the fixture was opened, not the
+   `with_unread` rows seeded in memory.
+4. **No-error-text claim.** The checklist row is now a code-inspection PASS
+   with accurate wording; the font set has no error channel and adds no UI
+   text.
+5. **DPI wording.** The test comment and evidence say "laid-out points against
+   the resolved 11 pt floor"; `height * pixels_per_point` was removed because
+   it cancels the pixels-per-point on both sides.
+
+No shell UI changed in this round, so the committed captures still match the
+drawn surfaces and were not regenerated.
 
 ## Limits and follow-ups
 

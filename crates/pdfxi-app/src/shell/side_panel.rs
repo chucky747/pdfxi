@@ -1443,6 +1443,103 @@ mod tests {
         }
     }
 
+    /// D-01 follow-up: the painted storage label really carries the mixed
+    /// Caption + MonoData runs. A revert to one Caption run turns this red.
+    #[test]
+    fn storage_label_paints_mixed_caption_and_mono_runs() {
+        let mut app = pages_app("microsoft-excel-2019-sample.pdf", 2);
+        app.storage_bytes = 2_500_000;
+        let mut harness =
+            pages_harness(egui::vec2(1280.0, 800.0), 1.0, ThemePreference::Light, app);
+        harness.run_steps(2);
+        let painted = crate::ui::shell::shots::painted_text(harness.output());
+        let (text, formats) = painted
+            .iter()
+            .find(|(text, _)| text.starts_with("Library storage"))
+            .unwrap_or_else(|| {
+                panic!(
+                    "the storage line was not painted; painted texts were {:?}",
+                    painted.iter().map(|(text, _)| text).collect::<Vec<_>>()
+                )
+            });
+        let used = crate::ui::library::format_bytes(2_500_000);
+        let scale = crate::ui::library::format_bytes(STORAGE_BAR_SCALE_BYTES);
+        assert_eq!(text, &format!("Library storage · {used} of {scale}"));
+        assert_eq!(formats.len(), 2, "prose and data are separate runs");
+        assert_eq!(formats[0].font_id.family, egui::FontFamily::Proportional);
+        assert_eq!(formats[0].font_id.size, TypeRole::Caption.size());
+        assert_eq!(formats[1].font_id.family, egui::FontFamily::Monospace);
+        assert_eq!(formats[1].font_id.size, TypeRole::MonoData.size());
+    }
+
+    /// D-01 follow-up: the Home recent count paints in the mono data face for
+    /// counted states. A revert to the default body face turns this red.
+    #[test]
+    fn home_recent_count_paints_in_the_mono_data_face() {
+        let mut app = PdfxiApp::new();
+        app.library = crate::ui::library::Library::new(None);
+        for (name, title) in [
+            ("microsoft-excel-2019-sample.pdf", "Quarterly budget"),
+            ("powerpoint-slides.pdf", "Board deck"),
+        ] {
+            app.library.record_open(&fixture(name), title, 1);
+        }
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(360.0, 360.0))
+            .build_state(
+                |ctx, app| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        app.home_panel_ui(ui, Palette::for_mode(ThemeMode::Light));
+                    });
+                },
+                app,
+            );
+        harness.run_steps(2);
+        let painted = crate::ui::shell::shots::painted_text(harness.output());
+        let (text, formats) = painted
+            .iter()
+            .find(|(text, _)| {
+                text.ends_with("recent documents") || text.ends_with("recent document")
+            })
+            .unwrap_or_else(|| {
+                panic!(
+                    "the recent count was not painted; painted texts were {:?}",
+                    painted.iter().map(|(text, _)| text).collect::<Vec<_>>()
+                )
+            });
+        assert_eq!(text, "2 recent documents");
+        assert_eq!(formats[0].font_id.family, egui::FontFamily::Monospace);
+        assert_eq!(formats[0].font_id.size, TypeRole::MonoData.size());
+    }
+
+    /// D-01 follow-up: the thumbnail-list "Page N" label paints the Medium
+    /// mono face. A revert to a colour-only strong body label turns this red.
+    #[test]
+    fn thumbnail_page_label_paints_in_mono_medium() {
+        let app = pages_app("microsoft-excel-2019-sample.pdf", 2);
+        let mut harness =
+            pages_harness(egui::vec2(1280.0, 800.0), 1.0, ThemePreference::Light, app);
+        harness.run_steps(2);
+        let painted = crate::ui::shell::shots::painted_text(harness.output());
+        let (text, formats) = painted
+            .iter()
+            .find(|(text, _)| text == "Page 1")
+            .unwrap_or_else(|| {
+                panic!(
+                    "the page label was not painted; painted texts were {:?}",
+                    painted.iter().map(|(text, _)| text).collect::<Vec<_>>()
+                )
+            });
+        assert_eq!(text, "Page 1");
+        assert_eq!(formats.len(), 1);
+        assert_eq!(
+            formats[0].font_id.family,
+            egui::FontFamily::Name(crate::design::typography::MONO_MEDIUM_FAMILY.into()),
+            "the page label is mono data"
+        );
+        assert_eq!(formats[0].font_id.size, TypeRole::MonoData.size());
+    }
+
     /// Render the storage meter alone and return the frame, the bar rect and the
     /// fill rect (if the fill is painted).
     fn render_storage_meter(

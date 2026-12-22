@@ -278,6 +278,39 @@ pub(crate) fn pixel(frame: &Frame, x: usize, y: usize) -> Color32 {
     frame.pixels[y * frame.width + x]
 }
 
+/// Every text run painted in a frame: its full text and the format of each
+/// section.
+///
+/// Reading the shapes proves which font a widget actually painted, not only
+/// which helper built its string, so a role assertion cannot pass on a widget
+/// that reverted to the default face.
+pub(crate) fn painted_text(output: &egui::FullOutput) -> Vec<(String, Vec<egui::TextFormat>)> {
+    fn walk(shape: &egui::epaint::Shape, out: &mut Vec<(String, Vec<egui::TextFormat>)>) {
+        match shape {
+            egui::epaint::Shape::Text(text) => out.push((
+                text.galley.job.text.clone(),
+                text.galley
+                    .job
+                    .sections
+                    .iter()
+                    .map(|section| section.format.clone())
+                    .collect(),
+            )),
+            egui::epaint::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    walk(shape, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in &output.shapes {
+        walk(&clipped.shape, &mut out);
+    }
+    out
+}
+
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/realworld/microsoft-excel-2019-sample.pdf")

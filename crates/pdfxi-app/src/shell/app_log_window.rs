@@ -943,6 +943,41 @@ mod tests {
             .expect("write the rotated record");
     }
 
+    /// D-01 follow-up: the time column paints the mono data face. A revert to
+    /// the default body face turns this red.
+    #[test]
+    fn app_log_time_column_paints_in_the_mono_data_face() {
+        let app = with_two_records();
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1000.0, 760.0))
+            .build_state(|ctx, app| app.app_log_window_ui(ctx), app);
+        harness.run_steps(2);
+        let painted = crate::ui::shell::shots::painted_text(harness.output());
+        let times: Vec<_> = painted
+            .iter()
+            .filter(|(text, _)| {
+                text.len() == 19
+                    && text.as_bytes()[4] == b'-'
+                    && text.as_bytes()[10] == b' '
+                    && text.as_bytes()[13] == b':'
+            })
+            .collect();
+        assert!(
+            times.len() >= 2,
+            "both time cells must be painted; painted texts were {:?}",
+            painted.iter().map(|(text, _)| text).collect::<Vec<_>>()
+        );
+        for (text, formats) in times {
+            assert_eq!(formats.len(), 1, "{text} is one run");
+            assert_eq!(
+                formats[0].font_id.family,
+                egui::FontFamily::Monospace,
+                "{text} is numeric data"
+            );
+            assert_eq!(formats[0].font_id.size, TypeRole::MonoData.size(), "{text}");
+        }
+    }
+
     #[test]
     fn app_log_window_shows_newest_first_and_names_every_control() {
         let app = with_two_records();

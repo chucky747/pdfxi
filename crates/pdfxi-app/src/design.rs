@@ -57,17 +57,88 @@ pub mod typography {
     /// Named family that paints JetBrains Mono Medium.
     pub const MONO_MEDIUM_FAMILY: &str = "JetBrains Mono Medium";
 
-    /// A static TrueType/OpenType face starts with one of these tags.
+    /// Validate an sfnt (TrueType/OpenType) face before handing it to egui.
     ///
-    /// A bundled file is always present at build time, but the runtime keeps
-    /// this check so a corrupt or unreadable face degrades to the default
-    /// family instead of panicking inside the font loader.
+    /// A bare magic-tag check is not enough: epaint's font parser indexes the
+    /// table directory and expects the tables text layout needs, so a
+    /// truncated or corrupt body with a valid tag would panic inside the font
+    /// loader. This checks the offset table, a sane table count, every table
+    /// record's bounds against the file, and the required text tables. A
+    /// TrueType collection is accepted through its first font.
     fn looks_like_font(bytes: &[u8]) -> bool {
-        bytes.len() > 12
-            && matches!(
-                &bytes[..4],
-                b"\x00\x01\x00\x00" | b"OTTO" | b"true" | b"ttcf"
-            )
+        let Some(magic) = bytes.get(..4) else {
+            return false;
+        };
+        let directory_offset = match magic {
+            b"ttcf" => {
+                // Collection header: tag, major/minor version, font count,
+                // then one offset per font.
+                let Some(header) = bytes.get(..12) else {
+                    return false;
+                };
+                let num_fonts = u32::from_be_bytes([header[8], header[9], header[10], header[11]]);
+                if num_fonts == 0 || num_fonts > 64 {
+                    return false;
+                }
+                let Some(first) = bytes.get(12..16) else {
+                    return false;
+                };
+                u32::from_be_bytes([first[0], first[1], first[2], first[3]]) as usize
+            }
+            b"\x00\x01\x00\x00" | b"OTTO" | b"true" => 0,
+            _ => return false,
+        };
+        sfnt_directory_is_sane(bytes, directory_offset)
+    }
+
+    /// Tables text layout needs before epaint can shape a face.
+    const REQUIRED_TABLES: [&[u8; 4]; 4] = [b"head", b"hhea", b"maxp", b"cmap"];
+
+    /// Whether the sfnt table directory at `start` fits `bytes` and carries
+    /// the required text tables.
+    fn sfnt_directory_is_sane(bytes: &[u8], start: usize) -> bool {
+        let Some(header) = start.checked_add(12).and_then(|end| bytes.get(start..end)) else {
+            return false;
+        };
+        let num_tables = u16::from_be_bytes([header[4], header[5]]) as usize;
+        if num_tables == 0 || num_tables > 512 {
+            return false;
+        }
+        let Some(directory) = num_tables
+            .checked_mul(16)
+            .and_then(|records| records.checked_add(12))
+            .and_then(|len| start.checked_add(len))
+            .and_then(|end| bytes.get(start..end))
+        else {
+            return false;
+        };
+        let mut found = [false; REQUIRED_TABLES.len()];
+        for record in directory[12..].as_chunks::<16>().0 {
+            let tag = &record[..4];
+            // Every real table tag is four printable ASCII characters.
+            if !tag
+                .iter()
+                .all(|byte| byte.is_ascii_graphic() || *byte == b' ')
+            {
+                return false;
+            }
+            let offset =
+                u32::from_be_bytes([record[8], record[9], record[10], record[11]]) as usize;
+            let length =
+                u32::from_be_bytes([record[12], record[13], record[14], record[15]]) as usize;
+            let Some(end) = offset.checked_add(length) else {
+                return false;
+            };
+            if end > bytes.len() {
+                return false;
+            }
+            for (index, required) in REQUIRED_TABLES.iter().enumerate() {
+                if tag == *required {
+                    found[index] = true;
+                }
+            }
+        }
+        found.iter().all(|present| *present)
     }
 
     /// Add one embedded face, returning whether it was valid.
@@ -87,6 +158,12 @@ pub mod typography {
     pub(crate) fn face_is_accepted(bytes: &'static [u8]) -> bool {
         let mut definitions = FontDefinitions::default();
         insert_font(&mut definitions, "test-face", bytes)
+    }
+
+    /// Test-only: the structural check alone, for non-static byte slices.
+    #[cfg(test)]
+    pub(crate) fn face_is_valid(bytes: &[u8]) -> bool {
+        looks_like_font(bytes)
     }
 
     /// One family list: the chosen primary first, then the default fallbacks.
@@ -4300,21 +4377,95 @@ mod tests {
     }
 
     /// D-01 follow-up: corrupt or truncated font bytes never reach the font
-    /// loader. The runtime header check rejects them, the default UI and mono
+    /// loader. The runtime sfnt check rejects them, the default UI and mono
     /// families stay defined, and a real pass lays text out in both.
     #[test]
     fn corrupt_font_bytes_are_rejected_and_fall_back() {
         use egui::FontFamily;
-        use typography::{TypeRole, face_is_accepted};
+        use typography::{TypeRole, face_is_accepted, face_is_valid};
 
-        assert!(!face_is_accepted(b""), "empty bytes");
-        assert!(!face_is_accepted(b"not a font"), "bad magic");
+        // (a) At least 13 bytes with a bad magic: only the tag guard rejects
+        // these, so removing it turns the test red.
+        assert!(!face_is_valid(b"NotAFontAtAll!!"), "bad magic");
         assert!(
-            !face_is_accepted(b"\x00\x01\x00\x00"),
-            "a valid tag with a truncated header"
+            !face_is_valid(b"\x00\x02\x00\x00 not sfnt"),
+            "bad version tag"
         );
-        assert!(!face_is_accepted(b"OTTO"), "a tag only");
-        assert!(!face_is_accepted(b"ttcf"), "a collection tag only");
+
+        // (b) At least 13 bytes with a valid magic but no usable table
+        // directory: only the directory check rejects these.
+        assert!(
+            !face_is_valid(b"\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"),
+            "valid magic, zero tables"
+        );
+        assert!(
+            !face_is_valid(b"\x00\x01\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"),
+            "valid magic, a table count but no table records"
+        );
+
+        // (c) A complete directory whose records point outside the file.
+        let mut out_of_range = vec![
+            0x00, 0x01, 0x00, 0x00, // sfnt version
+            0x00, 0x04, // numTables
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // search fields
+        ];
+        for tag in [b"head", b"hhea", b"maxp", b"cmap"] {
+            out_of_range.extend_from_slice(tag);
+            out_of_range.extend_from_slice(&0_u32.to_be_bytes()); // checksum
+            out_of_range.extend_from_slice(&4096_u32.to_be_bytes()); // offset
+            out_of_range.extend_from_slice(&16_u32.to_be_bytes()); // length
+        }
+        assert!(
+            !face_is_valid(&out_of_range),
+            "the table records point outside the file"
+        );
+
+        // A structurally valid directory behind a bad magic: only the tag
+        // guard rejects it.
+        let payload_start = 12 + 4 * 16;
+        let mut bad_magic = vec![
+            b'X', b'X', b'X', b'X', // not an sfnt version
+            0x00, 0x04, // numTables
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+        for tag in [b"head", b"hhea", b"maxp", b"cmap"] {
+            bad_magic.extend_from_slice(tag);
+            bad_magic.extend_from_slice(&0_u32.to_be_bytes());
+            bad_magic.extend_from_slice(&(payload_start as u32).to_be_bytes());
+            bad_magic.extend_from_slice(&16_u32.to_be_bytes());
+        }
+        bad_magic.resize(payload_start + 64, 0);
+        assert!(
+            !face_is_valid(&bad_magic),
+            "a bad magic is rejected even with a valid directory"
+        );
+
+        // A valid directory whose records carry none of the required tables.
+        let mut no_required = vec![
+            0x00, 0x01, 0x00, 0x00, // sfnt version
+            0x00, 0x04, // numTables
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+        for _ in 0..4 {
+            no_required.extend_from_slice(b"junk");
+            no_required.extend_from_slice(&0_u32.to_be_bytes());
+            no_required.extend_from_slice(&(payload_start as u32).to_be_bytes());
+            no_required.extend_from_slice(&16_u32.to_be_bytes());
+        }
+        no_required.resize(payload_start + 64, 0);
+        assert!(
+            !face_is_valid(&no_required),
+            "a face without head/hhea/maxp/cmap is rejected"
+        );
+
+        // The real embedded faces pass the same check through the actual
+        // insertion path.
+        for real in [
+            &include_bytes!("../assets/fonts/Geist-Regular.ttf")[..],
+            &include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf")[..],
+        ] {
+            assert!(face_is_accepted(real), "the bundled faces are valid");
+        }
 
         let definitions = typography::font_definitions();
         for family in [FontFamily::Proportional, FontFamily::Monospace] {
@@ -4421,10 +4572,14 @@ mod tests {
                     "{role:?} laid out only {height} points tall"
                 );
                 assert!(*width > 0.0, "{role:?} painted no width");
-                let physical = height * pixels_per_point;
+                // Galley sizes are in points; egui multiplies them by the
+                // pixels-per-point when painting. The floor is 11 pt, so the
+                // resolved laid-out height is what matters - multiplying both
+                // sides by ppp would cancel it out.
                 assert!(
-                    physical >= 11.0 * pixels_per_point,
-                    "{role:?} is {physical} physical pixels tall at {pixels_per_point}x"
+                    *height >= 11.0,
+                    "{role:?} laid out {height} points tall at {pixels_per_point}x, \
+                     below the 11 pt floor"
                 );
                 if let Some((zero, one)) = *mono_widths {
                     assert!(
