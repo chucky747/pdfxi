@@ -2,7 +2,7 @@
   "id": "T-0582",
   "lane": "integrator",
   "priority": "P1",
-  "status": "in-progress",
+  "status": "verified",
   "title": "Implement D-04 interaction states, hit targets and motion",
   "owns": [
     "orchestration/tasks/T-0582.json",

@@ -331,6 +331,7 @@ were rendered at 150% DPI into `docs/evidence/T-0582/screenshots/` (36 PNGs):
 | Logical size (pt) | Physical | Class | Frames |
 | --- | --- | --- | --- |
 | 1280x800 | 1920x1200 | Standard | home-empty, settings, unsaved, file-changed, error-banner, pages, tools (light and dark) |
+| 1280x800 | 1920x1200 | Standard | tab-focus (light and dark) |
 | 800x512 | 1200x768 | Minimum (8.2 reference) | the same seven screens (light and dark) |
 | 560x480 | (sheet) | - | states-hover, states-pressed and states-reduced (light and dark) |
 
@@ -458,6 +459,9 @@ final round changed no memory source. Fresh check: exit 0, `count=25`,
 
 ## Status
 
-Implementation, tests and visual evidence are complete in this session.
-**Independent Review is pending**: this record does not claim Reviewer
-acceptance, and the card stays in Review until the Reviewer returns ACCEPT.
+Implementation, tests and visual evidence are complete, and the independent
+Reviewer returned **ACCEPT** on 2026-12-21 (session
+`ses_d653867e1ffekd6NFGUdW7FPCq`) with no blocking findings. Every round-1,
+round-2 and round-3 finding is resolved across commits `f337a65`, `2eced46`,
+`734c9d8` and `d0ae950`; the final library suite is 1492 passed, 0 failed,
+6 ignored. The card is marked verified in `orchestration/tasks/T-0582.json`.
