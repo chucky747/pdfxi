@@ -54,10 +54,11 @@ What works end to end today:
 Check the `host` and `notes` fields in the matrix before relying on a
 capability. A command-line feature may have no viewer control.
 
-### On `main`, not in a release yet
+### In 0.1.17 (Linux and macOS), not yet in a Windows release
 
-The published release is 0.1.16. `main` also has a redesigned viewer and fixes
-for 81 findings from a review of the whole app. The most important ones:
+The newest Windows release is 0.1.16.
+[0.1.17](https://github.com/chucky747/pdfxi/releases/tag/v0.1.17) for Linux and
+macOS also has a redesigned viewer and fixes for 81 findings from a review of the whole app. The most important ones:
 
 - Convert, Combine, Export, Extract, Split and Remove protection never silently
   replace an existing file.
@@ -68,10 +69,14 @@ for 81 findings from a review of the whole app. The most important ones:
   could not be saved says so.
 
 The [review summary](docs/evidence/TASK-143/summary.md) lists every fix with its
-commit, evidence and known limits. To use these changes now, build from source.
+commit, evidence and known limits. To use these changes on Windows now, build from source.
+
+**Redact in Windows 0.1.16 can leave text in the file and still say "clean".** Search the
+redacted copy for the removed words before you share it. The fix is in 0.1.17.
 
 ## Install on Linux or macOS
 
+Download [PDFXI 0.1.17](https://github.com/chucky747/pdfxi/releases/tag/v0.1.17).
 [Installing PDFXI](docs/book/src/install.md#linux-and-macos) has the steps, the
 system versions and what is not available there yet. `bash scripts/package-unix.sh`
 builds the package for the system it runs on.

@@ -129,7 +129,7 @@ agents that made this VM had recorded, which the owner asked for; it is not writ
 
 | Case | Result |
 |---|---|
-| Downloaded copy: open the `.dmg`, drag to Applications, first start (pictures g1, g2, j1, k1 to k5, kl-app) | macOS blocks it; Privacy & Security > Open Anyway, the account password, then Open starts it |
+| Downloaded copy: open the `.dmg`, drag to Applications, first start (pictures g1, g2, j1, k1, k3 to k5, kl-app) | macOS blocks it; Privacy & Security > Open Anyway, the account password, then Open starts it |
 | Open a two-page PDF; Command+O for a second file; drop a file from Finder | drawn; own tab; "Opened 1 dropped file(s)" |
 | Edit text, Command+S | page 1 of the saved file holds only the new text; the 41 lines of page 2 are still there |
 | Redact line 3; then lines 5 to 7 | exactly those lines are gone from the extracted text |
@@ -152,6 +152,17 @@ while parsing" for `pdfxi text` on a password-protected file instead of naming t
 Not tested: macOS 13, which is only the oldest version the files declare (the VM has 14.8.9);
 the arm64 file, which cannot be started on the Intel VM; a real Apple Silicon Mac; a
 real paper printer; and double-clicking a PDF in Finder (it does not open in PDFXI).
+
+## Published
+
+[v0.1.17](https://github.com/chucky747/pdfxi/releases/tag/v0.1.17), 2026-12-23T19:24:35Z, tag on
+`3fce5abceb2f6d9ced7d932446e8290da3ec3747`. The owner approved the commit, the three SHA-256
+values and the missing trusted signature on the same day (comment on TASK-143). The Reviewer
+accepted before publishing, and `cargo xtask goal-verify --all` passed on `10ea8de`.
+
+All six files were downloaded again without signing in: each gave HTTP 200 and is identical to
+the local file, and the three packages have the approved SHA-256 values. The public text equals
+`docs/releases/0.1.17.md`. `v0.1.16` is still marked Latest.
 
 ## GitHub failures
 
