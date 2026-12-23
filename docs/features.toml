@@ -252,6 +252,7 @@ tests = [
     "navigation::outline::tests::empty_outline_round_trip",
     "navigation::outline::tests::serialization_is_deterministic",
     "navigation::error::tests::error_messages_are_descriptive",
+    "ui::shell::bookmarks_panel::tests::excel_document_gains_an_outline_that_persists",
 ]
 title = "Bookmarks destinations and article threads"
 
@@ -454,7 +455,7 @@ docs = [
 ]
 domain = "View & Navigate"
 evidence = "docs/evidence/cli/T-0284.md"
-host = "gui"
+host = "cli"
 id = "VIEW-013"
 notes = """
 Verified through the CLI host. `pdfxi reflow <FILE> [--width N] [--page N]
@@ -571,7 +572,7 @@ docs = [
 ]
 domain = "View & Navigate"
 evidence = "docs/evidence/cli/T-0283.md"
-host = "gui"
+host = "cli"
 id = "VIEW-015"
 notes = """
 Verified through the CLI host. `pdfxi compare <LEFT> <RIGHT>` extracts each
@@ -2151,6 +2152,7 @@ tests = [
     "pdf_export::tests::docx_export_contains_markers_for_both_fixtures",
     "pdf_export::tests::docx_text_is_xml_escaped_and_control_characters_are_replaced",
     "pdf_export::tests::implemented_formats_match_the_build_features",
+    "ui::shell::export_card::tests::every_export_choice_writes_real_bytes",
 ]
 title = "Export PDF to editable Word"
 
@@ -2173,6 +2175,7 @@ tests = [
     "pdf_export::tests::xlsx_export_from_real_fixtures_has_sheets_markers_and_widths",
     "office_export::xlsx::tests::xlsx_declares_bounded_column_widths",
     "pdf_export::tests::invalid_export_options_are_rejected_before_writing",
+    "ui::shell::export_card::tests::every_export_choice_writes_real_bytes",
 ]
 title = "Export PDF to editable Excel"
 
@@ -2196,6 +2199,7 @@ tests = [
     "pdf_export::tests::pptx_export_from_real_fixtures_has_slides_titles_and_markers",
     "office_export::pptx::tests::pptx_leading_title_paragraph_renders_a_title_shape",
     "pdf_export::tests::invalid_export_options_are_rejected_before_writing",
+    "ui::shell::export_card::tests::every_export_choice_writes_real_bytes",
 ]
 title = "Export PDF to editable PowerPoint"
 
@@ -2216,6 +2220,7 @@ status = "verified"
 tests = [
     "pdf_export::tests::html_export_from_real_fixtures_is_semantic_escaped_and_self_contained",
     "pdf_export::tests::html_text_is_escaped",
+    "ui::shell::export_card::tests::every_export_choice_writes_real_bytes",
 ]
 title = "Export PDF to HTML"
 
@@ -2239,6 +2244,7 @@ tests = [
     "pdf_export::tests::rtf_export_from_real_fixtures_is_ascii_with_page_breaks_and_markers",
     "rtf::tests::rtf_escapes_special_characters_and_tabs",
     "rtf::tests::rtf_unicode_uses_signed_utf16_escapes",
+    "ui::shell::export_card::tests::every_export_choice_writes_real_bytes",
 ]
 title = "Export PDF to RTF and plain text"
 
@@ -2988,6 +2994,8 @@ status = "verified"
 tests = [
     "authorization::tests::empty_user_password_never_reaches_the_owner_path",
     "authorization::tests::owner_path_widens_every_decision",
+    "ui::shell::protect_card::tests::protects_with_passwords_and_permission_restrictions",
+    "ui::shell::session::tests::encrypted_document_asks_for_a_password_and_cancel_opens_no_tab",
 ]
 title = "Open password and permissions password"
 
@@ -3963,6 +3971,7 @@ status = "verified"
 tests = [
     "note_highlight_reply_and_resolve_survive_a_full_rewrite",
     "update_and_delete_remove_content_from_a_saved_document",
+    "ui::shell::comments::tests::reply_resolve_and_delete_follow_the_badge",
 ]
 title = "Comment threads replies and status"
 
@@ -4186,7 +4195,7 @@ title = "Measurement distance area and perimeter"
 docs = "crates/pdfxi-convert/src/preflight.rs, docs/evidence/convert/T-0131.md"
 domain = "Print Production"
 evidence = "docs/evidence/convert/T-0131.md"
-host = "gui"
+host = "cli"
 id = "PRINT-001"
 notes = "Byte-level preflight adapter with opt-in expressible fixups and an honest enforced/reported-only report; ICC/veraPDF cross-validation remains reported-only."
 priority = "P2"
@@ -4194,6 +4203,8 @@ status = "verified"
 tests = [
     "preflight_bytes::conforming_fixture_has_no_error_findings",
     "preflight_bytes::fix_changes_bytes_reparses_and_reduces_errors",
+    "cli::preflight_pass_exits_zero_and_reports_no_errors",
+    "cli::preflight_fix_writes_reparable_bytes_and_reports_enforced_checks",
 ]
 title = "Preflight profiles checks and fixups"
 
@@ -4214,7 +4225,7 @@ docs = [
 ]
 domain = "Print Production"
 evidence = "docs/evidence/cli/T-0345.md"
-host = "gui"
+host = "cli"
 id = "PRINT-002"
 notes = """
 The app-level duplex/paper-source plan and the print-production planners from
@@ -4274,7 +4285,7 @@ docs = [
 ]
 domain = "Print Production"
 evidence = "docs/evidence/cli/T-0331.md"
-host = "gui"
+host = "cli"
 id = "PRINT-003"
 notes = """
 Verified through `pdfxi color icc <PROFILE.icc> [--json]`,
@@ -4332,7 +4343,7 @@ docs = [
 ]
 domain = "Print Production"
 evidence = "docs/evidence/cli/T-0337.md"
-host = "gui"
+host = "cli"
 id = "PRINT-004"
 notes = """
 Verified through `pdfxi separations <INPUT.pdf> [--plate NAME] [--json]`.
@@ -4382,7 +4393,7 @@ docs = [
 ]
 domain = "Print Production"
 evidence = "docs/evidence/cli/T-0338.md"
-host = "gui"
+host = "cli"
 id = "PRINT-005"
 notes = """
 Verified through `pdfxi ink <INPUT.pdf> [--json]`.
@@ -4435,7 +4446,7 @@ docs = [
 ]
 domain = "Print Production"
 evidence = "docs/evidence/cli/T-0350.md"
-host = "gui"
+host = "cli"
 id = "PRINT-006"
 notes = """
 T-0150 adds resolve_fit and FitMode to pdfxi-app::print (Actual, Fit, FitWidth,
@@ -4506,7 +4517,7 @@ docs = [
 ]
 domain = "Print Production"
 evidence = "docs/evidence/cli/T-0346.md"
-host = "gui"
+host = "cli"
 id = "PRINT-008"
 notes = """
 The droplet runner, hot-folder poller and byte-level preflight already exist as
@@ -4612,7 +4623,7 @@ docs = [
 ]
 domain = "Accessibility"
 evidence = "docs/evidence/cli/T-0322.md"
-host = "gui"
+host = "cli"
 id = "ACCESS-002"
 notes = """
 Verified through `pdfxi accessibility alt <FILE.pdf> --out OUT.pdf --node N
@@ -4712,7 +4723,7 @@ docs = [
 ]
 domain = "Accessibility"
 evidence = "docs/evidence/cli/T-0332.md"
-host = "gui"
+host = "cli"
 id = "ACCESS-004"
 notes = """
 Verified through `pdfxi accessibility nav [--theme standard|high-contrast]
@@ -4756,7 +4767,7 @@ docs = [
 ]
 domain = "Accessibility"
 evidence = "docs/evidence/cli/T-0330.md"
-host = "gui"
+host = "cli"
 id = "ACCESS-005"
 notes = """
 Verified through `pdfxi read-aloud FILE.pdf [--wpm 180] [--page N] [--seek N]
@@ -5456,7 +5467,7 @@ docs = [
 ]
 domain = "Document Management"
 evidence = "docs/evidence/cli/T-0326.md"
-host = "gui"
+host = "cli"
 id = "MANAGE-003"
 notes = """
 Verified through `pdfxi find-files <PATH...> --query TEXT [--case-sensitive]
@@ -5516,7 +5527,7 @@ docs = [
 ]
 domain = "Document Management"
 evidence = "docs/evidence/cli/T-0327.md"
-host = "gui"
+host = "cli"
 id = "MANAGE-004"
 notes = """
 Verified through `pdfxi portfolio <FILE.pdf> --out OUT.pdf [--add LOCAL=NAME]
@@ -5563,7 +5574,7 @@ docs = [
 ]
 domain = "Document Management"
 evidence = "docs/evidence/cli/T-0300.md"
-host = "gui"
+host = "cli"
 id = "MANAGE-005"
 notes = """
 Verified through a new `pdfxi versions` group.
@@ -6350,6 +6361,7 @@ tests = [
     "xref_stream::tests::encrypted_input_is_declined_with_a_typed_error",
     "xref_stream::tests::malformed_header_is_a_typed_error",
     "png_predictor::document_opens_with_tagged_png_predictor_xref_stream",
+    "cli::form_list_reads_object_and_xref_stream_files",
 ]
 title = "Cross-reference tables and streams"
 
@@ -6637,6 +6649,7 @@ tests = [
     "document_profile::t0178_tests::t0178_valid_icc_does_not_add_a_finding",
     "document_profile::t0178_tests::t0178_absent_icc_bytes_are_not_claimed_as_validated",
     "document_profile::t0178_tests::t0178_certification_is_false_and_never_claimed",
+    "cli::preflight_json_is_stable_machine_readable",
 ]
 title = "PDF/A conformance"
 
@@ -6674,6 +6687,7 @@ tests = [
     "document_profile::t0178_tests::t0178_valid_icc_does_not_add_a_finding",
     "document_profile::t0178_tests::t0178_missing_icc_keeps_the_existing_stable_codes",
     "document_profile::t0178_tests::t0178_pdf_e_and_ua_do_not_validate_output_intent_icc",
+    "cli::export_conformance_plan_and_profiles_preserve_text",
 ]
 title = "PDF/X conformance"
 
@@ -6721,6 +6735,7 @@ tests = [
     "document_profile::t0178_tests::t0178_ua_clean_structure_adds_no_findings",
     "document_profile::t0178_tests::t0178_structure_findings_ignore_input_collection_order",
     "document_profile::t0178_tests::t0178_certification_is_false_and_never_claimed",
+    "cli::accessibility_check_reports_metadata_and_pdfua_gaps",
 ]
 title = "PDF/UA conformance"
 
@@ -6793,6 +6808,7 @@ tests = [
     "pdfxi_core::tests::rejects_missing_xref",
     "pdfxi_core::tests::rejects_bad_startxref",
     "pdfxi_core::tests::rejects_malformed_xref_entry",
+    "cli::info_reports_one_page_fixture",
 ]
 title = "Classic xref table and startxref parser"
 
@@ -6809,6 +6825,7 @@ tests = [
     "pdfxi_core::tests::parses_multi_page_pdf_and_preserves_order",
     "pdfxi_core::tests::rejects_missing_root_and_pages",
     "pdfxi_core::tests::rejects_invalid_media_box_and_page_tree_cycle",
+    "cli::info_reports_three_page_fixture",
 ]
 title = "Page tree traversal with inherited attributes"
 
@@ -6883,6 +6900,7 @@ tests = [
     "tests::clamp_render_scale_keeps_requests_within_the_pixel_budget",
     "raster::tests::byte_budget_evicts_until_the_total_fits",
     "raster::tests::per_frame_budget_caps_new_renders_and_promotes_cached_pages",
+    "ui_controls::dispatched_navigation_and_view_commands_act",
 ]
 title = "Open PDF and render pages in the viewer"
 
@@ -6932,7 +6950,7 @@ docs = [
 ]
 domain = "View & Navigate"
 evidence = "docs/evidence/cli/T-0353.md"
-host = "gui"
+host = "cli"
 id = "VIEW-018"
 notes = """
 Verified for the deterministic loupe/gesture model only (ADR 0008). Geometry
@@ -7044,6 +7062,7 @@ status = "verified"
 tests = [
     "pdfium_backend::tests::input_size_cap_decision",
     "pdfium_backend::tests::library_search_path_order",
+    "ui_controls::dispatched_navigation_and_view_commands_act",
 ]
 title = "Shippable viewer package: GUI subsystem, icon, version resource, DPI manifest, bundled PDFium"
 
