@@ -3997,6 +3997,7 @@ docs = [
     "docs/book/src/tools/shared-and-notifications.md",
     "docs/evidence/T-0594/review.md",
     "docs/evidence/T-0600/review.md",
+    "docs/evidence/T-0606/review.md",
 ]
 domain = "Review"
 evidence = "docs/evidence/T-0600/review.md"
@@ -4009,6 +4010,8 @@ without an explicit choice (T-0594). Import merges: each comment once, updates
 from the other reviewer, and a question when both changed one comment (T-0600).
 Not claimed: the review-registry export and import in pdfxi-edit::review are a
 library feature without a caller. The participant list is REVIEW-007.
+Use shared versions replaces only comments changed on both sides, and Share refuses a
+file Import would refuse (T-0606).
 """
 priority = "P3"
 status = "verified"
@@ -4021,6 +4024,8 @@ tests = [
     "ui::shell::shared_review::tests::a_running_import_is_pinned_and_does_not_block_the_frame",
     "document_annotations::xfdf_sync::tests::a_change_on_one_side_is_taken_and_on_both_sides_is_asked",
     "document_annotations::xfdf_sync::tests::two_reviewers_using_one_identifier_keep_both_comments",
+    "crates/pdfxi-app/src/shell/shared_review.rs::tests::use_shared_versions_keeps_a_comment_only_this_user_changed",
+    "crates/pdfxi-app/src/shell/side_panel/list_tests.rs::the_review_buttons_work_in_a_full_folder",
 ]
 title = "Email and shared review workflows locally"
 
@@ -5369,10 +5374,11 @@ docs = [
     "crates/pdfxi-cli/src/home.rs",
     "docs/book/src/authoring.md",
     "docs/evidence/cli/T-0329.md",
+    "docs/evidence/T-0606/review.md",
 ]
 domain = "Document Management"
 evidence = "docs/evidence/cli/T-0329.md"
-host = "gui"
+host = "cli"
 id = "MANAGE-002"
 notes = """
 Verified through `pdfxi home list --state STATE.txt [--json]`,
@@ -5402,6 +5408,8 @@ fmt/clippy/tests green.
 Scope: a state file, not a GUI home screen; no document opening, thumbnails or
 metadata beyond the path. Model caps are 50 recents, 200 favorites, 64
 collections and 500 members.
+The Files, Recent and Starred lists scroll to their last row, and Recent never waits for
+a disk or network path (T-0606).
 """
 priority = "P2"
 status = "verified"
@@ -5416,6 +5424,8 @@ tests = [
     "home::tests::serialization_round_trips_all_state_deterministically",
     "home::tests::deserialization_enforces_line_cap",
     "home::tests::deserialize_coalesces_duplicate_identities",
+    "crates/pdfxi-app/src/shell/side_panel/list_tests.rs::the_last_row_of_every_list_can_be_reached_and_used",
+    "crates/pdfxi-app/src/shell/side_panel/list_tests.rs::the_recent_list_is_drawn_while_a_file_check_hangs",
 ]
 title = "Home recents favorites and collections"
 

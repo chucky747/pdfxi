@@ -27,8 +27,8 @@ When the active document's path is inside the shared folder, the panel shows a
   the ones only the other reviewer changed. You can import again after every
   update; each comment is added once, and Undo takes the whole import back. A
   comment that you both changed keeps your text and is counted in the panel;
-  **Use shared versions** takes the shared text instead. It is enabled only when
-  the sidecar exists.
+  **Use shared versions** takes the shared text for those comments; a comment that
+  only you changed keeps your text. Import is enabled only when the sidecar exists.
 
 Both run in the background, so the page stays usable. If the document changes
 before an import is ready, the import is not applied and you are asked to import
@@ -55,7 +55,7 @@ capped at 100 entries with the oldest dropped; a corrupt file loads empty.
 
 - Notifications are a local log, not desktop toasts, and are not synced.
 - Shared review is file-based, one sidecar per document, up to 8 MB and 20,000
-  comments.
+  comments. Sharing more than that is refused, and the existing file stays.
 - Import adds notes, replies, highlights, underlines and strikeouts. Other kinds,
   such as drawings and stamps, are counted in the panel but not added.
 - A comment you deleted comes back if you import a file that still has it.

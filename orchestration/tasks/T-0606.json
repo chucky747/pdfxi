@@ -1,0 +1,27 @@
+{
+  "id": "T-0606",
+  "lane": "bug-221-shared",
+  "title": "BUG-143, 145, 146, 149, 159, 203, 221: File panels scroll, never wait for the disk, and share safely",
+  "priority": "P2",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "orchestration/tasks/T-0606.json",
+    "crates/pdfxi-app/src/shell/shared_review.rs",
+    "crates/pdfxi-edit/src/document_annotations/xfdf_sync.rs",
+    "docs/book/src/tools/shared-and-notifications.md",
+    "orchestration/feature-updates/T-0606.toml",
+    "docs/evidence/T-0606/",
+    "crates/pdfxi-app/src/shell/shared_files.rs",
+    "crates/pdfxi-app/src/shell/side_panel.rs",
+    "crates/pdfxi-app/src/shell/empty_state.rs",
+    "crates/pdfxi-app/src/shell/mod.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/library.rs",
+    "docs/book/src/library.md",
+    "crates/pdfxi-app/src/shell/side_panel/list_tests.rs",
+    "docs/memory/panels-never-touch-the-disk.md"
+  ],
+  "acceptance": "The card's own acceptance check, with a test that fails without the fix.",
+  "evidence": "docs/evidence/T-0606/review.md"
+}

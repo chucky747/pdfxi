@@ -4,12 +4,14 @@ use std::path::PathBuf;
 
 use crate::design::typography::{TypeRole, mixed_line_in};
 use crate::design::{Icon, Palette, radii, space};
-use crate::shared_folder::SharedFolderSource;
 use crate::ui::{AppCommand, PdfxiApp};
 #[cfg(feature = "pdfium")]
 use pdfxi_render::{CancellationToken, thumbnail::ThumbnailSpec};
 
 use super::capabilities::{Capability, RailItem};
+use super::shared_files;
+#[cfg(test)]
+use super::shared_files::SharedEntry;
 use super::widgets::{shell_icon_button, shell_row_label, shell_small_button, shell_tooltip};
 
 /// Height of the library-storage strip at the bottom of the side panel.
@@ -50,7 +52,8 @@ pub(crate) fn storage_fraction(used: u64) -> Option<f32> {
 ///
 /// DESIGN.md 4.2 asks file sizes to use the mono data face, so the label is one
 /// mixed-role line: the sentence stays Caption and the byte counts paint in
-/// MonoData. Keeping it a single widget leaves the accessible text unchanged.
+/// MonoData. The word "storage" is only in the accessible name and the hint: with
+/// it, 12.5 GB over the scale ran off the 200-point footer (BUG-149).
 fn storage_line_runs(used: &str, scale_text: &str, over_scale: bool) -> Vec<(TypeRole, String)> {
     let value = if over_scale {
         format!("{used} (over {scale_text})")
@@ -58,7 +61,7 @@ fn storage_line_runs(used: &str, scale_text: &str, over_scale: bool) -> Vec<(Typ
         format!("{used} of {scale_text}")
     };
     vec![
-        (TypeRole::Caption, "Library storage · ".to_owned()),
+        (TypeRole::Caption, "Library · ".to_owned()),
         (TypeRole::MonoData, value),
     ]
 }
@@ -124,17 +127,6 @@ struct BookmarkDockLayout {
     content: egui::Vec2,
 }
 
-/// One PDF listed from the shared folder.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct SharedEntry {
-    /// File name shown in the panel.
-    pub(crate) name: String,
-    /// Absolute path opened on click.
-    pub(crate) path: PathBuf,
-    /// File size in bytes.
-    pub(crate) size: u64,
-}
-
 impl PdfxiApp {
     /// Draw the side panel selected by the rail.
     pub(crate) fn side_panel_ui(&mut self, ui: &mut egui::Ui, palette: Palette) {
@@ -197,7 +189,7 @@ impl PdfxiApp {
         let runs = storage_line_runs(&used, &scale_text, over_scale);
         let label = ui.add(
             egui::Label::new(mixed_line_in(ui, &runs, palette.text_muted))
-                .wrap_mode(egui::TextWrapMode::Extend)
+                .truncate()
                 .sense(egui::Sense::click()),
         );
         // The value must survive into AccessKit; the old node said only
@@ -285,25 +277,19 @@ impl PdfxiApp {
             }
             return;
         }
-        for entry in self.library_entries.clone() {
-            let title = short_title(&entry.title, 18);
-            ui.horizontal(|ui| {
-                if shell_row_label(ui, &title).clicked() {
+        panel_scroll(ui, "files_panel_scroll", |ui| {
+            for entry in self.library_entries.clone() {
+                let (row, button) = list_row(ui, &entry.title, true, "Reveal");
+                if row.clicked() {
                     self.dispatch(
                         AppCommand::OpenPath(entry.path.to_string_lossy().into_owned()),
                         Some(ui.ctx()),
                     );
+                } else if button.clicked() {
+                    self.dispatch(AppCommand::RevealInExplorer(entry.path), Some(ui.ctx()));
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if shell_small_button(ui, "Reveal").clicked() {
-                        self.dispatch(
-                            AppCommand::RevealInExplorer(entry.path.clone()),
-                            Some(ui.ctx()),
-                        );
-                    }
-                });
-            });
-        }
+            }
+        });
     }
 
     /// Recent documents, with missing entries marked and removable.
@@ -320,34 +306,33 @@ impl PdfxiApp {
             );
             return;
         }
-        for entry in self.library.recent().to_vec() {
-            ui.horizontal(|ui| {
-                let title = if entry.is_missing() {
-                    format!("{} (missing)", entry.title)
+        let recents = self.library.recent().to_vec();
+        let missing = super::empty_state::recent_missing(ui.ctx(), &recents);
+        panel_scroll(ui, "recent_panel_scroll", |ui| {
+            for (entry, missing) in recents.into_iter().zip(missing) {
+                // The word comes first, so a long title cannot push it out.
+                let title = if missing {
+                    format!("Missing: {}", entry.title)
                 } else {
-                    entry.title.clone()
+                    entry.title
                 };
-                let title = short_title(&title, 20);
-                if shell_row_label(ui, &title).clicked() && !entry.is_missing() {
+                let action = if missing { "Remove" } else { "Star" };
+                let (row, button) = list_row(ui, &title, !missing, action);
+                if row.clicked() {
                     self.dispatch(
                         AppCommand::OpenPath(entry.path.to_string_lossy().into_owned()),
                         Some(ui.ctx()),
                     );
+                } else if button.clicked() {
+                    let command = if missing {
+                        AppCommand::RemoveRecent(entry.path)
+                    } else {
+                        AppCommand::ToggleStar(entry.path)
+                    };
+                    self.dispatch(command, Some(ui.ctx()));
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if entry.is_missing() {
-                        if shell_small_button(ui, "Remove").clicked() {
-                            self.dispatch(
-                                AppCommand::RemoveRecent(entry.path.clone()),
-                                Some(ui.ctx()),
-                            );
-                        }
-                    } else if shell_small_button(ui, "Star").clicked() {
-                        self.dispatch(AppCommand::ToggleStar(entry.path.clone()), Some(ui.ctx()));
-                    }
-                });
-            });
-        }
+            }
+        });
     }
 
     /// Starred documents.
@@ -364,26 +349,20 @@ impl PdfxiApp {
             );
             return;
         }
-        for path in starred {
-            let title = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("Untitled");
-            let title = short_title(title, 18);
-            ui.horizontal(|ui| {
-                if shell_row_label(ui, &title).clicked() {
+        panel_scroll(ui, "starred_panel_scroll", |ui| {
+            for path in starred {
+                let title = path.file_name().unwrap_or_default().to_string_lossy();
+                let (row, button) = list_row(ui, &title, true, "Unstar");
+                if row.clicked() {
                     self.dispatch(
                         AppCommand::OpenPath(path.to_string_lossy().into_owned()),
                         Some(ui.ctx()),
                     );
+                } else if button.clicked() {
+                    self.dispatch(AppCommand::ToggleStar(path), Some(ui.ctx()));
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if shell_small_button(ui, "Unstar").clicked() {
-                        self.dispatch(AppCommand::ToggleStar(path.clone()), Some(ui.ctx()));
-                    }
-                });
-            });
-        }
+            }
+        });
     }
 
     /// Shared folder contents from the configured folder.
@@ -402,102 +381,84 @@ impl PdfxiApp {
             );
             return;
         };
-        ui.label(
-            egui::RichText::new(format!("Folder: {}", root.display()))
-                .font(TypeRole::MonoCode.font_id_sized_in(ui, 10.0))
-                .color(palette.text_muted),
-        );
+        let request = shared_files::ListingRequest {
+            root,
+            document: self
+                .state
+                .active_tab_id()
+                .and_then(|id| self.sessions.get(&id)?.path())
+                .map(std::path::Path::to_path_buf),
+        };
+        let listing = self.shared_files.listing(ui.ctx(), &request);
         let mut open = None;
-        match self.shared_entries() {
-            Ok(entries) => {
-                if entries.is_empty() {
-                    ui.label(egui::RichText::new("This folder is empty").color(palette.text_muted));
-                } else {
-                    egui::ScrollArea::vertical()
-                        .max_height(220.0)
-                        .show(ui, |ui| {
-                            for entry in &entries {
-                                let label = format!(
-                                    "{}  ({})",
-                                    entry.name,
-                                    crate::ui::library::format_bytes(entry.size)
-                                );
-                                if shell_row_label(ui, &label).clicked() {
-                                    open = Some(entry.path.clone());
-                                }
-                            }
-                        });
+        // The review buttons come first and everything scrolls together: below
+        // the files they fell off the panel (BUG-203).
+        panel_scroll(ui, "shared_panel_scroll", |ui| {
+            ui.label(
+                egui::RichText::new(format!("Folder: {}", request.root.display()))
+                    .font(TypeRole::MonoCode.font_id_sized_in(ui, 10.0))
+                    .color(palette.text_muted),
+            );
+            let review = listing
+                .as_ref()
+                .and_then(|listing| listing.review_for(&request).cloned());
+            if let Some((sidecar, exists)) = review {
+                ui.separator();
+                ui.label(TypeRole::Body.strong_in(ui, "Shared review"));
+                let review_name = sidecar.file_name().unwrap_or_default().to_string_lossy();
+                ui.label(
+                    egui::RichText::new(format!(
+                        "Review file: {review_name} ({})",
+                        if exists { "present" } else { "not written yet" }
+                    ))
+                    .font(TypeRole::MonoCode.font_id_sized_in(ui, 10.0))
+                    .color(palette.text_muted),
+                );
+                self.shared_review_actions_ui(ui, palette, exists);
+                ui.separator();
+            }
+            let muted = |text: &str| egui::RichText::new(text).color(palette.text_muted);
+            match listing.as_ref().map(|listing| &listing.entries) {
+                None => {
+                    ui.label(muted("Reading the folder..."));
+                }
+                Some(Err(error)) => {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
+                }
+                Some(Ok(entries)) if entries.is_empty() => {
+                    ui.label(muted("No PDFs in this folder"));
+                }
+                Some(Ok(entries)) => {
+                    for entry in entries {
+                        let size = crate::ui::library::format_bytes(entry.size);
+                        let label = format!("{}  ({size})", entry.name);
+                        if shell_row_label(ui, &label).clicked() {
+                            open = Some(entry.path.clone());
+                        }
+                    }
                 }
             }
-            Err(error) => {
-                ui.colored_label(ui.visuals().error_fg_color, error);
+            if listing.is_some_and(|listing| listing.partial) {
+                ui.label(muted("Not all PDFs in this folder are listed."));
             }
-        }
-
-        if let Some(sidecar) = self.shared_review_sidecar() {
-            ui.separator();
-            ui.label(TypeRole::Body.strong_in(ui, "Shared review"));
-            let review_name = sidecar.file_name().map_or_else(
-                || sidecar.display().to_string(),
-                |name| name.to_string_lossy().into_owned(),
-            );
-            let exists = sidecar.is_file();
-            ui.label(
-                egui::RichText::new(format!(
-                    "Review file: {review_name} ({})",
-                    if exists { "present" } else { "not written yet" }
-                ))
-                .font(TypeRole::MonoCode.font_id_sized_in(ui, 10.0))
-                .color(palette.text_muted),
-            );
-            self.shared_review_actions_ui(ui, palette, exists);
-        }
-
+        });
         if let Some(path) = open {
             let _ = self.open_document(&path);
         }
     }
 
-    /// PDFs in the configured shared folder, sorted by name and capped at 200.
+    /// PDFs in the configured shared folder, read now.
+    #[cfg(test)]
     pub(crate) fn shared_entries(&self) -> Result<Vec<SharedEntry>, String> {
         let Some(root) = &self.settings.shared_folder else {
             return Ok(Vec::new());
         };
-        let source = SharedFolderSource::new(root.to_string_lossy().into_owned())
-            .map_err(|error| error.to_string())?
-            .with_recursive(false)
-            .with_max_entries(200)
-            .with_extension("pdf");
-        let read = std::fs::read_dir(root)
-            .map_err(|error| format!("Could not read {}: {error}", root.display()))?;
-        let mut entries = Vec::new();
-        for item in read {
-            let item = item.map_err(|error| error.to_string())?;
-            let path = item.path();
-            if !path.is_file() {
-                continue;
-            }
-            let name = item.file_name().to_string_lossy().into_owned();
-            if !name.to_ascii_lowercase().ends_with(".pdf") {
-                continue;
-            }
-            source
-                .validate_child(&name)
-                .map_err(|error| error.to_string())?;
-            let size = item.metadata().map_or(0, |metadata| metadata.len());
-            entries.push(SharedEntry { name, path, size });
-        }
-        entries.sort_by(|left, right| {
-            left.name
-                .to_ascii_lowercase()
-                .cmp(&right.name.to_ascii_lowercase())
-                .then_with(|| left.name.cmp(&right.name))
-        });
-        entries.truncate(source.max_entries());
-        Ok(entries)
+        let go = std::sync::atomic::AtomicBool::new(false);
+        shared_files::list(root, &go, usize::MAX).map(|(entries, _)| entries)
     }
 
     /// The sidecar XFDF path for the active document, when it is shared.
+    #[cfg(test)]
     pub(crate) fn shared_review_sidecar(&self) -> Option<PathBuf> {
         self.shared_review_target()
             .ok()
@@ -520,12 +481,8 @@ impl PdfxiApp {
             .get(&id)
             .and_then(|session| session.path())
             .ok_or_else(|| "The document has no file path".to_owned())?;
-        let document = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.clone());
-        if !document.starts_with(&root) {
-            return Err("The active document is not inside the shared folder".to_owned());
-        }
-        let sidecar = document.with_extension("xfdf");
+        let (document, sidecar) = shared_files::review_file(root, path)
+            .ok_or_else(|| "The active document is not inside the shared folder".to_owned())?;
         Ok((id, document, sidecar))
     }
 
@@ -1037,6 +994,47 @@ fn thumbnail_scale(available_height: f32) -> f32 {
     ((available_height - 28.0) / natural).clamp(0.4, 1.0)
 }
 
+/// A list that scrolls in the rest of the panel, clear of its scroll bar.
+fn panel_scroll(ui: &mut egui::Ui, id: &str, content: impl FnOnce(&mut egui::Ui)) {
+    egui::ScrollArea::vertical()
+        .id_salt(id)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            // The floating bar lies over the content, and buttons end there.
+            let bar = ui.spacing().scroll.bar_width + space::S4;
+            ui.set_max_width(ui.available_width() - bar);
+            content(ui);
+        });
+}
+
+/// One document with one action. The title is cut where the action starts, so a
+/// long name never runs under the button; a screen reader still gets all of it.
+/// Returns the title's and the action's response.
+fn list_row(
+    ui: &mut egui::Ui,
+    title: &str,
+    enabled: bool,
+    action: &str,
+) -> (egui::Response, egui::Response) {
+    ui.horizontal(|ui| {
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        let text = ui
+            .painter()
+            .layout_no_wrap(action.to_owned(), font, egui::Color32::WHITE);
+        let button = text.size().x + ui.spacing().button_padding.x * 2.0;
+        let room = ui.available_width() - button - ui.spacing().item_spacing.x;
+        let title = ui.add_enabled_ui(enabled, |ui| {
+            ui.set_max_width(room);
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+            shell_row_label(ui, title)
+        });
+        let end = egui::Layout::right_to_left(egui::Align::Center);
+        let action = ui.with_layout(end, |ui| shell_small_button(ui, action));
+        (title.inner, action.inner)
+    })
+    .inner
+}
+
 /// Fill, frame and label colour of one page thumbnail.
 ///
 /// Selected tiles use the shared [`crate::design::SelectionStyle`]; unselected
@@ -1092,15 +1090,8 @@ fn fit_inside(size: egui::Vec2, available: egui::Rect) -> egui::Rect {
     egui::Rect::from_center_size(available.center(), size * scale)
 }
 
-/// Shorten a title for a narrow panel row, adding an ellipsis when clipped.
-fn short_title(title: &str, max_chars: usize) -> String {
-    let mut chars = title.chars();
-    let mut shortened: String = chars.by_ref().take(max_chars).collect();
-    if chars.next().is_some() {
-        shortened.push('…');
-    }
-    shortened
-}
+#[cfg(test)]
+mod list_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1319,10 +1310,7 @@ mod tests {
     fn storage_line_paints_byte_counts_in_mono_data() {
         for over_scale in [false, true] {
             let runs = storage_line_runs("2.5 MB", "10.0 GB", over_scale);
-            assert_eq!(
-                runs[0],
-                (TypeRole::Caption, "Library storage · ".to_owned())
-            );
+            assert_eq!(runs[0], (TypeRole::Caption, "Library · ".to_owned()));
             assert_eq!(runs[1].0, TypeRole::MonoData, "the byte count is data");
             assert!(runs[1].1.contains("2.5 MB"), "{:?}", runs[1].1);
             assert!(runs[1].1.contains("10.0 GB"), "{:?}", runs[1].1);
@@ -1330,9 +1318,9 @@ mod tests {
             assert_eq!(
                 joined,
                 if over_scale {
-                    "Library storage · 2.5 MB (over 10.0 GB)"
+                    "Library · 2.5 MB (over 10.0 GB)"
                 } else {
-                    "Library storage · 2.5 MB of 10.0 GB"
+                    "Library · 2.5 MB of 10.0 GB"
                 }
             );
         }
@@ -1350,7 +1338,7 @@ mod tests {
         let painted = crate::ui::shell::shots::painted_text(harness.output());
         let (text, formats) = painted
             .iter()
-            .find(|(text, _)| text.starts_with("Library storage"))
+            .find(|(text, _)| text.starts_with("Library ·"))
             .unwrap_or_else(|| {
                 panic!(
                     "the storage line was not painted; painted texts were {:?}",
@@ -1359,7 +1347,7 @@ mod tests {
             });
         let used = crate::ui::library::format_bytes(2_500_000);
         let scale = crate::ui::library::format_bytes(STORAGE_BAR_SCALE_BYTES);
-        assert_eq!(text, &format!("Library storage · {used} of {scale}"));
+        assert_eq!(text, &format!("Library · {used} of {scale}"));
         assert_eq!(formats.len(), 2, "prose and data are separate runs");
         assert_eq!(formats[0].font_id.family, egui::FontFamily::Proportional);
         assert_eq!(formats[0].font_id.size, TypeRole::Caption.size());

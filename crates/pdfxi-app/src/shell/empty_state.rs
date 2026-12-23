@@ -365,6 +365,28 @@ fn home_paint_state(
     }
 }
 
+/// Which recent files are gone, aligned with `recents`.
+///
+/// Checked on the Home worker and kept for a moment, so drawing the Recent panel
+/// never waits for a disk or network path (BUG-146). A file nobody has checked
+/// yet counts as present.
+pub(super) fn recent_missing(ctx: &egui::Context, recents: &[RecentEntry]) -> Vec<bool> {
+    home_paint_state(ctx, true, recents, ctx.input(|input| input.time)).missing
+}
+
+/// Replace the file check of [`recent_missing`] for one egui context.
+#[cfg(test)]
+pub(super) fn set_missing_checker(
+    ctx: &egui::Context,
+    checker: impl Fn(&Path) -> bool + Send + Sync + 'static,
+) {
+    let hooks = HomeTestHooks {
+        checker: Some(Arc::new(checker)),
+        resolver: None,
+    };
+    ctx.data_mut(|data| data.insert_temp(egui::Id::new(HOME_TEST_HOOKS_ID), hooks));
+}
+
 /// Pure folder-label decision with an injected profile root.
 ///
 /// Never touches the filesystem. A document opened directly in the user's
@@ -784,7 +806,16 @@ impl PdfxiApp {
         } else {
             Vec::new()
         };
-        let paint = home_paint_state(ui.ctx(), on_home, &recents, ui.input(|input| input.time));
+        // The Recent panel beside this surface uses the same cache; closing Home
+        // must not cancel the check that panel is waiting for.
+        let paint = if self.active_rail == crate::ui::RailItem::Recent {
+            HomePaintState {
+                missing: Vec::new(),
+                profile_root: None,
+            }
+        } else {
+            home_paint_state(ui.ctx(), on_home, &recents, ui.input(|input| input.time))
+        };
         if !recents.is_empty() {
             let output = ui
                 .vertical_centered_justified(|ui| {

@@ -72,7 +72,8 @@ pub fn xfdf_difference(
 /// A comment that differs is updated when the document still holds the version
 /// in `base`, the file as it was last merged. Otherwise both sides changed it:
 /// the document's version is kept and counted as a conflict, unless
-/// `use_shared` asks for the file's version. Nothing is ever deleted.
+/// `use_shared` asks for the file's version of those comments. A comment only
+/// the document changed always keeps its text. Nothing is ever deleted.
 ///
 /// `author` is used for comments that name none. On an error `document` may be
 /// partly changed, so merge into a copy.
@@ -117,7 +118,7 @@ pub fn merge_xfdf(
             .find(|old| page_index(old).ok() == Some(page) && names_view(old, view));
         let theirs_changed = old.is_none_or(|old| said(old) != said(raw));
         let mine_changed = old.is_none_or(|old| !same_comment(old, view));
-        if mine_changed && !use_shared {
+        if mine_changed && !(theirs_changed && use_shared) {
             // A change on this side alone is an edit still to be shared.
             merge.conflicts += usize::from(theirs_changed);
         } else if creatable(raw) && !view.is_immutable() {

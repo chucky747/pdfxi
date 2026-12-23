@@ -225,7 +225,8 @@ fn normalize_key(path: &Path) -> PathBuf {
 
 /// List the `*.pdf` files directly inside `root`, newest first.
 ///
-/// The listing is non-recursive and skips subdirectories.
+/// The listing is non-recursive. It takes regular files only: a folder named
+/// `Archive.pdf` is no document, and links are left out as in the storage scan.
 pub fn list_pdfs(root: &Path) -> io::Result<Vec<LibraryEntry>> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(root)? {
@@ -236,7 +237,14 @@ pub fn list_pdfs(root: &Path) -> io::Result<Vec<LibraryEntry>> {
         if !is_pdf_path(&path) {
             continue;
         }
-        let modified = entry.metadata().ok().and_then(|meta| meta.modified().ok());
+        // Describes a link itself, not its target.
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        if !metadata.is_file() || is_link_or_reparse(&metadata) {
+            continue;
+        }
+        let modified = metadata.modified().ok();
         let title = path
             .file_stem()
             .and_then(|stem| stem.to_str())
@@ -638,6 +646,23 @@ mod tests {
             .map(|entry| entry.title)
             .collect();
         assert_eq!(titles.len(), 2, "both PDF spellings are listed: {titles:?}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// BUG-159: the extension alone made a folder look like a document.
+    #[test]
+    fn a_folder_named_like_a_pdf_is_not_listed() {
+        let dir = temp_dir("folder-pdf");
+        fs::create_dir(dir.join("Archive.pdf")).expect("folder");
+        fs::write(dir.join("one.pdf"), b"x").expect("write one");
+        fs::write(dir.join("two.PDF"), b"x").expect("write two");
+        let mut titles: Vec<String> = list_pdfs(&dir)
+            .expect("list")
+            .into_iter()
+            .map(|entry| entry.title)
+            .collect();
+        titles.sort();
+        assert_eq!(titles, ["one", "two"]);
         let _ = fs::remove_dir_all(&dir);
     }
 

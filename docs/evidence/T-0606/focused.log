@@ -1,0 +1,71 @@
+## panels with the old behaviour put back: exit 101
+test ui::shell::export_card::tests::a_folder_named_users_or_home_is_shown_and_not_treated_as_a_home_container ... ok
+test ui::library::tests::a_folder_named_like_a_pdf_is_not_listed ... FAILED
+test ui::shell::shared_files::tests::frames_do_not_wait_for_a_slow_folder_or_repeat_its_scan ... FAILED
+test ui::shell::side_panel::list_tests::the_storage_line_fits_the_docked_footer ... FAILED
+test ui::shell::side_panel::list_tests::a_long_title_does_not_run_under_the_button ... FAILED
+test ui::shell::shared_files::tests::a_listing_is_bounded_and_says_when_it_is_partial ... ok
+test ui::shell::side_panel::list_tests::the_recent_list_is_drawn_while_a_file_check_hangs ... FAILED
+test ui::shell::side_panel::list_tests::the_last_row_of_every_list_can_be_reached_and_used ... FAILED
+test ui::shell::side_panel::list_tests::the_review_buttons_work_in_a_full_folder ... FAILED
+test ui::shell::side_panel::list_tests::list_pictures ... ok
+thread 'ui::library::tests::a_folder_named_like_a_pdf_is_not_listed' (8760) panicked at crates\pdfxi-app\src\library.rs:662:9:
+thread 'ui::shell::shared_files::tests::frames_do_not_wait_for_a_slow_folder_or_repeat_its_scan' (34264) panicked at crates\pdfxi-app\src\shell\shared_files.rs:378:9:
+thread 'ui::shell::side_panel::list_tests::the_storage_line_fits_the_docked_footer' (33108) panicked at crates\pdfxi-app\src\shell\side_panel\list_tests.rs:254:53:
+thread 'ui::shell::side_panel::list_tests::a_long_title_does_not_run_under_the_button' (32452) panicked at crates\pdfxi-app\src\shell\side_panel\list_tests.rs:223:5:
+thread 'ui::shell::side_panel::list_tests::the_recent_list_is_drawn_while_a_file_check_hangs' (32888) panicked at crates\pdfxi-app\src\shell\side_panel\list_tests.rs:190:25:
+thread 'ui::shell::side_panel::list_tests::the_last_row_of_every_list_can_be_reached_and_used' (30224) panicked at crates\pdfxi-app\src\shell\side_panel\list_tests.rs:101:9:
+thread 'ui::shell::side_panel::list_tests::the_review_buttons_work_in_a_full_folder' (29804) panicked at crates\pdfxi-app\src\shell\side_panel\list_tests.rs:316:9:
+test result: FAILED. 3 passed; 7 failed; 0 ignored; 0 measured; 1579 filtered out; finished in 33.48s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## panels with the fixes: exit 0
+test ui::shell::export_card::tests::a_folder_named_users_or_home_is_shown_and_not_treated_as_a_home_container ... ok
+test ui::library::tests::a_folder_named_like_a_pdf_is_not_listed ... ok
+test ui::shell::shared_files::tests::frames_do_not_wait_for_a_slow_folder_or_repeat_its_scan ... ok
+test ui::shell::side_panel::list_tests::a_long_title_does_not_run_under_the_button ... ok
+test ui::shell::shared_files::tests::a_listing_is_bounded_and_says_when_it_is_partial ... ok
+test ui::shell::side_panel::list_tests::the_storage_line_fits_the_docked_footer ... ok
+test ui::shell::side_panel::list_tests::the_recent_list_is_drawn_while_a_file_check_hangs ... ok
+test ui::shell::side_panel::list_tests::the_review_buttons_work_in_a_full_folder ... ok
+test ui::shell::side_panel::list_tests::the_last_row_of_every_list_can_be_reached_and_used ... ok
+test ui::shell::side_panel::list_tests::list_pictures ... ok
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 1579 filtered out; finished in 34.27s
+
+## BUG-221: old behaviour put back: exit 101
+test ui::shell::shared_review::tests::review_conflict_pictures ... ok
+test ui::shell::shared_review::tests::a_share_in_progress_elsewhere_blocks_this_one ... FAILED
+test ui::shell::shared_review::tests::a_running_import_is_pinned_and_does_not_block_the_frame ... ok
+test ui::shell::shared_review::tests::use_shared_versions_keeps_a_comment_only_this_user_changed ... FAILED
+test ui::shell::shared_review::tests::replacing_is_explicit_and_only_for_the_version_shown ... ok
+test ui::shell::shared_review::tests::sharing_never_erases_comments_this_document_lacks ... ok
+test ui::shell::shared_review::tests::two_viewers_keep_importing_each_others_updates ... ok
+test ui::shell::shared_review::tests::failed_shares_and_imports_are_shown_in_the_panel ... ok
+test ui::shell::shared_review::tests::sharing_refuses_what_import_would_refuse ... FAILED
+thread 'ui::shell::shared_review::tests::a_share_in_progress_elsewhere_blocks_this_one' (26928) panicked at crates\pdfxi-app\src\shell\shared_review.rs:736:13:
+thread 'ui::shell::shared_review::tests::use_shared_versions_keeps_a_comment_only_this_user_changed' (27256) panicked at crates\pdfxi-app\src\shell\shared_review.rs:830:9:
+thread 'ui::shell::shared_review::tests::sharing_refuses_what_import_would_refuse' (34652) panicked at crates\pdfxi-app\src\shell\shared_review.rs:848:58:
+test result: FAILED. 6 passed; 3 failed; 0 ignored; 0 measured; 1571 filtered out; finished in 3.87s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## BUG-221: with the fix: exit 0
+test ui::shell::shared_review::tests::review_conflict_pictures ... ok
+test ui::shell::shared_review::tests::a_share_in_progress_elsewhere_blocks_this_one ... ok
+test ui::shell::shared_review::tests::a_running_import_is_pinned_and_does_not_block_the_frame ... ok
+test ui::shell::shared_review::tests::replacing_is_explicit_and_only_for_the_version_shown ... ok
+test ui::shell::shared_review::tests::use_shared_versions_keeps_a_comment_only_this_user_changed ... ok
+test ui::shell::shared_review::tests::sharing_never_erases_comments_this_document_lacks ... ok
+test ui::shell::shared_review::tests::two_viewers_keep_importing_each_others_updates ... ok
+test ui::shell::shared_review::tests::failed_shares_and_imports_are_shown_in_the_panel ... ok
+test ui::shell::shared_review::tests::sharing_refuses_what_import_would_refuse ... ok
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 1571 filtered out; finished in 3.31s
+
+## comment library: exit 0
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 360 filtered out; finished in 0.03s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.01s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 27 filtered out; finished in 0.04s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+

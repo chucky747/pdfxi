@@ -26,7 +26,7 @@ absolute path tied to one machine.
 
 **Files** browses the library folder:
 
-- only `.pdf` files are listed;
+- only `.pdf` files are listed, not folders or links with such a name;
 - the listing is **non-recursive** — subfolders are not traversed;
 - selecting a file opens it in a tab.
 
@@ -40,8 +40,10 @@ on the window; it simply is not part of the library listing.
 - capped at **20** entries;
 - de-duplicated, so reopening a file moves it to the top instead of adding a
   second row;
-- annotated when an entry no longer exists on disk, rather than failing to open
-  or silently disappearing.
+- marked **Missing** when an entry no longer exists on disk, rather than failing to
+  open or silently disappearing. Files are checked in the background, so a
+  disconnected network drive does not stop the window; until the answer comes, an
+  entry counts as present.
 
 On the Home screen the recents are drawn as a compact, responsive list rather
 than large tiles. Each row shows the document title, its containing folder, and
@@ -69,17 +71,14 @@ library folder. It is a size readout, not a quota: PDFXI does not enforce a
 limit, delete old files, or upload anything. A file outside the library folder is
 not counted.
 
-## Shared is a placeholder
+## Shared
 
-A **Shared** surface appears only when a shared folder is configured with
-`shared_folder` in the settings file. In this build it is a **placeholder**:
-
-- it does not provide shared review, comments, or annotations;
-- it does not synchronize files, poll a folder, or contact a server;
-- it makes no claim that another person can see your changes.
-
-Do not read the presence of the panel as a shared-review feature. Shared review
-is not implemented.
+A **Shared** panel appears when you choose a shared folder in Settings. It lists
+the PDFs directly in that folder, up to 200, and holds the review buttons for the
+open document. The folder is read in the background, so a slow network folder does
+not stop the window. The list is read again while you use the panel, at most every
+five seconds. See
+[Shared folder, review sync and notifications](tools/shared-and-notifications.md).
 
 ## Limits
 

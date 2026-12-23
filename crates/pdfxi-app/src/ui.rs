@@ -850,6 +850,8 @@ pub struct PdfxiApp {
     signing: shell::signing::SigningUiState,
     /// Versions of shared review files this run knows, and any conflict.
     shared_review: shell::shared_review::SharedReviewState,
+    /// The shared folder's PDF list, read on a worker.
+    shared_files: shell::shared_files::SharedFiles,
     /// Fill & Sign typed/drawn/image signature placement card.
     signature_place: shell::signature_place::SignaturePlaceState,
     /// Bookmarks panel state for the active document.

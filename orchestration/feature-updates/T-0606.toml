@@ -1,0 +1,7 @@
+task = "T-0606"
+lane = "bug-221-shared"
+feature_rows = ["MANAGE-002", "REVIEW-006"]
+docs = ["docs/book/src/library.md", "docs/book/src/tools/shared-and-notifications.md"]
+tests = ["the_last_row_of_every_list_can_be_reached_and_used", "the_recent_list_is_drawn_while_a_file_check_hangs", "frames_do_not_wait_for_a_slow_folder_or_repeat_its_scan", "the_review_buttons_work_in_a_full_folder", "use_shared_versions_keeps_a_comment_only_this_user_changed"]
+evidence = "docs/evidence/T-0606/review.md"
+notes = "File panels scroll, never wait for the disk, and share safely."

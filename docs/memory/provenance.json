@@ -447,6 +447,21 @@
       "updated": "2026-12-17",
       "verified": "2026-12-17"
     },
+    "panels-never-touch-the-disk": {
+      "applied": "2026-12-23T07:35:16+00:00",
+      "note_sha256": "724214f3accb5f0d7b47589f1175ccd1ecd5644d25ef8900ce48f87570b84dc7",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-23T07:35:16+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/evidence/T-0606/review.md": "e54dbc3f8c3b563cb5811a0235bafe08c696af555c0c889c8b28c0eac8278fcf"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
     "pdfxi-design-system": {
       "applied": "2026-12-22T02:45:35+00:00",
       "note_sha256": "22347925938a4cdf326518503bdb8d34f8372c2c0da4876e0c64fe29b708e8e3",

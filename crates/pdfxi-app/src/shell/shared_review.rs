@@ -15,7 +15,9 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use pdfxi_core::Document;
-use pdfxi_edit::document_annotations::{XfdfMerge, export_xfdf, merge_xfdf, xfdf_difference};
+use pdfxi_edit::document_annotations::{
+    MAX_XFDF_COMMENTS, XfdfMerge, export_xfdf, merge_xfdf, xfdf_difference,
+};
 
 use crate::TabId;
 use crate::design::{ButtonKind, Palette};
@@ -156,7 +158,7 @@ impl PdfxiApp {
                 Offer::UseShared => {
                     let button =
                         shell_button(ui, palette, "Use shared versions", ButtonKind::Normal);
-                    let hint = "Replaces your text in these comments with the shared text. You can undo this.";
+                    let hint = "Takes the shared text for comments changed on both sides. You can undo this.";
                     if shell_tooltip(button, ui, hint).clicked() {
                         start = Some(self.import_task(true));
                     }
@@ -256,6 +258,7 @@ impl PdfxiApp {
             }
             ReviewOutcome::Shared { version } => {
                 self.shared_review.known.insert(job.tab, version);
+                self.shared_files.mark_stale();
                 let name = job.sidecar.with_extension("pdf");
                 let name = name.file_name().unwrap_or_default().to_string_lossy();
                 self.notify_real_event("Review comments shared", &name);
@@ -380,6 +383,9 @@ fn share(
 ) -> Result<ReviewOutcome, String> {
     let xml = export_xfdf(document)
         .map_err(|_| "Could not read the comments in this document.".to_owned())?;
+    if !importable(&xml) {
+        return Err(TOO_LARGE.to_owned());
+    }
     // Held until the new version is in place, so two viewers cannot both check
     // the same version and then overwrite each other.
     let _lock = ReviewLock::acquire(sidecar)?;
@@ -398,6 +404,15 @@ fn share(
     Ok(ReviewOutcome::Shared {
         version: xml.into_bytes(),
     })
+}
+
+/// Why a document with this many comments is not shared.
+const TOO_LARGE: &str =
+    "Could not share: a review file holds up to 20,000 comments and 8 MB. This document has more.";
+
+/// Whether every viewer, this one included, could import `xml` again.
+fn importable(xml: &str) -> bool {
+    xml.len() as u64 <= MAX_REVIEW_BYTES && xml.matches("<annot ").count() <= MAX_XFDF_COMMENTS
 }
 
 fn import(
@@ -520,8 +535,12 @@ impl ReviewLock {
         }
         #[cfg(not(windows))]
         options.write(true).create_new(true);
-        let file = options.open(&path).map_err(|error| {
-            format!("Another viewer may be sharing this review. Try again. ({error})")
+        let file = options.open(&path).map_err(|error| match error.kind() {
+            // Not somebody else's lock: this user may not write here.
+            io::ErrorKind::PermissionDenied | io::ErrorKind::NotFound => {
+                format!("Could not write the review file: {}.", reason(&error))
+            }
+            _ => "Another viewer may be sharing this review. Try again.".to_owned(),
         })?;
         Ok(Self {
             _file: file,
@@ -706,9 +725,18 @@ mod tests {
         let mut ann = reviewer(&dir);
         note(&mut ann, "ann", "Waiting");
         let lock = ReviewLock::acquire(&dir.join("review.xfdf")).expect("lock");
-        assert!(ann.sync_review_to_shared_folder().is_err());
+        let refused = ann.sync_review_to_shared_folder().expect_err("locked");
+        assert!(refused.starts_with("Another viewer may be"), "{refused}");
         assert!(!dir.join("review.xfdf").exists());
         drop(lock);
+        // A folder with the lock's name cannot be opened for writing.
+        #[cfg(windows)]
+        {
+            std::fs::create_dir(dir.join("review.xfdf.lock")).expect("blocker");
+            let refused = ann.sync_review_to_shared_folder().expect_err("denied");
+            assert!(refused.contains("access was denied"), "{refused}");
+            std::fs::remove_dir(dir.join("review.xfdf.lock")).expect("unblock");
+        }
         ann.sync_review_to_shared_folder().expect("free again");
         assert!(!dir.join("review.xfdf.lock").exists(), "no lock is left");
         assert!(!dir.join("review.xfdf.tmp").exists(), "no scratch is left");
@@ -774,6 +802,58 @@ mod tests {
         assert!(texts(&ben).contains(&"Ann's".to_owned()));
         ben.sync_review_to_shared_folder().expect("in step again");
         drop((ann, ben));
+        std::fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    /// BUG-221: the choice is about comments both changed. One that only this
+    /// user changed used to go back to the file's text.
+    #[test]
+    fn use_shared_versions_keeps_a_comment_only_this_user_changed() {
+        let dir = shared_dir("only-mine");
+        let (mut ann, mut ben) = (reviewer(&dir), reviewer(&dir));
+        note(&mut ann, "both", "Both");
+        note(&mut ann, "mine", "Old");
+        ann.sync_review_to_shared_folder().expect("share");
+        assert_eq!(ben.import_review_from_shared_folder(), Ok(2));
+        let set = |app: &mut PdfxiApp, id: &str, text: &str| {
+            edit(app, |document| {
+                update_contents(document, 0, id, text).expect("edit");
+            });
+        };
+        set(&mut ann, "both", "Ann's");
+        ann.sync_review_to_shared_folder().expect("share");
+        set(&mut ben, "both", "Ben's");
+        set(&mut ben, "mine", "Only Ben's");
+        let asked = ben.import_review_from_shared_folder().expect_err("asked");
+        assert!(asked.starts_with("1 comment changed here"), "{asked}");
+        ben.start_review(ben.import_task(true), &egui::Context::default());
+        ben.finish_review();
+        assert_eq!(texts(&ben), ["Ann's", "Only Ben's"]);
+        assert!(ben.shared_review.notice.is_none(), "nothing left to decide");
+        ben.sync_review_to_shared_folder().expect("in step");
+        assert!(read(&dir).contains("Only Ben"));
+        drop((ann, ben));
+        std::fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    /// BUG-221: a file nobody can import must not replace a good one.
+    #[test]
+    fn sharing_refuses_what_import_would_refuse() {
+        let dir = shared_dir("too-large");
+        let mut ann = reviewer(&dir);
+        note(&mut ann, "small", "Small");
+        ann.sync_review_to_shared_folder().expect("share");
+        let good = read(&dir);
+        let long = "x".repeat(usize::try_from(MAX_REVIEW_BYTES).expect("size"));
+        note(&mut ann, "large", &long);
+        let refused = ann.sync_review_to_shared_folder().expect_err("too large");
+        assert_eq!(refused, TOO_LARGE);
+        assert_eq!(read(&dir), good, "the good file stays");
+        assert!(super::super::bottom_bar::status_is_error(&refused));
+
+        assert!(importable(&"<annot />".repeat(MAX_XFDF_COMMENTS)));
+        assert!(!importable(&"<annot />".repeat(MAX_XFDF_COMMENTS + 1)));
+        drop(ann);
         std::fs::remove_dir_all(dir).expect("cleanup");
     }
 
