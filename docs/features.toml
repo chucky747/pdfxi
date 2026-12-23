@@ -3666,6 +3666,8 @@ docs = [
     "docs/decisions/0013-assistant-document-grounding-fallback.md",
     "docs/evidence/hardening/T-0254.md",
     "docs/evidence/ui/T-0253.md",
+    "docs/book/src/bug-150.md",
+    "docs/evidence/T-0585/review.md",
 ]
 domain = "Security"
 evidence = "docs/evidence/ui/T-0253.md (Round B: real service on 2.3.2 with opencode-go/hy4-flash-free answered from the fixture's page-1 sentence; app suite 537 lib + 24 harness, 0 failed) and docs/evidence/hardening/T-0254.md (lockdown ruleset, version gate, ignored live hostility test)."
@@ -3702,6 +3704,8 @@ tests = [
     "shell::assistant_tools::tests::a_page_past_the_snapshot_cap_is_not_silently_included_in_the_excerpt",
     "shell::assistant_chat::tests::the_session_is_created_locked_with_the_selected_model",
     "shell::assistant_chat::tests::ask_sends_the_excerpt_and_question_only_after_the_click",
+    "shell::assistant_chat::tests::launch_question_is_cancelled_before_a_different_document_can_answer",
+    "shell::assistant_chat::tests::launch_question_reaches_the_original_tab_exactly_once",
 ]
 title = "Assistant tool lockdown and hostile-document hardening"
 

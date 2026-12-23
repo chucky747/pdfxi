@@ -607,6 +607,7 @@ impl PdfxiApp {
 
     /// Return the Connect screen to the disconnected state.
     pub(crate) fn disconnect_assistant(&mut self) {
+        self.pending_assistant_question = None;
         self.assistant.disconnect();
         self.status = "Disconnected from OpenCode".to_owned();
     }

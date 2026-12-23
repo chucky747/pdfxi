@@ -762,7 +762,7 @@ pub struct PdfxiApp {
     /// A launch/deep-link question to ask once an explicit connect succeeds.
     ///
     /// `None` for every normal run: opening the panel never sets it.
-    pending_assistant_question: Option<String>,
+    pending_assistant_question: Option<(Option<TabId>, String)>,
     /// Active left rail and side-panel content.
     active_rail: RailItem,
     /// Set when the pages drawer was dismissed by re-clicking its rail entry.
@@ -2079,6 +2079,8 @@ impl PdfxiApp {
     /// closing a background tab, must keep its text, selection, Find results,
     /// drafts and open cards.
     fn clear_document_ui_state(&mut self) {
+        // Leaving and returning before the next poll must not revive a request.
+        self.pending_assistant_question = None;
         self.clear_comment_for_document_change();
         self.reset_place_signature_card();
         self.reset_signing_card_for_document_change();

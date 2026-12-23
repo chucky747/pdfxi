@@ -1,0 +1,7 @@
+task = "T-0585"
+lane = "bug-150"
+feature_rows = ["SEC-013"]
+docs = ["docs/book/src/bug-150.md"]
+tests = ["launch_question_is_cancelled_before_a_different_document_can_answer", "launch_question_reaches_the_original_tab_exactly_once"]
+evidence = "docs/evidence/T-0585/review.md"
+notes = "A startup question is bound to the original tab and cancelled on departure or disconnect."

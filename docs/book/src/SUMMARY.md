@@ -42,6 +42,7 @@
   - [Redaction](security/redaction.md)
 - [Signing and verification](signing.md)
 - [Assistant](assistant.md)
+  - [Startup questions](bug-150.md)
 - [Privacy and local data](privacy.md)
 - [App log](app-log.md)
 - [MCP access to the app log](mcp.md)

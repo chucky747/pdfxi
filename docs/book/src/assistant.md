@@ -2,7 +2,8 @@
 
 The AI Assistant answers questions about the open document. It is **not** a
 general chat client and it is not a PDFXI-hosted service: it talks only to the
-OpenCode installation on this machine, and only after you press **Ask**.
+OpenCode installation on this machine. Opening the panel does not send a
+question. Use **Ask**, a preset, or an explicit [startup question](bug-150.md).
 
 What is stored, and the full privacy argument, are in
 [Privacy and local data](privacy.md). The design decisions are

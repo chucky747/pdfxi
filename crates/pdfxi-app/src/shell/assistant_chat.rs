@@ -750,7 +750,7 @@ impl PdfxiApp {
     /// panel normally never sends a request.
     pub(crate) fn request_launch_question(&mut self, question: String) {
         self.active_rail = super::capabilities::RailItem::AiAssistant;
-        self.pending_assistant_question = Some(question);
+        self.pending_assistant_question = Some((self.state.active_tab_id(), question));
         self.begin_assistant_connect();
     }
 
@@ -841,7 +841,11 @@ impl PdfxiApp {
         if self.assistant_chat.is_thinking() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
-        if let Some(question) = self.pending_assistant_question.take() {
+        if let Some((origin, question)) = self.pending_assistant_question.take() {
+            // Check again at the send boundary, including launches with no tab.
+            if self.state.active_tab_id() != origin {
+                return;
+            }
             if self.assistant.is_usable() {
                 self.assistant_chat.set_input(question);
                 self.begin_assistant_ask();
@@ -853,7 +857,7 @@ impl PdfxiApp {
                 self.status = "The assistant question was not sent: no usable service".to_owned();
             } else {
                 // The explicit connect action is still running.
-                self.pending_assistant_question = Some(question);
+                self.pending_assistant_question = Some((origin, question));
             }
         }
     }
@@ -1293,6 +1297,70 @@ mod tests {
             1,
             "a one-based page 2 citation navigates to zero-based page 1"
         );
+    }
+
+    #[test]
+    fn launch_question_is_cancelled_before_a_different_document_can_answer() {
+        for action in ["switch", "close", "return", "disconnect", "new"] {
+            let stub = Stub::start(INFO);
+            let mut app = PdfxiApp::new();
+            let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/realworld/powerpoint-slides.pdf");
+            let other = app.state.open_tab("powerpoint-slides.pdf");
+            app.sessions
+                .insert(other, DocumentSession::open(&path).expect("second fixture"));
+            app.finish_new_tab(other);
+            open_fixture(&mut app);
+            let origin = app.state.active_tab_id().expect("fixture tab");
+            app.request_launch_question("Only for the original".into());
+            let ctx = egui::Context::default();
+            app.poll_assistant_chat(&ctx);
+            assert!(app.pending_assistant_question.is_some());
+            match action {
+                "close" => assert!(app.close_tab_by_id(origin)),
+                "disconnect" => app.disconnect_assistant(),
+                "new" => {
+                    let new = app.state.open_tab("third-marker.pdf");
+                    app.finish_new_tab(new);
+                }
+                _ => {
+                    app.activate_tab(other);
+                    if action == "return" {
+                        app.activate_tab(origin);
+                    }
+                }
+            }
+            // Explicit pairing replaces the queued probe before discovery runs.
+            connect(&mut app, &stub);
+            stub.clear_requests();
+            app.poll_assistant_chat(&ctx);
+            assert!(!app.assistant_chat.is_thinking(), "{action}");
+            assert!(app.pending_assistant_question.is_none(), "{action}");
+            assert!(app.assistant_chat.messages().is_empty(), "{action}");
+            assert!(stub.requests().is_empty(), "{action}");
+        }
+    }
+
+    #[test]
+    fn launch_question_reaches_the_original_tab_exactly_once() {
+        let stub = Stub::start(INFO);
+        let mut app = PdfxiApp::new();
+        open_fixture(&mut app);
+        app.request_launch_question("Original marker?".into());
+        let ctx = egui::Context::default();
+        app.poll_assistant_chat(&ctx);
+        app.activate_tab(app.state.active_tab_id().expect("fixture tab"));
+        connect(&mut app, &stub);
+        wait_for_answer(&mut app);
+        app.poll_assistant_chat(&ctx);
+        let prompts: Vec<_> = stub
+            .requests()
+            .into_iter()
+            .filter(|request| request.path.ends_with("/prompt"))
+            .collect();
+        assert_eq!(prompts.len(), 1);
+        assert!(prompts[0].body.contains("Original marker?"));
+        assert!(prompts[0].body.contains("amber compass lantern"));
     }
 
     #[test]

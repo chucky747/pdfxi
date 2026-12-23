@@ -1,0 +1,27 @@
+{
+  "id": "T-0585",
+  "lane": "bug-150",
+  "title": "BUG-150: bind a delayed startup assistant question to its origin tab and cancel it on document change, close or disconnect",
+  "priority": "P1",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "orchestration/tasks/T-0585.json",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/shell/assistant_chat.rs",
+    "crates/pdfxi-app/src/shell/assistant_connect.rs",
+    "docs/evidence/T-0585/",
+    "docs/book/src/bug-150.md",
+    "docs/book/src/assistant.md",
+    "docs/book/src/SUMMARY.md",
+    "docs/features.toml",
+    "docs/FEATURES.md",
+    "MEMORY.md",
+    "docs/memory/provenance.json",
+    "docs/memory/assistant-launch-origin.md",
+    "orchestration/feature-updates/T-0585.toml",
+    "docs/plans/operations/T-0585/"
+  ],
+  "acceptance": "Card mxzlb0vs-13-gasf09 under epic mxzl0y6e-0-g70w69 (SEC-013, pre-existing). The pending startup assistant question is bound to the tab and document it was created for instead of a bare String: crates/pdfxi-app/src/ui.rs:646-653,2128-2135 and crates/pdfxi-app/src/shell/assistant_chat.rs:751-755,775-784,844-856. A tab switch, document close or disconnect cancels the pending request, including the disconnect path in crates/pdfxi-app/src/shell/assistant_connect.rs, and it is never silently retargeted at the then-active document. A delayed stub with distinct marker documents proves: switch or close before ready => no prompt for B; same tab => exactly one prompt for A. Source trace only; no live model, service, network or real documents. Regression tests fail before and pass after; evidence under docs/evidence/T-0585/.",
+  "evidence": "docs/evidence/T-0585/review.md"
+}

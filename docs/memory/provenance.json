@@ -1,5 +1,20 @@
 {
   "notes": {
+    "assistant-launch-origin": {
+      "applied": "2026-12-23T04:47:48+00:00",
+      "note_sha256": "24b3ba6a8ca95a9fbbed92fc25822b1dc7c11f1e285844d0206c4122ea5c9076",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-23T04:47:48+00:00",
+        "reference": "BUG-150 regression switch exit 101 then 49 Assistant tests passed"
+      },
+      "sources": {
+        "docs/evidence/T-0585/review.md": "0ce20fe684cc00b3fc2b15ee45158fc44c347db38779f826a086c44d2088134e"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
     "assistant-through-local-opencode": {
       "applied": "2026-12-13T20:20:09+00:00",
       "note_sha256": "cbf994dbfaed451f35cdae21b9c97b25dd1def3e3f52c33a72e9dda18e40dde8",
