@@ -41,12 +41,13 @@ shasum -a 256 -c PDFXI-0.1.17-macos-x86_64.dmg.sha256
 
 Open the disk image and drag PDFXI to Applications. The app has no Apple Developer
 signature, so macOS blocks the first start. Open **System Settings > Privacy &
-Security** and choose **Open Anyway**. The command-line tool is
+Security**, choose **Open Anyway**, type your Mac password, and choose **Open**. The
+command-line tool is
 `/Applications/PDFXI.app/Contents/MacOS/pdfxi`.
 
 Not available on these systems yet: text recognition in the viewer, reading aloud and the virtual
 PDF printer. Print sends the pages to the default printer. On macOS, open files from
-inside PDFXI; double-clicking in Finder does not
+inside PDFXI or by dragging them onto the window; double-clicking in Finder does not
 work yet.
 
 To build a package yourself, run `bash scripts/package-unix.sh` on that system. On

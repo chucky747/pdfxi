@@ -1,0 +1,701 @@
+Hands-on run in the macOS 14.8.9 Intel VM, app from PDFXI-0.1.17-macos-x86_64.dmg built from 3fce5ab.
+Steps: c = click x y, d = drag, k = keys, t = type, s = screenshot (see hands-on.png), ! = command in the VM.
+An agent ran it with mouse and keyboard events through the VM screen.
+Settings were removed before each case, except where a step only starts the app again.
+Run b used positions measured on Linux; the Mac window is 40 points taller, so the Redact,
+bookmark and comment clicks missed there. They were repeated in run c.
+
+===== run a
+screen 1920x1080
+> ! uname -m; sw_vers -productVersion; $CLI --version; codesign -dv $APP 2>&1 | grep -E 'Signature|Identifier='; shasum -a 256 $APP/Contents/MacOS/pdfxi-ui | cut -c1-16
+x86_64
+14.8.9
+pdfxi 0.1.17
+Identifier=io.github.chucky747.pdfxi
+Signature=adhoc
+TeamIdentifier=not set
+abc742bae2e74d80
+> ! for i in $(seq 1 90); do echo "Line $i of the PDFXI test on macOS. The quick brown fox jumps over the lazy dog."; done > in.txt; rm -f sample.pdf; $CLI create text --help | head -12; $CLI create text in.txt sample.pdf; $CLI info sample.pdf; ls -la
+Create a paginated PDF from plain text or the documented Markdown subset
+
+Usage: pdfxi create text [OPTIONS] <INPUT> <OUTPUT>
+
+Arguments:
+  <INPUT>
+          Path to the source UTF-8 text or Markdown file
+
+  <OUTPUT>
+          Destination path for the generated PDF
+
+Options:
+wrote sample.pdf (text, 12349 bytes)
+file: sample.pdf
+pdf_version: 1.4
+bytes: 12349
+pages: 2
+total 56
+drwxr-xr-x   5 rp  staff    160 23 Dec 10:00 .
+drwxr-xr-x  67 rp  staff   2144 23 Dec 09:59 ..
+-rw-r--r--   1 rp  staff   1870 23 Dec 09:59 form.pdf
+-rw-r--r--   1 rp  staff   7281 23 Dec 10:00 in.txt
+-rw-r--r--   1 rp  staff  12349 23 Dec 10:00 sample.pdf
+> s a0-desktop
+> ! stop; cp sample.pdf work.pdf; start $T/work.pdf; pgrep -l pdfxi-ui
+99060 pdfxi-ui
+> s a1-viewer
+END
+
+===== run b
+screen 1920x1080
+> c 901 421
+> scroll 1700 84 0
+> w 1
+> s b0-dialogs
+> ! ls -d ~/Library/Application\ Support/PDFXI ~/Library/*/*[pP][dD][fF][xX][iI]* ~/.config/PDFXI ~/.local/state/PDFXI ~/.local/share/PDFXI 2>/dev/null; $CLI text sample.pdf > a.txt; wc -l a.txt; rm -f work-* 
+~/.config/PDFXI
+~/.local/state/PDFXI
+~/Library/Application Support/PDFXI
+~/Library/Application Support/PDFXI
+      92 a.txt
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> s b1-fresh
+> c 760 142 3
+> c 828 459 2
+> c 920 562 3
+> c 880 498 1
+> k cmd+a
+> t Edited on the Mac
+> s b2-typed
+> c 705 489 2
+> s b3-applied
+> k cmd+s 4
+> ! echo "edit: page 1 = $($CLI text --pages 1 work.pdf 2>&1 | head -3)"; $CLI info work.pdf | grep pages
+edit: page 1 = error: unexpected argument '--pages' found
+
+  tip: to pass '--pages' as a value, use '-- --pages'
+pages: 2
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> d 775 315 1188 315
+> c 1390 567 2
+> c 743 580 5
+> s b4-redacted
+> ! ls work*; $CLI text work-redacted.pdf > b.txt; echo "redact one:"; diff a.txt b.txt; rm -f work-redacted.pdf
+work.pdf
+redact one:
+1,92d0
+Error: failed to read 'work-redacted.pdf'
+
+Caused by:
+    No such file or directory (os error 2)
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> d 775 342 1188 368
+> c 1390 567 2
+> c 743 580 5
+> ! $CLI text work-redacted.pdf > b.txt; echo "redact three:"; diff a.txt b.txt; rm -f work-redacted.pdf
+redact three:
+1,92d0
+Error: failed to read 'work-redacted.pdf'
+
+Caused by:
+    No such file or directory (os error 2)
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1506 142 1
+> t quick
+> s b5-find
+> k esc
+> k cmd+f 1
+> t lazy
+> s b6-cmdf
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 461 637 2
+> k cmd+s 3
+> ! stop; start $T/work.pdf
+> s b7-bookmark-reopened
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 825 142 2
+> c 1020 668 2
+> t Note from the Mac
+> c 871 552 2
+> k cmd+s 3
+> s b8-note
+> ! echo "comment objects: $(grep -a -c '/Subtype */Text' work.pdf)"; stop
+comment objects: 0
+END
+
+===== run c
+screen 1920x1080
+> scroll 1700 84 0
+> w 1
+> c 1565 44 2
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> s c0-fresh
+> d 775 315 1188 315
+> c 1390 567 2
+> c 742 620 6
+> s c1-redacted
+> ! ls work*; $CLI text work-redacted.pdf > b.txt && { echo "redact one:"; diff a.txt b.txt; }; rm -f work-redacted.pdf
+work-redacted.pdf
+work.pdf
+redact one:
+3d2
+< Line 3 of the PDFXI test on macOS. The quick brown fox jumps over the lazy dog.
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> d 775 342 1188 368
+> c 1390 567 2
+> c 742 620 6
+> ! $CLI text work-redacted.pdf > b.txt && { echo "redact three:"; diff a.txt b.txt; }; rm -f work-redacted.pdf
+redact three:
+5,7d4
+< Line 5 of the PDFXI test on macOS. The quick brown fox jumps over the lazy dog.
+< Line 6 of the PDFXI test on macOS. The quick brown fox jumps over the lazy dog.
+< Line 7 of the PDFXI test on macOS. The quick brown fox jumps over the lazy dog.
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 461 677 2
+> k cmd+s 3
+> s c2-bookmark
+> k cmd+q 4
+> ! echo "after Cmd+Q: $(pgrep -x pdfxi-ui | wc -l) running; outlines in file: $(grep -a -c /Outlines work.pdf)"; stop; start $T/work.pdf
+after Cmd+Q:        0 running; outlines in file: 2
+> s c3-reopened
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 825 142 2
+> c 1020 668 2
+> t Note from the Mac
+> c 871 572 2
+> k cmd+s 3
+> s c4-note
+> ! echo "comment objects: $(grep -a -c '/Subtype */Text' work.pdf)"
+comment objects: 1
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 760 142 3
+> c 828 459 2
+> c 920 562 3
+> c 880 498 1
+> k cmd+a
+> t Edited on the Mac
+> c 705 489 2
+> k cmd+s 4
+> ! $CLI text work.pdf > b.txt; echo "edit: first lines"; head -3 b.txt; echo "page 2 lines left: $(grep -c '^Line' b.txt), first of them: $(grep -m1 '^Line' b.txt)"
+edit: first lines
+Edited on the Mac
+Line 50 of the PDFXI test on macOS. The quick brown fox jumps over the lazy dog.
+Line 51 of the PDFXI test on macOS. The quick brown fox jumps over the lazy dog.
+page 2 lines left: 41, first of them: Line 50 of the PDFXI test on macOS. The quick brown fox jumps over the lazy dog.
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 415 142 3
+> s c5-print
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 460 3
+> s c5-convert
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 496 3
+> s c5-combine
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 532 3
+> s c5-protect
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 352 3
+> s c5-sign
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 388 3
+> s c5-organize
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 424 3
+> s c5-export
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 316 3
+> s c5-place
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1305 91 3
+> s c5-settings
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1373 91 3
+> s c5-help
+> ! stop
+END
+
+===== run d
+screen 1920x1080
+> ! cp $B/pfx/leaf-aes256.pfx .; ls $B | head -80 | tr '\n' ' '; echo; lpstat -p -d; pgrep -fl ippeve | cut -c1-200; printf '# Title on the Mac\n\nHello from Markdown.\n' > note.md; rm -f note.pdf combined.pdf work-*; touch mark
+app-arm64 app-x86_64 cli.png commit-sha dmginspect.sh dmginspect2.sh get.log get.pid get.sh hands intel-app-check.log intel-app-check.sh ippe.log ippe.pid ippeve.log jobattrs.test jobattrs2.test mnt-arm64 mnt-x86_64 package-mac-new.log package-mac.log package-mac.pid package-mac.sh package.log package.pid package.sh pdfium-mac-arm64.tgz pdfium-mac-x64.tgz pfx pfx-keep printed printjobs.log rel rel-new.tgz rel.log rel.tgz run-one.sh run-tests.sh sample.pdf scratch source-step.log source-step.sh src target test-A.log test-A.pid test-B.log test-B.pid test-C.log test-C.pid test.log tests-new.log tests-run.log tests-step.sh tests.log tests.pid tests.sh tmp verify-20261223 verify-dmg-new.log verify-dmg.log verify-dmg.pid verify-dmg.sh viewer.log warm.log 
+printer pdfxi_test is idle.  enabled since Wed 23 Dec 08:19:08 2026
+system default destination: pdfxi_test
+89960 ippeveprinter -k -d ~/pdfxi-build/printed -p 8631 -f application/pdf,image/urf,image/pwg-raster -vvv pdfxi_test
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 415 142 2
+> c 691 624 5
+> s d1-printed
+> ! lpstat -W all -o | head -5
+pdfxi_test-1            rp               26624   Wed 23 Dec 05:46:33 2026
+pdfxi_test-2            rp               26624   Wed 23 Dec 05:47:25 2026
+pdfxi_test-3            rp               26624   Wed 23 Dec 05:47:43 2026
+pdfxi_test-4            rp               26624   Wed 23 Dec 05:47:58 2026
+pdfxi_test-5            rp               26624   Wed 23 Dec 05:48:35 2026
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 415 142 2
+> c 792 449 1
+> s d2-print-pages
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 460 2
+> c 703 309 3
+> s d3-open-dialog
+> k cmd+shift+g 2
+> ! echo typing path
+typing path
+> t ~/pdfxi-build/hands/note.md
+> s d3b-goto
+> k return 2
+> k return 3
+> s d3c-chosen
+> c 693 545 5
+> s d4-converted
+> ! ls *.pdf; $CLI text note.pdf
+form.pdf
+note.pdf
+sample.pdf
+work.pdf
+Title on the Mac
+Hello from Markdown.
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 496 2
+> c 698 296 3
+> k cmd+shift+g 2
+> t ~/pdfxi-build/hands/sample.pdf
+> k return 2
+> k return 3
+> c 698 296 3
+> k cmd+shift+g 2
+> t ~/pdfxi-build/hands/form.pdf
+> k return 2
+> k return 3
+> s d5-two
+> c 700 505 5
+> s d6-combined
+> ! ls *.pdf; $CLI info combined.pdf | grep pages
+combined.pdf
+form.pdf
+note.pdf
+sample.pdf
+work.pdf
+pages: 3
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 532 2
+> c 849 289 1
+> t Pass123!Pass
+> c 849 373 1
+> t Pass123!Pass
+> c 734 695 3
+> s d7-protect-dialog
+> k return 5
+> s d8-protected
+> ! find ~ -maxdepth 4 -newer mark -name '*protected*.pdf' 2>/dev/null | sed "s|$HOME|~|"
+~/pdfxi-build/hands/work-protected.pdf
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 388 2
+> c 718 468 4
+> s d9-split
+> ! ls work-*; for f in work-*.pdf; do echo "$f $($CLI info $f | grep pages) $($CLI text $f | head -1 | cut -c1-8)"; done; rm -f work-*
+work-page-1.pdf
+work-page-2.pdf
+work-protected.pdf
+work-page-1.pdf pages: 1 Line 1 o
+work-page-2.pdf pages: 1 Line 50 
+work-protected.pdf pages: 2 
+Error: unexpected token while parsing: empty content-stream token
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 388 2
+> c 500 438 2
+> c 731 428 4
+> ! for f in work-*.pdf; do echo "extract $f $($CLI info $f | grep pages) $($CLI text $f | head -1 | cut -c1-8)"; done; rm -f work-*
+extract work-extract.pdf pages: 1 Line 50
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 388 2
+> c 500 438 1
+> c 695 521 2
+> k cmd+s 3
+> ! echo "delete: $($CLI info work.pdf | grep pages)"
+delete: pages: 1
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 424 2
+> c 1418 781 3
+> s d10-export-dialog
+> k return 4
+> s d11-exported
+> ! find ~ -maxdepth 4 -newer mark -name 'work*.txt' 2>/dev/null | while read f; do echo "export $(echo $f | sed "s|$HOME|~|"): $(grep -c '^Line' "$f") lines"; done
+export ~/pdfxi-build/hands/work.txt: 90 lines
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 352 2
+> scroll 920 368 10
+> s d12-sign-top
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1439 91 2
+> s d13-settings
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1507 91 2
+> s d14-help
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1473 91 2
+> s d15-theme
+> ! stop
+END
+
+===== run e
+screen 1920x1080
+> ! rm -f work-*; ls -t $B/printed | head -3; cat $B/jobattrs.test | head -30
+10-pdfxi_document.pdf
+9-pdfxi_document.pdf
+8-pdfxi_document.pdf
+{
+  NAME "Job attributes as received by the printer"
+  OPERATION get-job-attributes
+  GROUP operation
+  ATTR charset attributes-charset utf-8
+  ATTR language attributes-natural-language en
+  ATTR uri job-uri $uri
+  ATTR keyword requested-attributes copies,orientation-requested,print-scaling,fit-to-page,job-name,job-id,job-state
+  DISPLAY job-id
+  DISPLAY job-name
+  DISPLAY job-state
+  DISPLAY copies
+  DISPLAY orientation-requested
+  DISPLAY print-scaling
+  DISPLAY fit-to-page
+}
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 415 142 2
+> c 792 449 1
+> c 750 473 1
+> t 2
+> c 698 513 1
+> k cmd+a
+> t 3
+> c 816 592 1
+> s e1-print-options
+> c 691 648 5
+> s e1-printed
+> ! lpstat -W all -o | tail -2; ls -lt $B/printed | head -4; ipptool -tv ipp://localhost/printers/pdfxi_test $B/jobattrs.test < /dev/null | grep -E '^ +(job-id|copies|orientation-requested|page-ranges|print-scaling) ' | tail -10
+pdfxi_test-15           rp               13312   Wed 23 Dec 10:14:59 2026
+pdfxi_test-16           rp               13312   Wed 23 Dec 10:22:05 2026
+total 976
+-rw-r--r--  1 rp  staff  17330 23 Dec 10:22 11-pdfxi_document.pdf
+-rw-r--r--  1 rp  staff  18140 23 Dec 10:14 10-pdfxi_document.pdf
+-rw-r--r--  1 rp  staff  16360 23 Dec 08:18 9-pdfxi_document.pdf
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp form.pdf work.pdf; start $T/work.pdf
+> c 860 295 2
+> k cmd+a
+> t Typed on the Mac
+> k tab
+> k cmd+s 3
+> s e2-form
+> ! $CLI text work.pdf; echo "field value in file: $(grep -a -c 'Typed on the Mac' work.pdf)"
+Form page
+field value in file: 1
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> d 775 315 1188 315
+> c 905 142 2
+> k cmd+s 3
+> s e3-highlight
+> ! echo "highlight objects: $(grep -a -c '/Highlight' work.pdf)"
+highlight objects: 1
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 316 2
+> c 737 396 2
+> c 920 568 2
+> k cmd+s 3
+> s e4-place-signature
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 356 398 2
+> c 567 224 1
+> c 356 465 2
+> s e5-starred
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1439 91 2
+> c 1272 532 3
+> k cmd+shift+g 2
+> t ~/pdfxi-build/hands
+> k return 2
+> k return 3
+> s e6-shared
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 388 2
+> c 731 389 2
+> k cmd+w 2
+> s e7-save
+> c 925 523 3
+> ! echo "e7-save: $($CLI info work.pdf | grep pages), viewer running: $(pgrep -x pdfxi-ui | wc -l)"
+e7-save: pages: 3, viewer running:        1
+> s e7-save-after
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 388 2
+> c 731 389 2
+> k cmd+w 2
+> s e8-discard
+> c 991 523 3
+> ! echo "e8-discard: $($CLI info work.pdf | grep pages), viewer running: $(pgrep -x pdfxi-ui | wc -l)"
+e8-discard: pages: 2, viewer running:        1
+> s e8-discard-after
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 388 2
+> c 731 389 2
+> k cmd+w 2
+> s e9-cancel
+> c 1062 523 3
+> ! echo "e9-cancel: $($CLI info work.pdf | grep pages), viewer running: $(pgrep -x pdfxi-ui | wc -l)"
+e9-cancel: pages: 2, viewer running:        1
+> s e9-cancel-after
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> k cmd+o 3
+> k cmd+shift+g 2
+> t ~/pdfxi-build/hands/form.pdf
+> k return 2
+> k return 4
+> s e10-second-tab
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> d 1598 866 1000 500
+> w 1
+> s e11-small
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 408 91 3
+> s e12-zoomed
+> c 408 91 3
+> ! echo "after green twice: $(pgrep -x pdfxi-ui | wc -l) running"
+after green twice:        1 running
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 376 91 3
+> s e13-minimized
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 344 91 3
+> ! echo "after red button: $(pgrep -x pdfxi-ui | wc -l) running"; start $T/work.pdf
+after red button:        0 running
+> s e14-restart-no-notice
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 352 2
+> scroll 920 368 -15
+> s e15-sign-top
+> ! for i in $(seq 1 $(sysctl -n hw.ncpu)); do (perl -e 'alarm 100; 1 while 1' &) ; done; sleep 1; uptime
+10:27  up 5 days,  5:32, 3 users, load averages: 3.44 3.13 2.48
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 388 3
+> c 731 389 3
+> k cmd+s 3
+> ! echo "load 1: $($CLI info work.pdf | grep pages)"
+load 1: pages: 3
+> c 731 389 3
+> k cmd+s 3
+> ! echo "load 2: $($CLI info work.pdf | grep pages)"
+load 2: pages: 4
+> c 731 389 3
+> k cmd+s 3
+> ! echo "load 3: $($CLI info work.pdf | grep pages)"
+load 3: pages: 5
+> c 731 389 3
+> k cmd+s 3
+> ! echo "load 4: $($CLI info work.pdf | grep pages)"
+load 4: pages: 6
+> c 731 389 3
+> k cmd+s 3
+> ! echo "load 5: $($CLI info work.pdf | grep pages)"
+load 5: pages: 7
+> c 731 389 3
+> k cmd+s 3
+> ! echo "load 6: $($CLI info work.pdf | grep pages)"
+load 6: pages: 8
+> c 731 389 3
+> k cmd+s 3
+> ! echo "load 7: $($CLI info work.pdf | grep pages)"
+load 7: pages: 9
+> c 731 389 3
+> k cmd+s 3
+> ! echo "load 8: $($CLI info work.pdf | grep pages)"
+load 8: pages: 10
+> c 731 389 3
+> k cmd+s 3
+> ! echo "load 9: $($CLI info work.pdf | grep pages)"
+load 9: pages: 11
+> c 731 389 3
+> k cmd+s 3
+> ! echo "load 10: $($CLI info work.pdf | grep pages)"
+load 10: pages: 12
+> ! uptime; pkill perl; stop
+10:30  up 5 days,  5:35, 3 users, load averages: 2.24 3.23 2.69
+END
+
+===== run f
+screen 1920x1080
+> ! for n in 10 11; do echo "printed file $n: $($CLI info $B/printed/$n-pdfxi_document.pdf | grep pages) first line: $($CLI text $B/printed/$n-pdfxi_document.pdf 2>&1 | head -1 | cut -c1-40)"; done; for j in 15 16; do ipptool -tv ipp://localhost/jobs/$j $B/jobattrs.test < /dev/null | grep -E '^ +(job-id|copies|orientation-requested|page-ranges|print-scaling|fit-to-page|job-state) '; done
+printed file 10: pages: 2 first line: Line 1 of the PDFXI test on macOS. The q
+printed file 11: pages: 1 first line: Line 50 of the PDFXI test on macOS. The 
+ipptool: Unable to connect to "localhost" on port 631 - Operation now in progress
+ipptool: Unable to connect to "localhost" on port 631 - Operation now in progress
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 352 2
+> scroll 1080 340 -80
+> s f1-sign-top
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 532 2
+> c 849 289 1
+> t Pass123!Pass
+> c 849 373 1
+> t Pass123!Pass
+> c 734 695 3
+> k return 5
+> ! stop; ls work-*; $CLI info work-protected.pdf; $CLI --help | grep -i -E 'protect|crypt|password' ; start $T/work-protected.pdf
+work-protected.pdf
+file: work-protected.pdf
+pdf_version: 1.7
+bytes: 13101
+pages: 2
+  recipient      Certificate-addressed encryption of real files
+  protect        Write a password-protected PDF with the standard security handler
+  unprotect      Remove password protection from a PDF
+  protection     Apply a named protection policy to a document
+> s f2-protected-open
+> t Wrong
+> k return 2
+> s f3-wrong-password
+> k cmd+a
+> t Pass123!Pass
+> k return 3
+> s f4-right-password
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1507 91 2
+> c 720 660 12
+> s f5-guide
+> ! osascript -e 'quit app "Safari"' 2>&1 | head -2; pkill -x Safari
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 376 91 3
+> ! open -a $APP; sleep 2
+> s f6-restored
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> d 1598 866 1130 520
+> d 560 78 1200 500
+> ! open $T; sleep 3
+> s f7-finder
+> ! stop; ls -d /Applications/PDFXI.app 2>&1; ls /Volumes; D=$(ls $B/rel/target/package/PDFXI-0.1.17-macos-x86_64.dmg $B/scratch/*/PDFXI-0.1.17-macos-x86_64.dmg 2>/dev/null | head -1); echo "dmg $D"; shasum -a 256 "$D" | cut -c1-16; cp "$D" ~/Downloads/; xattr -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;$(uuidgen)" ~/Downloads/PDFXI-0.1.17-macos-x86_64.dmg; open ~/Downloads/PDFXI-0.1.17-macos-x86_64.dmg; sleep 8; ls /Volumes
+ls: /Applications/PDFXI.app: No such file or directory
+Macintosh HD
+macOS Base System
+dmg ~/pdfxi-build/rel/target/package/PDFXI-0.1.17-macos-x86_64.dmg
+b9171a2759bb3caf
+Macintosh HD
+PDFXI 0.1.17
+macOS Base System
+> s f8-dmg
+END
+
+===== run g
+screen 1920x1080
+> d 788 254 620 254
+> w 12
+> s g1-installed
+> ! ls -ld /Applications/PDFXI.app; xattr -l /Applications/PDFXI.app | head -3; (open /Applications/PDFXI.app 2>&1 | head -2)
+drwxr-xr-x@ 3 rp  admin  96 23 Dec 08:41 /Applications/PDFXI.app
+com.apple.quarantine: 0183;6b2c141a;Safari;D4663B4E-A4C7-47A6-B7B4-21199607C482
+> w 6
+> s g2-first-start
+> ! pgrep -lf /Applications/PDFXI.app; spctl -a -vv /Applications/PDFXI.app 2>&1 | head -4
+963 /Applications/PDFXI.app/Contents/MacOS/pdfxi-ui
+/Applications/PDFXI.app: rejected
+> k esc 2
+> s g3-after-esc
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 352 3
+> scroll 1080 340 -220
+> s g4-sign-top
+> ! lpstat -r; lpstat -W completed -o | tail -2; for j in 15 16; do echo "job $j"; ipptool -tv ipp://127.0.0.1/jobs/$j $B/jobattrs.test < /dev/null 2>&1 | grep -E 'job-id|copies|orientation|scaling|fit-to|job-state|nable'; done
+scheduler is running
+pdfxi_test-2            rp               26624   Wed 23 Dec 05:47:37 2026
+pdfxi_test-1            rp               26624   Wed 23 Dec 05:46:41 2026
+job 15
+        requested-attributes (1setOf keyword) = copies,orientation-requested,print-scaling,fit-to-page,job-name,job-id,job-state
+        copies (integer) = 1
+        orientation-requested (enum) = portrait
+        print-scaling (keyword) = none
+        job-id (integer) = 15
+        job-state (enum) = completed
+job 16
+        requested-attributes (1setOf keyword) = copies,orientation-requested,print-scaling,fit-to-page,job-name,job-id,job-state
+        copies (integer) = 3
+        orientation-requested (enum) = landscape
+        print-scaling (keyword) = none
+        job-id (integer) = 16
+        job-state (enum) = completed
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> d 1598 866 1130 520
+> d 560 78 1200 500
+> ! open $T; sleep 3
+> d 1087 256 1340 745
+> w 3
+> s g5-dropped
+> ! pgrep -x pdfxi-ui | wc -l
+       1
+END
+
+===== run h
+screen 1920x1080
+> c 1272 956 2
+> ! open "x-apple.systempreferences:com.apple.preference.security"; sleep 4
+> scroll 1080 700 -60
+> w 1
+> s h1-privacy
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 352 3
+> scroll 1080 340 -220
+> s h2-sign-top
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> d 1598 866 1130 520
+> d 560 78 1200 500
+> ! open $T; sleep 3
+> d 1087 256 1340 745
+> w 3
+> s h3-dropped
+END
+
+===== run i
+screen 1920x1080
+> ! stop; rm -rf ~/Library/Application\ Support/PDFXI ~/.config/PDFXI ~/.local/state/PDFXI; cp sample.pdf work.pdf; start $T/work.pdf
+> c 1390 352 3
+> scroll 1080 340 -220
+> c 826 440 3
+> k cmd+shift+g 2
+> t ~/pdfxi-build/hands/leaf-aes256.pfx
+> k return 2
+> k return 3
+> c 994 504 1
+> t pdfxi-test-pfx
+> c 826 568 3
+> s i1-loaded
+> c 804 646 5
+> s i2-signed
+> k cmd+s 5
+> s i3-saved
+> ! $CLI --help | grep -i sign; echo "ByteRange: $(grep -a -c /ByteRange work.pdf)"; cp work.pdf signed.pdf; echo BASE64; gzip -9c signed.pdf | base64; echo ENDBASE64; stop
+  sign           Sign a PDF with a real CMS/RSA signature, or verify one
+  signature      Create signature fields and plan or verify the signer byte range
+ByteRange: 1
+(file contents left out)
+> ! open "x-apple.systempreferences:com.apple.preference.security"; sleep 4
+> scroll 1080 700 80
+> w 1
+> s i4-privacy-bottom
+END
+
+===== run j
+screen 1920x1080
+> ! $CLI sign verify signed.pdf 2>&1 | head -8
+file: signed.pdf  status: valid  fully-valid: true
+signer: CN=PDFXI Test Signing Identity,O=PDFXI  fingerprint: e306dd27dfcd4f248621ca95dfd075887dcccc5d7452f3003d96667920fff7ed
+digest: sha256  sub-filter: adbe.pkcs7.detached  chain-trusted: not-evaluated
+byte-range: [0, 13765, 30151, 719]  appended: false
+> d 1308 428 1308 950
+> w 1
+> s j1-privacy-bottom
+END
+
+===== first start of the downloaded copy
+screen 1920x1080
+> s kl-app
+> ! pgrep -lf /Applications/PDFXI.app; xattr -p com.apple.quarantine /Applications/PDFXI.app
+2396 /Applications/PDFXI.app/Contents/MacOS/pdfxi-ui
+01c3;6b2c141a;Safari;D4663B4E-A4C7-47A6-B7B4-21199607C482
+END

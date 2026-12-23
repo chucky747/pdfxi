@@ -6012,8 +6012,9 @@ P3 row because its notes cite ADR 0020.
 Owner decision (2026-12-23, ADR 0021, T-0618): PDFXI also gets Linux and
 macOS packages. The Linux .deb was built, installed and used on Linux Mint 22.2: it opens and
 draws a PDF, prints the chosen page, saves, opens Help and closes. Both macOS
-packages are built and all tests pass on the Intel VM, but the viewer window is not tested by
-hand yet and the arm64 file was never started, so this row stays `deferred`.
+packages are built. The Intel one was installed and used in a macOS 14.8.9 VM: it opens, edits,
+signs, redacts, prints and saves. The arm64 file was never started and neither has an Apple
+signature, so this row stays `deferred`.
 """
 priority = "P3"
 status = "deferred"

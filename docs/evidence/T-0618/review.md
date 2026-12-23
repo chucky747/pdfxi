@@ -118,9 +118,36 @@ right output; the viewer starts, still runs after 20 seconds, leaves no crash re
 asked. That shows only that it starts. Checked with the earlier build from `3f775ac`: all 30 files
 of the installed app equal those in the `.dmg`; print jobs sent with the viewer's exact `lp` arguments: 3
 copies reach the test printer; landscape and fit to paper reach the macOS print system, which handles
-them itself. The viewer's window: PENDING (a 17-case run with
-the mouse and keyboard in the VM, including printing to the test printer `pdfxi_test`, the
-Command key shortcuts, Redact, signing and the first start of a quarantined copy).
+them itself.
+
+### The viewer window (Intel file from `3fce5ab`)
+
+An agent used the installed app through the VM's screen with mouse and keyboard events. The
+steps and outputs are in [macos/hands-on.log](macos/hands-on.log), the pictures in
+[macos/hands-on.png](macos/hands-on.png). The VM's screen was unlocked with the password the
+agents that made this VM had recorded, which the owner asked for; it is not written here.
+
+| Case | Result |
+|---|---|
+| Downloaded copy: open the `.dmg`, drag to Applications, first start | macOS blocks it; Privacy & Security > Open Anyway, the account password, then Open starts it |
+| Open a two-page PDF; Command+O for a second file; drop a file from Finder | drawn; own tab; "Opened 1 dropped file(s)" |
+| Edit text, Command+S | page 1 of the saved file holds only the new text; the 41 lines of page 2 are still there |
+| Redact line 3; then lines 5 to 7 | exactly those lines are gone from the extracted text |
+| Find with the button and with Command+F | 1 of 90 for each word |
+| Print all; print page 2 with 3 copies, landscape | the test printer got 2 pages, then 1 page from line 50. The job in the print system has `copies = 3`, `orientation-requested = landscape` |
+| Convert Markdown; Combine two files; Export text | text correct; 3 pages; 90 lines |
+| Split; Extract page 2; Delete page 2 | two one-page files; one page from line 50; 1 page left |
+| Protect, open the protected file | the wrong password is refused with a message, the right one opens it |
+| Certificate signature | `pdfsig` on another machine: Signature is Valid, total document signed |
+| Form field; highlight; comment; typed signature; bookmark | saved in the file or shown after saving |
+| Close with unsaved changes (Command+W) | Save writes the page, Discard does not, Cancel keeps the tab |
+| Command+S ten times while other programs used the processor | 10 of 10 saved |
+| Red, yellow and green window buttons; Command+Q; small window | close, minimize and restore, full size; the process ends; panels stay inside the window |
+| Star, shared folder, Help, user guide, dark and light | work; the guide opens in Safari |
+
+Seen, not a fault of a case: the Dock shows the blue document icon of the package until the app
+runs, then the red icon the viewer sets for its window. The command line says "unexpected token
+while parsing" for `pdfxi text` on a password-protected file instead of naming the password.
 
 Not tested: the arm64 file cannot be started on the Intel VM; a real Apple Silicon Mac, a
 real paper printer, and double-clicking a PDF in Finder (it does not open in PDFXI).
