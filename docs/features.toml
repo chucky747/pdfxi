@@ -3947,6 +3947,7 @@ docs = [
     "crates/pdfxi-cli/src/comment_list.rs",
     "docs/book/src/cli.md",
     "docs/evidence/T-0603/review.md",
+    "docs/evidence/T-0607/review.md",
 ]
 domain = "Review"
 evidence = "cargo test -p pdfxi-edit (CARGO_TARGET_DIR=target/lanes/author): XFDF export/import round-trips byte-identically on the real fixture (two annotations, escaped contents, author and date). Output in docs/evidence/hardening/T-0230.md."
@@ -3961,6 +3962,7 @@ file for a printer.
 
 The viewer has no command that prints a comment list; its Print prints pages.
 The Acrobat-standard XFDF element names are not written.
+Printed comments carry no control characters from the document (T-0607).
 """
 priority = "P1"
 status = "verified"
@@ -3970,6 +3972,7 @@ tests = [
     "document_annotations::tests::attributes_are_parsed_with_entities_and_quotes",
     "ui::shell::shared_review::tests::two_viewers_keep_importing_each_others_updates",
     "cli::review_comments_print_author_text_and_replies",
+    "crates/pdfxi-cli/src/comment_list.rs::tests::no_control_character_of_the_document_is_printed",
 ]
 title = "Import export and print comments"
 
@@ -5576,6 +5579,7 @@ docs = [
     "crates/pdfxi-cli/src/sync_plan.rs",
     "docs/book/src/cli.md",
     "docs/evidence/T-0603/review.md",
+    "docs/evidence/T-0607/review.md",
 ]
 domain = "Document Management"
 evidence = "docs/evidence/app/T-0179.md"
@@ -5587,6 +5591,7 @@ the PDF files of two folders by content and reports upload, download, keep, or
 resolve for a file that differs on both sides. It changes nothing: a person
 copies the files. No network, credentials or remote API. The viewer's Shared
 panel exchanges comments only (REVIEW-006) and does not sync files.
+Names that differ only in upper and lower case are a conflict (T-0607).
 """
 priority = "P3"
 status = "verified"

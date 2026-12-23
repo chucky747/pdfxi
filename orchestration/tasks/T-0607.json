@@ -1,0 +1,21 @@
+{
+  "id": "T-0607",
+  "lane": "bug-213-comments",
+  "title": "BUG-213: The comment listing never sends control characters from a document",
+  "priority": "P2",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "orchestration/tasks/T-0607.json",
+    "crates/pdfxi-cli/src/comment_list.rs",
+    "crates/pdfxi-cli/src/sync_plan.rs",
+    "crates/pdfxi-cli/tests/cli.rs",
+    "docs/book/src/cli.md",
+    "docs/CLI.md",
+    "docs/evidence/T-0607/",
+    "orchestration/feature-updates/T-0607.toml",
+    "docs/memory/filter-document-text-for-terminal.md"
+  ],
+  "acceptance": "The reviewer's findings on BUG-213, with a test that fails without the fix.",
+  "evidence": "docs/evidence/T-0607/review.md"
+}

@@ -1,5 +1,8 @@
 # PDFXI CLI reference
 
+This page explains a few commands in depth. The table of all commands, such as
+`review comments` and `sync-plan`, is in [the guide](book/src/cli.md).
+
 The `pdfxi` binary is the headless entry point. Every scriptable operation is
 also a library call, so the CLI stays a thin, deterministic shell over the
 crates. The binary never uses the network, writes telemetry, or prompts for

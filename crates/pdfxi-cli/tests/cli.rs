@@ -5433,6 +5433,12 @@ fn review_comments_print_author_text_and_replies() {
     ] {
         let listed = run(&["review", "comments", from.arg(), "--json"]);
         assert!(listed.status.success(), "stderr: {}", stderr(&listed));
+        let value: Value = serde_json::from_str(&stdout(&listed)).expect("valid JSON");
+        let first = &value["comments"][0];
+        assert_eq!(first["page"], 1);
+        assert_eq!(first["depth"], 0);
+        assert_eq!(first["author"], "Alice");
+        assert_eq!(first["text"], "Review this table");
         let listed = run(&["annotate", "list", from.arg(), "--json"]);
         let value: Value = serde_json::from_str(&stdout(&listed)).expect("valid JSON");
         let ids = value["annotations"].as_array().expect("annotations");
@@ -5497,6 +5503,8 @@ fn sync_plan_reports_conflicts_and_changes_nothing() {
         (&one, local.child("same.pdf")),
         (&one, shared.child("same.pdf")),
         (&one, local.child("mine.pdf")),
+        (&one, local.child("Case.pdf")),
+        (&two, shared.child("case.pdf")),
         (&two, shared.child("sub").join("theirs.PDF")),
     ] {
         fs::copy(&from.path, to).expect("copy");
@@ -5505,7 +5513,7 @@ fn sync_plan_reports_conflicts_and_changes_nothing() {
     let planned = run(&["sync-plan", local.arg(), shared.arg(), "--json"]);
     assert!(planned.status.success(), "stderr: {}", stderr(&planned));
     let report: Value = serde_json::from_str(&stdout(&planned)).expect("valid JSON");
-    assert_eq!(report["conflicts"], 1);
+    assert_eq!(report["conflicts"], 3);
     let steps: Vec<_> = report["steps"].as_array().expect("steps").iter().collect();
     let steps: Vec<_> = steps
         .iter()
@@ -5519,7 +5527,9 @@ fn sync_plan_reports_conflicts_and_changes_nothing() {
     assert_eq!(
         steps,
         [
+            ("Case.pdf", "resolve"),
             ("both.pdf", "resolve"),
+            ("case.pdf", "resolve"),
             ("mine.pdf", "upload"),
             ("same.pdf", "keep"),
             ("sub/theirs.PDF", "download"),

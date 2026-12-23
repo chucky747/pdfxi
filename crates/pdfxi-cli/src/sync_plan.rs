@@ -2,8 +2,11 @@
 //!
 //! Both folders are read; no file is copied, changed or deleted. A file is the
 //! same on both sides when its SHA-256 is. When it differs, nobody can tell
-//! from the folders alone which side is newer, so the plan says `resolve`.
+//! from the folders alone which side is newer, so the plan says `resolve`. The
+//! same holds for two names that differ only in upper and lower case, which are
+//! one file on Windows.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use anyhow::{Context, bail};
@@ -42,7 +45,7 @@ pub(crate) fn run(local: &Path, shared: &Path, json: bool) -> anyhow::Result<()>
     let source = SharedFolderSource::new(root.to_string_lossy())
         .with_context(|| format!("shared folder {}", shared.display()))?;
     let plan = SyncPlan::build(&describe(&source, local)?, &describe(&source, shared)?)?;
-    let steps: Vec<StepRow> = plan
+    let mut steps: Vec<StepRow> = plan
         .steps()
         .iter()
         .map(|step| StepRow {
@@ -55,6 +58,18 @@ pub(crate) fn run(local: &Path, shared: &Path, json: bool) -> anyhow::Result<()>
             },
         })
         .collect();
+    // Following "upload Report.pdf" and "download report.pdf" would lose one.
+    let names = |action: &str| -> HashSet<String> {
+        let chosen = steps.iter().filter(|step| step.action == action);
+        chosen.map(|step| step.path.to_lowercase()).collect()
+    };
+    let (up, down) = (names("upload"), names("download"));
+    for step in &mut steps {
+        let name = step.path.to_lowercase();
+        if up.contains(&name) && down.contains(&name) {
+            step.action = "resolve";
+        }
+    }
     let report = PlanReport {
         local: local.display().to_string(),
         shared: shared.display().to_string(),

@@ -47,7 +47,7 @@ pdfxi <COMMAND> --help
 | `annotate reply <FILE> --out PATH --page N --parent NM --text T [--author NAME] [--state accepted\|rejected\|cancelled\|completed\|marked\|unmarked] [--json]` | Reply to an annotation and set its review state | verified (`REVIEW-007`) |
 | `review status <FILE> [--json]` | Report the tracker board, participant roster and digest | verified (`REVIEW-007`) |
 | `review comments <FILE> [--out PATH] [--json]` | Print every comment with its author, date, state, text and replies; `--out` writes a new file | verified (`REVIEW-005`) |
-| `sync-plan <LOCAL> <SHARED> [--json]` | Compare the PDF files of two folders by content; reports upload, download, keep or resolve and changes nothing | verified (`MANAGE-006`) |
+| `sync-plan <LOCAL> <SHARED> [--json]` | Compare the PDF files of two folders by content; reports upload, download, keep or resolve and changes nothing. Names that differ only in case are `resolve`; a file that cannot be read stops the command | verified (`MANAGE-006`) |
 | `outline list <FILE> [--json]` | List the bookmark tree | verified (`EDIT-011`) |
 | `outline add <FILE> --out PATH --title T --page N [--parent PATH] [--index N]` | Append a bookmark | verified (`EDIT-011`) |
 | `outline rename <FILE> --out PATH --path PATH --title T` | Rename a bookmark | verified (`EDIT-011`) |
@@ -152,35 +152,41 @@ Commands are integration-tested by invoking the real binary; see
   budgets, output_budget, execute) with sorted deny codes. It executes no
   WebAssembly and exits 2 when the plan is denied. `plugin output` builds one
   typed `PluginValue` and validates its type and size against `OutputBudget`,
-  rejecting type mismatches, empty text, and over-budget text/bytes.- `toolset` reads a JSON toolset (`version`, `name`, `tools` mapping aliases to
+  rejecting type mismatches, empty text, and over-budget text/bytes.
+- `toolset` reads a JSON toolset (`version`, `name`, `tools` mapping aliases to
   an action file, an action name and optional defaults). `list`, `validate` and
   `show` are deterministic; `run` resolves a relative action file against the
   toolset's directory, rejects `..` escapes, refuses aliases whose target
   action contains a Security or CustomCommand step, applies defaults only to
   steps that lack the key, and then uses the same staging executor and report
   shape as `action run`. Dangerous aliases such as `shell` are rejected when the
-  toolset is parsed.- `watch` performs one host-driven poll of a real folder. It canonicalizes the
+  toolset is parsed.
+- `watch` performs one host-driven poll of a real folder. It canonicalizes the
   folder and output directory (which must be outside the folder), loads a marker
   snapshot when present, advances a deterministic `PollSchedule` for `--ticks`
   (polling only when the decision is due), converts eligible files with the
   passthrough converter, writes them beneath `--out`, records per-file
   outcomes, and atomically replaces the marker snapshot. No thread or OS
-  watcher is started; a scheduler invokes the command repeatedly.- `ops` is the CLI adapter for `pdfxi_automation::OperationRegistry`. `list`
+  watcher is started; a scheduler invokes the command repeatedly.
+- `ops` is the CLI adapter for `pdfxi_automation::OperationRegistry`. `list`
   prints every default operation with `name`, optional `?` and type markers;
   `resolve` turns `name=value` arguments into a typed, alphabetically ordered
   call plan, rejecting unknown operations/parameters, missing required values,
-  duplicates and invalid booleans/integers. Resolution never executes anything.- `measure` validates the supplied page points against the page's media box and
+  duplicates and invalid booleans/integers. Resolution never executes anything.
+- `measure` validates the supplied page points against the page's media box and
   reports a distance for two points or polygon area and perimeter for three or
   more. Units convert through `MeasureScale` (`pt`, `in`, `mm`, `cm`, `ft`, or a
   scan DPI in inches); area uses the square of the linear factor. Every result
-  carries the deterministic appearance summary and its vector-command count.- `replace` is the writing half of `find_replace`: it locates literal matches in
+  carries the deterministic appearance summary and its vector-command count.
+- `replace` is the writing half of `find_replace`: it locates literal matches in
   the run model, rewrites the containing run through `replace_run_text`, saves,
   reopens and re-extracts to report `initial_matches`, `replaced` and
   `remaining`. Matches must lie inside one run; a match spanning two runs is
   left untouched and counted as remaining. Whole-run deletions are skipped for
   the same reason. Every replacement reflows its block, so a paragraph may be
   rewrapped or its lines joined. `--limit` bounds the work (default 1000) and
-  `limit_reached` reports when it stopped the run.- `structure apply` reads a JSON tree (`lang`, `nodes` with role/page/bbox/
+  `limit_reached` reports when it stopped the run.
+- `structure apply` reads a JSON tree (`lang`, `nodes` with role/page/bbox/
   text/`alt`/`actual_text`/`expansion`/`artifact`/children, and `roots`),
   validates it, then merges `pdfxi_accessibility::write_structure_tree` into a
   real document: remapped structure objects, `/StructTreeRoot`, `/ParentTree`,
@@ -188,31 +194,36 @@ Commands are integration-tested by invoking the real binary; see
   and an appended marked-content overlay on every page. It saves, reopens and
   verifies the tree root type, parent tree, every element's `/S`/`/P`/`/Pg`,
   the role count and the unchanged page text. No conformance certification is
-  claimed.- `font add-text` embeds the bundled Courier Prime program (SIL OFL 1.1) as a
+  claimed.
+- `font add-text` embeds the bundled Courier Prime program (SIL OFL 1.1) as a
   `/Type0` font with a `/CIDFontType2` descendant, `/FontFile2`, `/CIDToGIDMap`,
   CID-keyed `/W` widths and a `/ToUnicode` CMap, writes a wrapped text box with
   that font, saves, and reopens the result. It verifies the font graph and that
   every inserted word is extractable through the ToUnicode mapping, so the
-  command fails rather than silently writing unsearchable text.- `versions` keeps page-text snapshots in a small JSON store (`{"version":1,
+  command fails rather than silently writing unsearchable text.
+- `versions` keeps page-text snapshots in a small JSON store (`{"version":1,
   "next_id":..., "snapshots":[...]}`) with monotonically increasing ids.
   `snapshot` extracts normalised page text from a real PDF, `list` shows the
   stored revisions, `diff` compares two ids or an id and a PDF path with the
   same bounded line-hunk model as `compare --hunks`, and `remove` deletes a
   revision without reusing its id. The store contains text only, is written
-  atomically, and refuses an unknown format version.- `compare --hunks` uses the `pdfxi_edit::compare` line-hunk model instead of
+  atomically, and refuses an unknown format version.
+- `compare --hunks` uses the `pdfxi_edit::compare` line-hunk model instead of
   page alignment: pages are matched by index and each `added`, `removed` or
   `changed` line carries its one-based page, old line, new line and both texts.
   Output is deterministic, `--json` exposes a summary (`added`, `removed`,
   `changed`, `pages_examined`, `hunks`, `old_lines`, `new_lines`), and
   `--fail-on-difference` exits non-zero when hunks exist. It conflicts with
-  `--lines`.- `accessibility check` runs two deterministic checks and merges them: the
+  `--lines`.
+- `accessibility check` runs two deterministic checks and merges them: the
   accessibility checker over a tree derived from recovered page text (document,
   page and paragraph nodes) with the document title and `/Lang`, and the
   PDF/UA-1 preflight profile over the file's real catalog and structure. It
   prints stable `UA-nnnn` and `PDFUA1.*` findings, a prioritized fix plan for
   the accessibility findings, and exits `2` when either check reports an error,
   `0` when neither does. `--title`/`--lang` override the values used by the
-  checker, not the file. No conformance certification is claimed.- `form tabs` reads the AcroForm `/Tabs` policy (`R`, `C`, `S` or `A`) and the
+  checker, not the file. No conformance certification is claimed.
+- `form tabs` reads the AcroForm `/Tabs` policy (`R`, `C`, `S` or `A`) and the
   real widget rectangles and pages through the document-form model, orders the
   widgets, and reports each field's next and previous target. `--policy`
   overrides the file, `--include-read-only` keeps read-only widgets, and
@@ -220,7 +231,8 @@ Commands are integration-tested by invoking the real binary; see
 - `form actions` walks each field and widget dictionary, parses `/A` and `/AA`
   entries (`K`, `F`, `V`, `C`) into the safe reset/submit whitelist, and lists
   every rejected action with its subtype and reason. Scripts are never parsed or
-  executed.- `form validate` loads the fields, applies `--set NAME=VALUE` assignments
+  executed.
+- `form validate` loads the fields, applies `--set NAME=VALUE` assignments
   (`true`/`false` for checkboxes, `a|b` for choices/radio, numbers otherwise),
   then validates every definition and value through the property model. It
   prints a stable report and exits `2` when the form is invalid, `0` when it is
@@ -228,7 +240,8 @@ Commands are integration-tested by invoking the real binary; see
 - `form calculate` applies the same assignments in memory and evaluates one or
   more `--sum/--product/--average/--min/--max TARGET=SRC1,SRC2` steps in
   dependency order, printing each target's rounded result. The evaluation is
-  read-only: results are not written back to the PDF.- `form distribute` reads the AcroForm fields and writes the canonical
+  read-only: results are not written back to the PDF.
+- `form distribute` reads the AcroForm fields and writes the canonical
   `PDFXI-BUNDLE-1` text bundle (form id, title, version and one `FIELD` line per
   field). The written text is reparsed and compared before success.
 - `form collect` loads responses from local FDF or XFDF files (detected from the
@@ -237,21 +250,24 @@ Commands are integration-tested by invoking the real binary; see
   respondent wins a conflict while every differing value is reported; malformed
   responses are rejected rather than aborting. Merged fields must exist in the
   PDF, required fields with no value are listed, and the report is deterministic
-  under response reordering. No network is used.- `form reader-enable` writes the local compatibility shape used by
+  under response reordering. No network is used.
+- `form reader-enable` writes the local compatibility shape used by
   reader-enable workflows: a `/Perms /UR` dictionary with the PDFXI filter, an
   `/Ff` rights mask, an optional reason and a run of ASCII `0` placeholder
   bytes. It preserves other `/Perms` entries, saves, reopens and reparses the
   dictionary with `parse_rights_dictionary`, then reports the granted rights and
   the fill/save decisions. It is not a signature and never claims Adobe
   certification (`certified: false`). Rights: `fill`, `save`, `annotate`,
-  `assemble`, `copy-extract`, `accessibility` or `all`.- `form create` builds typed AcroForm fields from repeatable
+  `assemble`, `copy-extract`, `accessibility` or `all`.
+- `form create` builds typed AcroForm fields from repeatable
   `KIND:NAME:X,Y,W,H[:OPT1|OPT2]` descriptions (`text`, `checkbox`, `radio`,
   `combo`, `list`, `button`, `signature`) on a single 612x792 page, serializes
   them with `pdfxi-forms::serialize_form_pdf`, and reloads the bytes through
   both the forms model and `pdfxi-core` before writing. Rectangles must be
   positive and inside the page, names must be unique, and options are required
   only for radio/combo/list. `form list` reports the terminal fields of any form
-  PDF using the same loader.- `export conformance` accepts canonical labels (`PDF/A-2b`) and compact
+  PDF using the same loader.
+- `export conformance` accepts canonical labels (`PDF/A-2b`) and compact
   lowercase spellings (`pdfa-2b`, `pdfx-4`, `pdfe-1`). It normalizes the header
   version, adds the XMP and output-intent placeholders the target requires,
   detects forbidden catalog entries, and rewrites the xref deterministically.
@@ -259,7 +275,8 @@ Commands are integration-tested by invoking the real binary; see
   the first forbidden entry instead of recording a warning; the `--no-*` flags
   disable individual normalizations. The report always states
   `certification_claimed: false` and prints the scope note, because the XMP and
-  ICC streams are placeholders and every other constraint is reported only.- `linearize` writes a complete linearized file: a `/Linearized` parameter
+  ICC streams are placeholders and every other constraint is reported only.
+- `linearize` writes a complete linearized file: a `/Linearized` parameter
   dictionary, page-offset and shared-object hint tables, a first-page classic
   xref, and a main xref whose `/Prev` points back at it. The command re-reads
   the output, checks the declared `/L` against the written bytes and the
@@ -268,7 +285,8 @@ Commands are integration-tested by invoking the real binary; see
 - `pack` keeps stream objects standalone and packs the rest into `/ObjStm`
   streams with a `/Type /XRef` cross-reference stream. `--max-objects` is the
   `/ObjStm` member limit (1-65535) and `--no-compress` writes uncompressed
-  streams. The output is reopened and page text is compared with the source.- `update` rewrites nothing: it stages the `/Info` change and calls the core
+  streams. The output is reopened and page text is compared with the source.
+- `update` rewrites nothing: it stages the `/Info` change and calls the core
   incremental writer, so every original byte remains an exact prefix and only
   the changed objects plus a new cross-reference section are appended. The
   result is checked with the preservation validator (prefix, `/Prev` chain,
@@ -276,14 +294,16 @@ Commands are integration-tested by invoking the real binary; see
   hybrid `/XRefStm` section cannot be walked by that chain check, so for them
   the command verifies prefix, page count and every page's text directly and
   prints `xref_chain_verified: false` with the reason; it never claims the chain
-  check passed.- `link add` writes a real `/Link` annotation with `/Rect`, `/H`, `/Border`,
+  check passed.
+- `link add` writes a real `/Link` annotation with `/Rect`, `/H`, `/Border`,
   `/C` and either `/A << /S /URI ... >>` or a `/Dest [page /Fit]` array that
   references the document's page object. `link remove` counts links in
   annotation order, so `--index 0` removes the first link on the page.
 - `attach add` registers an `/EmbeddedFile` stream through a `/Filespec` in the
   catalog `/Names /EmbeddedFiles` name tree, which is the same tree
   `pdfxi attachments` reads; `attach remove` deletes the entry. Existing name
-  tree entries are preserved and re-sorted.- `annotate add --kind pencil` takes `--ink "x0,y0 x1,y1; x2,y2"` and
+  tree entries are preserved and re-sorted.
+- `annotate add --kind pencil` takes `--ink "x0,y0 x1,y1; x2,y2"` and
   `--stroke-width`; `--kind stamp` takes `--stamp-name` (for example Approved)
   and `--text`; `--kind file-attachment` takes `--attachment PATH` and an
   optional `--name`. An attachment is embedded as an `/EmbeddedFile` stream

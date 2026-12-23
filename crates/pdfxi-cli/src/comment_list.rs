@@ -57,9 +57,16 @@ pub(crate) fn run(file: &Path, out: Option<&Path>, json: bool) -> anyhow::Result
     };
     match out {
         // Never replaces a file.
-        Some(out) => std::fs::File::create_new(out)
-            .and_then(|mut target| target.write_all(text.as_bytes()))
-            .with_context(|| format!("write {}", out.display()))?,
+        Some(out) => {
+            let mut target = std::fs::File::create_new(out)
+                .with_context(|| format!("write {}", out.display()))?;
+            if let Err(error) = target.write_all(text.as_bytes()) {
+                drop(target);
+                // Half a listing would also block the next attempt.
+                let _ = std::fs::remove_file(out);
+                return Err(error).with_context(|| format!("write {}", out.display()));
+            }
+        }
         None => print!("{text}"),
     }
     Ok(())
@@ -125,6 +132,7 @@ fn render(listing: &CommentListing) -> String {
             &row.author
         };
         let what = if row.depth > 0 { "Reply" } else { &row.kind };
+        let (what, author) = (one_line(what), one_line(author));
         text.push_str(&format!("{indent}{what} by {author}"));
         for detail in [Some(&row.date), row.state.as_ref()].into_iter().flatten() {
             if !detail.is_empty() {
@@ -143,9 +151,42 @@ fn render(listing: &CommentListing) -> String {
     text
 }
 
-/// A document cannot send control codes to the terminal or printer.
+/// A document cannot send control codes to the terminal or printer, nor marks
+/// that show the words in another order than they are written.
 fn one_line(text: &str) -> String {
+    let unsafe_mark = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{2028}' | '\u{2029}')
+    };
     text.chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
+        .map(|c| if unsafe_mark(c) { ' ' } else { c })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every word that comes from the document, in a comment and in a reply.
+    #[test]
+    fn no_control_character_of_the_document_is_printed() {
+        let hostile = "a\u{1b}[2J\u{7}\u{9b}31m\r\nb\u{202E}c";
+        let row = |depth| CommentRow {
+            page: 1,
+            depth,
+            kind: hostile.to_owned(),
+            author: hostile.to_owned(),
+            date: hostile.to_owned(),
+            state: Some(hostile.to_owned()),
+            text: hostile.to_owned(),
+        };
+        let printed = render(&CommentListing {
+            file: "file.pdf".to_owned(),
+            comments: vec![row(0), row(1)],
+        });
+        let bad = |c: char| (c.is_control() && c != '\n') || c == '\u{202E}';
+        assert!(!printed.contains(bad), "{printed:?}");
+        // One heading, the page, and for each comment its line and two of text.
+        assert_eq!(printed.lines().filter(|line| !line.is_empty()).count(), 8);
+    }
 }

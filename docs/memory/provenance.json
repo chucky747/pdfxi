@@ -152,6 +152,21 @@
       "updated": "2026-12-19",
       "verified": "2026-12-19"
     },
+    "filter-document-text-for-terminal": {
+      "applied": "2026-12-23T07:35:16+00:00",
+      "note_sha256": "45d71718136cd3cfa20cbff5192778fa7c78e29b85fb718314aad3cd4dcadaf9",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-23T07:35:16+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/evidence/T-0607/review.md": "603c90af0a2f884ef064d43d44a9c67a5a493c34fdebe9a20b05f62dcc46eafa"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
     "frontend-design-skills-mandatory": {
       "applied": "2026-12-21T00:42:51+00:00",
       "note_sha256": "2fa2b47c7d11004274a1fb61a81032ae4dc6e9168f5ce2b1c59256900d456d7d",

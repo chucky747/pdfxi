@@ -1,0 +1,13 @@
+## old behaviour put back: exit 101
+test comment_list::tests::no_control_character_of_the_document_is_printed ... FAILED
+thread 'comment_list::tests::no_control_character_of_the_document_is_printed' (10408) panicked at crates\pdfxi-cli\src\comment_list.rs:188:9:
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 86 filtered out; finished in 0.00s
+error: test failed, to rerun pass `-p pdfxi-cli --bin pdfxi`
+
+## with the fix: exit 0
+test comment_list::tests::no_control_character_of_the_document_is_printed ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 86 filtered out; finished in 0.00s
+test sync_plan_reports_conflicts_and_changes_nothing ... ok
+test review_comments_print_author_text_and_replies ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 299 filtered out; finished in 1.00s
+

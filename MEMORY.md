@@ -46,3 +46,4 @@ This short index points to durable, source-backed project decisions shared by Co
 - [Shared review import is a three-way merge with random comment identifiers](docs/memory/shared-review-merge.md)
 - [A feature row's host needs a test that runs at that host](docs/memory/feature-host-evidence.md)
 - [A resize handle keeps the opposite corner; preview and edit share one function](docs/memory/resize-anchors-opposite-corner.md)
+- [Every word from a document is filtered before it is printed to a terminal](docs/memory/filter-document-text-for-terminal.md)

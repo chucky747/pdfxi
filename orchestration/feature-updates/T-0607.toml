@@ -1,0 +1,7 @@
+task = "T-0607"
+lane = "bug-213-comments"
+feature_rows = ["REVIEW-005", "MANAGE-006"]
+docs = ["docs/book/src/cli.md", "docs/CLI.md"]
+tests = ["no_control_character_of_the_document_is_printed", "sync_plan_reports_conflicts_and_changes_nothing"]
+evidence = "docs/evidence/T-0607/review.md"
+notes = "Printed comments are safe for a terminal; case-only name clashes are conflicts."
