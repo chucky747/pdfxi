@@ -577,6 +577,21 @@
       "updated": "2026-12-20",
       "verified": "2026-12-20"
     },
+    "resize-anchors-opposite-corner": {
+      "applied": "2026-12-23T07:18:05+00:00",
+      "note_sha256": "f9f768487b9dad9e45b33be7083c5499556baadbaed8b5bf135c890bc0178485",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-23T07:18:05+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/evidence/T-0604/review.md": "f187ab4f01147738fbe2c9f041537814fb0ef122c7039d8b352d480aa0866470"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
     "search-offset-units": {
       "applied": "2026-12-23T06:08:20+00:00",
       "note_sha256": "fe9785c3386eb7369e00b47e9e7d2a82612949992ff23402b43148ca098d05d0",

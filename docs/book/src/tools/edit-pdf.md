@@ -40,7 +40,8 @@ route reach the same state.
 | Action | How | Effect |
 | --- | --- | --- |
 | Move | Drag the selection | Object moves by the PDF-space delta |
-| Resize | Drag a corner handle | Text blocks reflow at the new width with the same font size; images scale about the lower-left origin |
+| Resize | Drag a corner handle | Text blocks reflow at the new width with the same font size; images scale. The opposite corner stays in place |
+| Replace image | Select an image, choose **Replace image**, pick PNG/JPEG | The new image fills the same place on the page, so a picture with other proportions is stretched |
 | Delete | Press Delete | Object removed; selection cleared |
 | Change words | Select text, choose **Edit text** (or double-click), edit the text, then **Apply text** | On a page with text the inline editor opens immediately. On a genuinely image-only page one editable OCR job runs first, with progress and **Cancel**, then the editor opens on the recognized (or nearest) line. A page that fails that content check keeps its content and reports `This page has content that OCR would replace. Use Make page editable to continue.` The block extends toward the page edge so added words stay on the line; it wraps only at the page edge. The original font is reused when it can encode the new words |
 | Add text | Type text, then place | New text box at a clamped 220x28 pt box |
@@ -129,15 +130,16 @@ Save to write the edits to disk ([Open, save, and print](../open-save-print.md))
   testing and reflow; the text stays in its original font, but exact glyph
   advances may differ until the font is embedded.
 - Resizing a text block changes its wrap width and reflows the same words; the
-  font size does not change. A vertical-only drag has no extra effect. Images
-  still scale from their lower-left corner.
+  font size does not change, so the block's height follows from the words and a
+  vertical-only drag has no effect.
 - Edited text extends to the page's right edge. A block in a narrow column can
   therefore grow past the column; resize it afterwards to restore the column
   width.
 - No multi-select, grouping, z-order control, snapping, or alignment guides.
 - Object ids are positional; deleting a block renumbers later blocks, so the
   selection is cleared after a delete.
-- Image replacement in place is not offered: delete the old image, then add one.
+- An image that the document uses more than once cannot be replaced on its own;
+  the card says so. Delete that copy and add the new image instead.
 - Line selection is a hit-test and overlay hint only: word/run/caret selection
   and line-only replacement are not offered. **Apply text** still replaces the
   whole text block.

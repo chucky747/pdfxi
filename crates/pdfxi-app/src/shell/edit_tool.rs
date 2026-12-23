@@ -18,8 +18,9 @@ use std::time::Duration;
 use pdfxi_core::{Dictionary, Document, Object};
 use pdfxi_document::DocumentSession;
 use pdfxi_edit::content_edit::{
-    PageObject, TextAlign, add_image, add_text_box, delete_object, list_objects, move_object,
-    replace_text_block_inline, resize_object, text_blocks,
+    ObjectEditError, ObjectReplacement, PageObject, TextAlign, add_image, add_text_box,
+    delete_object, list_objects, move_object, replace_object, replace_text_block_inline,
+    resize_object, text_blocks,
 };
 use pdfxi_edit::{ImageFormat, ObjectKind, Point, Rect};
 use pdfxi_security::Permission;
@@ -57,6 +58,8 @@ pub(crate) struct EditSelection {
     pub block_text: Option<String>,
     /// Short human label shown in the toolbar.
     pub label: String,
+    /// Whether the object is an image.
+    pub is_image: bool,
 }
 
 impl EditSelection {
@@ -87,6 +90,16 @@ impl Handle {
         Self::SouthEast,
         Self::SouthWest,
     ];
+
+    /// Whether this handle moves the left side.
+    fn is_west(self) -> bool {
+        matches!(self, Self::NorthWest | Self::SouthWest)
+    }
+
+    /// Whether this handle moves the bottom side.
+    fn is_south(self) -> bool {
+        matches!(self, Self::SouthEast | Self::SouthWest)
+    }
 }
 
 /// What an in-progress canvas drag will do on release.
@@ -372,8 +385,8 @@ impl PdfxiApp {
 
     /// Resize the selected object by dragging `handle` to `(x, y)`.
     ///
-    /// The opposite corner stays fixed and the object scales about its
-    /// lower-left origin, matching [`resize_object`]'s contract.
+    /// The opposite corner stays fixed. Text keeps its font size and wraps at the
+    /// new width, so only the dragged side of a text block follows the pointer.
     pub(crate) fn resize_selection(
         &mut self,
         handle: Handle,
@@ -393,17 +406,20 @@ impl PdfxiApp {
         if (sx - 1.0).abs() < 0.01 && (sy - 1.0).abs() < 0.01 {
             return Ok(());
         }
-        let (id, mut candidate) = self.active_edit_target()?;
-        let object_id = object_id_at(&candidate, selection.page, selection.object)?;
-        resize_object(
-            &mut candidate,
-            selection.page,
-            &object_id,
-            f64::from(sx),
-            f64::from(sy),
-        )
-        .map_err(|error| error.to_string())?;
+        let target = resized_rect(handle, &rect, Point::new(x, y))
+            .ok_or_else(|| "The selection rectangle is degenerate".to_owned())?;
+        let (id, document) = self.active_edit_target()?;
+        let (candidate, object) = resize_from_handle(
+            document,
+            &selection,
+            handle,
+            &target,
+            (f64::from(sx), f64::from(sy)),
+        )?;
         self.commit_edit(id, candidate)?;
+        if let Some(current) = &mut self.edit.selection {
+            current.object = object;
+        }
         self.refresh_selection();
         self.edit.error = None;
         self.status = "Edit PDF: resized the object".to_owned();
@@ -762,6 +778,65 @@ impl PdfxiApp {
         Ok(())
     }
 
+    /// Whether the selected object is an image.
+    fn image_is_selected(&self) -> bool {
+        let Some(selection) = &self.edit.selection else {
+            return false;
+        };
+        selection.is_image
+    }
+
+    /// Put `bytes` in the place of the selected image.
+    pub(crate) fn replace_selected_image(
+        &mut self,
+        bytes: &[u8],
+        format: ImageFormat,
+    ) -> Result<(), String> {
+        let selection = self
+            .edit
+            .selection
+            .clone()
+            .filter(|selection| selection.is_image)
+            .ok_or_else(|| "Select an image first".to_owned())?;
+        let (id, mut candidate) = self.active_edit_target()?;
+        let object_id = object_id_at(&candidate, selection.page, selection.object)?;
+        replace_object(
+            &mut candidate,
+            selection.page,
+            &object_id,
+            ObjectReplacement::Image { bytes, format },
+        )
+        .map_err(|error| match error {
+            ObjectEditError::SharedImageResource { .. } => {
+                "This image is used more than once in the document, so it cannot be \
+                 replaced on its own. Delete it here and add the new image instead."
+                    .to_owned()
+            }
+            error => error.to_string(),
+        })?;
+        self.commit_edit(id, candidate)?;
+        self.refresh_selection();
+        self.edit.error = None;
+        self.status = "Edit PDF: replaced the image".to_owned();
+        Ok(())
+    }
+
+    /// Pick a PNG or JPEG file for the selected image.
+    fn choose_replacement_image(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .set_title("Choose the new image")
+            .add_filter("Images", &["png", "jpg", "jpeg"])
+            .pick_file()
+        else {
+            return;
+        };
+        let replaced = load_image_file(&path)
+            .and_then(|(bytes, format)| self.replace_selected_image(&bytes, format));
+        if let Err(error) = replaced {
+            self.edit.error = Some(error);
+        }
+    }
+
     /// Pick a PNG or JPEG file and arm it for the next canvas click.
     pub(crate) fn choose_image_file(&mut self) {
         self.edit.edit_text_armed = false;
@@ -964,6 +1039,8 @@ impl PdfxiApp {
         let mut edit_text = false;
         let mut add_text = false;
         let mut add_image_file = false;
+        let mut replace_image_file = false;
+        let image_selected = self.image_is_selected();
         let mut apply_text = false;
         let mut help = false;
         let mut toggle_ocr = false;
@@ -1004,6 +1081,16 @@ impl PdfxiApp {
                             .clicked()
                         {
                             toggle_ocr = true;
+                        }
+                        let replace = ui
+                            .add_enabled(
+                                image_selected && !busy,
+                                egui::Button::new("Replace image"),
+                            )
+                            .on_hover_text("The new image fills the same place on the page")
+                            .on_disabled_hover_text("Select an image on the page first");
+                        if replace.clicked() {
+                            replace_image_file = true;
                         }
                     });
                     if busy {
@@ -1165,6 +1252,9 @@ impl PdfxiApp {
         }
         if add_image_file {
             self.choose_image_file();
+        }
+        if replace_image_file {
+            self.choose_replacement_image();
         }
         if toggle_ocr {
             self.edit.ocr_panel = !self.edit.ocr_panel;
@@ -1588,16 +1678,7 @@ impl PdfxiApp {
                 )
                 .ok()
             }
-            DragMode::Resize(handle) => {
-                let (sx, sy) = resize_scales(handle, &rect, self.edit.drag_current)?;
-                Rect::new(
-                    rect.x0(),
-                    rect.y0(),
-                    rect.x0() + rect.width() * sx,
-                    rect.y0() + rect.height() * sy,
-                )
-                .ok()
-            }
+            DragMode::Resize(handle) => resized_rect(handle, &rect, self.edit.drag_current),
         }
     }
 
@@ -1705,6 +1786,7 @@ fn selection_from(object: &PageObject, index: usize) -> EditSelection {
             ObjectKind::TextBlock => "Text block".to_owned(),
             ObjectKind::Image => "Image".to_owned(),
         },
+        is_image: object.kind == ObjectKind::Image,
     }
 }
 
@@ -2329,6 +2411,7 @@ fn selection_from_line_hit(page: usize, hit: &LineHit) -> EditSelection {
         line_rect: Some(hit.line_rect),
         block_text: Some(hit.block_text.clone()),
         label: format!("Text line {}{preview}", hit.line_index + 1),
+        is_image: false,
     }
 }
 
@@ -2375,8 +2458,8 @@ fn handle_center(handle: Handle, rect: &Rect) -> Point {
     }
 }
 
-/// Scale factors implied by dragging `handle` to `current`, anchored at the
-/// object's lower-left origin (the anchor [`resize_object`] documents).
+/// Scale factors implied by dragging `handle` to `current` while the opposite
+/// corner stays where it is.
 fn resize_scales(handle: Handle, rect: &Rect, current: Point) -> Option<(f32, f32)> {
     let width = rect.width();
     let height = rect.height();
@@ -2392,6 +2475,148 @@ fn resize_scales(handle: Handle, rect: &Rect, current: Point) -> Option<(f32, f3
         Handle::SouthWest | Handle::SouthEast => (rect.y1() - current.y) / height,
     };
     Some((sx.clamp(0.05, 10.0), sy.clamp(0.05, 10.0)))
+}
+
+/// `rect` after dragging `handle` to `current`; the opposite corner stays.
+fn resized_rect(handle: Handle, rect: &Rect, current: Point) -> Option<Rect> {
+    let (sx, sy) = resize_scales(handle, rect, current)?;
+    let (width, height) = (rect.width() * sx, rect.height() * sy);
+    let (x0, x1) = if handle.is_west() {
+        (rect.x1() - width, rect.x1())
+    } else {
+        (rect.x0(), rect.x0() + width)
+    };
+    let (y0, y1) = if handle.is_south() {
+        (rect.y1() - height, rect.y1())
+    } else {
+        (rect.y0(), rect.y0() + height)
+    };
+    Rect::new(x0, y0, x1, y1).ok()
+}
+
+/// The object of `kind` on `page` that lies closest to `rect`.
+///
+/// Moving a text block can change its position in the list.
+fn nearest_object(
+    document: &Document,
+    page: usize,
+    kind: ObjectKind,
+    rect: &Rect,
+) -> Result<(usize, PageObject), String> {
+    let distance = |object: &PageObject| {
+        let other = rect_array(&object.rect);
+        rect_array(rect)
+            .iter()
+            .zip(other)
+            .map(|(a, b)| (a - b).abs())
+            .sum::<f32>()
+    };
+    list_objects(document, page)
+        .map_err(|error| error.to_string())?
+        .into_iter()
+        .enumerate()
+        .filter(|(_, object)| object.kind == kind)
+        .min_by(|(_, a), (_, b)| distance(a).total_cmp(&distance(b)))
+        .ok_or_else(|| "The selected object no longer exists".to_owned())
+}
+
+/// Resize the selected object to `target` and return its new list position.
+///
+/// [`resize_object`] keeps an image's own origin and a text block's first
+/// baseline. The object is moved as well, so the corner opposite `handle` stays.
+fn resize_from_handle(
+    document: Document,
+    selection: &EditSelection,
+    handle: Handle,
+    target: &Rect,
+    (sx, sy): (f64, f64),
+) -> Result<(Document, usize), String> {
+    let page = selection.page;
+    let object = list_objects(&document, page)
+        .map_err(|error| error.to_string())?
+        .into_iter()
+        .nth(selection.object)
+        .ok_or_else(|| "The selected object no longer exists".to_owned())?;
+    let shift = |document: &mut Document, id: &str, dx: f32, dy: f32| {
+        if dx.abs() < 0.01 && dy.abs() < 0.01 {
+            return Ok(());
+        }
+        move_object(document, page, id, f64::from(dx), f64::from(dy))
+            .map_err(|error| error.to_string())
+    };
+    if object.kind == ObjectKind::TextBlock {
+        let mut resized = document;
+        let direction = text_blocks(&resized, page)
+            .ok()
+            .and_then(|model| model.blocks.into_iter().nth(selection.object))
+            .and_then(|block| block.runs.first().map(|run| run.matrix));
+        // Lines wrap away from their start, so only a drag of the side where
+        // the lines start has to move the block.
+        let (dx, dy) = match direction {
+            Some([a, b, ..]) if a > b.abs() && handle.is_west() => {
+                (target.x0() - object.rect.x0(), 0.0)
+            }
+            Some([a, b, ..]) if b > a.abs() && handle.is_south() => {
+                (0.0, target.y0() - object.rect.y0())
+            }
+            Some([a, b, ..]) if -b > a.abs() && !handle.is_south() => {
+                (0.0, target.y1() - object.rect.y1())
+            }
+            Some([a, b, ..]) if -a > b.abs() && !handle.is_west() => {
+                (target.x1() - object.rect.x1(), 0.0)
+            }
+            _ => (0.0, 0.0),
+        };
+        shift(&mut resized, &object.id, dx, dy)?;
+        let moved = Rect::new(
+            object.rect.x0() + dx,
+            object.rect.y0() + dy,
+            object.rect.x1() + dx,
+            object.rect.y1() + dy,
+        )
+        .map_err(|error| error.to_string())?;
+        let (_, current) = nearest_object(&resized, page, object.kind, &moved)?;
+        resize_object(&mut resized, page, &current.id, sx, sy)
+            .map_err(|error| error.to_string())?;
+        let (index, _) = nearest_object(&resized, page, object.kind, target)?;
+        return Ok((resized, index));
+    }
+
+    let resize = |sx: f64, sy: f64| -> Result<(Document, Rect), String> {
+        let mut resized = document.clone();
+        resize_object(&mut resized, page, &object.id, sx, sy).map_err(|error| error.to_string())?;
+        let rect = list_objects(&resized, page)
+            .map_err(|error| error.to_string())?
+            .into_iter()
+            .find(|found| found.id == object.id)
+            .ok_or_else(|| "The selected object no longer exists".to_owned())?
+            .rect;
+        Ok((resized, rect))
+    };
+    let misses = |rect: &Rect| {
+        (rect.width() - target.width()).abs() + (rect.height() - target.height()).abs()
+    };
+    let (mut resized, mut rect) = resize(sx, sy)?;
+    // The scales run along the image's own sides. When it lies on its side,
+    // its width is the height on the page.
+    if misses(&rect) > 0.5
+        && let Ok((turned, turned_rect)) = resize(sy, sx)
+        && misses(&turned_rect) < misses(&rect)
+    {
+        (resized, rect) = (turned, turned_rect);
+    }
+    let dx = if handle.is_west() {
+        target.x1() - rect.x1()
+    } else {
+        target.x0() - rect.x0()
+    };
+    let dy = if handle.is_south() {
+        target.y1() - rect.y1()
+    } else {
+        target.y0() - rect.y0()
+    };
+    shift(&mut resized, &object.id, dx, dy)?;
+    Ok((resized, selection.object))
 }
 
 /// Four corner positions on an on-screen selection rectangle.
@@ -2514,6 +2739,7 @@ mod tests {
             line_rect: Some([10.0, 20.0, 110.0, 30.0]),
             block_text: Some("draft from the first file".to_owned()),
             label: "Text".to_owned(),
+            is_image: false,
         });
         app.edit.drag = Some(DragMode::Move);
         app.edit.text_editing = true;
@@ -3425,6 +3651,257 @@ mod tests {
             harness.state().edit.active,
             "opening Help must leave the Edit PDF card open"
         );
+    }
+
+    /// Replace `from` in the one page content stream that has it.
+    fn rewrite_content(document: &mut Document, from: &str, to: &str) {
+        for number in 1..40 {
+            let id = ObjectId::new(number, 0);
+            let Ok(Object::Stream { dictionary, data }) = document.object(id) else {
+                continue;
+            };
+            let Ok(content) = String::from_utf8(data) else {
+                continue;
+            };
+            if content.contains(from) {
+                let data = content.replacen(from, to, 1).into_bytes();
+                document
+                    .set_object(id, Object::Stream { dictionary, data })
+                    .expect("content");
+                return;
+            }
+        }
+        panic!("no content has {from}");
+    }
+
+    /// Whether the saved document holds an 8 x 8 picture of `color`.
+    fn has_picture(document: &Document, color: [u8; 3]) -> bool {
+        let pixels = color.repeat(64);
+        let saved = document.save().expect("save");
+        saved.windows(pixels.len()).any(|window| window == pixels)
+    }
+
+    /// Draw a red image on its side when `turned`, else upright.
+    fn image_app(label: &str, turned: bool) -> PdfxiApp {
+        let mut document = Document::from_bytes(blank_pdf_bytes()).expect("blank page parses");
+        let place = Rect::saturating(100.0, 200.0, 300.0, 300.0);
+        add_image(&mut document, 0, place, &solid_png(), ImageFormat::Png).expect("image");
+        if turned {
+            document = Document::from_bytes(document.save().expect("save")).expect("reopen");
+            rewrite_content(
+                &mut document,
+                "200.0000 0 0 100.0000 100.0000 200.0000 cm",
+                "0 100 -200 0 300 200 cm",
+            );
+        }
+        let mut app = app_from_document(label, &document);
+        assert!(app.edit_hit_test(0, 200.0, 250.0));
+        app
+    }
+
+    /// BUG-169: three of the four handles moved the edge opposite the pointer.
+    #[test]
+    fn every_handle_moves_its_own_corner_and_keeps_the_opposite_one() {
+        for (turned, tag) in [(false, "upright"), (true, "on-side")] {
+            for (handle, to, expected) in [
+                (
+                    Handle::NorthWest,
+                    (60.0, 340.0),
+                    [60.0, 200.0, 300.0, 340.0],
+                ),
+                (
+                    Handle::NorthEast,
+                    (340.0, 280.0),
+                    [100.0, 200.0, 340.0, 280.0],
+                ),
+                (
+                    Handle::SouthEast,
+                    (260.0, 150.0),
+                    [100.0, 150.0, 260.0, 300.0],
+                ),
+                (
+                    Handle::SouthWest,
+                    (140.0, 170.0),
+                    [140.0, 170.0, 300.0, 300.0],
+                ),
+            ] {
+                let mut app = image_app(&format!("handle-{tag}-{handle:?}"), turned);
+                let close = |rect: [f32; 4], what: &str| {
+                    for (found, wanted) in rect.iter().zip(expected) {
+                        assert!(
+                            (found - wanted).abs() < 0.2,
+                            "{tag} {handle:?} {what}: {rect:?}, not {expected:?}"
+                        );
+                    }
+                };
+                let selection = app.edit.selection.clone().expect("selected");
+                app.edit.drag = Some(DragMode::Resize(handle));
+                app.edit.drag_current = Point::new(to.0, to.1);
+                let preview = app.dragged_rect(&selection).expect("preview");
+                close(rect_array(&preview), "preview");
+                app.edit.drag = None;
+                app.finish_edit_drag(DragMode::Resize(handle));
+                assert_eq!(app.edit.error, None, "{tag} {handle:?}");
+                close(
+                    app.edit.selection.as_ref().expect("selected").rect,
+                    "selection",
+                );
+                let document = save_and_reopen(&mut app, &format!("saved-{tag}-{handle:?}"));
+                let objects = list_objects(&document, 0).expect("objects");
+                assert_eq!(objects.len(), 1);
+                close(rect_array(&objects[0].rect), "saved");
+            }
+        }
+    }
+
+    #[test]
+    fn dragging_the_left_side_of_text_moves_its_start() {
+        let mut document = Document::from_bytes(blank_pdf_bytes()).expect("blank page parses");
+        let words = "Several words that wrap when the block becomes narrow enough for it";
+        let place = Rect::saturating(100.0, 400.0, 500.0, 460.0);
+        add_text_box(&mut document, 0, place, words, 14.0, TextAlign::Left).expect("text");
+        let other = Rect::saturating(100.0, 200.0, 300.0, 230.0);
+        add_text_box(&mut document, 0, other, "Other", 14.0, TextAlign::Left).expect("other");
+        document = Document::from_bytes(document.save().expect("save")).expect("reopen");
+        let mut app = app_from_document("text-left", &document);
+        let block = text_blocks(&document, 0).expect("text").blocks[0].rect;
+        assert!(app.edit_hit_test(0, block.x0() + 5.0, (block.y0() + block.y1()) * 0.5));
+        app.resize_selection(Handle::SouthWest, block.x0() + 150.0, block.y0())
+            .expect("resize");
+        let after = app.edit.selection.as_ref().expect("selected").rect;
+        assert!((after[0] - block.x0() - 150.0).abs() < 1.0, "{after:?}");
+        assert!(
+            (after[3] - block.y1()).abs() < 1.0,
+            "the top stays: {after:?}"
+        );
+        assert!(
+            after[2] <= block.x1() + 1.0,
+            "the right side stays: {after:?}"
+        );
+        let text = app.edit.selection.as_ref().expect("selected").label.clone();
+        assert!(
+            text.contains("Several"),
+            "the same block is selected: {text}"
+        );
+    }
+
+    /// BUG-170: replacing an image was listed as a feature without a control.
+    #[test]
+    fn a_selected_image_is_replaced_in_place() {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(900.0, 700.0))
+            .build_state(
+                |ctx, app: &mut PdfxiApp| app.edit_tool_ui(ctx),
+                image_app("replace-button", false),
+            );
+        harness.run_steps(3);
+        assert!(
+            !harness
+                .get_by_label("Replace image")
+                .accesskit_node()
+                .is_disabled()
+        );
+        harness.state_mut().edit.selection = None;
+        harness.run_steps(2);
+        assert!(
+            harness
+                .get_by_label("Replace image")
+                .accesskit_node()
+                .is_disabled()
+        );
+
+        let mut app = image_app("replace", false);
+        let before = app.edit.selection.clone().expect("selected");
+        let (red, blue) = ([220, 40, 90], [30, 90, 220]);
+        assert!(has_picture(&active_document(&app), red));
+        app.replace_selected_image(&png_of(blue), ImageFormat::Png)
+            .expect("replace");
+        assert_eq!(
+            app.edit.selection.as_ref().expect("selected").rect,
+            before.rect
+        );
+        let document = save_and_reopen(&mut app, "replaced");
+        let objects = list_objects(&document, 0).expect("objects");
+        assert_eq!(objects.len(), 1);
+        assert_eq!(rect_array(&objects[0].rect), before.rect);
+        assert!(has_picture(&document, blue) && !has_picture(&document, red));
+        app.dispatch(AppCommand::Undo, None);
+        let undone = active_document(&app);
+        assert!(has_picture(&undone, red) && !has_picture(&undone, blue));
+    }
+
+    #[test]
+    fn only_an_image_used_once_can_be_replaced() {
+        let mut app = app_with_fixture();
+        select_first_text(&mut app);
+        let error = app.replace_selected_image(&solid_png(), ImageFormat::Png);
+        assert_eq!(error, Err("Select an image first".to_owned()));
+
+        let mut document = active_document(&image_app("used-once", false));
+        let place = "200.0000 0 0 100.0000 100.0000 200.0000 cm\n";
+        let name = list_objects(&document, 0).expect("objects")[0].id.clone();
+        let name = name.split(':').nth(1).expect("resource name");
+        let draw = format!("{place}/{name} Do\nQ\n");
+        let twice = format!("{draw}q\n50 0 0 50 400 600 cm\n/{name} Do\nQ\n");
+        rewrite_content(&mut document, &draw, &twice);
+        assert_eq!(list_objects(&document, 0).expect("objects").len(), 2);
+        app = app_from_document("shared-twice", &document);
+        let untouched = active_document(&app).save().expect("save");
+        assert!(app.edit_hit_test(0, 200.0, 250.0));
+        let error = app
+            .replace_selected_image(&solid_png(), ImageFormat::Png)
+            .expect_err("shared");
+        assert!(
+            error.starts_with("This image is used more than once"),
+            "{error}"
+        );
+        assert_eq!(active_document(&app).save().expect("save"), untouched);
+    }
+
+    #[test]
+    fn edit_image_pictures() {
+        let Some(folder) = std::env::var_os("PDFXI_EDIT_SHOTS").map(PathBuf::from) else {
+            return;
+        };
+        std::fs::create_dir_all(&folder).expect("pictures");
+        for (theme, label) in [
+            (crate::ui::ThemePreference::Light, "light"),
+            (crate::ui::ThemePreference::Dark, "dark"),
+        ] {
+            for width in [1200, 640] {
+                for state in ["none", "image", "replaced", "refused"] {
+                    let mut app = image_app(&format!("shot-{label}-{width}-{state}"), false);
+                    app.set_theme_for_picture(theme);
+                    match state {
+                        "none" => app.edit.selection = None,
+                        "replaced" => {
+                            app.replace_selected_image(&png_of([30, 90, 220]), ImageFormat::Png)
+                                .expect("replace");
+                        }
+                        "refused" => {
+                            app.edit.error = Some(
+                                "This image is used more than once in the document, so it cannot \
+                                 be replaced on its own. Delete it here and add the new image \
+                                 instead."
+                                    .to_owned(),
+                            );
+                        }
+                        _ => {}
+                    }
+                    let frame = super::super::shots::draw_with_scale(
+                        &mut app,
+                        egui::vec2(width as f32, 760.0),
+                        None,
+                        1.0,
+                        &mut |app, ctx| app.frame_ui(ctx),
+                    );
+                    super::super::shots::write_bmp(
+                        &folder.join(format!("{label}-{width}-{state}.bmp")),
+                        &frame,
+                    );
+                }
+            }
+        }
     }
 
     /// Clear injected OCR behavior; every test below owns its own thread-local
@@ -4871,7 +5348,10 @@ mod tests {
 
     /// A deterministic solid 8x8 RGB PNG.
     fn solid_png() -> Vec<u8> {
-        let color = [220u8, 40, 90];
+        png_of([220, 40, 90])
+    }
+
+    fn png_of(color: [u8; 3]) -> Vec<u8> {
         let mut raw = Vec::new();
         for _ in 0..8 {
             raw.resize(raw.len() + 1, 0);

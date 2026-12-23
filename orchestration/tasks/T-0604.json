@@ -1,0 +1,18 @@
+{
+  "id": "T-0604",
+  "lane": "bug-169-170",
+  "title": "BUG-169 and BUG-170: Resize handles follow the pointer, and images can be replaced",
+  "priority": "P2",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "orchestration/tasks/T-0604.json",
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "docs/book/src/tools/edit-pdf.md",
+    "orchestration/feature-updates/T-0604.toml",
+    "docs/evidence/T-0604/",
+    "docs/memory/resize-anchors-opposite-corner.md"
+  ],
+  "acceptance": "mxzll25b-37-p8o28t: for all four handles the preview and the saved image follow the pointer and the opposite corner stays. mxzll281-3j-pqbe9y: a selected unshared image is replaced and keeps its place after reopening; a shared one is refused with a clear message.",
+  "evidence": "docs/evidence/T-0604/review.md"
+}

@@ -1,0 +1,7 @@
+task = "T-0604"
+lane = "bug-169-170"
+feature_rows = ["EDIT-004"]
+docs = ["docs/book/src/tools/edit-pdf.md"]
+tests = ["every_handle_moves_its_own_corner_and_keeps_the_opposite_one", "dragging_the_left_side_of_text_moves_its_start", "a_selected_image_is_replaced_in_place", "only_an_image_used_once_can_be_replaced"]
+evidence = "docs/evidence/T-0604/review.md"
+notes = "Edit PDF replaces a selected image, and every resize handle moves its own corner."

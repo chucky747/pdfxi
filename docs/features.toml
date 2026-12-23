@@ -1486,7 +1486,10 @@ tests = [
 title = "Find and replace text across a document"
 
 [[feature]]
-docs = "docs/evidence/hardening/T-0265.md"
+docs = [
+    "docs/evidence/hardening/T-0265.md",
+    "docs/evidence/T-0604/review.md",
+]
 domain = "Edit"
 evidence = "docs/evidence/hardening/T-0265.md"
 host = "gui"
@@ -1511,6 +1514,8 @@ replacement text extracted instead of the original. Full suite 355 passed;
 fmt/clippy/doc clean. Round B limits: images in Form XObjects and inline images
 are out of scope; text resize refuses rotated or Td-only objects; image replace
 refuses shared resources.
+In the viewer, Edit PDF replaces a selected image from a PNG or JPEG file, and every
+resize handle moves its own corner while the opposite one stays (T-0604).
 """
 priority = "P1"
 status = "verified"
@@ -1536,6 +1541,9 @@ tests = [
     "crates/pdfxi-edit/tests/object_render.rs::deleted_text_and_image_leave_no_content",
     "crates/pdfxi-edit/tests/object_render.rs::resized_text_reflows_and_image_renders_at_new_bounds",
     "crates/pdfxi-edit/tests/object_render.rs::replaced_text_and_image_extract_and_render",
+    "ui::shell::edit_tool::tests::adding_an_image_creates_a_listed_image_object_at_the_click",
+    "crates/pdfxi-app/src/shell/edit_tool.rs::tests::every_handle_moves_its_own_corner_and_keeps_the_opposite_one",
+    "crates/pdfxi-app/src/shell/edit_tool.rs::tests::a_selected_image_is_replaced_in_place",
 ]
 title = "Add move resize and replace images"
 
