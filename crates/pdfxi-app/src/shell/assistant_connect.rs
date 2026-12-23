@@ -238,6 +238,10 @@ fn resolve_target(target: &ConnectTarget) -> Result<ServiceEndpoint, ProbeFailur
     })
 }
 
+/// Shown when a service answers but none of its models can.
+const NO_USABLE_MODEL: &str =
+    "No chat model is enabled. Enable one in OpenCode, then press Reconnect.";
+
 /// A settings write requested by a successful probe or a model change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PersistRequest {
@@ -342,13 +346,13 @@ impl AssistantConnection {
 
     /// Whether a connection is usable for assistant controls.
     ///
-    /// A service with no models cannot answer a question, so it does not count
-    /// as usable even though the metadata calls succeeded.
+    /// A service whose selected model cannot answer a question does not count
+    /// as usable, even though the metadata calls succeeded.
     pub(crate) fn is_usable(&self) -> bool {
         matches!(&self.state, ConnectionState::Connected(service)
-            if !service.models.is_empty())
-            && !self.selected_model.is_empty()
-            && self.endpoint.is_some()
+        if service.models.iter().any(|model| {
+            can_answer(model) && model.label() == self.selected_model
+        })) && self.endpoint.is_some()
     }
 
     /// Whether a probe is queued or running.
@@ -405,7 +409,7 @@ impl AssistantConnection {
         if !service
             .models
             .iter()
-            .any(|model| model.label() == label && model.is_enabled())
+            .any(|model| model.label() == label && can_answer(model))
         {
             return false;
         }
@@ -453,7 +457,9 @@ impl AssistantConnection {
 
     /// Show the short assistant card instead of the full Connect screen.
     pub(crate) fn show_assistant_card(&mut self) {
-        if !self.is_usable() {
+        // A connected service without a usable model keeps its screen: that is
+        // where the reason and Reconnect are.
+        if !matches!(self.state, ConnectionState::Connected(_)) {
             self.show_connect = false;
         }
     }
@@ -508,14 +514,21 @@ impl AssistantConnection {
             .map(|provider| provider.label().to_owned())
             .collect();
         let selected = choose_model(&outcome.models, &self.saved_model);
-        self.selected_model = selected.clone();
+        // Without a usable model the remembered choice stays in the settings.
+        let remembered = if selected.is_empty() {
+            self.show_connect = true;
+            self.saved_model.clone()
+        } else {
+            selected.clone()
+        };
+        self.selected_model = selected;
         self.service_url = outcome.url.clone();
         self.provider_labels = provider_labels.clone();
         self.last_endpoint = Some(outcome.url.clone());
         self.endpoint = Some(outcome.endpoint);
         self.persist = Some(PersistRequest {
             endpoint: outcome.url.clone(),
-            model: selected,
+            model: remembered,
         });
         self.state = ConnectionState::Connected(ConnectedService {
             url: outcome.url,
@@ -540,27 +553,27 @@ impl AssistantConnection {
     }
 }
 
-/// Picks the remembered model, then the acceptance model, then an enabled chat
-/// model, then any enabled model, then the first reported model.
+/// Whether a model can answer questions: it is enabled in OpenCode and is a
+/// chat model. A service that does not name a kind means chat.
+///
+/// Choosing, listing and asking all use this one rule (BUG-152).
+fn can_answer(model: &Model) -> bool {
+    model.is_enabled() && model.kind.as_deref().is_none_or(|kind| kind == "chat")
+}
+
+/// Picks the remembered model, then the acceptance model, then the first other
+/// one that can answer. Empty when no model can.
 pub(crate) fn choose_model(models: &[Model], preferred: &str) -> String {
-    if let Some(model) = models
+    let labels: Vec<String> = models
         .iter()
-        .find(|model| model.label() == preferred && model.is_enabled())
-    {
-        return model.label();
-    }
-    if let Some(model) = models
-        .iter()
-        .find(|model| model.label() == DEFAULT_ASSISTANT_MODEL)
-    {
-        return model.label();
-    }
-    models
-        .iter()
-        .find(|model| model.is_enabled() && model.kind.as_deref() == Some("chat"))
-        .or_else(|| models.iter().find(|model| model.is_enabled()))
-        .or_else(|| models.first())
+        .filter(|model| can_answer(model))
         .map(Model::label)
+        .collect();
+    [preferred, DEFAULT_ASSISTANT_MODEL]
+        .into_iter()
+        .find(|wanted| labels.iter().any(|label| label == wanted))
+        .map(str::to_owned)
+        .or_else(|| labels.first().cloned())
         .unwrap_or_default()
 }
 
@@ -608,6 +621,7 @@ impl PdfxiApp {
     pub(crate) fn disconnect_assistant(&mut self) {
         self.pending_assistant_question = None;
         self.assistant.disconnect();
+        self.assistant_chat.end_conversation();
         self.status = "Disconnected from OpenCode".to_owned();
     }
 
@@ -618,14 +632,14 @@ impl PdfxiApp {
     /// OpenCode" card when no service is connected; only the explicit connect
     /// action starts the metadata probe.
     pub(crate) fn open_assistant_connect(&mut self) {
-        self.active_rail = super::capabilities::RailItem::AiAssistant;
+        self.show_rail_panel(super::capabilities::RailItem::AiAssistant);
         self.assistant.show_assistant_card();
         self.status = "AI Assistant".to_owned();
     }
 
     /// Start the explicit connection probe from the assistant panel.
     pub(crate) fn begin_assistant_connect(&mut self) {
-        self.active_rail = super::capabilities::RailItem::AiAssistant;
+        self.show_rail_panel(super::capabilities::RailItem::AiAssistant);
         self.assistant.begin_connect();
         self.status = "Connect to OpenCode to use the AI assistant".to_owned();
     }
@@ -782,18 +796,27 @@ impl PdfxiApp {
                     .font(TypeRole::MonoData.font_id_sized_in(ui, 9.0))
                     .color(palette.text_muted),
             );
-            ui.label(
-                egui::RichText::new(format!("Selected: {}", self.assistant.selected_model()))
-                    .font(TypeRole::MonoData.font_id_in(ui))
-                    .color(palette.accent),
-            );
+            let selected = self.assistant.selected_model();
+            if selected.is_empty() {
+                ui.label(
+                    TypeRole::Body
+                        .rich_in(ui, NO_USABLE_MODEL)
+                        .color(palette.danger),
+                );
+            } else {
+                ui.label(
+                    egui::RichText::new(format!("Selected: {selected}"))
+                        .font(TypeRole::MonoData.font_id_in(ui))
+                        .color(palette.accent),
+                );
+            }
             ui.add_space(4.0);
             let current = self.assistant.selected_model().to_owned();
             let mut chosen: Option<String> = None;
             egui::ScrollArea::vertical()
                 .max_height(160.0)
                 .show(ui, |ui| {
-                    for model in service.models.iter().filter(|model| model.is_enabled()) {
+                    for model in service.models.iter().filter(|model| can_answer(model)) {
                         let label = model.label();
                         let selected = label == current;
                         let name = model.name.as_deref().unwrap_or("");
@@ -1032,6 +1055,122 @@ mod tests {
         assert_eq!(choose_model(&models, "other/second"), "other/second");
         assert_eq!(choose_model(&models, ""), "other/second");
         assert_eq!(choose_model(&[], "other/second"), "");
+    }
+
+    /// BUG-152: a disabled default, or a model that is not for chat, was picked
+    /// and Ask was enabled for it.
+    #[test]
+    fn only_an_enabled_chat_model_can_be_chosen_listed_or_asked() {
+        let model = |label: &str, kind: Option<&str>, enabled: Option<bool>| {
+            let (provider, id) = label.split_once('/').expect("label");
+            serde_json::from_value::<Model>(serde_json::json!({
+                "id": id, "providerID": provider, "type": kind, "enabled": enabled,
+            }))
+            .expect("model")
+        };
+        let off = model(DEFAULT_ASSISTANT_MODEL, Some("chat"), Some(false));
+        let on = model("other/second", Some("chat"), Some(true));
+        let image = model("other/painter", Some("image"), Some(true));
+        let plain = model("other/plain", None, None);
+        for (models, saved, expected) in [
+            (vec![off.clone(), on.clone()], "", "other/second"),
+            (
+                vec![off.clone(), on.clone()],
+                DEFAULT_ASSISTANT_MODEL,
+                "other/second",
+            ),
+            (
+                vec![image.clone(), on.clone()],
+                "other/painter",
+                "other/second",
+            ),
+            (vec![off.clone(), plain.clone()], "", "other/plain"),
+            (vec![off.clone()], "", ""),
+            (vec![image.clone()], "other/painter", ""),
+            (vec![off.clone(), image.clone()], "", ""),
+        ] {
+            let stub = Stub::start(INFO);
+            let endpoint = ServiceEndpoint::explicit(&stub.url, PASSWORD).expect("endpoint");
+            let mut outcome = probe_endpoint_with(endpoint, test_config(), &CancelFlag::new())
+                .expect("probe succeeds");
+            outcome.models = models;
+            let mut app = PdfxiApp::new();
+            app.assistant.set_saved_model(saved.to_owned());
+            app.assistant.apply_outcome(outcome);
+            app.poll_assistant_connection(&egui::Context::default());
+            assert_eq!(app.assistant.selected_model(), expected);
+            let usable = !expected.is_empty();
+            assert_eq!(app.assistant.is_usable(), usable, "{expected:?}");
+            assert_eq!(app.capabilities.contains(Capability::AiAssistant), usable);
+            assert!(!app.assistant.select_model(DEFAULT_ASSISTANT_MODEL));
+            assert!(!app.assistant.select_model("other/painter"));
+            if !usable {
+                assert!(
+                    !app.settings.assistant_model.is_empty(),
+                    "the remembered model is not erased"
+                );
+                app.assistant_chat.set_input("Anyone there?");
+                assert!(!app.begin_assistant_ask());
+                // Opening the panel again still shows the reason.
+                app.open_assistant_connect();
+                let palette = Palette::for_mode(crate::design::ThemeMode::Light);
+                let mut harness = egui_kittest::Harness::builder()
+                    .with_size(egui::vec2(300.0, 700.0))
+                    .build_state(
+                        move |ctx, app: &mut PdfxiApp| {
+                            egui::CentralPanel::default()
+                                .show(ctx, |ui| app.assistant_panel_ui(ui, palette));
+                        },
+                        app,
+                    );
+                harness.run();
+                use egui_kittest::kittest::Queryable;
+                assert!(harness.query_by_label(NO_USABLE_MODEL).is_some());
+                assert!(harness.query_by_label("Reconnect").is_some());
+                assert!(harness.query_by_label("Ask").is_none());
+            }
+        }
+    }
+
+    /// Pictures for the review; set `PDFXI_ASSISTANT_SHOTS` to a folder.
+    #[test]
+    fn assistant_panel_pictures() {
+        use crate::settings::ThemePreference;
+        use crate::ui::shell::shots::{draw_with_scale, write_bmp};
+        let Some(folder) = std::env::var_os("PDFXI_ASSISTANT_SHOTS").map(std::path::PathBuf::from)
+        else {
+            return;
+        };
+        std::fs::create_dir_all(&folder).expect("pictures");
+        for (theme, label) in [
+            (ThemePreference::Light, "light"),
+            (ThemePreference::Dark, "dark"),
+        ] {
+            for (width, height) in [(640.0, 760.0), (800.0, 512.0), (1200.0, 760.0)] {
+                for state in ["reopened", "nomodel"] {
+                    let mut app = PdfxiApp::new();
+                    app.set_theme_for_picture(theme);
+                    let _ = app.state.open_tab("report.pdf");
+                    if state == "nomodel" {
+                        let stub = Stub::start(INFO);
+                        let endpoint =
+                            ServiceEndpoint::explicit(&stub.url, PASSWORD).expect("endpoint");
+                        let mut outcome =
+                            probe_endpoint_with(endpoint, test_config(), &CancelFlag::new())
+                                .expect("probe succeeds");
+                        outcome.models.clear();
+                        app.assistant.apply_outcome(outcome);
+                    }
+                    app.pages_drawer_closed = true;
+                    app.dispatch(AppCommand::AiAssistant, None);
+                    let size = egui::vec2(width, height);
+                    let frame = draw_with_scale(&mut app, size, None, 1.0, &mut |app, ctx| {
+                        app.frame_ui(ctx);
+                    });
+                    write_bmp(&folder.join(format!("{label}-{width}-{state}.bmp")), &frame);
+                }
+            }
+        }
     }
 
     fn wait_for_probe(connection: &mut AssistantConnection) {

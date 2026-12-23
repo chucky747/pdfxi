@@ -1,0 +1,58 @@
+## old behaviour put back - BUG-151: Disconnect leaves the conversation running
+command: cargo test -p pdfxi-app --all-features --lib -- a_late_answer_does_not_follow
+exit 101
+test ui::shell::assistant_chat::tests::a_late_answer_does_not_follow_a_disconnect ... FAILED
+thread 'ui::shell::assistant_chat::tests::a_late_answer_does_not_follow_a_disconnect' (32832) panicked at crates\pdfxi-app\src\shell\assistant_chat.rs:1344:9:
+  assertion failed: !app.assistant_chat.is_thinking()
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1627 filtered out; finished in 0.01s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## old behaviour put back - BUG-151: the session is kept for another service
+command: cargo test -p pdfxi-app --all-features --lib -- another_service_gets_a_fresh_session
+exit 101
+test ui::shell::assistant_chat::tests::another_service_gets_a_fresh_session ... FAILED
+thread 'ui::shell::assistant_chat::tests::another_service_gets_a_fresh_session' (34096) panicked at crates\pdfxi-app\src\shell\assistant_chat.rs:1380:13:
+  assertion failed: app.assistant_chat.messages().is_empty()
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1627 filtered out; finished in 0.31s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## old behaviour put back - BUG-152: the old model choice
+command: cargo test -p pdfxi-app --all-features --lib -- only_an_enabled_chat_model
+exit 101
+test ui::shell::assistant_connect::tests::only_an_enabled_chat_model_can_be_chosen_listed_or_asked ... FAILED
+thread 'ui::shell::assistant_connect::tests::only_an_enabled_chat_model_can_be_chosen_listed_or_asked' (4972) panicked at crates\pdfxi-app\src\shell\assistant_connect.rs:1109:13:
+  assertion `left == right` failed
+    left: "opencode-go/hy4-flash-free"
+   right: "other/second"
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1627 filtered out; finished in 0.01s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## old behaviour put back - BUG-153: Enter is looked for only while the box has focus
+command: cargo test -p pdfxi-app --all-features --lib -- enter_sends_the_question_once
+exit 101
+test ui::shell::assistant_chat::tests::enter_sends_the_question_once_and_only_from_its_box ... FAILED
+thread 'ui::shell::assistant_chat::tests::enter_sends_the_question_once_and_only_from_its_box' (35636) panicked at crates\pdfxi-app\src\shell\assistant_chat.rs:1479:9:
+  assertion `left == right` failed
+    left: 0
+   right: 1
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1627 filtered out; finished in 0.03s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## old behaviour put back - BUG-189: a command leaves the drawer dismissed
+command: cargo test -p pdfxi-app --all-features --lib -- the_assistant_commands_reopen
+exit 101
+test ui::tests::the_assistant_commands_reopen_a_dismissed_drawer ... FAILED
+thread 'ui::tests::the_assistant_commands_reopen_a_dismissed_drawer' (35064) panicked at crates\pdfxi-app\src\ui.rs:5987:13:
+  AiAssistant shows the panel
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1627 filtered out; finished in 0.07s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## with the fix
+command: cargo test -p pdfxi-app --all-features --lib -- a_late_answer_does_not_follow another_service_gets_a_fresh_session only_an_enabled_chat_model enter_sends_the_question_once the_assistant_commands_reopen
+exit 0
+test ui::shell::assistant_chat::tests::a_late_answer_does_not_follow_a_disconnect ... ok
+test ui::shell::assistant_chat::tests::enter_sends_the_question_once_and_only_from_its_box ... ok
+test ui::shell::assistant_connect::tests::only_an_enabled_chat_model_can_be_chosen_listed_or_asked ... ok
+test ui::shell::assistant_chat::tests::another_service_gets_a_fresh_session ... ok
+test ui::tests::the_assistant_commands_reopen_a_dismissed_drawer ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 1623 filtered out; finished in 0.23s

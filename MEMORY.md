@@ -55,3 +55,4 @@ This short index points to durable, source-backed project decisions shared by Co
 - [Popup menus take the width of their longest label and scroll inside the window](docs/memory/popup-menus-fit-labels-and-window.md)
 - [A setting that was not saved says so; a star or removal that was not saved does not happen](docs/memory/saves-report-failure-and-roll-back.md)
 - [Register every control helper with the dead-control check, and give form clicks one shared path](docs/memory/control-helpers-are-registered-and-share-one-path.md)
+- [An Assistant session belongs to one service, one rule picks models, and one function opens panels](docs/memory/assistant-session-belongs-to-one-service.md)

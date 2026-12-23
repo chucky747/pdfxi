@@ -210,6 +210,8 @@ pub(crate) struct AssistantChat {
     job: Option<ChatJob>,
     locked: Option<LockedSession>,
     session_model: Option<ModelRef>,
+    /// The service that holds this conversation.
+    service: Option<ServiceEndpoint>,
     runner: Arc<dyn TurnRunner>,
     error: Option<String>,
     /// Set after an answer so the ask box can take keyboard focus for a follow-up.
@@ -232,6 +234,7 @@ impl Default for AssistantChat {
             job: None,
             locked: None,
             session_model: None,
+            service: None,
             runner: Arc::new(ServiceTurnRunner),
             error: None,
             focus_input: false,
@@ -306,8 +309,28 @@ impl AssistantChat {
         self.state = ChatState::Idle;
         self.locked = None;
         self.session_model = None;
+        self.service = None;
         self.error = None;
         self.focus_input = false;
+    }
+
+    /// Drop the conversation, but keep what the user is typing.
+    ///
+    /// A running turn is cancelled and its answer never shown (BUG-151).
+    pub(crate) fn end_conversation(&mut self) {
+        let input = std::mem::take(&mut self.input);
+        self.reset();
+        self.input = input;
+    }
+
+    /// End a conversation another service holds: `current` does not know its
+    /// session and must not get the id.
+    pub(crate) fn sync_service(&mut self, current: Option<&ServiceEndpoint>) {
+        if let (Some(own), Some(current)) = (&self.service, current)
+            && !own.is_same_service(current)
+        {
+            self.end_conversation();
+        }
     }
 
     /// Send the typed question on a worker thread.
@@ -328,6 +351,8 @@ impl AssistantChat {
             return false;
         }
         self.sync_document(document);
+        self.sync_service(Some(&endpoint));
+        self.service = Some(endpoint.clone());
         self.input.clear();
         self.error = None;
         self.focus_input = false;
@@ -635,8 +660,10 @@ impl PdfxiApp {
                 if focus {
                     response.request_focus();
                 }
-                let submit =
-                    response.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                // A single-line box gives up focus on Enter, so the press is
+                // seen on the `lost_focus` frame (BUG-153, as in the Find bar).
+                let submit = (response.lost_focus() || response.has_focus())
+                    && ui.input(|input| input.key_pressed(egui::Key::Enter));
                 ui.horizontal(|ui| {
                     let can_ask = !self.assistant_chat.input().trim().is_empty() && !thinking;
                     let ask = ui
@@ -649,6 +676,9 @@ impl PdfxiApp {
                             )
                         })
                         .inner;
+                    if submit && !can_ask {
+                        response.request_focus();
+                    }
                     if ask.clicked() || (submit && can_ask) {
                         self.dispatch(AppCommand::AssistantAsk, Some(ui.ctx()));
                     }
@@ -749,7 +779,6 @@ impl PdfxiApp {
     /// Only the `--assistant-question=` capture path calls this; opening the
     /// panel normally never sends a request.
     pub(crate) fn request_launch_question(&mut self, question: String) {
-        self.active_rail = super::capabilities::RailItem::AiAssistant;
         self.pending_assistant_question = Some((self.state.active_tab_id(), question));
         self.begin_assistant_connect();
     }
@@ -831,6 +860,7 @@ impl PdfxiApp {
     pub(crate) fn poll_assistant_chat(&mut self, ctx: &egui::Context) {
         self.assistant_chat
             .sync_document(self.state.active_tab_id());
+        self.assistant_chat.sync_service(self.assistant.endpoint());
         if self.assistant_chat.poll() {
             self.status = if self.assistant_chat.error().is_some() {
                 "The assistant turn failed".to_owned()
@@ -1261,6 +1291,218 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         panic!("Stop did not cancel the running turn");
+    }
+
+    /// Sends a turn through the real client once the test lets it, also when
+    /// the turn was cancelled in between: the latest possible answer.
+    struct LateRunner {
+        go: Arc<AtomicBool>,
+        done: Arc<AtomicBool>,
+    }
+
+    impl TurnRunner for LateRunner {
+        fn run(
+            &self,
+            endpoint: &ServiceEndpoint,
+            request: TurnRequest,
+            _cancel: &CancelFlag,
+        ) -> Result<TurnOutcome, AssistantError> {
+            while !self.go.load(Ordering::SeqCst) {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            let outcome = ServiceTurnRunner.run(endpoint, request, &CancelFlag::new());
+            self.done.store(outcome.is_ok(), Ordering::SeqCst);
+            outcome
+        }
+    }
+
+    fn sessions_created(stub: &Stub) -> usize {
+        stub.requests()
+            .iter()
+            .filter(|request| request.method == "POST" && request.path == "/api/session")
+            .count()
+    }
+
+    /// BUG-151: an answer that comes after Disconnect is not shown, and the
+    /// question typed meanwhile is not lost.
+    #[test]
+    fn a_late_answer_does_not_follow_a_disconnect() {
+        let stub = Stub::start(INFO);
+        let mut app = connected_app(&stub);
+        let (go, done) = (
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
+        );
+        app.assistant_chat.set_runner(Arc::new(LateRunner {
+            go: Arc::clone(&go),
+            done: Arc::clone(&done),
+        }));
+        app.assistant_chat.set_input("First question");
+        assert!(app.begin_assistant_ask());
+        app.assistant_chat.set_input("Next question");
+        app.disconnect_assistant();
+        assert!(!app.assistant_chat.is_thinking());
+        go.store(true, Ordering::SeqCst);
+        for _ in 0..5_000 {
+            if done.load(Ordering::SeqCst) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(done.load(Ordering::SeqCst), "the service did answer");
+        app.poll_assistant_chat(&egui::Context::default());
+        assert!(app.assistant_chat.messages().is_empty());
+        assert!(app.assistant_chat.session().is_none());
+        assert_eq!(app.assistant_chat.input(), "Next question");
+        assert_eq!(app.status(), "Disconnected from OpenCode");
+    }
+
+    /// BUG-151: the second service gets its own session, not the first one's.
+    #[test]
+    fn another_service_gets_a_fresh_session() {
+        for disconnect in [true, false] {
+            let (first, second) = (Stub::start(INFO), Stub::start(INFO));
+            let mut app = connected_app(&first);
+            app.assistant_chat.set_input("To the first");
+            assert!(app.begin_assistant_ask());
+            wait_for_answer(&mut app);
+            let old = app.assistant_chat.session().expect("session").to_owned();
+            // Reconnecting to the same service keeps the conversation.
+            connect_again(&mut app, &first);
+            app.poll_assistant_chat(&egui::Context::default());
+            assert_eq!(app.assistant_chat.session(), Some(old.as_str()));
+
+            if disconnect {
+                app.disconnect_assistant();
+            }
+            connect_again(&mut app, &second);
+            app.poll_assistant_chat(&egui::Context::default());
+            assert!(app.assistant_chat.messages().is_empty());
+            app.assistant_chat.set_input("To the second");
+            assert!(app.begin_assistant_ask());
+            wait_for_answer(&mut app);
+            assert_eq!(sessions_created(&first), 1);
+            assert_eq!(sessions_created(&second), 1);
+            let requests = second.requests();
+            let create = requests
+                .iter()
+                .position(|request| request.path == "/api/session")
+                .expect("a create");
+            assert!(
+                requests[..create]
+                    .iter()
+                    .all(|request| !request.path.contains("/session/")),
+                "nothing is sent to a session before the second service made one"
+            );
+        }
+    }
+
+    /// As [`connect`], for an app that may be connected already.
+    fn connect_again(app: &mut PdfxiApp, stub: &Stub) {
+        app.assistant
+            .set_pair_inputs(stub.url.clone(), PASSWORD.to_owned());
+        app.start_assistant_pair();
+        while app.assistant.is_checking() {
+            app.poll_assistant_connection(&egui::Context::default());
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(app.assistant.is_usable(), "{:?}", app.assistant.state());
+    }
+
+    /// BUG-153: real key presses in the drawn panel.
+    #[test]
+    fn enter_sends_the_question_once_and_only_from_its_box() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable;
+        let stub = Stub::start(INFO);
+        let mut app = connected_app(&stub);
+        let cancelled = Arc::new(AtomicBool::new(false));
+        app.assistant_chat
+            .set_runner(Arc::new(SlowRunner { cancelled }));
+        app.poll_assistant_connection(&egui::Context::default());
+        let palette = Palette::for_mode(crate::design::ThemeMode::Light);
+        let mut other = String::new();
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(360.0, 640.0))
+            .build_state(
+                move |ctx, app: &mut PdfxiApp| {
+                    egui::TopBottomPanel::top("other").show(ctx, |ui| {
+                        ui.add(egui::TextEdit::singleline(&mut other).hint_text("Other box"));
+                    });
+                    egui::CentralPanel::default()
+                        .show(ctx, |ui| app.assistant_panel_ui(ui, palette));
+                },
+                app,
+            );
+        harness.run_steps(2);
+        let ask_box = |harness: &Harness<'_, PdfxiApp>| {
+            harness
+                .query_all_by_role(egui::accesskit::Role::TextInput)
+                .last()
+                .expect("the ask box")
+                .rect()
+                .center()
+        };
+        let click = |harness: &mut Harness<'_, PdfxiApp>, at: egui::Pos2| {
+            harness.event(egui::Event::PointerMoved(at));
+            for pressed in [true, false] {
+                harness.event(egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                });
+                harness.step();
+            }
+        };
+        let enter = |harness: &mut Harness<'_, PdfxiApp>| {
+            harness.key_press(egui::Key::Enter);
+            harness.run_steps(3);
+        };
+        let sent =
+            |harness: &Harness<'_, PdfxiApp>| harness.state().assistant_chat.messages().len();
+
+        let at = ask_box(&harness);
+        click(&mut harness, at);
+        harness.event(egui::Event::Text("What is it?".to_owned()));
+        harness.run_steps(2);
+        assert_eq!(harness.state().assistant_chat.input(), "What is it?");
+        // Leaving the box, and Enter in another one, send nothing.
+        click(&mut harness, egui::pos2(60.0, 12.0));
+        harness.run_steps(2);
+        enter(&mut harness);
+        assert_eq!(sent(&harness), 0, "another control's Enter");
+        // Enter in the box sends one question.
+        let at = ask_box(&harness);
+        click(&mut harness, at);
+        enter(&mut harness);
+        assert_eq!(sent(&harness), 1);
+        assert_eq!(
+            harness.state().assistant_chat.messages()[0].text(),
+            "What is it?"
+        );
+        assert!(harness.state().assistant_chat.is_thinking());
+        // While that one runs, the next is kept, not sent.
+        let at = ask_box(&harness);
+        click(&mut harness, at);
+        harness.event(egui::Event::Text("And then?".to_owned()));
+        harness.run_steps(2);
+        enter(&mut harness);
+        assert_eq!(sent(&harness), 1);
+        assert_eq!(harness.state().assistant_chat.input(), "And then?");
+        harness.state_mut().stop_assistant_turn();
+
+        // Enter in an empty box sends nothing and keeps the keyboard there.
+        harness.state_mut().assistant_chat.set_input("");
+        harness.run_steps(2);
+        let before = sent(&harness);
+        let at = ask_box(&harness);
+        click(&mut harness, at);
+        enter(&mut harness);
+        assert_eq!(sent(&harness), before);
+        harness.event(egui::Event::Text("Still here".to_owned()));
+        harness.run_steps(2);
+        assert_eq!(harness.state().assistant_chat.input(), "Still here");
     }
 
     #[test]

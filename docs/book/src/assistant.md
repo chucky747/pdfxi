@@ -21,11 +21,18 @@ What is stored, and the full privacy argument, are in
 - No credential is persisted by PDFXI. The service password is read from the
   OpenCode registration file at connect time, held in memory, and dropped on
   disconnect. It is never written to settings or logs.
+- Only an enabled chat model can be selected. When the service has none, the
+  panel says so and **Ask** is not shown.
+- **Disconnect** ends the conversation: a running question is stopped, its answer
+  is not shown, and the messages are cleared. What you are typing stays. Another
+  service always gets a new session. **Reconnect** to the same service keeps the
+  conversation.
 
 ## Nothing is sent until Ask
 
 Opening the panel, opening a document, or connecting sends no document content.
-At **Ask** the client sends exactly two things to the local service:
+At **Ask**, or Enter in the question box, the client sends exactly two things to
+the local service:
 
 1. a bounded excerpt of the open document's text, wrapped in a fence;
 2. your question.

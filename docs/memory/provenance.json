@@ -15,6 +15,21 @@
       "updated": "2026-12-23",
       "verified": "2026-12-23"
     },
+    "assistant-session-belongs-to-one-service": {
+      "applied": "2026-12-23T09:29:08+00:00",
+      "note_sha256": "8899041163ac9b78a13c2acc870b1de0c7a6731f9d26c1289a70823e6d109173",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-23T09:29:08+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/evidence/T-0612/review.md": "d38df54cf26258999b66b1b6196fa24061e91d59552a0177316b34df6996da22"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
     "assistant-through-local-opencode": {
       "applied": "2026-12-13T20:20:09+00:00",
       "note_sha256": "cbf994dbfaed451f35cdae21b9c97b25dd1def3e3f52c33a72e9dda18e40dde8",

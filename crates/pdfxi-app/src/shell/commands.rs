@@ -806,7 +806,7 @@ impl crate::ui::PdfxiApp {
             }
             AppCommand::ShowRail(item) => {
                 if self.capabilities.contains(item.capability()) {
-                    self.active_rail = item;
+                    self.show_rail_panel(item);
                 }
             }
             AppCommand::AddPage => self.handle_add_page_command(),

@@ -1,0 +1,25 @@
+{
+  "id": "T-0612",
+  "lane": "bug-151-assistant",
+  "title": "BUG-151, 152, 153, 189: Assistant disconnects cleanly, picks only usable models, submits with Enter and always opens",
+  "priority": "P2",
+  "status": "verified",
+  "depends_on": [
+    "T-0611"
+  ],
+  "owns": [
+    "orchestration/tasks/T-0612.json",
+    "crates/pdfxi-assistant/src/endpoint.rs",
+    "crates/pdfxi-app/src/shell/assistant_connect.rs",
+    "crates/pdfxi-app/src/shell/assistant_chat.rs",
+    "crates/pdfxi-app/src/shell/commands.rs",
+    "crates/pdfxi-app/src/shell/rail.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "docs/book/src/assistant.md",
+    "orchestration/feature-updates/T-0612.toml",
+    "docs/evidence/T-0612/",
+    "docs/memory/assistant-session-belongs-to-one-service.md"
+  ],
+  "acceptance": "Each card's own acceptance check, with a test that fails without the fix.",
+  "evidence": "docs/evidence/T-0612/review.md"
+}

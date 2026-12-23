@@ -104,6 +104,15 @@ impl ServiceEndpoint {
         self.url.as_str()
     }
 
+    /// Whether `other` is the same service with the same credential.
+    ///
+    /// A session belongs to the service that made it, so its id must not be
+    /// sent when this is false.
+    #[must_use]
+    pub fn is_same_service(&self, other: &Self) -> bool {
+        self.url == other.url && self.password == other.password
+    }
+
     /// Where this endpoint came from.
     pub fn source(&self) -> &EndpointSource {
         &self.source

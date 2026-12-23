@@ -1,0 +1,7 @@
+task = "T-0612"
+lane = "bug-151-assistant"
+feature_rows = ["SEC-013"]
+docs = ["docs/book/src/assistant.md"]
+tests = ["a_late_answer_does_not_follow_a_disconnect", "another_service_gets_a_fresh_session", "only_an_enabled_chat_model_can_be_chosen_listed_or_asked", "enter_sends_the_question_once_and_only_from_its_box", "the_assistant_commands_reopen_a_dismissed_drawer"]
+evidence = "docs/evidence/T-0612/review.md"
+notes = "The Assistant disconnects cleanly, uses only enabled chat models, sends with Enter and always opens."

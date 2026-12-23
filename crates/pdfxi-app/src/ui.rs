@@ -5946,6 +5946,56 @@ mod tests {
         }
     }
 
+    /// BUG-189: a dismissed drawer stayed hidden for the commands that ask for
+    /// the assistant.
+    #[test]
+    fn the_assistant_commands_reopen_a_dismissed_drawer() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable;
+        // The drawer and the toolbar can hold the same words as the rail.
+        let click_rail = |harness: &mut Harness<'_, PdfxiApp>, label: &str| {
+            // Focus first: the rail scrolls its last entry into view.
+            for click in [false, true] {
+                let node = harness
+                    .query_all_by_label(label)
+                    .find(|node| node.rect().center().x <= metrics::RAIL)
+                    .expect("the rail entry");
+                if click {
+                    node.click();
+                } else {
+                    node.focus();
+                }
+                harness.run_steps(8);
+            }
+        };
+        for command in [
+            AppCommand::AiAssistant,
+            AppCommand::ShowRail(RailItem::AiAssistant),
+        ] {
+            let mut app = PdfxiApp::new();
+            let _ = app.state.open_tab("a.pdf");
+            app.active_rail = RailItem::Pages;
+            let mut harness = Harness::builder()
+                .with_size(egui::vec2(800.0, 512.0))
+                .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+            harness.run_steps(8);
+            // The second click on the active rail entry dismisses its drawer.
+            click_rail(&mut harness, "Pages");
+            assert!(harness.state().pages_drawer_closed);
+            harness.state_mut().dispatch(command.clone(), None);
+            harness.run_steps(8);
+            assert!(
+                harness.query_by_label("Connect to OpenCode").is_some(),
+                "{command:?} shows the panel"
+            );
+            click_rail(&mut harness, "AI Assistant");
+            assert!(
+                harness.query_by_label("Connect to OpenCode").is_none(),
+                "the rail entry still closes it"
+            );
+        }
+    }
+
     /// D-03 review: at Minimum the rail entry is a drawer toggle - a second
     /// click closes the drawer and a third opens it. At Narrow/Standard the
     /// pages panel docks, so the same click leaves it drawn.

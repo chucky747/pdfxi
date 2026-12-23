@@ -21,6 +21,15 @@ struct RailMetrics {
 }
 
 impl PdfxiApp {
+    /// Show the panel of a rail entry, also when its drawer was dismissed.
+    ///
+    /// Every command that asks for a panel goes through here; only a second
+    /// click on the active rail entry closes a drawer (BUG-189).
+    pub(crate) fn show_rail_panel(&mut self, item: super::capabilities::RailItem) {
+        self.active_rail = item;
+        self.pages_drawer_closed = false;
+    }
+
     /// Draw the rail: logo, enabled navigation items, AI Assistant last.
     ///
     /// The rail scrolls vertically when the window is short enough that the
@@ -79,9 +88,8 @@ impl PdfxiApp {
                             {
                                 self.pages_drawer_closed = !self.pages_drawer_closed;
                             } else {
-                                self.pages_drawer_closed = false;
+                                self.dispatch(AppCommand::ShowRail(item), Some(ui.ctx()));
                             }
-                            self.dispatch(AppCommand::ShowRail(item), Some(ui.ctx()));
                         }
                         ui.add_space(crate::design::components::RAIL_GAP);
                     }
