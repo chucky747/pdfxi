@@ -477,6 +477,13 @@ fn all_commands() -> Vec<(&'static str, AppCommand)> {
             },
         ),
         (
+            "ToggleFormChoice",
+            AppCommand::ToggleFormChoice {
+                name: "choice-field".to_owned(),
+                option: "one".to_owned(),
+            },
+        ),
+        (
             "SetFormRadio",
             AppCommand::SetFormRadio {
                 name: "radio-field".to_owned(),
@@ -613,6 +620,7 @@ const PROVEN_LABELS: &[&str] = &[
     "toggle-form-checkbox",
     "set-form-choice",
     "set-form-radio",
+    "toggle-form-choice",
     "apply-form-edit",
     "reset-form-fields",
     "flatten-form",
@@ -860,6 +868,7 @@ fn command_labels_are_stable_unique_and_non_empty() {
         ("set-form-text", "set-form-text"),
         ("toggle-form-checkbox", "toggle-form-checkbox"),
         ("set-form-choice", "set-form-choice"),
+        ("toggle-form-choice", "toggle-form-choice"),
         ("set-form-radio", "set-form-radio"),
         ("apply-form-edit", "apply-form-edit"),
         ("reset-form-fields", "reset-form-fields"),
@@ -1849,6 +1858,17 @@ fn dispatched_round_b_form_commands_act() {
     assert_eq!(
         form_value(&app.form_field_values(), "choice-field").as_deref(),
         Some("three")
+    );
+
+    // Ticking an option reaches the same write; a field that takes several
+    // options is proven in the forms field tests.
+    assert_dispatch_acts(
+        "toggle-form-choice",
+        &mut app,
+        AppCommand::ToggleFormChoice {
+            name: "choice-field".to_owned(),
+            option: "one".to_owned(),
+        },
     );
 
     // Radio reaches set_form_radio: on a form without a radio group the typed

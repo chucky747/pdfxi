@@ -78,6 +78,8 @@ impl FieldFlags {
     pub const CHOICE_EDIT: Self = Self(1 << 18);
     /// A choice field sorts its options (PDF `/Ff` bit 20).
     pub const SORT: Self = Self(1 << 19);
+    /// A list box accepts more than one option (PDF `/Ff` bit 22).
+    pub const MULTI_SELECT: Self = Self(1 << 21);
 
     /// Builds a flag set from a raw `u32` bit pattern, preserving unknown bits.
     pub const fn from_bits(bits: u32) -> Self {

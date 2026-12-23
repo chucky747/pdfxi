@@ -214,6 +214,13 @@ impl FormField {
     pub fn primary_page(&self) -> Option<usize> {
         self.widgets.first().and_then(|widget| widget.page)
     }
+
+    /// Whether more than one option may be selected.
+    pub fn is_multi_select(&self) -> bool {
+        self.kind == FormFieldKind::Choice
+            && self.flags.contains(FieldFlags::MULTI_SELECT)
+            && !self.flags.contains(FieldFlags::COMBO)
+    }
 }
 
 /// The AcroForm of a document, as read from the source bytes.
@@ -285,6 +292,9 @@ pub enum AcroFormError {
         /// Rejected value.
         value: String,
     },
+    /// Several options were given to a field that holds one.
+    #[error("field '{0}' takes only one option")]
+    SingleChoice(String),
     /// The field or widget is an inline object that cannot be replaced.
     #[error("field '{0}' has no indirect object and cannot be mutated")]
     UnaddressableField(String),
@@ -1010,27 +1020,50 @@ pub fn set_choice_reported(
     name: &str,
     value: Option<&str>,
 ) -> Result<AppearanceReport, AcroFormError> {
+    let values: Vec<String> = value.map(str::to_owned).into_iter().collect();
+    set_choices(doc, name, &values)
+}
+
+/// Select every option in `values`, or clear the field with an empty slice.
+///
+/// Only a multi-select list box takes more than one option. Repeated values
+/// count once.
+///
+/// # Errors
+///
+/// Same as [`set_choice`], plus [`AcroFormError::SingleChoice`] for several
+/// options on a field that holds one.
+pub fn set_choices(
+    doc: &mut Document,
+    name: &str,
+    values: &[String],
+) -> Result<AppearanceReport, AcroFormError> {
     let (model, index) = locate(doc, name)?;
-    let next = {
-        let field = &model.fields[index];
-        ensure_kind(field, FormFieldKind::Choice)?;
-        ensure_mutable(field)?;
-        match value {
-            Some(value) => {
-                let editable = field.flags.contains(FieldFlags::CHOICE_EDIT);
-                if !field.options.is_empty()
-                    && !editable
-                    && !field.options.iter().any(|option| option == value)
-                {
-                    return Err(AcroFormError::ValueNotAllowed {
-                        field: name.to_owned(),
-                        value: value.to_owned(),
-                    });
-                }
-                FieldValue::Choice(vec![value.to_owned()])
-            }
-            None => FieldValue::Empty,
+    let field = &model.fields[index];
+    ensure_kind(field, FormFieldKind::Choice)?;
+    ensure_mutable(field)?;
+    let mut selected: Vec<String> = Vec::with_capacity(values.len());
+    for value in values {
+        if !field.options.is_empty()
+            && !field.flags.contains(FieldFlags::CHOICE_EDIT)
+            && !field.options.contains(value)
+        {
+            return Err(AcroFormError::ValueNotAllowed {
+                field: name.to_owned(),
+                value: value.clone(),
+            });
         }
+        if !selected.contains(value) {
+            selected.push(value.clone());
+        }
+    }
+    if selected.len() > 1 && !field.is_multi_select() {
+        return Err(AcroFormError::SingleChoice(name.to_owned()));
+    }
+    let next = if selected.is_empty() {
+        FieldValue::Empty
+    } else {
+        FieldValue::Choice(selected)
     };
     apply_value(doc, &model, index, &next, true)
 }
@@ -1155,15 +1188,27 @@ fn apply_value(
                 }
             }
             FormFieldKind::Choice => {
-                let selected = value
-                    .as_choices()
-                    .and_then(|values| values.first())
-                    .cloned();
-                if let Some(selected) = selected {
-                    field_dictionary
-                        .insert("V".to_owned(), Object::String(encode_pdf_text(&selected)));
-                } else {
-                    field_dictionary.remove("V");
+                let selected = value.as_choices().unwrap_or(&[]);
+                let text = |value: &String| Object::String(encode_pdf_text(value));
+                match selected {
+                    [] => field_dictionary.remove("V"),
+                    [one] => field_dictionary.insert("V".to_owned(), text(one)),
+                    many => field_dictionary.insert(
+                        "V".to_owned(),
+                        Object::Array(many.iter().map(text).collect()),
+                    ),
+                };
+                // `/I` repeats the selection as option numbers. An old one would
+                // contradict the new `/V`.
+                field_dictionary.remove("I");
+                if field.is_multi_select() && !selected.is_empty() {
+                    let mut numbers: Vec<usize> = selected
+                        .iter()
+                        .filter_map(|value| field.options.iter().position(|o| o == value))
+                        .collect();
+                    numbers.sort_unstable();
+                    let numbers = numbers.into_iter().map(|n| Object::Integer(n as i64));
+                    field_dictionary.insert("I".to_owned(), Object::Array(numbers.collect()));
                 }
             }
             FormFieldKind::Checkbox => {
@@ -1320,8 +1365,23 @@ fn build_widget_appearance(
     };
     widget_appearance.font = FontSpec::new("Helvetica", font_size, da.color);
 
+    // A multi-select list draws its options and marks the selected ones. A
+    // widget too low for two lines names the selected options instead.
+    let mut shown = value.clone();
+    let mut text = value.clone();
     if field.kind == FormFieldKind::Choice {
-        appearance.set_flags(field.flags.union(FieldFlags::COMBO));
+        let rows = visible_rows(&widget_appearance);
+        if field.is_multi_select() && rows > 1 {
+            let options = &field.options[first_row(field, value, rows)..];
+            appearance.set_choices(options.iter().cloned());
+            text = FieldValue::Text(options.concat());
+        } else {
+            appearance.set_flags(field.flags.union(FieldFlags::COMBO));
+            if let Some(many @ [_, _, ..]) = value.as_choices() {
+                shown = FieldValue::Choice(vec![many.join(", ")]);
+                text = shown.clone();
+            }
+        }
     }
 
     let matrix = Matrix::rotation_into_box(
@@ -1330,7 +1390,7 @@ fn build_widget_appearance(
         widget_appearance.rect.height.into(),
     )
     .unwrap_or(Matrix::IDENTITY);
-    let text_rect = text_extent(&appearance, &widget_appearance, value).map(|rect| {
+    let text_rect = text_extent(&appearance, &widget_appearance, &shown).map(|rect| {
         FormRect::new(
             f64::from(rect.x),
             f64::from(rect.y),
@@ -1348,17 +1408,17 @@ fn build_widget_appearance(
     };
 
     let generated = if matches!(field.kind, FormFieldKind::Text | FormFieldKind::Choice) {
-        let (field_font, font_report) = choose_font(doc, acroform, field, value, &da.font);
+        let (field_font, font_report) = choose_font(doc, acroform, field, &text, &da.font);
         report.font = Some(font_report);
         let fallback = WinAnsiEncoder;
         match &field_font {
             Some(font) => {
-                build_appearance_with_encoder(&appearance, &widget_appearance, value, font)?
+                build_appearance_with_encoder(&appearance, &widget_appearance, &shown, font)?
             }
-            None if fallback.encode(&appearance_text(value)).is_some() => {
-                build_appearance_with_encoder(&appearance, &widget_appearance, value, &fallback)?
+            None if fallback.encode(&appearance_text(&text)).is_some() => {
+                build_appearance_with_encoder(&appearance, &widget_appearance, &shown, &fallback)?
             }
-            None => crate::appearance::build_appearance(&appearance, &widget_appearance, value)?,
+            None => crate::appearance::build_appearance(&appearance, &widget_appearance, &shown)?,
         }
     } else {
         crate::appearance::build_appearance(&appearance, &widget_appearance, value)?
@@ -1454,6 +1514,26 @@ fn build_widget_appearance(
             )))
         }
     }
+}
+
+/// How many list lines fit in a widget.
+fn visible_rows(widget: &WidgetAppearance) -> usize {
+    let inner = widget.rect.height - 2.0 * (widget.border_width + crate::VERTICAL_PADDING);
+    (inner / (widget.font.size * crate::LINE_HEIGHT_FACTOR)).max(0.0) as usize
+}
+
+/// The first option a list of `rows` lines draws, so that a selection further
+/// down is visible.
+fn first_row(field: &FormField, value: &FieldValue, rows: usize) -> usize {
+    let selected = value.as_choices().unwrap_or(&[]);
+    let mut chosen = (0..field.options.len()).filter(|i| selected.contains(&field.options[*i]));
+    let Some(first) = chosen.next() else {
+        return 0;
+    };
+    if chosen.next_back().unwrap_or(first) < rows {
+        return 0;
+    }
+    first.min(field.options.len().saturating_sub(rows))
 }
 
 /// Returns the widget `/MK /R` rotation normalized to `0`, `90`, `180` or
@@ -2233,7 +2313,7 @@ pub fn import_xfdf(doc: &mut Document, input: &str) -> Result<usize, AcroFormErr
                 applied += 1;
             }
             FormFieldKind::Choice => {
-                set_choice(doc, &field.name, first.as_deref())?;
+                set_choices(doc, &field.name, raw.values())?;
                 applied += 1;
             }
             FormFieldKind::Checkbox => {

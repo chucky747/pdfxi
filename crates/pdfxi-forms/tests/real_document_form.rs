@@ -11,7 +11,8 @@ use pdfxi_core::{Dictionary, Document, Object, ObjectId};
 use pdfxi_forms::FieldValue;
 use pdfxi_forms::document_form::{
     AcroFormError, FormFieldKind, export_xfdf, flatten, import_xfdf, needs_appearances,
-    read_acroform, regenerate_appearances, set_checkbox, set_choice, set_radio, set_text,
+    read_acroform, regenerate_appearances, set_checkbox, set_choice, set_choices, set_radio,
+    set_text,
 };
 
 const FIXTURE: &str = concat!(
@@ -649,4 +650,93 @@ fn add_radio_group(doc: &mut Document) {
     acroform.insert("Fields".to_owned(), Object::Array(fields));
     doc.set_object(acroform_id, Object::Dictionary(acroform))
         .expect("stage AcroForm");
+}
+
+/// The fixture's choice field as a multi-select list `height` points high.
+fn multi_select(height: f64) -> (Document, ObjectId) {
+    let mut doc = load();
+    let model = read_acroform(&doc).expect("model");
+    let field = model.field("choice-field").expect("field");
+    let id = field.field_object.expect("object");
+    let rect = field.widgets[0].rect;
+    let mut entries = dictionary(&doc, id);
+    entries.insert("Ff".to_owned(), Object::Integer(1 << 21));
+    entries.insert("I".to_owned(), Object::Array(vec![Object::Integer(9)]));
+    let edges = [rect.left, rect.bottom, rect.right, rect.bottom + height];
+    entries.insert(
+        "Rect".to_owned(),
+        Object::Array(edges.map(Object::Real).to_vec()),
+    );
+    doc.set_object(id, Object::Dictionary(entries))
+        .expect("write");
+    (save_and_reopen(&doc), id)
+}
+
+/// The content drawn for the choice field.
+fn choice_content(doc: &Document, id: ObjectId) -> String {
+    let entries = dictionary(doc, id);
+    let ap = entries
+        .get("AP")
+        .and_then(Object::as_dictionary)
+        .expect("AP");
+    let Some(Object::Reference(normal)) = ap.get("N") else {
+        panic!("no normal appearance");
+    };
+    String::from_utf8_lossy(&stream(doc, *normal).1).into_owned()
+}
+
+#[test]
+fn a_multi_select_field_stores_and_draws_every_selected_option() {
+    let values = ["one".to_owned(), "three".to_owned()];
+    let (mut doc, id) = multi_select(60.0);
+    set_choices(&mut doc, "choice-field", &values).expect("two options");
+    let doc = save_and_reopen(&doc);
+    let field = read_acroform(&doc).expect("model");
+    let field = field.field("choice-field").expect("field");
+    assert_eq!(field.value, FieldValue::Choice(values.to_vec()));
+    let numbers = dictionary(&doc, id).get("I").cloned();
+    assert_eq!(
+        numbers,
+        Some(Object::Array(vec![Object::Integer(0), Object::Integer(2)]))
+    );
+    let content = choice_content(&doc, id);
+    assert_eq!(content.matches(" re f").count(), 2, "{content}");
+    assert_eq!(content.matches(" Tj").count(), 3, "{content}");
+
+    // A widget for one line names both options instead of losing one.
+    let (mut doc, id) = multi_select(16.0);
+    set_choices(&mut doc, "choice-field", &values).expect("two options");
+    let content = choice_content(&save_and_reopen(&doc), id);
+    assert!(content.contains("(one, three)"), "{content}");
+
+    // The option at the end of a list that does not fit is still drawn.
+    let (mut doc, id) = multi_select(34.0);
+    set_choice(&mut doc, "choice-field", Some("three")).expect("one option");
+    let content = choice_content(&save_and_reopen(&doc), id);
+    assert!(
+        content.contains("(three)") && !content.contains("(one)"),
+        "{content}"
+    );
+
+    let mut doc = save_and_reopen(&doc);
+    set_choices(&mut doc, "choice-field", &[]).expect("clear");
+    let entries = dictionary(&save_and_reopen(&doc), id);
+    assert!(!entries.contains_key("V") && !entries.contains_key("I"));
+}
+
+#[test]
+fn a_field_for_one_option_refuses_two_and_changes_nothing() {
+    let mut doc = load();
+    let before = doc.save().expect("save");
+    let values = ["one".to_owned(), "three".to_owned()];
+    let refused = set_choices(&mut doc, "choice-field", &values);
+    assert!(matches!(refused, Err(AcroFormError::SingleChoice(_))));
+    let xfdf = "<?xml version=\"1.0\"?><xfdf xmlns=\"http://ns.adobe.com/xfdf/\"><fields>\
+        <field name=\"choice-field\"><value>one</value><value>three</value></field>\
+        </fields></xfdf>";
+    assert!(matches!(
+        import_xfdf(&mut doc, xfdf),
+        Err(AcroFormError::SingleChoice(_))
+    ));
+    assert_eq!(doc.save().expect("save"), before);
 }

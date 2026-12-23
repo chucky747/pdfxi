@@ -1,0 +1,64 @@
+## viewer with the old behaviour put back: exit 101
+test ui::shell::forms::integration_tests::field_tests::field_pictures ... ok
+test ui::shell::forms::integration_tests::field_tests::reset_unblocks_printing_only_for_an_emptied_password ... FAILED
+test ui::shell::forms::integration_tests::field_tests::locked_controls_are_disabled_for_a_screen_reader ... FAILED
+test ui::shell::forms::integration_tests::field_tests::a_control_lies_on_its_printed_field_on_cropped_and_turned_pages ... FAILED
+test ui::shell::forms::integration_tests::field_tests::the_panel_counts_the_fields_of_the_page_in_view ... FAILED
+test ui::shell::forms::integration_tests::field_tests::imports_keep_every_selected_option_or_change_nothing ... FAILED
+test ui::shell::forms::integration_tests::field_tests::a_list_keeps_every_selected_option ... FAILED
+test ui::shell::forms::integration_tests::field_tests::a_long_option_list_scrolls_and_keeps_clear_in_reach ... FAILED
+test ui::shell::forms::integration_tests::field_tests::enter_commits_typed_choice_text_on_a_later_frame ... FAILED
+test ui::shell::forms::integration_tests::field_tests::several_options_are_chosen_without_reopening_the_list ... FAILED
+test ui::shell::forms::integration_tests::field_tests::a_panel_with_many_fields_scrolls_to_its_buttons ... FAILED
+thread 'ui::shell::forms::integration_tests::field_tests::reset_unblocks_printing_only_for_an_emptied_password' (7472) panicked at crates\pdfxi-app\src\shell\forms\integration_tests\field_tests.rs:288:9:
+thread 'ui::shell::forms::integration_tests::field_tests::locked_controls_are_disabled_for_a_screen_reader' (26992) panicked at crates\pdfxi-app\src\shell\forms\integration_tests\field_tests.rs:246:9:
+thread 'ui::shell::forms::integration_tests::field_tests::a_control_lies_on_its_printed_field_on_cropped_and_turned_pages' (25156) panicked at crates\pdfxi-app\src\shell\forms\integration_tests\field_tests.rs:342:17:
+thread 'ui::shell::forms::integration_tests::field_tests::the_panel_counts_the_fields_of_the_page_in_view' (29148) panicked at crates\pdfxi-app\src\shell\forms\integration_tests\field_tests.rs:214:9:
+thread 'ui::shell::forms::integration_tests::field_tests::imports_keep_every_selected_option_or_change_nothing' (29608) panicked at crates\pdfxi-app\src\shell\forms\integration_tests\field_tests.rs:162:9:
+thread 'ui::shell::forms::integration_tests::field_tests::a_list_keeps_every_selected_option' (31928) panicked at crates\pdfxi-app\src\shell\forms\integration_tests\field_tests.rs:131:9:
+thread 'ui::shell::forms::integration_tests::field_tests::a_long_option_list_scrolls_and_keeps_clear_in_reach' (25976) panicked at crates\pdfxi-app\src\shell\forms\integration_tests\field_tests.rs:454:9:
+thread 'ui::shell::forms::integration_tests::field_tests::enter_commits_typed_choice_text_on_a_later_frame' (32308) panicked at crates\pdfxi-app\src\shell\forms\integration_tests\field_tests.rs:414:5:
+thread 'ui::shell::forms::integration_tests::field_tests::several_options_are_chosen_without_reopening_the_list' (23044) panicked at crates\pdfxi-app\src\shell\forms\integration_tests\field_tests.rs:512:5:
+thread 'ui::shell::forms::integration_tests::field_tests::a_panel_with_many_fields_scrolls_to_its_buttons' (30472) panicked at crates\pdfxi-app\src\shell\forms\integration_tests\field_tests.rs:547:9:
+test result: FAILED. 1 passed; 10 failed; 0 ignored; 0 measured; 1567 filtered out; finished in 0.19s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## viewer with the fixes: exit 0
+test ui::shell::forms::integration_tests::field_tests::field_pictures ... ok
+test ui::shell::forms::integration_tests::field_tests::locked_controls_are_disabled_for_a_screen_reader ... ok
+test ui::shell::forms::integration_tests::field_tests::the_panel_counts_the_fields_of_the_page_in_view ... ok
+test ui::shell::forms::integration_tests::field_tests::reset_unblocks_printing_only_for_an_emptied_password ... ok
+test ui::shell::forms::integration_tests::field_tests::imports_keep_every_selected_option_or_change_nothing ... ok
+test ui::shell::forms::integration_tests::field_tests::a_list_keeps_every_selected_option ... ok
+test ui::shell::forms::integration_tests::field_tests::a_control_lies_on_its_printed_field_on_cropped_and_turned_pages ... ok
+test ui::shell::forms::integration_tests::field_tests::several_options_are_chosen_without_reopening_the_list ... ok
+test ui::shell::forms::integration_tests::field_tests::enter_commits_typed_choice_text_on_a_later_frame ... ok
+test ui::shell::forms::integration_tests::field_tests::a_panel_with_many_fields_scrolls_to_its_buttons ... ok
+test ui::shell::forms::integration_tests::field_tests::a_long_option_list_scrolls_and_keeps_clear_in_reach ... ok
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 1567 filtered out; finished in 0.75s
+
+## all form tests of the viewer: exit 0
+test ui::shell::forms::integration_tests::field_tests::field_pictures ... ok
+test ui::shell::forms::integration_tests::field_tests::locked_controls_are_disabled_for_a_screen_reader ... ok
+test ui::shell::forms::integration_tests::field_tests::the_panel_counts_the_fields_of_the_page_in_view ... ok
+test ui::shell::forms::integration_tests::choice_fields_select_options_and_persist_with_appearances ... ok
+test ui::shell::forms::integration_tests::field_tests::imports_keep_every_selected_option_or_change_nothing ... ok
+test ui::shell::forms::integration_tests::field_tests::reset_unblocks_printing_only_for_an_emptied_password ... ok
+test ui::shell::forms::integration_tests::field_tests::a_list_keeps_every_selected_option ... ok
+test ui::shell::forms::integration_tests::field_tests::several_options_are_chosen_without_reopening_the_list ... ok
+test ui::shell::forms::integration_tests::field_tests::a_control_lies_on_its_printed_field_on_cropped_and_turned_pages ... ok
+test ui::shell::forms::integration_tests::field_tests::enter_commits_typed_choice_text_on_a_later_frame ... ok
+test ui::shell::forms::integration_tests::field_tests::a_panel_with_many_fields_scrolls_to_its_buttons ... ok
+test ui::shell::forms::integration_tests::field_tests::a_long_option_list_scrolls_and_keeps_clear_in_reach ... ok
+test result: ok. 99 passed; 0 failed; 0 ignored; 0 measured; 1479 filtered out; finished in 0.95s
+
+## form library: exit 0
+test build::tests::create_radio_group_with_options_and_flag ... ok
+test xfdf::tests::xfdf_preserves_off_like_option_names ... ok
+test result: ok. 340 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test a_field_for_one_option_refuses_two_and_changes_nothing ... ok
+test a_multi_select_field_stores_and_draws_every_selected_option ... ok
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

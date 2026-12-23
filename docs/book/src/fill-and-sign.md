@@ -14,7 +14,8 @@ page is the shell workflow.
 | Text | Type into the field; commit with <kbd>Enter</kbd> or by leaving the field |
 | Checkbox | Toggle with <kbd>Space</kbd> or a click |
 | Radio | Choose one button in the group |
-| Choice | Open the choices popup, pick a value, or type in an editable choice |
+| Choice | Open the option list and pick a value, or type in an editable choice and press <kbd>Enter</kbd> |
+| Choice with several options | Tick every option you want; the list stays open. The document's own setting decides whether a field takes several |
 
 Field-level read-only flags are respected. A read-only document, or a document
 whose permissions deny form filling, does not accept edits.
@@ -27,7 +28,9 @@ whose permissions deny form filling, does not accept edits.
 | <kbd>Shift</kbd>+<kbd>Tab</kbd> | Previous field |
 | <kbd>Enter</kbd> | Commit the current text field |
 | <kbd>Space</kbd> | Toggle a checkbox or radio button |
-| <kbd>Escape</kbd> | Close the choices popup / cancel the current edit |
+| <kbd>Enter</kbd> or <kbd>Space</kbd> on a choice field | Open the option list; press again to pick the option with focus |
+| <kbd>Up</kbd>, <kbd>Down</kbd>, <kbd>Home</kbd>, <kbd>End</kbd> | Move through the option list |
+| <kbd>Escape</kbd> | Close the option list / cancel the current edit |
 
 Tab order follows the field order in the document. It does not reorder fields or
 write a new `/Tabs` structure.
@@ -61,7 +64,8 @@ do not assume every reader will display an identical appearance.
 You can export the form values to XFDF or FDF and import them back:
 
 - **Export** writes the current field values to the chosen exchange file.
-- **Import** applies values from an XFDF or FDF file to the open form.
+- **Import** applies values from an XFDF or FDF file to the open form. A file with
+  several options for a field that takes one is refused, and nothing is changed.
 - Both directions are capped at **8 MiB**. A larger file is rejected rather than
   partially read.
 

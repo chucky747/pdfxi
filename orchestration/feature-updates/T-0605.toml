@@ -1,0 +1,7 @@
+task = "T-0605"
+lane = "bug-167-forms"
+feature_rows = ["FORMS-001", "FORMS-006", "ACCESS-007"]
+docs = ["docs/book/src/fill-and-sign.md"]
+tests = ["a_list_keeps_every_selected_option", "imports_keep_every_selected_option_or_change_nothing", "locked_controls_are_disabled_for_a_screen_reader", "a_control_lies_on_its_printed_field_on_cropped_and_turned_pages", "a_long_option_list_scrolls_and_keeps_clear_in_reach"]
+evidence = "docs/evidence/T-0605/review.md"
+notes = "Form fields show, keep and accept the right values."

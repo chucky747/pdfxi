@@ -49,3 +49,4 @@ This short index points to durable, source-backed project decisions shared by Co
 - [Every word from a document is filtered before it is printed to a terminal](docs/memory/filter-document-text-for-terminal.md)
 - [Start background helpers through hidden_command and give links to no command processor](docs/memory/helpers-through-hidden-command.md)
 - [A panel draws the last worker result; it never reads a folder or checks a file itself](docs/memory/panels-never-touch-the-disk.md)
+- [Form values carry the whole selection, and form controls use the page display frame](docs/memory/form-values-need-whole-selection.md)

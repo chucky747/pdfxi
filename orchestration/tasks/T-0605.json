@@ -1,0 +1,25 @@
+{
+  "id": "T-0605",
+  "lane": "bug-167-forms",
+  "title": "BUG-167, 168, 171, 172, 181, 182, 183: Form fields show, keep and accept the right values",
+  "priority": "P2",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "orchestration/tasks/T-0605.json",
+    "crates/pdfxi-app/src/shell/forms.rs",
+    "crates/pdfxi-app/src/shell/commands.rs",
+    "crates/pdfxi-forms/src/document_form.rs",
+    "crates/pdfxi-forms/src/field.rs",
+    "crates/pdfxi-forms/src/lib.rs",
+    "crates/pdfxi-forms/tests/real_document_form.rs",
+    "docs/book/src/fill-and-sign.md",
+    "orchestration/feature-updates/T-0605.toml",
+    "docs/evidence/T-0605/",
+    "crates/pdfxi-app/src/shell/forms/integration_tests/field_tests.rs",
+    "docs/memory/form-values-need-whole-selection.md",
+    "crates/pdfxi-app/tests/ui_controls.rs"
+  ],
+  "acceptance": "Each card's own acceptance check, with a test that fails without the fix.",
+  "evidence": "docs/evidence/T-0605/review.md"
+}

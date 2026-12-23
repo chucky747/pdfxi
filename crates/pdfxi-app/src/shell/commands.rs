@@ -370,6 +370,13 @@ pub enum AppCommand {
         /// Selected option, or `None` to clear the field.
         value: Option<String>,
     },
+    /// Add one option of a multi-select field, or remove it when selected.
+    ToggleFormChoice {
+        /// Fully qualified AcroForm field name.
+        name: String,
+        /// The option.
+        option: String,
+    },
     /// Select one radio button by its on-state through the session.
     SetFormRadio {
         /// Fully qualified AcroForm radio-group name.
@@ -550,6 +557,7 @@ impl AppCommand {
             Self::SetFormText { .. } => "set-form-text",
             Self::ToggleFormCheckbox { .. } => "toggle-form-checkbox",
             Self::SetFormChoice { .. } => "set-form-choice",
+            Self::ToggleFormChoice { .. } => "toggle-form-choice",
             Self::SetFormRadio { .. } => "set-form-radio",
             Self::ApplyFormEdit => "apply-form-edit",
             Self::ResetFormFields => "reset-form-fields",
@@ -902,6 +910,9 @@ impl crate::ui::PdfxiApp {
             AppCommand::ToggleFormCheckbox { name } => self.toggle_form_checkbox(&name),
             AppCommand::SetFormChoice { name, value } => {
                 self.set_form_choice(&name, value.as_deref())
+            }
+            AppCommand::ToggleFormChoice { name, option } => {
+                self.toggle_form_choice(&name, &option)
             }
             AppCommand::SetFormRadio { name, on_state } => self.set_form_radio(&name, &on_state),
             AppCommand::ApplyFormEdit => self.apply_form_edit(),

@@ -2440,6 +2440,7 @@ docs = [
     "crates/pdfxi-forms/tests/real_document_form.rs",
     "crates/pdfxi-forms/tests/appearance_fidelity.rs",
     "docs/evidence/hardening/T-0248.md",
+    "docs/evidence/T-0605/review.md",
 ]
 domain = "Forms"
 evidence = "docs/evidence/hardening/T-0248.md"
@@ -2459,6 +2460,8 @@ decision; the original setter signatures are unchanged. Limits: no glyph
 coverage parsing, no CID subsetting, named non-identity CMaps unsupported,
 MacRoman/Standard/Differences ASCII-only, page /Rotate not composed. The app
 shell still has to call the library and promote this row.
+A field for several options keeps, draws and saves the whole selection. Controls lie on
+the printed field on cropped and turned pages, and long option lists scroll (T-0605).
 """
 priority = "P1"
 status = "verified"
@@ -2474,6 +2477,9 @@ tests = [
     "rotated_widget_matrix_places_the_text_inside_the_rect",
     "unencodable_values_report_the_fallback_and_the_character",
     "rotated_checkbox_keeps_its_active_state_and_gains_a_matrix",
+    "crates/pdfxi-app/src/shell/forms/integration_tests/field_tests.rs::a_list_keeps_every_selected_option",
+    "crates/pdfxi-app/src/shell/forms/integration_tests/field_tests.rs::a_control_lies_on_its_printed_field_on_cropped_and_turned_pages",
+    "crates/pdfxi-app/src/shell/forms/integration_tests/field_tests.rs::a_long_option_list_scrolls_and_keeps_clear_in_reach",
 ]
 title = "Fill existing AcroForm fields"
 
@@ -2723,6 +2729,7 @@ docs = [
     "crates/pdfxi-forms/src/document_form.rs",
     "crates/pdfxi-forms/src/xfdf.rs",
     "docs/evidence/hardening/T-0234.md",
+    "docs/evidence/T-0605/review.md",
 ]
 domain = "Forms"
 evidence = "cargo test -p pdfxi-forms (CARGO_TARGET_DIR=target/lanes/forms): export_xfdf on the filled real fixture contains the three names and values, import into a fresh copy of the original and a full save/reopen reproduces text, checkbox and choice values. Output in docs/evidence/hardening/T-0234.md."
@@ -2735,10 +2742,16 @@ and escapes XML; import maps each value by the document field kind and rejects
 unknown names with a typed error. The existing model-level FDF/XFDF API remains;
 the crate root exposes the document entry points as export_xfdf_document and
 import_xfdf_document to avoid the name collision.
+XFDF and FDF import keep every selected option, or refuse the file unchanged (T-0605).
 """
 priority = "P2"
 status = "verified"
-tests = ["xfdf_round_trips_values_into_a_fresh_copy"]
+tests = [
+    "xfdf_round_trips_values_into_a_fresh_copy",
+    "ui::shell::forms::tests::xfdf_export_import_round_trips_and_rejects_unknown_fields",
+    "ui::shell::forms::tests::fdf_export_import_round_trips_every_value_kind",
+    "crates/pdfxi-app/src/shell/forms/integration_tests/field_tests.rs::imports_keep_every_selected_option_or_change_nothing",
+]
 title = "Import and export FDF and XFDF"
 
 [[feature]]
@@ -4836,6 +4849,7 @@ docs = [
     "crates/pdfxi-app/src/shell/forms.rs",
     "docs/releases/0.1.4.md",
     "docs/evidence/review/T-0370.md",
+    "docs/evidence/T-0605/review.md",
 ]
 domain = "Accessibility"
 evidence = "docs/evidence/review/T-0370.md"
@@ -4852,12 +4866,15 @@ plain_ff0 and reads back "Filled plain_ff0". Checkboxes and radios keep their
 standard Toggle/Select patterns; pushbuttons and signatures carry no value.
 Scope: a real screen-reader session is still not part of the gate, so
 ACCESS-006 remains `model` for the full bridge claim.
+A read-only choice, checkbox or radio is reported as disabled, keeps its value and
+offers no `SetValue` (T-0605).
 """
 priority = "P2"
 status = "verified"
 tests = [
     "ui::shell::forms::tests::canvas_text_widget_applies_accesskit_set_value",
     "ui::shell::forms::tests::canvas_choice_widget_applies_accesskit_set_value",
+    "crates/pdfxi-app/src/shell/forms/integration_tests/field_tests.rs::locked_controls_are_disabled_for_a_screen_reader",
 ]
 title = "Canvas form widgets accept AccessKit SetValue"
 

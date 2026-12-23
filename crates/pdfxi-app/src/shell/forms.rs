@@ -16,7 +16,7 @@ use std::path::Path;
 use pdfxi_forms::{
     AcroFormError, AcroFormModel, FdfError, Field, FieldFlags, FieldType, FieldValue,
     FlattenFormReport, Form, FormField, FormFieldKind, FormRect, export_fdf as export_legacy_fdf,
-    import_fdf, read_acroform, set_checkbox, set_choice, set_radio, set_text,
+    import_fdf, read_acroform, set_checkbox, set_choices, set_radio, set_text,
 };
 use pdfxi_security::Permission;
 
@@ -25,7 +25,7 @@ use crate::design::typography::TypeRole;
 use crate::design::{ButtonKind, Palette};
 use crate::ui::{AppCommand, Capability, PdfxiApp};
 
-use super::widgets::shell_button;
+use super::widgets::{ChoiceMark, shell_button, shell_choice_row};
 
 /// Shell state for the Fill & Sign tool.
 #[derive(Default)]
@@ -54,6 +54,8 @@ pub(crate) struct FormsUiState {
     pub(crate) choice_popup: Option<String>,
     /// Screen anchor for the open choice popup.
     pub(crate) choice_popup_anchor: Option<egui::Pos2>,
+    /// Whether the open choice popup has been drawn, so focus is taken once.
+    choice_popup_drawn: bool,
     /// Editable-choice draft, committed with Enter or the popup's Apply button.
     pub(crate) choice_text: String,
     /// Result counts of the last confirmed flatten, shown in the panel.
@@ -357,6 +359,17 @@ fn first_choice(value: &FieldValue) -> Option<&str> {
     }
 }
 
+/// The option names in a value read from FDF.
+///
+/// A file may write one selected option as a string instead of a list.
+fn imported_choices(value: &FieldValue) -> Vec<String> {
+    match value {
+        FieldValue::Choice(values) => values.clone(),
+        FieldValue::Text(text) if !text.is_empty() => vec![text.clone()],
+        _ => Vec::new(),
+    }
+}
+
 /// Why a form edit is refused, or `None` when filling is allowed.
 ///
 /// The two inputs are the only gates: the tab's read-only state (an encrypted
@@ -656,6 +669,16 @@ impl PdfxiApp {
         self.forms.model.as_ref().map_or(0, |model| {
             model.fields().iter().map(|field| field.widgets.len()).sum()
         })
+    }
+
+    /// Number of fields that have a control on `page`.
+    #[must_use]
+    pub fn form_fields_on_page(&self, page: usize) -> usize {
+        let on_page = |field: &&FormField| field.widgets.iter().any(|w| w.page == Some(page));
+        self.forms
+            .model
+            .as_ref()
+            .map_or(0, |model| model.fields().iter().filter(on_page).count())
     }
 
     /// Whether the Fill & Sign panel window is open.
@@ -1084,13 +1107,15 @@ impl PdfxiApp {
         }
     }
 
-    fn apply_cached_choice(&mut self, name: &str, value: Option<&str>) {
+    fn apply_cached_choice(&mut self, name: &str, values: &[String]) {
         if let Some(model) = self.forms.model.as_mut()
             && let Some(field) = model.fields.iter_mut().find(|field| field.name == name)
         {
-            field.value = value.map_or(FieldValue::Empty, |value| {
-                FieldValue::Choice(vec![value.to_owned()])
-            });
+            field.value = if values.is_empty() {
+                FieldValue::Empty
+            } else {
+                FieldValue::Choice(values.to_vec())
+            };
             for widget in &mut field.widgets {
                 widget.has_appearance = true;
             }
@@ -1098,7 +1123,7 @@ impl PdfxiApp {
     }
 
     fn apply_cached_radio(&mut self, name: &str, on_state: &str) {
-        self.apply_cached_choice(name, Some(on_state));
+        self.apply_cached_choice(name, &[on_state.to_owned()]);
     }
 
     /// Commit an already-mutated document as one undoable session edit.
@@ -1128,7 +1153,46 @@ impl PdfxiApp {
     }
 
     /// Select a choice field option (or clear it) as one session edit.
+    ///
+    /// A multi-select field also takes the text it is shown as, "alpha, beta".
     pub(crate) fn set_form_choice(&mut self, name: &str, value: Option<&str>) {
+        let field = self.forms.model.as_ref().and_then(|m| m.field(name));
+        let values: Vec<String> = match (value, field) {
+            (None | Some(""), _) => Vec::new(),
+            (Some(value), Some(field))
+                if field.is_multi_select() && !field.options.iter().any(|o| o == value) =>
+            {
+                value.split(", ").map(str::to_owned).collect()
+            }
+            (Some(value), _) => vec![value.to_owned()],
+        };
+        self.write_form_choices(name, &values, false);
+    }
+
+    /// Add one option of a multi-select field, or remove it when selected.
+    ///
+    /// The option list stays open for the next option.
+    pub(crate) fn toggle_form_choice(&mut self, name: &str, option: &str) {
+        let field = self.forms.model.as_ref().and_then(|m| m.field(name));
+        let Some(field) = field.filter(|field| field.is_multi_select()) else {
+            self.set_form_choice(name, Some(option));
+            return;
+        };
+        let current = field.value.as_choices().unwrap_or(&[]);
+        let mut values: Vec<String> = Vec::new();
+        for known in &field.options {
+            if current.contains(known) != (known == option) && !values.contains(known) {
+                values.push(known.clone());
+            }
+        }
+        if !field.options.iter().any(|known| known == option) {
+            values = vec![option.to_owned()];
+        }
+        self.write_form_choices(name, &values, true);
+    }
+
+    /// Write the whole selection of a choice field as one session edit.
+    fn write_form_choices(&mut self, name: &str, values: &[String], keep_open: bool) {
         if let Some(blocker) = self.form_edit_blocker() {
             self.forms.hint = Some(blocker.to_owned());
             self.status = blocker.to_owned();
@@ -1148,11 +1212,7 @@ impl PdfxiApp {
             .and_then(|model| model.field(name))
             .is_some_and(|field| {
                 field.flags.contains(FieldFlags::CHOICE_EDIT)
-                    || value.is_none()
-                    || field
-                        .options
-                        .iter()
-                        .any(|option| Some(option.as_str()) == value)
+                    || values.iter().all(|value| field.options.contains(value))
             });
         if !allowed {
             let message = format!("{name} only accepts its listed options.");
@@ -1170,7 +1230,7 @@ impl PdfxiApp {
             .model
             .as_ref()
             .and_then(|model| model.field(name))
-            .is_some_and(|field| display_value(&field.value) == value.unwrap_or(""));
+            .is_some_and(|field| field.value.as_choices().unwrap_or(&[]) == values);
         if unchanged {
             self.forms.active = None;
             self.forms.scrub_draft();
@@ -1188,18 +1248,24 @@ impl PdfxiApp {
             return;
         };
         let mut candidate = session.document().clone();
-        if let Err(error) = set_choice(&mut candidate, name, value) {
+        if let Err(error) = set_choices(&mut candidate, name, values) {
             self.forms.hint = Some(error.to_string());
             self.status = error.to_string();
             self.note_form_failure();
             return;
         }
         if self.commit_form_candidate(id, candidate) {
-            self.apply_cached_choice(name, value);
-            self.forms.clear_focus();
-            self.status = match value {
-                Some(value) => format!("Selected {value} for {name}"),
-                None => format!("Cleared {name}"),
+            self.apply_cached_choice(name, values);
+            let chosen = values.join(", ");
+            if keep_open {
+                self.forms.choice_text.clone_from(&chosen);
+            } else {
+                self.forms.clear_focus();
+            }
+            self.status = if values.is_empty() {
+                format!("Cleared {name}")
+            } else {
+                format!("Selected {chosen} for {name}")
             };
         }
     }
@@ -1341,11 +1407,12 @@ impl PdfxiApp {
                     matches!(field.default_value, FieldValue::Bool(true)),
                 )
                 .map_err(|error| error.to_string()),
-                FormFieldKind::Choice => set_choice(
+                FormFieldKind::Choice => set_choices(
                     &mut candidate,
                     &field.name,
-                    first_choice(&field.default_value),
+                    field.default_value.as_choices().unwrap_or(&[]),
                 )
+                .map(|_| ())
                 .map_err(|error| error.to_string()),
                 FormFieldKind::Radio => match first_choice(&field.default_value) {
                     Some(state)
@@ -1394,7 +1461,15 @@ impl PdfxiApp {
     }
 
     /// Force a cached field value after a reset (read_acroform is snapshot-based).
+    ///
+    /// Text goes through the same path as typing: an emptied password has no
+    /// appearance left, so it must not keep printing blocked (BUG-172).
     fn apply_cached_default(&mut self, name: &str, value: &FieldValue) {
+        let kind = self.forms.model.as_ref().and_then(|m| m.field(name));
+        if kind.is_some_and(|field| field.kind == FormFieldKind::Text) {
+            self.apply_cached_text(name, &display_value(value));
+            return;
+        }
         let Some(model) = self.forms.model.as_mut() else {
             return;
         };
@@ -1485,6 +1560,7 @@ impl PdfxiApp {
         self.forms.focus_index = widget;
         self.forms.choice_popup = None;
         self.forms.choice_popup_anchor = None;
+        self.forms.choice_popup_drawn = false;
         self.forms.choice_text.clear();
         if field.kind == FormFieldKind::Choice {
             self.forms.choice_popup = Some(name.to_owned());
@@ -1652,7 +1728,7 @@ impl PdfxiApp {
                     applied += 1;
                 }
                 FormFieldKind::Choice => {
-                    set_choice(&mut candidate, &field.name, first_choice(raw.value()))?;
+                    set_choices(&mut candidate, &field.name, &imported_choices(raw.value()))?;
                     applied += 1;
                 }
                 FormFieldKind::Radio => {
@@ -1776,10 +1852,15 @@ impl PdfxiApp {
             .default_pos(default_pos)
             .default_width(268.0_f32.min(super::widgets::card_window_width(page)))
             .max_width(super::widgets::card_window_width(page))
-            .max_height(page.height())
+            // A form with many fields scrolls; its buttons must stay reachable.
+            // The limit is for the scrolling part, so the title and frame need
+            // their own room or the card leaves a short page.
+            .max_height(super::widgets::card_body_height(page, 0.0))
+            .vscroll(true)
             .constrain_to(page)
             .show(ctx, |ui| {
-                ui.set_max_width(ui.available_width());
+                // Room for the scroll bar beside the field types.
+                ui.set_max_width(ui.available_width() - 12.0);
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                 if let Some(error) = self.forms.error.clone() {
                     ui.colored_label(ui.visuals().error_fg_color, error);
@@ -1809,7 +1890,9 @@ impl PdfxiApp {
                     egui::RichText::new(format!(
                         "{} field(s), {} on this page",
                         self.form_field_count(),
-                        self.form_widget_count()
+                        self.state
+                            .active_tab()
+                            .map_or(0, |tab| self.form_fields_on_page(tab.current_page()))
                     ))
                     .font(TypeRole::MonoData.font_id_in(ui))
                     .color(palette.text_muted),
@@ -1897,34 +1980,30 @@ impl PdfxiApp {
                         .color(palette.text),
                 );
                 let editable = self.forms_editable();
-                // A two-column grid keeps the four exchange buttons readable in
-                // the narrow panel; wrapping `shell_button` in a horizontal row
-                // squeezed the last button into a vertical sliver.
-                egui::Grid::new("form-data-exchange")
-                    .num_columns(2)
-                    .spacing([6.0, 6.0])
-                    .show(ui, |ui| {
-                        if ui
-                            .add_enabled(editable, egui::Button::new("Import XFDF"))
-                            .clicked()
-                        {
-                            self.dispatch(AppCommand::ImportXfdfDialog, Some(ui.ctx()));
-                        }
-                        if shell_button(ui, palette, "Export XFDF", ButtonKind::Normal).clicked() {
-                            self.dispatch(AppCommand::ExportXfdfDialog, Some(ui.ctx()));
-                        }
-                        ui.end_row();
-                        if ui
-                            .add_enabled(editable, egui::Button::new("Import FDF"))
-                            .clicked()
-                        {
-                            self.dispatch(AppCommand::ImportFdfDialog, Some(ui.ctx()));
-                        }
-                        if shell_button(ui, palette, "Export FDF", ButtonKind::Normal).clicked() {
-                            self.dispatch(AppCommand::ExportFdfDialog, Some(ui.ctx()));
-                        }
-                        ui.end_row();
-                    });
+                // Import and export side by side, one row for each format. The
+                // labels never wrap: a wrapped one became a tall sliver.
+                let import = |ui: &mut egui::Ui, label: &str| {
+                    let button = egui::Button::new(label)
+                        .wrap_mode(egui::TextWrapMode::Extend)
+                        .min_size(egui::vec2(92.0, 0.0));
+                    ui.add_enabled(editable, button).clicked()
+                };
+                ui.horizontal(|ui| {
+                    if import(ui, "Import XFDF") {
+                        self.dispatch(AppCommand::ImportXfdfDialog, Some(ui.ctx()));
+                    }
+                    if shell_button(ui, palette, "Export XFDF", ButtonKind::Normal).clicked() {
+                        self.dispatch(AppCommand::ExportXfdfDialog, Some(ui.ctx()));
+                    }
+                });
+                ui.horizontal(|ui| {
+                    if import(ui, "Import FDF") {
+                        self.dispatch(AppCommand::ImportFdfDialog, Some(ui.ctx()));
+                    }
+                    if shell_button(ui, palette, "Export FDF", ButtonKind::Normal).clicked() {
+                        self.dispatch(AppCommand::ExportFdfDialog, Some(ui.ctx()));
+                    }
+                });
                 if !editable {
                     ui.label(
                         egui::RichText::new(
@@ -1963,21 +2042,19 @@ impl PdfxiApp {
         let Some(name) = self.forms.choice_popup.clone() else {
             return;
         };
-        let Some((options, editable)) = self
+        let Some(field) = self
             .forms
             .model
             .as_ref()
             .and_then(|model| model.field(&name))
-            .map(|field| {
-                (
-                    field.options.clone(),
-                    field.flags.contains(FieldFlags::CHOICE_EDIT),
-                )
-            })
+            .cloned()
         else {
             self.forms.choice_popup = None;
             return;
         };
+        let editable = field.flags.contains(FieldFlags::CHOICE_EDIT);
+        let multiple = field.is_multi_select();
+        let shown = display_value(&field.value);
         let palette = Palette::for_mode(self.theme);
         let mut open = true;
         let anchor = self
@@ -1985,44 +2062,44 @@ impl PdfxiApp {
             .choice_popup_anchor
             .unwrap_or_else(|| egui::pos2(ctx.content_rect().center().x, ctx.content_rect().top()));
         let page = super::widgets::page_card_area(ctx);
-        egui::Window::new("Choose an option")
+        let first_frame = !std::mem::replace(&mut self.forms.choice_popup_drawn, true);
+        let title = if multiple {
+            "Choose options"
+        } else {
+            "Choose an option"
+        };
+        // Clear and the text box stay below the list, so a long list scrolls
+        // instead of pushing them off the page (BUG-183).
+        let list_height = (page.height() - 170.0).clamp(64.0, 280.0);
+        let mut left_text_box = false;
+        let window = egui::Window::new(title)
             .open(&mut open)
             .resizable(false)
+            // The panel is often on top of the field's side of the page. The list
+            // is what the user just opened, so it goes above the panel, but not
+            // above the flatten question.
+            .order(if self.forms.flatten_confirm {
+                egui::Order::Middle
+            } else {
+                egui::Order::Foreground
+            })
             .fixed_pos(anchor)
             .constrain_to(page)
             .show(ctx, |ui| {
-                ui.set_min_width(140.0);
-                for option in &options {
-                    if ui.button(option).clicked() {
-                        self.dispatch(
-                            AppCommand::SetFormChoice {
-                                name: name.clone(),
-                                value: Some(option.clone()),
-                            },
-                            Some(ui.ctx()),
-                        );
-                    }
-                }
-                if options.is_empty() {
+                ui.set_width(200.0);
+                egui::ScrollArea::vertical()
+                    .max_height(list_height)
+                    .show(ui, |ui| {
+                        self.choice_options_ui(ui, palette, &field, first_frame);
+                    });
+                if field.options.is_empty() {
                     ui.label("This choice field declares no options.");
                 }
                 if editable {
                     ui.separator();
-                    let value = self.forms.choice_text.clone();
-                    if ui
+                    left_text_box = ui
                         .add(super::widgets::text_box(&mut self.forms.choice_text))
-                        .lost_focus()
-                        && self.forms.choice_text != value
-                    {
-                        let typed = self.forms.choice_text.clone();
-                        self.dispatch(
-                            AppCommand::SetFormChoice {
-                                name: name.clone(),
-                                value: Some(typed),
-                            },
-                            Some(ui.ctx()),
-                        );
-                    }
+                        .lost_focus();
                 }
                 if shell_button(ui, palette, "Clear", ButtonKind::Danger).clicked() {
                     self.dispatch(
@@ -2034,9 +2111,107 @@ impl PdfxiApp {
                     );
                 }
             });
+        // The typed text is compared with the field, not with the last frame:
+        // Enter normally arrives long after the last letter (BUG-182). Escape and
+        // a press on another control of this window do not commit it.
+        let (escape, pressed) =
+            ctx.input(|i| (i.key_pressed(egui::Key::Escape), i.pointer.press_origin()));
+        let inside = window.is_some_and(|window| {
+            pressed.is_some_and(|pressed| window.response.rect.contains(pressed))
+        });
+        if left_text_box
+            && !escape
+            && !inside
+            && self.forms.choice_popup.is_some()
+            && self.forms.choice_text != shown
+        {
+            let typed = self.forms.choice_text.clone();
+            self.dispatch(
+                AppCommand::SetFormChoice {
+                    name,
+                    value: Some(typed),
+                },
+                Some(ctx),
+            );
+        }
         if !open {
             self.forms.choice_popup = None;
             self.forms.choice_popup_anchor = None;
+        }
+    }
+
+    /// The option rows of the choice popup.
+    ///
+    /// The selected option (or the first) takes focus when the list opens. The
+    /// arrow keys, Home and End move it, and the row with focus is scrolled into
+    /// view. Enter and Space press it like any other control.
+    fn choice_options_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        palette: Palette,
+        field: &FormField,
+        first_frame: bool,
+    ) {
+        let selected = field.value.as_choices().unwrap_or(&[]);
+        let multiple = field.is_multi_select();
+        let mark = if multiple {
+            ChoiceMark::Checkbox
+        } else {
+            ChoiceMark::Radio
+        };
+        let mut rows = Vec::with_capacity(field.options.len());
+        for option in &field.options {
+            let row = shell_choice_row(ui, palette, mark, selected.contains(option), option);
+            if row.clicked() {
+                let name = field.name.clone();
+                let command = if multiple {
+                    AppCommand::ToggleFormChoice {
+                        name,
+                        option: option.clone(),
+                    }
+                } else {
+                    AppCommand::SetFormChoice {
+                        name,
+                        value: Some(option.clone()),
+                    }
+                };
+                self.dispatch(command, Some(ui.ctx()));
+            }
+            rows.push(row);
+        }
+        let Some(last) = rows.len().checked_sub(1) else {
+            return;
+        };
+        let target = if first_frame {
+            field.options.iter().position(|o| selected.contains(o))
+        } else {
+            None
+        };
+        let focused = rows.iter().position(egui::Response::has_focus);
+        let target = match focused {
+            _ if first_frame => Some(target.unwrap_or(0)),
+            None => None,
+            Some(at) => ui.input_mut(|input| {
+                let mut key = |key| input.consume_key(egui::Modifiers::NONE, key);
+                if key(egui::Key::ArrowDown) {
+                    Some((at + 1).min(last))
+                } else if key(egui::Key::ArrowUp) {
+                    Some(at.saturating_sub(1))
+                } else if key(egui::Key::Home) {
+                    Some(0)
+                } else if key(egui::Key::End) {
+                    Some(last)
+                } else {
+                    None
+                }
+            }),
+        };
+        if let Some(row) = target.and_then(|target| rows.get(target)) {
+            // egui also reads the arrow keys as its own focus move.
+            ui.ctx()
+                .memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+            row.request_focus();
+            row.scroll_to_me(None);
         }
     }
 
@@ -2148,6 +2323,7 @@ impl PdfxiApp {
             // to cancel a draft, while buttons use it to leave the field.
         }
 
+        let mut frames = std::collections::HashMap::new();
         for field in model.fields() {
             for (widget_index, widget) in field.widgets.iter().enumerate() {
                 let Some(page) = widget.page else {
@@ -2156,7 +2332,20 @@ impl PdfxiApp {
                 let Some(page_size) = self.page_sizes.get(page) else {
                     continue;
                 };
-                let local = widget_page_rect(widget.rect, page_size.height_pt);
+                // The visible page can start at a crop box and be turned (BUG-181).
+                let frame = *frames
+                    .entry(page)
+                    .or_insert_with(|| self.page_display_frame(page));
+                let local = frame
+                    .and_then(|frame| {
+                        frame.pdf_rect_to_local(pdfxi_edit::Rect::saturating(
+                            widget.rect.left as f32,
+                            widget.rect.bottom as f32,
+                            widget.rect.right as f32,
+                            widget.rect.top as f32,
+                        ))
+                    })
+                    .unwrap_or_else(|| widget_page_rect(widget.rect, page_size.height_pt));
                 let Some(mapped) = layout.page_rect_to_canvas(page, local) else {
                     continue;
                 };
@@ -2187,11 +2376,13 @@ impl PdfxiApp {
                     focused,
                     scale: layout.scale(),
                 };
+                // A locked field is shown as disabled, also to a screen reader.
+                let usable = editable && !field.read_only;
                 match field.kind {
                     FormFieldKind::Text => self.form_text_widget_ui(ui, &view, editable),
-                    FormFieldKind::Checkbox => self.form_checkbox_widget_ui(ui, &view, editable),
-                    FormFieldKind::Choice => self.form_choice_widget_ui(ui, &view, editable),
-                    FormFieldKind::Radio => self.form_radio_widget_ui(ui, &view, editable),
+                    FormFieldKind::Checkbox => self.form_checkbox_widget_ui(ui, &view, usable),
+                    FormFieldKind::Choice => self.form_choice_widget_ui(ui, &view, usable),
+                    FormFieldKind::Radio => self.form_radio_widget_ui(ui, &view, usable),
                     FormFieldKind::Button | FormFieldKind::Signature => {
                         // A pushbutton caption and a signed appearance live in
                         // the raster; keep their backing translucent so the
@@ -2556,19 +2747,24 @@ impl PdfxiApp {
                 egui::StrokeKind::Outside,
             );
         }
-        if !editable {
-            return;
-        }
-        let response = ui.interact(rect, id, egui::Sense::click());
+        let sense = if editable {
+            egui::Sense::click()
+        } else {
+            egui::Sense::hover()
+        };
+        let response = ui.interact(rect, id, sense);
         response.widget_info(|| {
             let mut info = egui::WidgetInfo::labeled(
                 egui::WidgetType::ComboBox,
-                true,
+                editable,
                 format!("Form field {}", field.name),
             );
             info.current_text_value = Some(value.clone());
             info
         });
+        if !editable {
+            return;
+        }
         ui.ctx().accesskit_node_builder(id, |builder| {
             builder.add_action(egui::accesskit::Action::SetValue);
         });
@@ -3348,6 +3544,8 @@ mod integration_tests {
     use super::*;
     use pdfxi_render::{CancellationToken, PageIndex, PdfiumRenderer, Renderer};
     use std::path::PathBuf;
+
+    mod field_tests;
 
     /// The committed self-made AcroForm fixture: one page with a text, a
     /// checkbox and a choice field, all with real widget rectangles.

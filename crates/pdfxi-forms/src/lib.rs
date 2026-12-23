@@ -194,7 +194,7 @@ pub use document_form::{
     export_xfdf as export_xfdf_document, fallback_reason_name, flatten,
     import_xfdf as import_xfdf_document, needs_appearances, read_acroform, regenerate_appearances,
     regenerate_appearances_reported, set_checkbox, set_checkbox_reported, set_choice,
-    set_choice_reported, set_radio, set_radio_reported, set_text, set_text_reported,
+    set_choice_reported, set_choices, set_radio, set_radio_reported, set_text, set_text_reported,
 };
 pub use fdf::{FdfDocument, FdfError, FdfField, export_fdf, export_xfdf, import_fdf};
 pub use field::{Field, FieldFlags, FieldType, FieldValue, TextConstraint, ValueKind};

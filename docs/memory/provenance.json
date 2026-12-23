@@ -167,6 +167,21 @@
       "updated": "2026-12-23",
       "verified": "2026-12-23"
     },
+    "form-values-need-whole-selection": {
+      "applied": "2026-12-23T07:18:05+00:00",
+      "note_sha256": "1f9b504efd00de1e031fc1f6a9a3c887c984a8585f62f11522e040212209a5bf",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-23T07:18:05+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/evidence/T-0605/review.md": "987a84f27e9dafd8261efebd99dcdd64bb04a9ad9acbd0d3af39299fc586881d"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
     "frontend-design-skills-mandatory": {
       "applied": "2026-12-21T00:42:51+00:00",
       "note_sha256": "2fa2b47c7d11004274a1fb61a81032ae4dc6e9168f5ce2b1c59256900d456d7d",
