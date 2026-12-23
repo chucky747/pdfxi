@@ -1,0 +1,7 @@
+task = "T-0617"
+lane = "task-145-hosted-tests"
+feature_rows = []
+docs = ["docs/TESTING.md"]
+tests = ["read_aloud_speaks_the_plan_through_system_speech", "a_file_name_rejects_paths_and_separators"]
+evidence = "docs/evidence/T-0617/review.md"
+notes = "Test conditions only; no feature changed."

@@ -1,0 +1,20 @@
+{
+  "id": "T-0617",
+  "lane": "task-145-hosted-tests",
+  "title": "TASK-145: tests pass on machines without sound and on Linux",
+  "priority": "P2",
+  "status": "ready",
+  "depends_on": [
+    "T-0615"
+  ],
+  "owns": [
+    "orchestration/tasks/T-0617.json",
+    "crates/pdfxi-app/src/app_log.rs",
+    "crates/pdfxi-cli/tests/cli.rs",
+    "docs/TESTING.md",
+    "orchestration/feature-updates/T-0617.toml",
+    "docs/evidence/T-0617/"
+  ],
+  "acceptance": "The speech test is skipped only for the audio-device error on a machine with no sound output device; the Windows path check runs only on Windows; both pass on GitHub.",
+  "evidence": "docs/evidence/T-0617/review.md"
+}

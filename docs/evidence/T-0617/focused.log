@@ -1,0 +1,45 @@
+## this machine: the device count works and speech runs
+command: cargo test -p pdfxi-cli --test cli -- read_aloud_speaks --nocapture
+exit 0
+test read_aloud_speaks_the_plan_through_system_speech ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 296 filtered out; finished in 3.08s
+DEVICES 4
+
+## simulated: audio-device error, no device -> skipped
+command: cargo test -p pdfxi-cli --test cli -- read_aloud_speaks --nocapture
+exit 0
+test read_aloud_speaks_the_plan_through_system_speech ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 296 filtered out; finished in 1.94s
+skipped: this machine has no sound output device
+
+## simulated: audio-device error although a device exists -> fails
+command: cargo test -p pdfxi-cli --test cli -- read_aloud_speaks --nocapture
+exit 101
+test read_aloud_speaks_the_plan_through_system_speech ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 296 filtered out; finished in 1.80s
+thread 'read_aloud_speaks_the_plan_through_system_speech' (34100) panicked at crates\pdfxi-cli\tests\cli.rs:12709:5:
+stderr: Error: system speech failed: Audio device error encountered. - Error Code: 0x2
++ ... eadToEnd(); throw 'Audio device error encountered. - Error Code: 0x2' ...
+    + CategoryInfo          : OperationStopped: (Audio device er...Error Code: 0x2:String) [], RuntimeException
+    + FullyQualifiedErrorId : Audio device error encountered. - Error Code: 0x2
+error: test failed, to rerun pass `-p pdfxi-cli --test cli`
+
+## simulated: another speech failure, no device -> fails
+command: cargo test -p pdfxi-cli --test cli -- read_aloud_speaks --nocapture
+exit 101
+test read_aloud_speaks_the_plan_through_system_speech ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 296 filtered out; finished in 1.18s
+thread 'read_aloud_speaks_the_plan_through_system_speech' (38628) panicked at crates\pdfxi-cli\tests\cli.rs:12709:5:
+stderr: Error: system speech failed: another speech failure
+error: test failed, to rerun pass `-p pdfxi-cli --test cli`
+
+## unchanged source
+command: cargo test -p pdfxi-cli --test cli -- read_aloud_speaks --nocapture
+exit 0
+test read_aloud_speaks_the_plan_through_system_speech ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 296 filtered out; finished in 1.84s
+
+command: cargo test -p pdfxi-app --lib -- a_file_name_rejects_paths
+exit 0
+test app_log::tests::a_file_name_rejects_paths_and_separators ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 447 filtered out; finished in 0.00s

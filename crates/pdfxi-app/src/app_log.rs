@@ -2166,9 +2166,15 @@ The specified procedure could not be found. (os error 127); \\\\server\\share\\M
         assert!(FileName::new("/home/report.pdf").is_none());
         assert!(FileName::new("a/b").is_none());
         assert!(FileName::new("bad\nname").is_none());
-        let from_path =
-            FileName::from_path(Path::new("C:\\Users\\reader\\report.pdf")).expect("a file name");
-        assert_eq!(from_path.as_str(), "report.pdf");
+        // Only Windows splits a path at a backslash; elsewhere it is a character
+        // of the name.
+        #[cfg(windows)]
+        assert_eq!(
+            FileName::from_path(Path::new("C:\\Users\\reader\\report.pdf"))
+                .expect("a file name")
+                .as_str(),
+            "report.pdf"
+        );
         assert_eq!(
             FileName::from_path(Path::new("/home/reader/report.pdf"))
                 .expect("a file name")

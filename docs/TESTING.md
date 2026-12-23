@@ -13,7 +13,11 @@
 
 ## Local CI
 
-There is no GitHub CI. The verified gate is the local Windows run:
+The verified gate is the local Windows run. `.github/workflows/ci.yml` also runs
+the tests on GitHub for each push to `main`; it is extra information, not a gate.
+GitHub's Windows machines have no sound device, so the read-aloud test is skipped there. It
+is skipped only when speech reports an audio-device error and Windows counts no sound
+output device.
 
 ```powershell
 cargo xtask ci

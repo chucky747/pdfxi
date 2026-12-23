@@ -12669,6 +12669,20 @@ fn read_aloud_lists_installed_system_voices() {
     );
 }
 
+/// How many sound output devices Windows reports.
+#[cfg(windows)]
+fn sound_output_devices() -> u32 {
+    let script = "Add-Type -Namespace Win32 -Name Audio -MemberDefinition \
+                  '[DllImport(\"winmm.dll\")] public static extern uint waveOutGetNumDevs();'; \
+                  [Win32.Audio]::waveOutGetNumDevs()";
+    let output = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .output()
+        .expect("start powershell.exe");
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    stdout(&output).trim().parse().expect("a device count")
+}
+
 #[cfg(windows)]
 #[test]
 fn read_aloud_speaks_the_plan_through_system_speech() {
@@ -12683,6 +12697,15 @@ fn read_aloud_speaks_the_plan_through_system_speech() {
         "default",
         "--json",
     ]);
+    // A hosted build machine can have no sound device, and speech cannot run
+    // there. Every other failure still fails the test.
+    if !output.status.success()
+        && stderr(&output).contains("Audio device error")
+        && sound_output_devices() == 0
+    {
+        eprintln!("skipped: this machine has no sound output device");
+        return;
+    }
     assert!(output.status.success(), "stderr: {}", stderr(&output));
     let value: Value = serde_json::from_str(&stdout(&output)).expect("valid JSON");
     assert_eq!(value["spoken"].as_bool(), Some(true));
