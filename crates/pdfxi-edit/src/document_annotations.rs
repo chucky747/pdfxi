@@ -40,7 +40,7 @@
 
 mod xfdf_sync;
 
-pub use xfdf_sync::{XfdfDifference, xfdf_difference};
+pub use xfdf_sync::{MAX_XFDF_COMMENTS, XfdfDifference, XfdfMerge, merge_xfdf, xfdf_difference};
 
 use std::collections::BTreeSet;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -1094,7 +1094,7 @@ pub fn add_cloud(
     let ids = allocate_ids(document, 2)?;
     let appearance_id = ids[0];
     let annotation_id = ids[1];
-    let generated = format!("pdfxi-cloud-{}", annotation_id.number);
+    let generated = unique_annotation_id("pdfxi-cloud-");
     if annotation_id_exists(&current, &page.annots, &generated)? {
         return Err(AnnotationEditError::DuplicateId {
             id: generated,
@@ -1187,7 +1187,7 @@ fn add_text_box(
     let ids = allocate_ids(document, 2)?;
     let appearance_id = ids[0];
     let annotation_id = ids[1];
-    let generated = format!("{prefix}{}", annotation_id.number);
+    let generated = unique_annotation_id(prefix);
     if annotation_id_exists(&current, &page.annots, &generated)? {
         return Err(AnnotationEditError::DuplicateId {
             id: generated,
@@ -1449,7 +1449,7 @@ pub fn add_file_attachment(
     let annotation_id = ids[1];
     let stream_id = ids[2];
     let filespec_id = ids[3];
-    let generated = format!("pdfxi-attachment-{}", annotation_id.number);
+    let generated = unique_annotation_id("pdfxi-attachment-");
     if annotation_id_exists(&current, &page.annots, &generated)? {
         return Err(AnnotationEditError::DuplicateId {
             id: generated,
@@ -1566,6 +1566,18 @@ pub fn reply_to(
     author: &str,
 ) -> Result<AnnotationRef, AnnotationEditError> {
     reply_to_with_date(document, page_index, parent, contents, author, None)
+}
+
+/// A new `/NM` identifier starting with `prefix`.
+///
+/// Reviewers work on copies of one file, so a counter or an object number would
+/// give their different comments the same name.
+#[must_use]
+pub fn unique_annotation_id(prefix: &str) -> String {
+    use std::hash::{BuildHasher, Hasher};
+    // The standard library seeds every `RandomState` differently.
+    let random = std::collections::hash_map::RandomState::new();
+    format!("{prefix}{:016x}", random.build_hasher().finish())
 }
 
 /// Set `/State` (and `/StateModel /Review`) on the annotation `id`.
@@ -2290,7 +2302,7 @@ fn reply_to_with_date(
     let current = effective_document(document)?;
     let (_, parent_object, parent_dictionary) = find_annotation(&current, page_index, parent)?;
     let parent_rect = rect_from_dictionary(&parent_dictionary);
-    let id = format!("pdfxi-reply-{}", parent_object.number);
+    let id = unique_annotation_id("pdfxi-reply-");
     add_note_with(
         document,
         page_index,
@@ -2390,7 +2402,7 @@ fn add_highlight_with(
     let ids = allocate_ids(document, 2)?;
     let appearance_id = ids[0];
     let annotation_id = ids[1];
-    let generated = format!("pdfxi-highlight-{}", annotation_id.number);
+    let generated = unique_annotation_id("pdfxi-highlight-");
     let id = match id {
         Some(id) if !id.is_empty() => id,
         _ => generated.as_str(),
@@ -2517,7 +2529,7 @@ fn add_text_markup_with(
     let ids = allocate_ids(document, 2)?;
     let appearance_id = ids[0];
     let annotation_id = ids[1];
-    let generated = format!("{}{}", markup.id_prefix(), annotation_id.number);
+    let generated = unique_annotation_id(markup.id_prefix());
     let id = match id {
         Some(id) if !id.is_empty() => id,
         _ => generated.as_str(),
@@ -2648,7 +2660,7 @@ fn add_ink_with(
     let ids = allocate_ids(document, 2)?;
     let appearance_id = ids[0];
     let annotation_id = ids[1];
-    let generated = format!("pdfxi-ink-{}", annotation_id.number);
+    let generated = unique_annotation_id("pdfxi-ink-");
     let id = match id {
         Some(id) if !id.is_empty() => id,
         _ => generated.as_str(),
@@ -2779,7 +2791,7 @@ fn add_shape(
     let ids = allocate_ids(document, 2)?;
     let appearance_id = ids[0];
     let annotation_id = ids[1];
-    let generated = format!("{}{}", geometry.id_prefix(), annotation_id.number);
+    let generated = unique_annotation_id(geometry.id_prefix());
     let id = match id {
         Some(id) if !id.is_empty() => id,
         _ => generated.as_str(),
@@ -2860,7 +2872,7 @@ fn add_stamp_with(
     let ids = allocate_ids(document, 2)?;
     let appearance_id = ids[0];
     let annotation_id = ids[1];
-    let generated = format!("pdfxi-stamp-{}", annotation_id.number);
+    let generated = unique_annotation_id("pdfxi-stamp-");
     let id = match id {
         Some(id) if !id.is_empty() => id,
         _ => generated.as_str(),

@@ -1,0 +1,1 @@
+{"ok": true, "failures": [], "check": "cargo xtask verify", "checkStatus": 0, "decisions": [{"id": "shared-review-merge", "state": "active"}], "checkLogSha256": "673590ff7d57130e9501ef4311379f3d60d0a03e577c23486edfa00ac6b79ad1"}

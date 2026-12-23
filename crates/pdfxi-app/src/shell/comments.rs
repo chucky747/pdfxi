@@ -6,7 +6,9 @@
 //! document, and it keeps the shell free of annotation semantics.
 
 use pdfxi_core::{Dictionary, Document, Object, ObjectId};
-use pdfxi_edit::document_annotations::{delete_annotation_object, move_annotation_object};
+use pdfxi_edit::document_annotations::{
+    delete_annotation_object, move_annotation_object, unique_annotation_id,
+};
 use pdfxi_edit::{
     AnnotationKind, AnnotationState, AnnotationSubtype, AnnotationView, NOTE_ICON_SIZE, Point,
     Rect, add_highlight, add_squiggly, add_strikeout, add_text_note, add_underline,
@@ -282,7 +284,6 @@ pub(crate) struct CommentsUiState {
     /// drew instead of recomputing it (BUG-056).
     #[cfg(test)]
     pub(crate) drawn_labels: Vec<(usize, ObjectId, egui::Rect)>,
-    next_id: u64,
 }
 
 impl CommentsUiState {
@@ -1360,7 +1361,7 @@ impl PdfxiApp {
         }
         let rect = entry.view.rect;
         let author = self.settings.display_name.clone();
-        let note_id = self.next_annotation_id(page, "reply");
+        let note_id = unique_annotation_id("pdfxi-reply-");
         let (tab, mut candidate) = self.annotation_target()?;
         let created = add_text_note(
             &mut candidate,
@@ -1823,30 +1824,6 @@ impl PdfxiApp {
         }
     }
 
-    /// Allocate the next unused `pdfxi-<prefix>-N` name on `page`.
-    ///
-    /// The counter is only a hint: a reopened document may already contain the
-    /// names a fresh counter would produce, and the library refuses a duplicate
-    /// `/NM` on the page. Every existing annotation name on the page is skipped,
-    /// so adding a note or a reply after a save/reopen always gets a free name
-    /// (T-0454). The search is bounded by the page's annotation count.
-    fn next_annotation_id(&mut self, page: usize, prefix: &str) -> String {
-        let mut index = self.comments.next_id.max(1);
-        loop {
-            let candidate = format!("pdfxi-{prefix}-{index}");
-            let in_use = self
-                .comments
-                .entries
-                .iter()
-                .any(|entry| entry.page == page && entry.view.id == candidate);
-            if !in_use {
-                self.comments.next_id = index;
-                return candidate;
-            }
-            index = index.wrapping_add(1).max(1);
-        }
-    }
-
     pub(crate) fn add_note(
         &mut self,
         page: usize,
@@ -1855,7 +1832,7 @@ impl PdfxiApp {
         contents: &str,
     ) -> Result<(), String> {
         let author = self.settings.display_name.clone();
-        let note_id = self.next_annotation_id(page, "note");
+        let note_id = unique_annotation_id("pdfxi-note-");
         let (id, mut candidate) = self.annotation_target()?;
         add_text_note(
             &mut candidate,

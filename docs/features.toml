@@ -3972,25 +3972,36 @@ title = "Import export and print comments"
 
 [[feature]]
 docs = [
-    "crates/pdfxi-edit/src/review/report.rs",
+    "crates/pdfxi-edit/src/document_annotations/xfdf_sync.rs",
     "crates/pdfxi-app/src/shell/shared_review.rs",
     "docs/evidence/author/T-0114.md",
     "docs/book/src/tools/shared-and-notifications.md",
     "docs/evidence/T-0594/review.md",
+    "docs/evidence/T-0600/review.md",
 ]
 domain = "Review"
-evidence = "docs/evidence/author/T-0114.md"
+evidence = "docs/evidence/T-0600/review.md"
 host = "gui"
 id = "REVIEW-006"
-notes = "Local review-registry import/export with deterministic merge and participant summaries per ADR 0008; no network. The viewer shares comments through a sidecar file and never replaces comments the document lacks without an explicit choice. (T-0594)"
+notes = """
+The viewer shares comments through a local XFDF file beside the document (ADR
+0008); no network and no email. Share never replaces comments the document lacks
+without an explicit choice (T-0594). Import merges: each comment once, updates
+from the other reviewer, and a question when both changed one comment (T-0600).
+Not claimed: the review-registry export and import in pdfxi-edit::review are a
+library feature without a caller. The participant list is REVIEW-007.
+"""
 priority = "P3"
 status = "verified"
 tests = [
-    "review::report::tests::export_import_round_trip_preserves_every_thread",
-    "review::report::tests::participants_are_sorted_and_count_replies_threads_and_transitions",
     "ui::shell::shared_review::tests::sharing_never_erases_comments_this_document_lacks",
     "ui::shell::shared_review::tests::replacing_is_explicit_and_only_for_the_version_shown",
     "ui::shell::shared_review::tests::a_share_in_progress_elsewhere_blocks_this_one",
+    "ui::shell::shared_review::tests::two_viewers_keep_importing_each_others_updates",
+    "ui::shell::shared_review::tests::failed_shares_and_imports_are_shown_in_the_panel",
+    "ui::shell::shared_review::tests::a_running_import_is_pinned_and_does_not_block_the_frame",
+    "document_annotations::xfdf_sync::tests::a_change_on_one_side_is_taken_and_on_both_sides_is_asked",
+    "document_annotations::xfdf_sync::tests::two_reviewers_using_one_identifier_keep_both_comments",
 ]
 title = "Email and shared review workflows locally"
 

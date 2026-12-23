@@ -577,6 +577,21 @@
       "updated": "2026-12-23",
       "verified": "2026-12-23"
     },
+    "shared-review-merge": {
+      "applied": "2026-12-23T06:46:31+00:00",
+      "note_sha256": "63434be0325407c089a5f443be0fcbaf0a6d84b001d311bc59390cc1b120934e",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-23T06:46:31+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/evidence/T-0600/review.md": "4c8982b14fc03655cfdc9913c524b9d9e63f58d457d15f59f4d535d56cb7e8ac"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
     "shared-review-replacement": {
       "applied": "2026-12-23T05:47:58+00:00",
       "note_sha256": "8ed5462d306a1a0a79fdbd3b6d531c1274e6eef285a402605adae9cf0066b1ef",

@@ -2436,7 +2436,11 @@ const FUNCTION_ALLOWLIST: &[(&str, &str)] = &[
     ),
     (
         "shared_panel_ui",
-        "shared folder panel: rows open documents and the review buttons call the sync/import methods; the folder and review state are unit-tested without a window",
+        "shared folder panel: rows open documents; the folder state is unit-tested without a window",
+    ),
+    (
+        "shared_review_actions_ui",
+        "shared review buttons: Share, Import, Replace and Use shared versions each start one ReviewTask through start_review; failed_shares_and_imports_are_shown_in_the_panel presses the real buttons",
     ),
     (
         "notifications_ui",

@@ -2,8 +2,6 @@
 
 use std::path::PathBuf;
 
-use pdfxi_edit::document_annotations::import_xfdf;
-
 use crate::design::typography::{TypeRole, mixed_line_in};
 use crate::design::{Icon, Palette, radii, space};
 use crate::shared_folder::SharedFolderSource;
@@ -452,67 +450,7 @@ impl PdfxiApp {
                 .font(TypeRole::MonoCode.font_id_sized_in(ui, 10.0))
                 .color(palette.text_muted),
             );
-            let mut share = false;
-            let mut import = false;
-            // One button per row: both labels do not fit the panel side by
-            // side, and the second was squeezed to one letter per line.
-            ui.vertical(|ui| {
-                if super::widgets::shell_button(
-                    ui,
-                    palette,
-                    "Share review comments",
-                    crate::design::ButtonKind::Normal,
-                )
-                .clicked()
-                {
-                    share = true;
-                }
-                let import_response = ui
-                    .add_enabled_ui(exists, |ui| {
-                        super::widgets::shell_button(
-                            ui,
-                            palette,
-                            "Import review comments",
-                            crate::design::ButtonKind::Normal,
-                        )
-                    })
-                    .inner;
-                let import_response = if exists {
-                    import_response
-                } else {
-                    import_response.on_disabled_hover_text(crate::ui::shell::widgets::tooltip_text(
-                        ui,
-                        "Share this document's review first",
-                    ))
-                };
-                if import_response.clicked() {
-                    import = true;
-                }
-            });
-            let mut replace = false;
-            if let Some(conflict) = self.shared_review_conflict() {
-                ui.colored_label(ui.visuals().error_fg_color, conflict);
-                replace = shell_tooltip(
-                    super::widgets::shell_button(
-                        ui,
-                        palette,
-                        "Replace review file",
-                        crate::design::ButtonKind::Danger,
-                    ),
-                    ui,
-                    "Removes the comments you have not imported from the shared file",
-                )
-                .clicked();
-            }
-            if share {
-                let _ = self.sync_review_to_shared_folder();
-            }
-            if replace {
-                let _ = self.replace_shared_review();
-            }
-            if import {
-                let _ = self.import_review_from_shared_folder();
-            }
+            self.shared_review_actions_ui(ui, palette, exists);
         }
 
         if let Some(path) = open {
@@ -564,44 +502,6 @@ impl PdfxiApp {
         self.shared_review_target()
             .ok()
             .map(|(_, _, sidecar)| sidecar)
-    }
-
-    /// Import the sidecar XFDF into the active document as one session edit.
-    pub(crate) fn import_review_from_shared_folder(&mut self) -> Result<usize, String> {
-        let (id, _document_path, sidecar) = self.shared_review_target()?;
-        if !sidecar.is_file() {
-            return Err(format!("No review file at {}", sidecar.display()));
-        }
-        if self.read_only_tabs.contains(&id) {
-            return Err("The document permissions do not allow changes".to_owned());
-        }
-        let xml = std::fs::read_to_string(&sidecar)
-            .map_err(|error| format!("Could not read {}: {error}", sidecar.display()))?;
-        let author = if self.settings.display_name.trim().is_empty() {
-            "PDFXI reviewer".to_owned()
-        } else {
-            self.settings.display_name.trim().to_owned()
-        };
-        let mut candidate = self
-            .sessions
-            .get(&id)
-            .ok_or_else(|| "The document has no open session".to_owned())?
-            .document()
-            .clone();
-        let imported =
-            import_xfdf(&mut candidate, &xml, &author).map_err(|error| error.to_string())?;
-        self.sessions
-            .get_mut(&id)
-            .ok_or_else(|| "The document has no open session".to_owned())?
-            .edit(|document| {
-                *document = candidate;
-                Ok(())
-            })
-            .map_err(|error| error.to_string())?;
-        self.after_session_edit(id);
-        self.note_review_imported(id, xml.as_bytes());
-        self.status = format!("Imported {imported} review comment(s)");
-        Ok(imported)
     }
 
     /// Active tab id, canonical document path and sidecar for shared review.

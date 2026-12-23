@@ -23,17 +23,24 @@ When the active document's path is inside the shared folder, the panel shows a
   written and the panel says so. Import them first, or press **Replace review
   file** to discard them. Replacing applies only to the version you were warned
   about; if someone shares again in between, you are asked again.
-- **Import review comments** reads the sidecar into a copy of the document and
-  commits it, reporting "Imported N review comment(s)". It is enabled only when
+- **Import review comments** brings in comments you do not have yet and updates
+  the ones only the other reviewer changed. You can import again after every
+  update; each comment is added once, and Undo takes the whole import back. A
+  comment that you both changed keeps your text and is counted in the panel;
+  **Use shared versions** takes the shared text instead. It is enabled only when
   the sidecar exists.
+
+Both run in the background, so the page stays usable. If the document changes
+before an import is ready, the import is not applied and you are asked to import
+again. A failure is shown in the panel and in the status line.
 
 The separate **Import XFDF** / **Export XFDF** commands exchange *form field
 values*; review sync exchanges *annotations*. Only annotations travel in the
 sidecar. While one viewer shares, others are asked to try again, so two viewers
 cannot overwrite each other. Older PDFXI versions do not take part in this and
-still overwrite the file. Comments are paired by page and identifier; there is no
-author identity check. Replies get a new identifier when imported, so a shared
-review with replies can still ask you to replace the file.
+still overwrite the file. Comments are paired by page, author, type and
+identifier. If two reviewers used one identifier for different comments, both are
+kept. Author names are what each reviewer typed; they are not checked.
 
 ## Notifications
 
@@ -47,7 +54,13 @@ capped at 100 entries with the oldest dropped; a corrupt file loads empty.
 ## Limits
 
 - Notifications are a local log, not desktop toasts, and are not synced.
-- Shared review is file-based, one sidecar per document.
+- Shared review is file-based, one sidecar per document, up to 8 MB and 20,000
+  comments.
+- Import adds notes, replies, highlights, underlines and strikeouts. Other kinds,
+  such as drawings and stamps, are counted in the panel but not added.
+- A comment you deleted comes back if you import a file that still has it.
+- The first import after opening a document has no earlier version to compare
+  with, so every comment that differs counts as changed on both sides.
 - Import checks the tab's read-only flag but not the ANNOTATE permission bit.
 - No network location is used by default; a network folder is your own choice.
 

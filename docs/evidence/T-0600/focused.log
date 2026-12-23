@@ -1,0 +1,171 @@
+cargo test --offline --locked -p pdfxi-edit --lib -- document_annotations exit 0
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.50s
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-edit/d37c0e094a55c6db\out\pdfxi_edit-d37c0e094a55c6db.exe)
+
+running 21 tests
+test document_annotations::tests::attributes_are_parsed_with_entities_and_quotes ... ok
+test document_annotations::tests::polygon_area_detects_degenerate_outlines ... ok
+test document_annotations::tests::open_arrow_legs_sit_behind_the_endpoint ... ok
+test document_annotations::tests::pdf_date_is_utc_and_zero_padded ... ok
+test document_annotations::tests::line_vertices_and_stamp_name_decode_from_the_dictionary ... ok
+test document_annotations::tests::ink_list_round_trips_each_stroke ... ok
+test document_annotations::tests::quad_points_follow_pdf_order ... ok
+test document_annotations::tests::unrotated_stamp_appearance_is_byte_identical ... ok
+test document_annotations::tests::stamp_text_is_sanitized_and_escaped_for_the_content_stream ... ok
+test document_annotations::tests::markup_annotations_name_the_expected_pdf_subtypes ... ok
+test document_annotations::tests::text_markup_lines_stay_inside_the_annotation_box ... ok
+test document_annotations::tests::quad_points_decode_back_into_rectangles ... ok
+test document_annotations::tests::xml_entities_round_trip ... ok
+test document_annotations::tests::shape_style_validation_is_fail_closed ... ok
+test document_annotations::xfdf_sync::tests::replies_listed_before_their_parent_are_kept ... ok
+test document_annotations::xfdf_sync::tests::known_drawings_pass_and_unknown_ones_are_counted ... ok
+test document_annotations::xfdf_sync::tests::a_change_on_one_side_is_taken_and_on_both_sides_is_asked ... ok
+test document_annotations::xfdf_sync::tests::two_reviewers_using_one_identifier_keep_both_comments ... ok
+test document_annotations::tests::stamp_appearance_is_upright_on_every_page_rotation ... ok
+test document_annotations::xfdf_sync::tests::repeated_merges_add_each_comment_once ... ok
+test document_annotations::xfdf_sync::tests::a_deleted_comment_can_be_imported_again_and_too_many_are_refused ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 374 filtered out; finished in 0.03s
+
+
+cargo test --offline --locked -p pdfxi-edit --test real_document_annotations exit 0
+   Compiling pdfxi-edit v0.1.16 (.\crates\pdfxi-edit)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.93s
+     Running tests\real_document_annotations.rs (target\integration\debug\build\pdfxi-edit/c4633d74a4992b03\out\real_document_annotations-c4633d74a4992b03.exe)
+
+running 17 tests
+test empty_identifier_is_rejected ... ok
+test free_text_rejects_bad_sizes_text_and_geometry ... ok
+test file_attachment_rejects_bad_names_sizes_and_rectangles ... ok
+test old_annotations_keep_their_view_but_have_no_markup_geometry ... ok
+test invalid_shape_and_stamp_input_is_rejected_without_mutation ... ok
+test annotations_survive_the_incremental_save_the_session_uses ... ok
+test invalid_markup_input_is_rejected_without_mutation ... ok
+test xfdf_export_import_round_trips_on_a_real_document ... ok
+test file_attachment_survives_a_save_and_is_discoverable_as_an_attachment ... ok
+test hostile_stamp_text_is_pdf_and_xml_safe ... ok
+test free_text_callout_and_cloud_survive_a_full_rewrite ... ok
+test update_and_delete_remove_content_from_a_saved_document ... ok
+test note_highlight_reply_and_resolve_survive_a_full_rewrite ... ok
+test underline_strikeout_and_ink_survive_a_full_rewrite ... ok
+test line_square_circle_polygon_and_stamp_survive_a_full_rewrite ... ok
+test shapes_and_stamp_render_inside_their_rects ... ok
+test new_markup_types_render_inside_their_rect ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+
+cargo test --offline --locked -p pdfxi-app --features ui,pdfium --lib -- shared_review side_panel comments:: exit 0
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.83s
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-app/798770e6c031f4ce\out\pdfxi_app-798770e6c031f4ce.exe)
+
+running 105 tests
+test ui::shell::comments::integration_tests::capture_directories_are_private_per_call_and_removed_on_drop ... ok
+test ui::shell::comments::integration_tests::capture_copy_reports_a_failed_destination ... ok
+test ui::shell::comments::integration_tests::add_comment_card_has_a_named_help_control_that_opens_the_comments_topic ... ok
+test ui::shell::comments::integration_tests::hidden_and_no_view_annotations_are_neither_labeled_nor_hit_tested ... ok
+test ui::shell::comments::integration_tests::annotation_handles_encode_the_object_not_the_name ... ok
+test ui::shell::comments::integration_tests::escape_and_a_tool_switch_disarm_the_comment_tool ... ok
+test ui::shell::comments::integration_tests::a_comment_press_over_a_form_field_does_not_toggle_the_widget ... ok
+test ui::shell::comments::integration_tests::markup_without_a_selection_explains_and_adds_nothing ... ok
+test ui::shell::comments::integration_tests::locked_and_read_only_annotations_refuse_drag_and_delete_with_a_status ... ok
+test ui::shell::comments::integration_tests::comment_thread_has_a_named_help_control_that_opens_the_comments_topic ... ok
+test ui::shell::comments::integration_tests::a_signed_document_locks_its_appearance_against_drag_and_delete ... ok
+test ui::shell::comments::integration_tests::note_draft_can_be_driven_without_a_click ... ok
+test ui::shell::comments::integration_tests::delete_removes_a_note_on_a_visible_page_that_is_not_current ... ok
+test ui::shell::comments::integration_tests::temp_directories_are_removed_on_drop_and_do_not_accumulate ... ok
+test ui::shell::comments::integration_tests::panel_row_click_opens_the_clicked_nm_less_thread ... ok
+test ui::shell::comments::integration_tests::a_one_point_screen_wiggle_selects_without_moving ... ok
+test ui::shell::comments::tests::a_left_edge_note_label_slides_inside_the_page_before_covering_text ... ok
+test ui::shell::comments::integration_tests::delete_refuses_an_off_screen_page_and_keeps_its_selection ... ok
+test ui::shell::comments::tests::a_thread_label_appends_the_reply_count_only_when_replies_exist ... ok
+test ui::shell::comments::tests::a_thread_label_avoids_a_label_already_on_the_page ... ok
+test ui::shell::comments::tests::a_thread_label_moves_below_or_clamps_at_a_page_edge ... ok
+test ui::shell::comments::tests::a_thread_label_prefers_a_side_without_text ... ok
+test ui::shell::comments::tests::a_thread_label_prefers_the_space_above_the_icon ... ok
+test ui::shell::comments::tests::an_armed_note_tool_takes_the_press_from_text_selection ... ok
+test ui::shell::comments::integration_tests::a_duplicated_nm_moves_the_clicked_object_not_the_first_match ... ok
+test ui::shell::comments::integration_tests::popup_delete_uses_the_clicked_thread_when_nm_repeats ... ok
+test ui::shell::comments::integration_tests::the_overlay_culls_an_offscreen_page_and_caps_a_long_tooltip ... ok
+test ui::shell::comments::integration_tests::highlight_uses_the_selection_quads ... ok
+test ui::shell::comments::tests::crosshair_is_shown_only_over_a_page_with_the_note_tool ... ok
+test ui::shell::comments::tests::a_tab_switch_clears_a_stale_comment_selection ... ok
+test ui::shell::comments::tests::drag_delta_is_clamped_inside_the_media_box ... ok
+test ui::shell::comments::tests::comment_drag_clamps_at_the_offset_media_edges ... ok
+test ui::shell::comments::integration_tests::a_question_hides_the_comment_popup_so_delete_cannot_run_behind_it ... ok
+test ui::shell::comments::tests::link_and_widget_annotations_are_not_comment_rows ... ok
+test ui::shell::comments::integration_tests::panel_delete_uses_the_clicked_row_when_nm_is_missing ... ok
+test ui::shell::comments::tests::note_icon_is_anchored_at_its_lower_left_corner ... ok
+test ui::shell::comments::integration_tests::delete_removes_only_the_selected_note ... ok
+test ui::shell::comments::tests::overlay_labels_stay_short_for_short_and_long_notes ... ok
+test ui::shell::comments::tests::pdf_dates_format_humanly_and_keep_unparsable_text ... ok
+test ui::shell::comments::tests::snippets_collapse_whitespace_and_truncate ... ok
+test ui::shell::comments::tests::tooltip_preview_is_capped_at_512_characters_with_an_ellipsis ... ok
+test ui::shell::comments::integration_tests::hit_test_selects_the_topmost_note_at_its_rect ... ok
+test ui::shell::comments::tests::delete_refuses_a_selection_on_a_page_that_is_not_visible_and_keeps_it ... ok
+test ui::shell::comments::tests::comment_drag_preview_follows_the_intrinsic_rotation ... ok
+test ui::shell::empty_state::tests::home_hides_the_empty_side_panel_and_uses_the_width ... ok
+test ui::shell::comments::tests::note_ghost_and_saved_note_rect_match_on_a_cropped_rotated_page ... ok
+test ui::shell::shared_review::tests::review_conflict_pictures ... ok
+test ui::shell::comments::tests::closing_a_background_tab_keeps_the_active_tabs_comment_popup ... ok
+test ui::shell::comments::tests::opening_a_document_clears_the_comment_popup_reply_edit_and_drag ... ok
+test ui::shell::comments::integration_tests::a_comment_press_does_not_start_text_selection_under_it ... ok
+test ui::shell::comments::integration_tests::nm_less_annotations_select_move_and_delete_independently ... ok
+test ui::shell::shared_review::tests::a_share_in_progress_elsewhere_blocks_this_one ... ok
+test ui::shell::comments::tests::comment_drag_preview_delta_matches_the_committed_crop_clamped_delta ... ok
+test ui::shell::comments::integration_tests::comment_popup_actions_target_the_clicked_duplicate_nm_thread ... ok
+test ui::shell::comments::integration_tests::deleting_or_resolving_a_reply_acts_only_on_that_reply ... ok
+test ui::shell::comments::tests::opening_a_document_clears_the_note_draft_and_armed_tool ... ok
+test ui::shell::comments::integration_tests::thread_root_owns_the_hit_test_label_drag_and_delete ... ok
+test ui::shell::comments::integration_tests::dragging_a_note_persists_the_new_position_after_reopen ... ok
+test ui::shell::comments::tests::note_ghost_and_saved_note_rect_match_on_a_offset_media_box ... ok
+test ui::shell::comments::integration_tests::undo_removes_a_note_from_the_panel_and_from_saved_bytes ... ok
+test ui::shell::side_panel::tests::home_recent_count_paints_in_the_mono_data_face ... ok
+test ui::shell::comments::integration_tests::panel_actions_target_the_clicked_nm_less_annotation ... ok
+test ui::shell::comments::integration_tests::note_is_created_listed_saved_and_reopened ... ok
+test ui::shell::side_panel::tests::no_folder_and_empty_folder_states ... ok
+test ui::shell::shared_review::tests::a_running_import_is_pinned_and_does_not_block_the_frame ... ok
+test ui::shell::comments::integration_tests::reply_resolve_and_delete_follow_the_badge ... ok
+test ui::shell::side_panel::tests::lists_pdfs_sorted_by_name_and_opens_a_row ... ok
+test ui::shell::shared_review::tests::sharing_never_erases_comments_this_document_lacks ... ok
+test ui::shell::side_panel::tests::pictures::pages_panel_1280x800_review_pictures ... ok
+test ui::shell::side_panel::tests::pictures::pages_panel_800x400_review_pictures ... ok
+test ui::shell::side_panel::tests::pictures::pages_panel_800x400_scrolled_review_pictures ... ok
+test ui::shell::side_panel::tests::pictures::pages_panel_800x600_review_pictures ... ok
+test ui::shell::shared_review::tests::replacing_is_explicit_and_only_for_the_version_shown ... ok
+test ui::shell::side_panel::tests::import_review_adds_one_annotation_and_persists ... ok
+test ui::shell::comments::integration_tests::markup_tools_create_underline_strikeout_and_squiggly ... ok
+test ui::shell::shared_review::tests::failed_shares_and_imports_are_shown_in_the_panel ... ok
+test ui::shell::side_panel::tests::storage_line_paints_byte_counts_in_mono_data ... ok
+test ui::shell::side_panel::tests::bookmark_actions_share_one_width_and_height ... ok
+test ui::shell::side_panel::tests::the_real_panel_icon_actions_paint_the_shared_ring ... ok
+test ui::shell::side_panel::tests::thumbnail_frames_are_neutral_unselected_and_accent_selected ... ok
+test ui::shell::side_panel::tests::bookmark_buttons_keep_a_six_point_text_inset ... ok
+test ui::shell::side_panel::tests::thumbnail_tiles_use_the_r2_component_radius ... ok
+test ui::shell::side_panel::tests::share_review_writes_the_sidecar_with_the_highlight ... ok
+test ui::shell::side_panel::tests::storage_bar_is_not_full_above_one_gigabyte ... ok
+test ui::shell::side_panel::tests::storage_bar_hides_the_fill_above_its_scale ... ok
+test ui::shell::shared_review::tests::two_viewers_keep_importing_each_others_updates ... ok
+test ui::shell::comments::integration_tests::writes_annotated_document_for_captures ... ok
+test ui::shell::side_panel::tests::a_focused_bookmark_control_is_revealed_once ... ok
+test ui::shell::side_panel::tests::storage_label_paints_mixed_caption_and_mono_runs ... ok
+test ui::shell::comments::integration_tests::note_and_reply_names_stay_unique_after_two_reopens ... ok
+test ui::shell::side_panel::tests::storage_meter_names_what_it_measures ... ok
+test ui::shell::side_panel::tests::thumbnail_page_label_paints_in_mono_medium ... ok
+test ui::keyboard::tests::accesskit_cannot_use_a_side_panel_behind_a_question_or_while_it_closes ... ok
+test ui::shell::side_panel::tests::a_single_bookmark_does_not_shrink_the_220_default ... ok
+test ui::shell::side_panel::tests::a_long_bookmark_list_keeps_the_220_default_and_scrolls_at_the_minimum ... ok
+test ui::shell::side_panel::tests::panel_icon_actions_meet_the_24_point_target ... ok
+test ui::shell::side_panel::tests::bookmark_dock_returns_to_its_default_height_after_the_window_grows ... ok
+test ui::shell::side_panel::tests::a_drag_at_the_minimum_does_not_pin_the_dock_height ... ok
+test ui::shell::side_panel::tests::bookmark_dock_restores_in_grid_view_and_a_narrow_panel ... ok
+test ui::shell::side_panel::tests::a_user_dragged_dock_height_survives_a_window_growth ... ok
+test ui::shell::side_panel::tests::a_roomy_window_keeps_the_dock_and_needs_no_scrollbar ... ok
+test ui::shell::side_panel::tests::page_tile_stays_on_ordinary_screens_at_800x400 ... ok
+test ui::shell::side_panel::tests::pages_dock_stays_visible_with_find_or_banner_at_the_minimum_window ... ok
+test ui::shell::side_panel::tests::pages_and_bookmarks_do_not_overlap_at_documented_sizes_and_scales ... ok
+test ui::shell::side_panel::tests::every_page_and_bookmark_control_is_reachable ... ok
+
+test result: ok. 105 passed; 0 failed; 0 ignored; 0 measured; 1457 filtered out; finished in 3.00s
+
+

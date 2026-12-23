@@ -43,3 +43,4 @@ This short index points to durable, source-backed project decisions shared by Co
 - [Whole-word search has one rule, shared by search and SearchIndex](docs/memory/whole-word-one-rule.md)
 - [Viewer unit tests take files from test_scratch so nothing is left behind](docs/memory/viewer-test-scratch.md)
 - [A docked panel must end its drawer in the same frame, and layers need disabled controls](docs/memory/one-body-one-layer.md)
+- [Shared review import is a three-way merge with random comment identifiers](docs/memory/shared-review-merge.md)

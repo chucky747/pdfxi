@@ -1,0 +1,24 @@
+{
+  "id": "T-0600",
+  "lane": "bug-207",
+  "title": "BUG-207, BUG-144, BUG-210 and BUG-186: Shared review imports merge, report and never block",
+  "priority": "P2",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "orchestration/tasks/T-0600.json",
+    "crates/pdfxi-edit/src/document_annotations.rs",
+    "crates/pdfxi-edit/src/document_annotations/xfdf_sync.rs",
+    "crates/pdfxi-app/src/shell/comments.rs",
+    "crates/pdfxi-app/src/shell/side_panel.rs",
+    "crates/pdfxi-app/src/shell/shared_review.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "docs/book/src/tools/shared-and-notifications.md",
+    "orchestration/feature-updates/T-0600.toml",
+    "docs/evidence/T-0600/",
+    "docs/memory/shared-review-merge.md",
+    "crates/pdfxi-app/tests/ui_controls.rs"
+  ],
+  "acceptance": "mxzm4p8o-6b-3x4vhc: every updated review file imports, each comment once. mxzl6fr5-l-3ecstt: every failure is shown in the panel. mxzm54rp-6h-v5ntxw: the review file is read off the UI thread with a size limit. mxzlpn9t-51-o50k5w: REVIEW-006 claims only what the viewer does.",
+  "evidence": "docs/evidence/T-0600/review.md"
+}

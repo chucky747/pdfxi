@@ -3206,6 +3206,7 @@ impl PdfxiApp {
         // BUG-115: the library storage walk runs on its own worker; this frame
         // only applies a finished result or starts the requested scan.
         self.poll_storage_scan(ctx);
+        self.poll_shared_review();
         // T-0509 wiring: the preview is one per-frame question. Flush an Escape
         // handled by `handle_modal_keys`; the window is drawn after `shell_ui`
         // so its page-relative bounds are known (BUG-071).

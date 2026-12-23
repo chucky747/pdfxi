@@ -1,0 +1,7 @@
+task = "T-0600"
+lane = "bug-207"
+feature_rows = ["REVIEW-006"]
+docs = ["docs/book/src/tools/shared-and-notifications.md"]
+tests = ["two_viewers_keep_importing_each_others_updates", "failed_shares_and_imports_are_shown_in_the_panel", "a_running_import_is_pinned_and_does_not_block_the_frame", "a_change_on_one_side_is_taken_and_on_both_sides_is_asked", "two_reviewers_using_one_identifier_keep_both_comments"]
+evidence = "docs/evidence/T-0600/review.md"
+notes = "Import merges a shared review file; REVIEW-006 no longer claims registry merging."
