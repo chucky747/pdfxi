@@ -13,6 +13,15 @@ dependencies land; `cargo deny check` enforces the allowlist in `deny.toml`.
   `ca7338ae7779b8b1b82f4580305c4d762d214f8df1d54b47647fe3cc75989ded`
 - `pdfium.dll` SHA-256:
   `31d249b8535dd5f351ae7f4b714dc4bb1d76b6069b321a309bc99271dd65f566`
+- The Linux and macOS packages use the same release. `scripts/package-unix.sh`
+  checks the archive SHA-256 before it unpacks the library, and ships the notices in
+  `pdfium-licenses/`. macOS signing changes the library's own hash.
+
+  | Archive | Archive SHA-256 | Library SHA-256 |
+  |---|---|---|
+  | `pdfium-linux-x64.tgz` | `ba7865e16c0271daab75256790be06c26272190afe6e2a70eae0bb39bb99089c` | `63b70290e3e88eff6b236a4c87cb58461b4fe9fae56217314eeda31aff741479` |
+  | `pdfium-mac-x64.tgz` | `07285915b564e46a432a9909dbc1f15892885ca6489e3faeefc70dee77ed371a` | `fcbfee9dc7f895289fbfb8f7d1f0d5d643f60fcb790708425daaa0cfa64f330d` |
+  | `pdfium-mac-arm64.tgz` | `112e74d717f3e0310273b70f3c8780e8a61ff11b34834124465c8305c841d350` | `d421e426bd487de02fa3bd1f2aeaf56947261f790e6116951e26f729ced1b018` |
 - License: BSD-3-Clause (PDFium) plus the third-party notices in the package's
   `licenses/` directory; the wrapper binaries are MIT (Benoit Blanchon).
 - Use: page rendering, text extraction, form introspection.

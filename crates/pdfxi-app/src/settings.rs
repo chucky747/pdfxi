@@ -80,12 +80,12 @@ pub enum WindowControlStyle {
 }
 
 impl Default for WindowControlStyle {
-    /// Windows on Windows, macOS everywhere else.
+    /// The macOS buttons on macOS; Linux desktops use the Windows order.
     fn default() -> Self {
-        if cfg!(windows) {
-            Self::Windows
-        } else {
+        if cfg!(target_os = "macos") {
             Self::MacOs
+        } else {
+            Self::Windows
         }
     }
 }

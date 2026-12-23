@@ -895,26 +895,26 @@
       "verified": "2026-12-23"
     },
     "windows-x64-release-scope-and-plat-002-waiver": {
-      "applied": "2026-12-20T08:25:36+00:00",
-      "note_sha256": "8c73696e2dcb3236172877c7bf98624f243d7bd72df2d70a2983f0b8ba3240a5",
-      "origin": "observed-result",
+      "applied": "2026-12-23T12:47:03+00:00",
+      "note_sha256": "c1fa0a0ea1a2f6588bccb6a93e65e82c1fe2266794979a15b1257afdcb77889c",
+      "origin": "user-instruction",
       "review": {
-        "basis": "observed-result",
-        "recorded": "2026-12-20T08:25:36+00:00",
-        "reference": "T-0572 post-publication 0.1.16 download verification and runbook correction; publish tests 47 PASS, release 122 PASS"
+        "basis": "user-instruction",
+        "recorded": "2026-12-23T12:47:03+00:00",
+        "reference": "Owner request 2026-12-23: make a mac release; do a linux release as well (ADR 0021)"
       },
       "sources": {
-        "docs/GOAL.md": "723775e8be2f8331caee9d89ef81768ec4c8b125475ba5b776af0976984c1410",
-        "docs/PLATFORMS.md": "94f5d381e907240d2cd7330e4097ca86ea6706dc6b2d623e912eaab6ccb72148",
+        "docs/PLATFORMS.md": "c9b13a789d360e5c6190b0d2a1c46f6194134842c5529592323db5e403c26578",
         "docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md": "5a1500f7f0446ff0bf160340c3323357942c499e0be3aa977eee781f8705fd46",
-        "docs/features.toml": "e778a751a07d025389a3f8cc8be63609314703498aa47a2bc38f37e4b43d4c63",
+        "docs/decisions/0021-macos-and-linux-releases.md": "616699c3804b1891b796cc066c383019483e58a1ad4de84b18d9b3d4ebb37d76",
+        "docs/features.toml": "d8ba0e1653a8bd614be1a16e24f52364ecd2a56edc4c3864e81319490540e3c9",
         "docs/releases/0.1.16.md": "4119f2185c88169bf2a8ea99460276b491e9330172421714942a716762054d8b",
-        "docs/releases/publication.md": "656c7594ffc4f1a49f772cc796141135b7d13fd23fd997c165db84325ac1c59b",
+        "scripts/package-unix.sh": "582145ee05cc6206230542465c3bc946d788dc9277f078d80269d85b2a240af6",
         "scripts/publish.ps1": "a15f4308dfec76935dcd9bc5e8db43be644a97cf029e3dd3d390e5c4640e0229",
-        "xtask/src/main.rs": "504d26cfc3d27ae2cde320ec71950da85837a08c2539ddfabb3e69e98a49e999"
+        "xtask/src/main.rs": "c5dfa27fe6d3c8117d668168b969285698b0a9c045bbd35bbf66c02787e201eb"
       },
-      "updated": "2026-12-20",
-      "verified": "2026-12-20"
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
     }
   },
   "version": 1

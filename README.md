@@ -20,11 +20,11 @@ capability runs on real document bytes and an end user can reach it through the
 viewer or the CLI. `library` means a tested byte-level implementation with no
 caller; `model` means an in-memory model, plan, or host-boundary stub.
 
-Windows x64 is the supported release target. By owner decision 2026-12-19
-([ADR 0020](docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md)),
-external test resources are limited to the Windows 11 x64 host and the MOM PC
-VM; macOS and Linux builds (PLAT-002) remain deferred as P3 source-check
-probes and are waived as a release gate under that ADR. Under
+Windows x64 is the main release target. By owner decision 2026-12-23
+([ADR 0021](docs/decisions/0021-macos-and-linux-releases.md)) PDFXI also gets
+Linux and macOS packages. [Platform support](docs/PLATFORMS.md) says what is ready
+and tested on each. PLAT-002 stays deferred until both are proven, under the waiver in
+[ADR 0020](docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md). Under
 [AC-04](docs/GOAL.md), `goal-verify --all` accepts a deferred P3 row whose
 notes cite an existing owner-waiver ADR; every other row stays verified or
 replaced. See the [remaining platform work](orchestration/blockers/T-0553.md).
@@ -35,7 +35,8 @@ What works end to end today:
   picker, drag-and-drop, or a path argument; tabs; real page thumbnails; page
   navigation; zoom, fit page/width, actual size, and view rotation; find over
   the document's extracted text; light/dark/follow-system theme and Windows or
-  macOS window controls persisted to `%APPDATA%\PDFXI\settings.toml`; and a
+  macOS window controls persisted to `settings.toml` in
+  the user's PDFXI settings folder (`%APPDATA%\PDFXI` on Windows); and a
   dismissible error banner. The viewer can open password-protected PDFs
   but cannot save an encrypted session.
 - **Viewer tools**: Edit, Organize, Combine, Export, Convert to PDF, Protect,
@@ -68,6 +69,12 @@ for 81 findings from a review of the whole app. The most important ones:
 
 The [review summary](docs/evidence/TASK-143/summary.md) lists every fix with its
 commit, evidence and known limits. To use these changes now, build from source.
+
+## Install on Linux or macOS
+
+[Installing PDFXI](docs/book/src/install.md#linux-and-macos) has the steps, the
+system versions and what is not available there yet. `bash scripts/package-unix.sh`
+builds the package for the system it runs on.
 
 ## Install and run (Windows, user scope)
 

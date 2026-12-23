@@ -1255,9 +1255,7 @@ mod tests {
         harness.run_steps(8);
         let window = card_rect(&harness, "Print");
         let text = harness
-            .get_all_by_label(
-                "PDFXI then opens the Windows print dialog for printer, paper and final copies.",
-            )
+            .get_all_by_label(crate::ui::shell::print_dialog::PRINT_INTRO)
             .next()
             .map(|node| node.rect());
         let first_button = harness

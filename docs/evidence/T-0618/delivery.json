@@ -1,0 +1,8 @@
+{
+  "ok": true,
+  "failures": [],
+  "decisions": [
+    "windows-x64-release-scope-and-plat-002-waiver"
+  ],
+  "checkLogSha256": "603eee8d377da5278371d57b8bb7fbf9a354dca2d71a9c351a470284371d0dc8"
+}

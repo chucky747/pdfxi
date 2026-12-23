@@ -734,6 +734,7 @@ impl PdfxiApp {
 ///
 /// This is the function `request_platform_close` should call with
 /// `|| std::process::exit(0)`; tests pass a closure that counts instead.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn exit_after_clean_marker(app: &PdfxiApp, exit: impl FnOnce()) {
     app.mark_clean_exit();
     exit();

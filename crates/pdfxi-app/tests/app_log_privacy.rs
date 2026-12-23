@@ -429,10 +429,9 @@ fn a_successful_choice_selection_with_a_sentinel_label_is_not_an_error() {
 fn the_reader_shows_the_privacy_rule_holds_for_a_sanitized_message() {
     // The type-level guard: a file name cannot be a path, and a free-form
     // message is stripped before it is stored.
-    let name = pdfxi_app::app_log::FileName::from_path(Path::new(
-        "C:\\Users\\reader\\Documents\\report.pdf",
-    ))
-    .expect("a file name");
+    let name =
+        pdfxi_app::app_log::FileName::from_path(Path::new("C:/Users/reader/Documents/report.pdf"))
+            .expect("a file name");
     assert_eq!(name.as_str(), "report.pdf");
     assert_eq!(
         pdfxi_app::app_log::sanitize_message(

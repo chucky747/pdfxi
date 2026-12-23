@@ -138,7 +138,7 @@ impl PdfxiApp {
                 && ui.input(|input| input.key_pressed(egui::Key::Enter));
             if enter_pressed && !self.find_query.is_empty() {
                 let modifiers = ui.input(|input| input.modifiers);
-                if !modifiers.ctrl && !modifiers.alt {
+                if !modifiers.ctrl && !modifiers.command && !modifiers.alt {
                     self.dispatch(
                         if modifiers.shift {
                             AppCommand::FindPrevious

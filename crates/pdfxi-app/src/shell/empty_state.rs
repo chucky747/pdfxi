@@ -447,7 +447,7 @@ fn is_filesystem_root(path: &Path) -> bool {
 }
 
 /// Compare text without the Windows verbatim prefix, a trailing separator, or
-/// case (Windows only).
+/// case (Windows and macOS, whose usual file systems ignore it).
 fn normalized_path(path: &Path) -> String {
     let text = path.to_string_lossy();
     let stripped = if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
@@ -458,11 +458,11 @@ fn normalized_path(path: &Path) -> String {
         text.into_owned()
     };
     let trimmed = stripped.trim_end_matches(['\\', '/']);
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         trimmed.to_ascii_lowercase()
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         trimmed.to_owned()
     }

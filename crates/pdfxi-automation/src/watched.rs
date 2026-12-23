@@ -953,7 +953,7 @@ mod tests {
     #[test]
     fn config_rejects_traversal_and_nul() {
         let traversal =
-            WatchedFolderConfig::new(Path::new(r"C:\base\..\escape")).expect_err("traversal root");
+            WatchedFolderConfig::new(Path::new("C:/base/../escape")).expect_err("traversal root");
         assert!(matches!(traversal, WatchedFolderError::Traversal { .. }));
         let nul = WatchedFolderConfig::new(Path::new("C:\\base\\a\0b")).expect_err("nul root");
         assert!(matches!(nul, WatchedFolderError::InvalidPath { .. }));

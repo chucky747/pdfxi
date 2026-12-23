@@ -357,6 +357,12 @@ fn recognize_document_page_with_cancel(
     render_cancel: &CancellationToken,
     phase: &AtomicU8,
 ) -> OcrResult {
+    // The engine is part of Windows. Tests put a stand-in in its place.
+    if cfg!(not(any(windows, test))) {
+        return Err(OcrError::Failed(
+            "Text recognition works only on Windows for now".to_owned(),
+        ));
+    }
     render_cancel
         .check()
         .map_err(|error| ocr_error("render", error))?;

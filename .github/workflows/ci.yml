@@ -29,6 +29,9 @@ jobs:
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - name: Test
         run: cargo test --workspace
+      - name: Generate test certificates
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File crates/pdfxi-security/tests/fixtures/pfx/generate.ps1
       - name: Test UI and PDFium features
         run: cargo test -p pdfxi-app --features ui,pdfium
       - name: Test render PDFium feature
@@ -53,6 +56,9 @@ jobs:
         run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-pdfium.ps1
       - name: Test
         run: cargo test --workspace
+      - name: Generate test certificates
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File crates/pdfxi-security/tests/fixtures/pfx/generate.ps1
       - name: Test UI and PDFium features
         run: cargo test -p pdfxi-app --features ui,pdfium
       - name: Test render PDFium feature
@@ -70,18 +76,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libxkbcommon-dev libwayland-dev \
             libxrandr-dev libxi-dev libxcursor-dev libx11-dev
-      - name: Check
-        run: cargo check --workspace --all-targets
-      - name: Test
-        run: cargo test --workspace
-
-  macos-arm64:
-    runs-on: macos-14
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - name: Fetch PDFium
+        run: |
+          curl -fsSL -o pdfium.tgz https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8165/pdfium-linux-x64.tgz
+          echo "ba7865e16c0271daab75256790be06c26272190afe6e2a70eae0bb39bb99089c  pdfium.tgz" | sha256sum -c
+          mkdir "$RUNNER_TEMP/pdfium" && tar -xzf pdfium.tgz -C "$RUNNER_TEMP/pdfium"
+          echo "PDFIUM_PATH=$RUNNER_TEMP/pdfium/lib/libpdfium.so" >> "$GITHUB_ENV"
       - name: Check
         run: cargo check --workspace --all-targets
       - name: Test

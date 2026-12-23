@@ -25,7 +25,7 @@ This short index points to durable, source-backed project decisions shared by Co
 - [Installer lab: pinned transfer and read-only guest checks; synthetic tests; no installed proof yet](docs/memory/installer-lab-isolation.md)
 - [Short-window shell rail needs a vertical scroll area and viewport-based test](docs/memory/rail-short-window-scroll.md)
 - [Publication guard: dry-run default, manifest-bound qualification, idempotent draft recovery, no retry after publish](docs/memory/publication-safeguards.md)
-- [Windows x64 is the only release target; PLAT-002 waived under ADR 0020 with MOM PC VM test boundary, NotSigned and no-archive scope](docs/memory/windows-x64-release-scope-and-plat-002-waiver.md)
+- [Windows x64 is the main release target; Linux and macOS packages were added by ADR 0021, tested on Mint and in the MOM PC macOS VM](docs/memory/windows-x64-release-scope-and-plat-002-waiver.md)
 - [Nine interfence-engine design skills installed project-locally under .opencode/skills](docs/memory/interfence-agent-skills-installed.md)
 - [Frontend design must use taste-skill, stitch-skill, soft-skill and redesign-skill; mockup acceptance before implementation](docs/memory/frontend-design-skills-mandatory.md)
 - [docs/design/DESIGN.md is the current target design source of truth; the v16 UI review is historical](docs/memory/pdfxi-design-system.md)

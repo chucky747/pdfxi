@@ -1,5 +1,11 @@
 # Platform support
 
+Owner decision 2026-12-23 ([ADR 0021](decisions/0021-macos-and-linux-releases.md)): PDFXI
+also gets Linux and macOS packages, built with `scripts/package-unix.sh`. The table says
+what is ready. These parts
+use Windows components and are not available there: text recognition in the viewer, reading
+aloud and the virtual PDF printer. Print uses the CUPS `lp` command and the default printer.
+
 PDFXI is developed Windows-first. The canonical workspace host is Windows 11
 x64 with the GNU toolchain selected by the Windows bootstrap and `scripts/env.ps1`.
 `rust-toolchain.toml` requests stable for the host platform, so Linux and macOS
@@ -9,10 +15,10 @@ checkouts can run cargo without a Windows-only override.
 |---|---|---|---|
 | Windows x86_64 GNU | yes | yes | canonical development host; supported release target |
 | Windows x86_64 MSVC | developer probe | not run | not a release target; no GitHub CI |
-| Linux x86_64 | native source check in WSL Ubuntu 24.04 and on Linux Mint 22.2 (MOM PC host) | local scoped tests | plain `cargo` resolves host stable; `cargo check --workspace --all-targets` and scoped CLI/document tests pass; windowing crates need GTK/X11/Wayland headers (not installed on the MOM PC host), so this is a developer source check, not a supported desktop build |
-| macOS x86_64 | native source check in fresh macOS 14.8.9 VM on MOM PC | local scoped tests | Xcode CLT 15.3, Rust 1.100.1; `cargo check --workspace --all-targets` exit 0; targeted session/CLI tests and `pages_` 20 passed; no PDFium dylib, desktop viewer, installer or signing check; not a supported desktop build, no macOS support claimed |
+| Linux x86_64 | `.deb` package | workspace and viewer tests, installed package on Linux Mint 22.2 | needs glibc 2.39 (Mint 22, Ubuntu 24.04 or newer); see [0.1.17 evidence](evidence/T-0618/review.md) |
+| macOS x86_64 and arm64 | both compile in the macOS 14.8.9 VM on MOM PC; no package yet | earlier source check, x86_64 only | Xcode CLT 15.3, Rust 1.100.1; `cargo check --workspace --all-targets` exit 0; targeted session/CLI tests and `pages_` 20 passed; viewer and package not tested yet, so no macOS support is claimed |
 
-Linux check result on the MOM PC host (2026-12-16): Linux Mint 22.2,
+Earlier Linux check on the MOM PC host (2026-12-16): Linux Mint 22.2,
 x86_64, rustc/cargo 1.100.1, no `RUSTUP_TOOLCHAIN` override. The Windows-only
 WIA scanner tests are gated `#[cfg(windows)]`. Evidence:
 `docs/evidence/T-0555/linux-host-discovery.md` and `docs/evidence/T-0556/`.
@@ -58,11 +64,10 @@ build matrix above plus the local cross-target check. Windows-specific
 registry, shell, and single-instance behaviour stays a host boundary and is
 listed verbatim in the affected row notes.
 
-Owner decision 2026-12-19 ([ADR 0020](decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md)):
-Windows x86_64 GNU is the only supported release target. The MOM PC VM (plus
+Earlier owner decision, changed by ADR 0021: 2026-12-19 ([ADR 0020](decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md)):
+Windows x86_64 GNU was the only supported release target. The MOM PC VM (plus
 this Windows 11 x64 host) is the only external test resource; no requirement
 may depend on additional hosts, hosted CI, Windows Sandbox or a clean
 non-administrator guest. `PLAT-002` stays `deferred` (P3) and is explicitly
 waived as a release gate; `cargo xtask goal-verify --all` accepts a deferred P3
-row only when its notes cite an existing ADR under `docs/decisions/`. No
-macOS or Linux desktop build, installer or user support is claimed.
+row only when its notes cite an existing ADR under `docs/decisions/`.

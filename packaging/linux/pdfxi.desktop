@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=PDFXI
+GenericName=PDF Viewer and Editor
+Comment=View, comment on, fill in and edit PDF files
+Exec=pdfxi-ui %f
+Icon=pdfxi
+Terminal=false
+Categories=Office;Viewer;
+MimeType=application/pdf;

@@ -606,7 +606,12 @@ mod tests {
         assert!(deserialize_markers(duplicate).is_err());
         let traversal = r#"{"paths":["../escape.txt"],"version":1}"#;
         assert!(deserialize_markers(traversal).is_err());
-        let absolute = r#"{"paths":["C:/absolute.txt"],"version":1}"#;
+        // A drive letter makes a path absolute only on Windows.
+        let absolute = if cfg!(windows) {
+            r#"{"paths":["C:/absolute.txt"],"version":1}"#
+        } else {
+            r#"{"paths":["/absolute.txt"],"version":1}"#
+        };
         assert!(deserialize_markers(absolute).is_err());
         let backslash = r#"{"paths":["dir\\file.txt"],"version":1}"#;
         assert!(deserialize_markers(backslash).is_err());

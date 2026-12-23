@@ -1,7 +1,7 @@
 # Installing PDFXI
 
 PDFXI `0.1.16` is a Windows x64 build. The published delivery form is the
-per-user Inno Setup installer. A GitHub release contains only the installer,
+per-user Inno Setup installer. The 0.1.16 release contains only the installer,
 its `.sha256` sidecar and the sanitized `manifest.json`; no portable archive or
 other-OS asset is produced, staged or uploaded. The 0.1.16 release is published
 `NotSigned` (no publicly trusted certificate is available), so Windows may
@@ -11,6 +11,45 @@ warn; verify the sidecar before running it. Read
 running or distributing a build. Owner decision 2026-12-19
 ([ADR 0020](../../decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md))
 limits external test resources to the Windows 11 x64 host and the MOM PC VM.
+
+PDFXI `0.1.17` is a separate release for [Linux and macOS](#linux-and-macos).
+
+## Linux and macOS
+
+Download the file for your system and its `.sha256` file from the
+[0.1.17 release](https://github.com/chucky747/pdfxi/releases/tag/v0.1.17).
+
+**Linux Mint 22, Ubuntu 24.04 or newer (x86_64)**
+
+```bash
+sha256sum -c pdfxi_0.1.17_amd64.deb.sha256
+sudo apt install ./pdfxi_0.1.17_amd64.deb
+```
+
+PDFXI then appears in the menu under Office, and `pdfxi` works in a terminal. Remove it
+with `sudo apt remove pdfxi`. Settings are in `~/.config/PDFXI`.
+
+**macOS 13 or newer**
+
+Use the `x86_64` file on an Intel Mac and the `arm64` file on Apple Silicon.
+
+```bash
+shasum -a 256 -c PDFXI-0.1.17-macos-x86_64.dmg.sha256
+```
+
+Open the disk image and drag PDFXI to Applications. The app has no Apple Developer
+signature, so macOS blocks the first start. Open **System Settings > Privacy &
+Security** and choose **Open Anyway**. The command-line tool is
+`/Applications/PDFXI.app/Contents/MacOS/pdfxi`.
+
+Not available on these systems yet: text recognition in the viewer, reading aloud and the virtual
+PDF printer. Print sends the pages to the default printer. On macOS, open files from
+inside PDFXI or by dragging them onto the window; double-clicking in Finder does not
+work yet.
+
+To build a package yourself, run `bash scripts/package-unix.sh` on that system. On
+Linux this was done with Rust, `curl`, `build-essential`, `pkg-config`, `libgtk-3-dev`,
+`libxkbcommon-dev` and `libwayland-dev` installed.
 
 ## Installer
 
@@ -188,8 +227,8 @@ The icon, VERSIONINFO resource, and per-monitor-v2 manifest are embedded by
   ship an unversioned binary.
 - `PDFXI_RC` can point at a specific resource compiler.
 
-Only the `x86_64-pc-windows-gnu` target has been built and packaged. The MSVC
-toolchain has not been verified.
+On Windows, only the `x86_64-pc-windows-gnu` target has been packaged. The MSVC
+toolchain is tested but not packaged.
 
 ## Verify a build
 

@@ -4655,6 +4655,7 @@ fn compat_handles_a_real_world_document() {
     assert!(text.contains("features:"), "{text}");
 }
 
+#[cfg(windows)] // The virtual printer is a Windows feature.
 #[test]
 fn printer_status_reports_an_absolute_port_for_a_missing_queue() {
     let output = run(&[
@@ -4674,6 +4675,7 @@ fn printer_status_reports_an_absolute_port_for_a_missing_queue() {
     assert!(port.ends_with("capture.pdf"), "{port}");
 }
 
+#[cfg(windows)] // The virtual printer is a Windows feature.
 #[test]
 fn printer_install_rejects_a_relative_port() {
     let output = run(&["printer", "install", "--port", "capture.pdf"]);
@@ -13454,7 +13456,6 @@ fn media3d_reports_views_activation_and_plan() {
     );
 }
 
-#[cfg(windows)]
 #[test]
 fn media3d_extracts_the_decoded_payload() {
     let (pdf, payload) = t0334_three_d_pdf();

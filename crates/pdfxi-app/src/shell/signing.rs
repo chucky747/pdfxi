@@ -2002,9 +2002,9 @@ mod tests {
         const SECRET: &str = "P@ssw0rd-pfx-5a6b";
         let state = SigningUiState {
             open: true,
-            pfx_path: Some(PathBuf::from(r"C:\private\identity\leaf.pfx")),
+            pfx_path: Some(PathBuf::from("C:/private/identity/leaf.pfx")),
             password: SECRET.to_owned(),
-            tracker_path: Some(PathBuf::from(r"C:\private\requests\tracker.json")),
+            tracker_path: Some(PathBuf::from("C:/private/requests/tracker.json")),
             ..SigningUiState::default()
         };
         let rendered = format!("{state:?}");

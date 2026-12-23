@@ -525,6 +525,9 @@ fn bundled_user_guide() -> Option<PathBuf> {
         candidates.push(directory.join("docs").join("user-guide.html"));
         if let Some(parent) = directory.parent() {
             candidates.push(parent.join("docs").join("user-guide.html"));
+            // A macOS app keeps its documents in Contents/Resources.
+            let resources = parent.join("Resources").join("docs");
+            candidates.push(resources.join("user-guide.html"));
         }
     }
     candidates.push(PathBuf::from("docs").join("user-guide.html"));
@@ -2705,7 +2708,8 @@ impl PdfxiApp {
             help,
             app_log,
         ) = ctx.input(|input| {
-            let ctrl = input.modifiers.ctrl;
+            // `command` is the Command key on macOS and Ctrl elsewhere.
+            let ctrl = input.modifiers.ctrl || input.modifiers.command;
             let shift = input.modifiers.shift;
             // Rotation, fit modes, and zoom are resolved through the shared
             // shortcut map, so the toolbar and keyboard paths cannot drift.
@@ -2982,7 +2986,7 @@ pub fn presentation_command_for(
     map_presentation_key(
         navigation,
         crate::presentation::PresentationModifiers {
-            ctrl: modifiers.ctrl,
+            ctrl: modifiers.ctrl || modifiers.command,
             shift: modifiers.shift,
             alt: modifiers.alt,
         },

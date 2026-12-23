@@ -1,0 +1,7 @@
+task = "T-0618"
+lane = "task-146-147-mac-linux"
+feature_rows = ["PLAT-002"]
+docs = ["docs/PLATFORMS.md", "docs/decisions/0021-macos-and-linux-releases.md", "docs/book/src/install.md"]
+tests = ["the_print_command_gets_only_the_chosen_pages_and_options", "a_unix_home_folder_name_is_hidden"]
+evidence = "docs/evidence/T-0618/review.md"
+notes = "Linux package proven on Mint 22.2; macOS follows."

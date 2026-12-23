@@ -207,8 +207,8 @@ mod tests {
         reports\\2026\\consolidated-financial-statements.pdf: access denied (os error 5)";
 
     /// The long path shown by the last-export line.
-    const LONG_EXPORT_PATH: &str = "C:\\Users\\someone\\Documents\\Quarterly \
-        reports\\2026\\consolidated-financial-statements.pdf";
+    const LONG_EXPORT_PATH: &str = "C:/Users/someone/Documents/Quarterly \
+        reports/2026/consolidated-financial-statements.pdf";
 
     /// BUG-090: the card shows only the file and its folder, never the full
     /// drive-qualified path.

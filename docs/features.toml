@@ -5948,6 +5948,8 @@ title = "Windows desktop application"
 [[feature]]
 docs = [
     "docs/PLATFORMS.md",
+    "docs/decisions/0021-macos-and-linux-releases.md",
+    "docs/evidence/T-0618/review.md",
     "docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md",
     "docs/evidence/platform-check.md",
     "docs/evidence/platform/T-0354.md",
@@ -5959,9 +5961,9 @@ domain = "Platform"
 evidence = "docs/evidence/T-0555/macos-vm.md"
 id = "PLAT-002"
 notes = """
-PLAT-002 is the cross-platform build matrix. The supported release target
-remains Windows x86_64 GNU (0.1.16 package); the Linux and macOS rows below are
-developer source-check probes, not supported desktop builds.
+PLAT-002 is the cross-platform build matrix. The current state is in the last
+paragraph. The older paragraphs are history: until 0.1.16 Windows x86_64 GNU was the
+only release target, and the Linux and macOS checks were source checks only.
 
 Earlier local Linux check: the Windows-hosted `--target x86_64-unknown-linux-gnu`
 check reaches ring's C build script without a Linux C toolchain. T-0354 verified
@@ -5999,8 +6001,11 @@ supported desktop builds, and no cross-platform CI or user support is claimed.
 Owner waiver (2026-12-19, ADR 0020): with the Windows x64 host and the MOM PC
 VM as the available test resources, PLAT-002 is explicitly waived as a 0.1.16
 release gate and stays `deferred`; `cargo xtask goal-verify --all` accepts this
-P3 row because its notes cite ADR 0020. No supported macOS or Linux desktop
-build, installer or user support is claimed.
+P3 row because its notes cite ADR 0020.
+Owner decision (2026-12-23, ADR 0021, T-0618): PDFXI also gets Linux and
+macOS packages. The Linux .deb was built, installed and used on Linux Mint 22.2: it opens and
+draws a PDF, prints the chosen page, saves, opens Help and closes. The macOS build is
+in progress, so this row stays `deferred`.
 """
 priority = "P3"
 status = "deferred"

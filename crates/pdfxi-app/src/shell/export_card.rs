@@ -239,7 +239,7 @@ fn same_path(left: &Path, right: &Path) -> bool {
 }
 
 /// Compare text without the Windows verbatim prefix, a trailing separator, or
-/// case (Windows only).
+/// case (Windows and macOS, whose usual file systems ignore it).
 ///
 /// Only ASCII letters are folded, via `to_ascii_lowercase`. This matches
 /// `shell::empty_state` and is deliberate: Windows' case-insensitive name
@@ -258,11 +258,11 @@ fn normalized_path(path: &Path) -> String {
     };
     let normalized = stripped.replace('/', "\\");
     let trimmed = normalized.trim_end_matches('\\');
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         trimmed.to_ascii_lowercase()
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         trimmed.to_owned()
     }
@@ -1532,6 +1532,7 @@ mod tests {
     /// BUG-090: the last-export line shows only the file name and its folder,
     /// never the drive or user name. The full path stays available through the
     /// tooltip and the Copy path button.
+    #[cfg(windows)] // The path is a Windows path.
     #[test]
     fn the_last_export_line_hides_the_full_path_but_copies_it() {
         const FULL: &str = "C:\\Users\\someone\\Documents\\Quarterly reports\\2026\\report.pdf";
@@ -1625,6 +1626,7 @@ mod tests {
     /// `report.pdf in <name>`, repeating the account name. The immediate folder
     /// is hidden when it is that root or another account's conventional home;
     /// a real folder still shows. The Windows verbatim forms must match too.
+    #[cfg(windows)] // Drive letters and verbatim prefixes exist only there.
     #[test]
     fn the_last_export_line_hides_a_profile_root_folder_only() {
         let root = Path::new("C:\\Users\\Bob Smith");
@@ -1707,8 +1709,30 @@ mod tests {
         );
     }
 
+    /// The same rule for a home folder on macOS and Linux.
+    #[cfg(not(windows))]
+    #[test]
+    fn a_unix_home_folder_name_is_hidden() {
+        let home = Path::new("/home/bob");
+        let short = |path: &str| short_export_path_with(Path::new(path), Some(home));
+        assert_eq!(short("/home/bob/report.pdf"), "report.pdf");
+        assert_eq!(
+            short("/home/bob/Documents/report.pdf"),
+            "report.pdf in Documents"
+        );
+        assert_eq!(
+            failed_folder_label_with(Path::new("/home/bob"), Some(home)),
+            "the chosen folder"
+        );
+        assert_eq!(
+            failed_folder_label_with(Path::new("/home/bob/Reports"), Some(home)),
+            "\"Reports\""
+        );
+    }
+
     /// BUG-098: the create-folder label is the final component, quoted, and a
     /// profile root (or another account's home) becomes `the chosen folder`.
+    #[cfg(windows)]
     #[test]
     fn a_failed_folder_label_names_the_folder_or_neutralises_a_home() {
         let root = Path::new("C:\\Users\\Bob Smith");

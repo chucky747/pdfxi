@@ -594,7 +594,11 @@ mod tests {
         // a separator into the tool result.
         let directory = DocumentSnapshot::from_session(
             &session,
-            "C:\\Users\\someone\\Documents\\",
+            if cfg!(windows) {
+                "C:\\Users\\someone\\Documents\\"
+            } else {
+                "/home/someone/Documents/"
+            },
             "",
             Vec::new(),
         );

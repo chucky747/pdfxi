@@ -15,6 +15,7 @@
 
 The verified gate is the local Windows run. `.github/workflows/ci.yml` also runs
 the tests on GitHub for each push to `main`; it is extra information, not a gate.
+macOS is not tested there: use the macOS VM on MOM PC.
 GitHub's Windows machines have no sound device, so the read-aloud test is skipped there. It
 is skipped only when speech reports an audio-device error and Windows counts no sound
 output device.
@@ -36,7 +37,8 @@ qualification runs on this Windows 11 x64 host; the MOM PC VM is the only
 available external test host. Do not add requirements for additional hosts,
 hosted CI, Windows Sandbox or a clean non-administrator guest. `PLAT-002`
 (macOS/Linux desktop builds) stays `deferred` (P3) and is waived as a release
-gate under ADR 0020; no macOS/Linux desktop build or user support is claimed.
+gate under ADR 0020. [ADR 0021](decisions/0021-macos-and-linux-releases.md) later added
+Linux and macOS packages; [Platform support](PLATFORMS.md) says what is proven.
 For 0.1.16 the installer is `NotSigned` and distribution is installer-only:
 no portable archive is produced, staged or uploaded.
 

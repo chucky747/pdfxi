@@ -304,7 +304,7 @@ mod tests {
     #[test]
     fn resolve_port_rejects_relative_paths() {
         assert!(resolve_port(Some(Path::new("capture.pdf"))).is_err());
-        assert!(resolve_port(Some(Path::new(r"C:\PDFXI\capture.pdf"))).is_ok());
+        assert!(resolve_port(Some(&std::env::temp_dir().join("capture.pdf"))).is_ok());
     }
 
     #[test]

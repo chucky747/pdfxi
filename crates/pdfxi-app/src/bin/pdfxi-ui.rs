@@ -88,8 +88,11 @@ fn panic_message(info: &std::panic::PanicHookInfo<'_>) -> String {
     "the viewer panicked with a non-text message".to_owned()
 }
 
-/// Directory for per-user logs, or `None` when `%LOCALAPPDATA%` is unset.
+/// Directory for per-user logs, or `None` when Windows has no `%LOCALAPPDATA%`.
 fn log_directory() -> Option<PathBuf> {
+    if cfg!(not(windows)) {
+        return Some(pdfxi_app::app_log::default_directory());
+    }
     std::env::var_os("LOCALAPPDATA")
         .filter(|base| !base.is_empty())
         .map(|base| PathBuf::from(base).join("PDFXI").join("logs"))

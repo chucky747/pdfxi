@@ -4,10 +4,15 @@
 //! Windows dialog does not expose on every driver (fit vs actual size and
 //! orientation) plus an initial page range and copy count. "Print..." then opens
 //! the real `PrintDlgW`, and the chosen job runs on a named worker thread so the
-//! window keeps painting. Cancel is checked between pages.
+//! window keeps painting. Cancel is checked between pages. macOS and Linux have
+//! no such dialog here: the job goes to the default printer (`system_print`).
 
 #[cfg(any(feature = "pdfium", test))]
+#[cfg_attr(not(windows), allow(dead_code))]
 mod selected_pages;
+#[cfg(any(not(windows), test))]
+#[cfg_attr(windows, allow(dead_code))]
+mod system_print;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,6 +26,13 @@ use crate::design::{ButtonKind, Palette};
 use crate::print::{self, PrintModel, PrintPageRange};
 use crate::ui::shell::widgets::shell_button;
 use crate::ui::{AppCommand, ErrorKind, PdfxiApp};
+
+/// The first sentence of the panel: where the pages go.
+pub(crate) const PRINT_INTRO: &str = if cfg!(windows) {
+    "PDFXI then opens the Windows print dialog for printer, paper and final copies."
+} else {
+    "PDFXI sends the pages to your default printer."
+};
 
 /// The one selected entry of the panel's Pages row (BUG-206).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +60,7 @@ impl RangeChoice {
 enum PrintEvent {
     /// `done` of `total` page images have reached the driver.
     #[cfg(feature = "pdfium")]
+    #[cfg_attr(not(windows), allow(dead_code))]
     Progress { done: usize, total: usize },
     /// The worker finished; the payload is the status line.
     Done(Result<String, String>),
@@ -308,86 +321,87 @@ impl PdfxiApp {
                 ctx.memory_mut(|memory| memory.set_modal_layer(ui.layer_id()));
                 ui.set_max_width(ui.available_width());
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-                super::widgets::card_scroll("print-body", body_height)
-                    .show(ui, |ui| {
-                ui.label("PDFXI then opens the Windows print dialog for printer, paper and final copies.");
-                ui.separator();
-                let pages_label = ui.label("Pages");
-                // BUG-206: one value, so choosing a range always leaves the
-                // previous one. The typed page list lives in `range_text` and
-                // survives a visit to All or Current.
-                let mut choice = RangeChoice::of(&self.print_ui.model.range);
-                ui.horizontal_wrapped(|ui| {
-                    let all_radio = ui.radio_value(&mut choice, RangeChoice::All, "All");
-                    focus_ids.push(all_radio.id);
-                    let current_radio =
-                        ui.radio_value(&mut choice, RangeChoice::Current, "Current");
-                    focus_ids.push(current_radio.id);
-                    let pages_radio = ui.radio_value(&mut choice, RangeChoice::Pages, "Pages");
-                    focus_ids.push(pages_radio.id);
-                    if focus_requested && choice != RangeChoice::Pages && !focus_done {
-                        all_radio.request_focus();
-                        focus_done = true;
-                    }
-                });
-                if choice == RangeChoice::Pages {
-                    let range = ui.add(
-                        crate::ui::shell::widgets::text_box(&mut self.print_ui.range_text)
-                            .hint_text("e.g. 1-3,5")
-                            .desired_width(160.0),
-                    );
-                    let range = range.labelled_by(pages_label.id);
-                    focus_ids.push(range.id);
-                    if focus_requested && !focus_done {
-                        range.request_focus();
-                        focus_done = true;
-                    }
-                }
-                self.print_ui.model.range = match choice {
-                    RangeChoice::All => PrintPageRange::All,
-                    RangeChoice::Current => PrintPageRange::Current,
-                    RangeChoice::Pages => PrintPageRange::Custom(self.print_ui.range_text.clone()),
-                };
-                let copies = ui.add(
-                    egui::DragValue::new(&mut self.print_ui.model.copies)
-                        .range(1..=999)
-                        .prefix("Copies: "),
-                );
-                focus_ids.push(copies.id);
-                ui.horizontal_wrapped(|ui| {
-                    ui.label("Scale");
-                    let fit = ui.radio_value(
-                        &mut self.print_ui.model.scale,
-                        PageScaleMode::Fit,
-                        "Fit to paper",
-                    );
-                    focus_ids.push(fit.id);
-                    let actual = ui.radio_value(
-                        &mut self.print_ui.model.scale,
-                        PageScaleMode::Actual,
-                        "Actual size",
-                    );
-                    focus_ids.push(actual.id);
-                });
-                ui.horizontal_wrapped(|ui| {
-                    ui.label("Orientation");
-                    let portrait = ui.radio_value(
-                        &mut self.print_ui.model.orientation,
-                        Orientation::Portrait,
-                        "Portrait",
-                    );
-                    focus_ids.push(portrait.id);
-                    let landscape = ui.radio_value(
-                        &mut self.print_ui.model.orientation,
-                        Orientation::Landscape,
-                        "Landscape",
-                    );
-                    focus_ids.push(landscape.id);
-                });
-                if let Some(message) = &self.print_ui.message {
-                    ui.colored_label(ui.visuals().error_fg_color, message);
-                }
+                super::widgets::card_scroll("print-body", body_height).show(ui, |ui| {
+                    ui.label(PRINT_INTRO);
+                    ui.separator();
+                    let pages_label = ui.label("Pages");
+                    // BUG-206: one value, so choosing a range always leaves the
+                    // previous one. The typed page list lives in `range_text` and
+                    // survives a visit to All or Current.
+                    let mut choice = RangeChoice::of(&self.print_ui.model.range);
+                    ui.horizontal_wrapped(|ui| {
+                        let all_radio = ui.radio_value(&mut choice, RangeChoice::All, "All");
+                        focus_ids.push(all_radio.id);
+                        let current_radio =
+                            ui.radio_value(&mut choice, RangeChoice::Current, "Current");
+                        focus_ids.push(current_radio.id);
+                        let pages_radio = ui.radio_value(&mut choice, RangeChoice::Pages, "Pages");
+                        focus_ids.push(pages_radio.id);
+                        if focus_requested && choice != RangeChoice::Pages && !focus_done {
+                            all_radio.request_focus();
+                            focus_done = true;
+                        }
                     });
+                    if choice == RangeChoice::Pages {
+                        let range = ui.add(
+                            crate::ui::shell::widgets::text_box(&mut self.print_ui.range_text)
+                                .hint_text("e.g. 1-3,5")
+                                .desired_width(160.0),
+                        );
+                        let range = range.labelled_by(pages_label.id);
+                        focus_ids.push(range.id);
+                        if focus_requested && !focus_done {
+                            range.request_focus();
+                            focus_done = true;
+                        }
+                    }
+                    self.print_ui.model.range = match choice {
+                        RangeChoice::All => PrintPageRange::All,
+                        RangeChoice::Current => PrintPageRange::Current,
+                        RangeChoice::Pages => {
+                            PrintPageRange::Custom(self.print_ui.range_text.clone())
+                        }
+                    };
+                    let copies = ui.add(
+                        egui::DragValue::new(&mut self.print_ui.model.copies)
+                            .range(1..=999)
+                            .prefix("Copies: "),
+                    );
+                    focus_ids.push(copies.id);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Scale");
+                        let fit = ui.radio_value(
+                            &mut self.print_ui.model.scale,
+                            PageScaleMode::Fit,
+                            "Fit to paper",
+                        );
+                        focus_ids.push(fit.id);
+                        let actual = ui.radio_value(
+                            &mut self.print_ui.model.scale,
+                            PageScaleMode::Actual,
+                            "Actual size",
+                        );
+                        focus_ids.push(actual.id);
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Orientation");
+                        let portrait = ui.radio_value(
+                            &mut self.print_ui.model.orientation,
+                            Orientation::Portrait,
+                            "Portrait",
+                        );
+                        focus_ids.push(portrait.id);
+                        let landscape = ui.radio_value(
+                            &mut self.print_ui.model.orientation,
+                            Orientation::Landscape,
+                            "Landscape",
+                        );
+                        focus_ids.push(landscape.id);
+                    });
+                    if let Some(message) = &self.print_ui.message {
+                        ui.colored_label(ui.visuals().error_fg_color, message);
+                    }
+                });
                 // The action row is pinned below the scrolling body, so Print
                 // and Cancel are visible at 800x400 without scrolling.
                 ui.separator();
@@ -557,7 +571,17 @@ fn run_print_worker(
     cancel: Arc<AtomicBool>,
     events: mpsc::Sender<PrintEvent>,
 ) {
-    #[cfg(feature = "pdfium")]
+    #[cfg(not(windows))]
+    {
+        let _ = (last, current_page);
+        let result = if cancel.load(Ordering::SeqCst) {
+            Err("Printing was cancelled".to_owned())
+        } else {
+            system_print::print(&bytes, &pages, &model)
+        };
+        let _ = events.send(PrintEvent::Done(result));
+    }
+    #[cfg(all(windows, feature = "pdfium"))]
     {
         let renderer = match pdfxi_render::PdfiumRenderer::from_bytes(bytes) {
             Ok(renderer) => renderer,
@@ -592,7 +616,7 @@ fn run_print_worker(
         };
         let _ = events.send(PrintEvent::Done(message));
     }
-    #[cfg(not(feature = "pdfium"))]
+    #[cfg(all(windows, not(feature = "pdfium")))]
     {
         let _ = (bytes, pages, last, current_page, model, cancel);
         let _ = events.send(PrintEvent::Done(Err(

@@ -49,8 +49,9 @@ functional equivalent, except a `deferred` P3 row whose notes cite an existing
 ADR in `docs/decisions/` recording an explicit owner waiver. No P0, P1, or P2
 row may be deferred without such an ADR. By owner decision 2026-12-19
 ([ADR 0020](decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md)),
-Windows x86_64 GNU is the only supported release target and external test
-resources are limited to the Windows x64 host and the MOM PC VM; `PLAT-002`
+Windows x86_64 GNU was the only release target for 0.1.16; since 2026-12-23
+[ADR 0021](decisions/0021-macos-and-linux-releases.md) adds Linux and macOS
+packages. External test resources are limited to the Windows x64 host and the MOM PC VM; `PLAT-002`
 (macOS/Linux desktop builds) stays `deferred` under that waiver. `docs/FEATURES.md`
 and the generated matrix agree.
 

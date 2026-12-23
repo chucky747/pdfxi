@@ -213,6 +213,10 @@ fn executable_directory() -> Result<PathBuf, LibraryError> {
             executable.display()
         )));
     }
+    // The command-line tool may be started through a link in another folder;
+    // the library is beside the real file. Windows installs no such link.
+    #[cfg(not(windows))]
+    let executable = executable.canonicalize().unwrap_or(executable);
     executable.parent().map(Path::to_path_buf).ok_or_else(|| {
         LibraryError::ExecutableDirectory(format!(
             "{} has no parent directory",
@@ -768,6 +772,7 @@ mod tests {
             library_candidates(name, None, true, None, Some(cache_dir)),
             vec![cache_dir.join(name)]
         );
+        #[cfg_attr(not(windows), allow(unused_variables))]
         for candidate in library_candidates(
             name,
             Some(exe_dir),
@@ -775,6 +780,8 @@ mod tests {
             Some(override_path),
             Some(cache_dir),
         ) {
+            // The sample paths have drive letters, which only Windows knows.
+            #[cfg(windows)]
             assert!(
                 candidate.is_absolute(),
                 "{} must be absolute",
