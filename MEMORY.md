@@ -37,3 +37,4 @@ This short index points to durable, source-backed project decisions shared by Co
 - [Only report a verified copy for matching newly opened bytes](docs/memory/verified-copy-session.md)
 - [Compare comments before replacing a shared review file](docs/memory/shared-review-replacement.md)
 - [Match a returned signature by sent bytes and signer, else ask](docs/memory/signature-return-identity.md)
+- [Check every open tab before replacing a PDF](docs/memory/protect-destination-guard.md)

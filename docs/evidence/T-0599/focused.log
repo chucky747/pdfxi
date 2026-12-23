@@ -1,0 +1,64 @@
+cargo test --offline --locked -p pdfxi-app --features ui,pdfium --lib -- protect_card:: exit 0
+   Compiling pdfxi-app v0.1.16 (.\crates\pdfxi-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.87s
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-app/798770e6c031f4ce\out\pdfxi_app-798770e6c031f4ce.exe)
+
+running 55 tests
+test ui::shell::protect_card::tests::a_cancelled_platform_close_keeps_the_typed_passwords ... ok
+test ui::shell::protect_card::tests::empty_passwords_are_a_typed_error ... ok
+test ui::shell::protect_card::tests::overwrite_secret_fills_the_whole_capacity_with_nuls ... ok
+test ui::shell::protect_card::tests::closing_the_card_requests_the_frame_that_clears_the_undoer ... ok
+test ui::shell::protect_card::tests::protect_card_debug_redacts_typed_passwords ... ok
+test ui::shell::protect_card::tests::escape_with_a_read_only_focused_field_closes_the_protect_card ... ok
+test ui::shell::protect_card::tests::escape_with_a_real_form_editor_keeps_the_protect_card ... ok
+test ui::shell::protect_card::tests::every_close_path_goes_through_the_shared_close_method ... ok
+test ui::shell::protect_card::tests::escape_closes_the_card_and_erases_the_typed_passwords ... ok
+test ui::shell::protect_card::tests::protect_refuses_a_case_variant_of_the_open_document ... ok
+test ui::shell::protect_card::tests::escape_while_the_assistant_is_thinking_stops_it_only ... ok
+test ui::shell::protect_card::tests::protect_timing_probe ... ignored, timing probe; run with --release --ignored --nocapture
+test ui::shell::protect_card::tests::clear_undo_history_now_clears_the_stored_undoer ... ok
+test ui::shell::protect_card::tests::protect_refuses_a_hard_link_to_the_open_document ... ok
+test ui::shell::protect_card::tests::a_same_frame_click_commit_does_not_hold_the_escape_claim ... ok
+test ui::shell::protect_card::tests::removal_copy_pictures ... ok
+test ui::shell::protect_card::tests::protect_refuses_to_overwrite_the_open_document ... ok
+test ui::shell::protect_card::tests::escape_with_the_unsaved_changes_prompt_open_closes_the_prompt_only ... ok
+test ui::shell::protect_card::tests::escape_with_a_title_bar_popup_open_keeps_the_protect_card ... ok
+test ui::shell::protect_card::tests::save_verified_protected_keeps_an_existing_destination_byte_for_byte ... ok
+test ui::shell::protect_card::tests::save_verified_protected_removes_an_output_that_does_not_verify ... ok
+test ui::shell::protect_card::tests::escape_with_the_password_prompt_open_closes_the_prompt_only ... ok
+test ui::shell::protect_card::tests::scrub_secret_overwrites_the_buffer_then_clears_it ... ok
+test ui::shell::protect_card::tests::selected_permissions_follow_the_checkboxes ... ok
+test ui::shell::protect_card::tests::escape_with_the_bottom_bar_more_menu_open_keeps_the_protect_card ... ok
+test ui::shell::protect_card::tests::another_card_closes_the_protect_card_and_erases_the_typed_passwords ... ok
+test ui::shell::protect_card::tests::escape_with_the_annotation_popup_open_keeps_the_protect_card ... ok
+test ui::shell::protect_card::tests::an_already_open_card_does_not_dismiss_a_newly_opened_protect_card ... ok
+test ui::shell::protect_card::tests::verify_protected_file_rejects_bytes_that_do_not_open ... ok
+test ui::shell::protect_card::tests::escape_with_find_open_closes_find_only ... ok
+test ui::shell::protect_card::tests::cancel_closes_the_card_and_erases_the_typed_passwords ... ok
+test ui::shell::protect_card::tests::closing_the_card_with_x_erases_the_typed_passwords ... ok
+test ui::shell::protect_card::tests::switching_tabs_or_closing_the_document_erases_the_typed_passwords ... ok
+test ui::shell::protect_card::tests::closing_clears_the_text_edit_undo_history ... ok
+test ui::shell::protect_card::tests::closing_clears_the_stored_text_edit_undoer ... ok
+test ui::shell::protect_card::tests::protect_actions_do_not_overlap_and_are_pointer_reachable ... ok
+test ui::shell::protect_card::tests::a_failed_verification_through_protect_to_path_keeps_the_existing_file ... ok
+test ui::shell::protect_card::tests::verify_protected_file_rejects_the_wrong_opening_password ... ok
+test ui::shell::protect_card::tests::verify_protected_file_rejects_wrong_permission_flags ... ok
+test ui::shell::protect_card::tests::verify_protected_file_rejects_a_wrong_page_count ... ok
+test ui::shell::protect_card::tests::single_password_protection_verifies_its_restrictive_mask ... ok
+test ui::shell::protect_card::tests::verify_protected_file_rejects_the_wrong_owner_password ... ok
+test ui::shell::protect_card::tests::a_successful_protect_erases_the_typed_passwords ... ok
+test ui::shell::protect_card::tests::verify_protected_file_accepts_a_real_protected_file ... ok
+test ui::shell::protect_card::tests::a_successful_removal_erases_the_typed_passwords ... ok
+test ui::shell::protect_card::tests::protect_with_only_an_open_password_still_verifies ... ok
+test ui::shell::protect_card::tests::removal_keeps_the_card_open_when_another_card_is_already_open ... ok
+test ui::shell::protect_card::tests::protect_with_an_empty_open_password_still_verifies ... ok
+test ui::shell::protect_card::tests::verify_protected_file_checks_the_stored_mask_even_for_the_owner_role ... ok
+test ui::shell::protect_card::tests::protect_replaces_an_existing_destination_only_after_verification ... ok
+test ui::shell::protect_card::tests::protects_with_passwords_and_permission_restrictions ... ok
+test ui::shell::protect_card::tests::removal_writes_a_copy_that_opens_without_a_password ... ok
+test ui::shell::protect_card::tests::repeated_removal_preserves_the_earlier_copy_and_shows_the_new_one ... ok
+test ui::shell::protect_card::tests::protect_keeps_files_open_in_other_tabs_and_unconfirmed_files ... ok
+test ui::shell::protect_card::tests::protect_refusal_pictures ... ok
+
+test result: ok. 54 passed; 0 failed; 1 ignored; 0 measured; 1500 filtered out; finished in 51.24s
+

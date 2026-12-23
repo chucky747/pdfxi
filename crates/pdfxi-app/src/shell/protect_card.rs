@@ -647,20 +647,48 @@ impl PdfxiApp {
             self.status = "Open a document to protect".to_owned();
             return;
         };
-        let Some(path) = rfd::FileDialog::new()
+        let name = format!("{stem}-protected.pdf");
+        let mut dialog = rfd::FileDialog::new()
             .set_title("Save the protected PDF")
-            .add_filter("PDF documents", &["pdf"])
-            .set_file_name(format!("{stem}-protected.pdf"))
-            .save_file()
-        else {
+            .add_filter("PDF documents", &["pdf"]);
+        let folder = self
+            .state
+            .active_tab_id()
+            .and_then(|id| self.sessions.get(&id)?.path()?.parent());
+        // Suggest a free name, so replacing a file is never the default.
+        let free = folder.and_then(|folder| self.suggest_new_pdf(&folder.join(&name)));
+        if let Some(folder) = folder {
+            dialog = dialog.set_directory(folder);
+        }
+        dialog = match free.as_deref().and_then(Path::file_name) {
+            Some(free) => dialog.set_file_name(free.to_string_lossy()),
+            None => dialog.set_file_name(name),
+        };
+        let Some(path) = dialog.save_file() else {
             return;
         };
-        let _ = self.protect_to_path(&path);
+        // The dialog returns an existing name only after the user confirmed
+        // replacing it. A file that appears later was never confirmed.
+        let _ = if path.symlink_metadata().is_ok() {
+            self.protect_replacing(&path)
+        } else {
+            self.protect_to_path(&path)
+        };
     }
 
-    /// Protect the active session document and save it to `path`.
+    /// Protect the active document into a new file at `path`.
     pub(crate) fn protect_to_path(&mut self, path: &Path) -> Result<(), String> {
-        let result = self.write_protected(path);
+        let result = self.write_protected(path, false);
+        self.finish_protect(path, result)
+    }
+
+    /// Protect the active document over a closed file the user chose to replace.
+    fn protect_replacing(&mut self, path: &Path) -> Result<(), String> {
+        let result = self.write_protected(path, true);
+        self.finish_protect(path, result)
+    }
+
+    fn finish_protect(&mut self, path: &Path, result: Result<(), String>) -> Result<(), String> {
         match result {
             Ok(()) => {
                 self.protect.error = None;
@@ -682,10 +710,11 @@ impl PdfxiApp {
     /// Protect the active document, write the bytes to `path`, and reopen the
     /// saved file before reporting success.
     ///
-    /// The write is refused when `path` is the open document itself. A file that
+    /// The write is refused when `path` is open in any tab, and, unless `replace`
+    /// is set, when it already exists. A file that
     /// fails the independent reopen is removed and reported as an error, so a
     /// half-good output is never presented as protected (BUG-084).
-    fn write_protected(&mut self, path: &Path) -> Result<(), String> {
+    fn write_protected(&mut self, path: &Path, replace: bool) -> Result<(), String> {
         let Some(id) = self.state.active_tab_id() else {
             return Err("Open a document to protect".to_owned());
         };
@@ -699,6 +728,20 @@ impl PdfxiApp {
                 "Refusing to overwrite the open document {}; choose a different name",
                 open_path.display()
             ));
+        }
+        // Another tab would keep showing, and later save, the replaced bytes
+        // (BUG-217). A tab counts even when its file was moved away.
+        let open_elsewhere = self
+            .sessions
+            .values()
+            .filter_map(|session| session.path())
+            .chain(self.state.tabs().filter_map(|tab| tab.path()))
+            .any(|open| same_document_file(open, path));
+        if open_elsewhere {
+            return Err(
+                "That file is open in another tab. Close the tab or choose a different name."
+                    .to_owned(),
+            );
         }
         let source_pages = session
             .document()
@@ -726,6 +769,7 @@ impl PdfxiApp {
                 user_password.as_bytes(),
                 owner_password.as_bytes(),
                 permissions,
+                replace,
             )
         })();
         // These are this operation's copies of the typed passwords, not the
@@ -1078,7 +1122,8 @@ fn create_temporary_sibling(path: &Path) -> Result<(PathBuf, std::fs::File), Str
 }
 
 /// Write `bytes` to a sibling temporary file, verify it, and only then rename it
-/// over `path`.
+/// to `path`. Unless `replace` is set, the name is first claimed with exclusive
+/// creation, so a file that appeared meanwhile is kept.
 ///
 /// A failed verification or a failed rename removes only the temporary file.
 /// The destination is never written or deleted before the rename, so an existing
@@ -1090,6 +1135,7 @@ fn save_verified_protected(
     user_password: &[u8],
     owner_password: &[u8],
     expected_permissions: ProtectPermissions,
+    replace: bool,
 ) -> Result<(), String> {
     if let Some(parent) = path
         .parent()
@@ -1117,8 +1163,20 @@ fn save_verified_protected(
             "The saved protection did not verify: {reason}. The unverified file was removed."
         ));
     }
+    if !replace && let Err(error) = std::fs::File::create_new(path) {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(if error.kind() == std::io::ErrorKind::AlreadyExists {
+            "That file already exists. Choose a new PDF name.".to_owned()
+        } else {
+            format!("Could not create {}: {error}", path.display())
+        });
+    }
     if let Err(error) = std::fs::rename(&temporary, path) {
         let _ = std::fs::remove_file(&temporary);
+        if !replace {
+            // Only the empty file claimed above.
+            let _ = std::fs::remove_file(path);
+        }
         return Err(format!(
             "Could not move the verified file to {}: {error}",
             path.display()
@@ -1448,6 +1506,104 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// BUG-217: a file open in another tab is never replaced, even after the
+    /// save dialog offered to; a closed file needs that explicit choice.
+    #[test]
+    fn protect_keeps_files_open_in_other_tabs_and_unconfirmed_files() {
+        let dir = temp_dir("other-tab");
+        let other = dir.join("other.pdf");
+        std::fs::copy(second_fixture(), &other).expect("copy");
+        let alias = dir.join("alias.pdf");
+        std::fs::hard_link(&other, &alias).expect("hard link");
+        let disk = std::fs::read(&other).expect("other bytes");
+        let mut app = PdfxiApp::new();
+        app.open_document(&other);
+        let other_tab = app.state.active_tab_id().expect("other tab");
+        app.set_active_document_title("Unsaved title")
+            .expect("edit the other document");
+        let edited = app.sessions[&other_tab].bytes().to_vec();
+        assert_ne!(edited, disk);
+        app.open_document(&fixture());
+        assert_ne!(app.state.active_tab_id(), Some(other_tab));
+        app.protect.user_password = "open-secret".to_owned();
+        app.protect.owner_password = "owner-secret".to_owned();
+
+        for taken in [&other, &alias] {
+            for error in [
+                app.protect_replacing(taken).expect_err("open elsewhere"),
+                app.protect_to_path(taken).expect_err("open elsewhere"),
+            ] {
+                assert!(error.contains("another tab"), "{error}");
+            }
+            assert_eq!(std::fs::read(taken).expect("kept"), disk);
+        }
+        assert_eq!(app.sessions[&other_tab].bytes(), edited);
+        assert_eq!(app.protect.user_password, "open-secret", "ready to retry");
+
+        // The tab still owns its name after the file was moved away.
+        let moved = dir.join("moved.pdf");
+        std::fs::remove_file(&alias).expect("drop the alias");
+        std::fs::rename(&other, &moved).expect("move");
+        assert!(app.protect_to_path(&other).is_err());
+        assert!(!other.exists());
+
+        // A closed file is kept unless the user chose to replace it.
+        let closed = dir.join("closed.pdf");
+        std::fs::write(&closed, b"earlier file").expect("closed file");
+        let error = app.protect_to_path(&closed).expect_err("not confirmed");
+        assert!(error.contains("already exists"), "{error}");
+        assert_eq!(std::fs::read(&closed).expect("kept"), b"earlier file");
+        assert_no_temporary_files(&dir);
+        app.protect_replacing(&closed).expect("confirmed");
+        let bytes = std::fs::read(&closed).expect("protected");
+        assert!(open_encrypted(&bytes, Some(b"open-secret")).is_ok());
+        assert_no_temporary_files(&dir);
+        drop(app);
+        std::fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    /// Offscreen pictures for the BUG-217 visual review.
+    #[test]
+    fn protect_refusal_pictures() {
+        use crate::settings::ThemePreference;
+        use crate::ui::shell::shots::{draw_with_scale, write_bmp};
+        let Some(folder) = std::env::var_os("PDFXI_PROTECT_SHOTS").map(PathBuf::from) else {
+            return;
+        };
+        std::fs::create_dir_all(&folder).expect("pictures");
+        for (theme, label) in [
+            (ThemePreference::Light, "light"),
+            (ThemePreference::Dark, "dark"),
+        ] {
+            for width in [1200, 640] {
+                for state in ["open", "exists"] {
+                    let dir = temp_dir("refusal-pictures");
+                    let taken = dir.join("report.pdf");
+                    std::fs::copy(second_fixture(), &taken).expect("copy");
+                    let mut app = PdfxiApp::new();
+                    app.set_theme_for_picture(theme);
+                    if state == "open" {
+                        app.open_document(&taken);
+                    }
+                    app.open_document(&fixture());
+                    app.handle_protect_command();
+                    app.protect.user_password = "open-secret".to_owned();
+                    app.protect_to_path(&taken).expect_err("refused");
+                    let frame = draw_with_scale(
+                        &mut app,
+                        egui::vec2(width as f32, 760.0),
+                        None,
+                        1.0,
+                        &mut |app, ctx| app.frame_ui(ctx),
+                    );
+                    write_bmp(&folder.join(format!("{label}-{width}-{state}.bmp")), &frame);
+                    drop(app);
+                    std::fs::remove_dir_all(dir).expect("cleanup");
+                }
+            }
+        }
+    }
+
     /// BUG-084: on Windows the same file is reached through a different case.
     #[cfg(windows)]
     #[test]
@@ -1580,6 +1736,7 @@ mod tests {
             b"open-secret",
             b"owner-secret",
             ProtectPermissions::ALL,
+            false,
         )
         .expect_err("junk must not be saved as a success");
         assert!(error.contains("did not verify"), "{error}");
@@ -1671,6 +1828,7 @@ mod tests {
             b"open-secret",
             b"owner-secret",
             ProtectPermissions::ALL,
+            true,
         )
         .expect_err("junk must not verify");
         assert!(error.contains("did not verify"), "{error}");
@@ -1730,7 +1888,7 @@ mod tests {
 
         force_next_verification_failure();
         let error = app
-            .protect_to_path(&output)
+            .protect_replacing(&output)
             .expect_err("the forced verification failure must be an error");
         assert!(error.contains("did not verify"), "{error}");
         assert!(
@@ -1761,7 +1919,7 @@ mod tests {
         app.protect.user_password = "open-secret".to_owned();
         app.protect.owner_password = "owner-secret".to_owned();
 
-        app.protect_to_path(&output)
+        app.protect_replacing(&output)
             .expect("a verified protection replaces the destination");
         let bytes = std::fs::read(&output).expect("read the new destination");
         assert!(

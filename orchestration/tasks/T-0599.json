@@ -1,0 +1,18 @@
+{
+  "id": "T-0599",
+  "lane": "bug-217",
+  "title": "BUG-217: Protect never replaces a PDF open in any tab",
+  "priority": "P2",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "orchestration/tasks/T-0599.json",
+    "crates/pdfxi-app/src/shell/protect_card.rs",
+    "docs/book/src/tools/protect-redact-sanitize.md",
+    "orchestration/feature-updates/T-0599.toml",
+    "docs/evidence/T-0599/",
+    "docs/memory/protect-destination-guard.md"
+  ],
+  "acceptance": "mxzpnsce-bq-14z9v4: Protect refuses a destination open in any tab, including a dirty one, and replaces a closed file only after an explicit choice.",
+  "evidence": "docs/evidence/T-0599/review.md"
+}

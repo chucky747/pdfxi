@@ -3658,6 +3658,7 @@ docs = [
     "docs/evidence/hardening/T-0256.md",
     "docs/book/src/tools/protect-redact-sanitize.md",
     "docs/evidence/T-0591/review.md",
+    "docs/evidence/T-0599/review.md",
 ]
 domain = "Security"
 evidence = "docs/evidence/hardening/T-0256.md"
@@ -3680,6 +3681,8 @@ replacing the original, reopens the saved file to confirm the typed passwords
 and permissions, and clears typed passwords when the card closes.
 Remove protection asks for a new destination, never replaces a file and confirms
 the opened copy before reporting success. (T-0591)
+Protect refuses a file open in any tab and replaces a closed file only after an
+explicit choice. (T-0599)
 """
 priority = "P1"
 status = "verified"
@@ -3697,6 +3700,7 @@ tests = [
     "pdfium_protected::pdfium_opens_with_password_and_fails_without_it",
     "pdfium_protected::pdfium_opens_with_a_non_ascii_password",
     "ui::shell::protect_card::tests::repeated_removal_preserves_the_earlier_copy_and_shows_the_new_one",
+    "ui::shell::protect_card::tests::protect_keeps_files_open_in_other_tabs_and_unconfirmed_files",
 ]
 title = "Protect PDF: apply and remove password protection"
 

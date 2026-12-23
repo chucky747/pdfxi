@@ -438,6 +438,21 @@
       "updated": "2026-12-23",
       "verified": "2026-12-23"
     },
+    "protect-destination-guard": {
+      "applied": "2026-12-23T06:08:21+00:00",
+      "note_sha256": "a20f04c75884e9730e910f587d7909c200f4f443b11822334aa41cad7652f9eb",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-23T06:08:21+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/evidence/T-0599/review.md": "edc133722dd01e0381f9f21aa8a0707293e6fe419d2db2438afa49d498dc1174"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
     "publication-safeguards": {
       "applied": "2026-12-20T08:40:18+00:00",
       "note_sha256": "13883486549cbbd57f06d21c52d93df38a7666051ec98fecd779db5a4de62d00",

@@ -1,0 +1,7 @@
+task = "T-0599"
+lane = "bug-217"
+feature_rows = ["SEC-012"]
+docs = ["docs/book/src/tools/protect-redact-sanitize.md"]
+tests = ["protect_keeps_files_open_in_other_tabs_and_unconfirmed_files"]
+evidence = "docs/evidence/T-0599/review.md"
+notes = "Protect refuses a file open in any tab and replaces a closed file only after an explicit choice."
