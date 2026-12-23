@@ -36,3 +36,4 @@ This short index points to durable, source-backed project decisions shared by Co
 - [Carry the selected page list into the native print job](docs/memory/print-job-selection.md)
 - [Only report a verified copy for matching newly opened bytes](docs/memory/verified-copy-session.md)
 - [Compare comments before replacing a shared review file](docs/memory/shared-review-replacement.md)
+- [Match a returned signature by sent bytes and signer, else ask](docs/memory/signature-return-identity.md)

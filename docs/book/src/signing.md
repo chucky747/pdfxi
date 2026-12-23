@@ -83,8 +83,8 @@ guarantees and tamper behaviour are in
   the bottom-right of the chosen page plus the viewer overlay. There is no
   freehand ink, no signature image, and no drag-to-place rectangle. The PDF
   object is a `/Text` note, so other readers may render it as a note.
-- **No request or tracker workflow.** PDFXI does not send a signature request,
-  does not track recipients, and does not contact a signing service.
+- **No signing service.** A [signature request](tools/certificates-and-signature-requests.md)
+  is an email you send yourself plus a local list; no service is contacted.
 - **No trust anchor.** Chain building has no configured root, so the readout
   cannot establish identity; it says so.
 - **No revocation checking and no RFC 3161 timestamp authority.** A signature's

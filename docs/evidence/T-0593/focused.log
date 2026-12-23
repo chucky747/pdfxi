@@ -1,0 +1,52 @@
+cargo test --offline --locked -p pdfxi-app --features ui,pdfium --lib -- sign_request:: signing:: exit 0
+   Compiling pdfxi-app v0.1.16 (.\crates\pdfxi-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 16.41s
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-app/798770e6c031f4ce\out\pdfxi_app-798770e6c031f4ce.exe)
+
+running 43 tests
+test ui::shell::sign_request::tests::mailto_url_encodes_subject_body_and_keeps_recipient_at ... ok
+test ui::shell::signing::tests::chain_trust_none_is_reported_as_unverified ... ok
+test ui::shell::signing::tests::badge_requires_a_valid_whole_file_signature ... ok
+test ui::shell::signing::tests::sign_card_body_height_measures_the_footer_and_keeps_a_floor ... ok
+test ui::shell::sign_request::tests::a_return_answers_only_the_request_for_its_document_and_signer ... ok
+test ui::shell::signing::tests::signature_is_verified_when_the_signed_document_opens ... ignored, opens a PDF signed with the pinned PFX fixture
+test ui::shell::signing::tests::signature_block_fonts_follow_the_screen_scale ... ok
+test ui::shell::signing::tests::signature_overlay_geometry_stays_inside_pages_of_different_sizes ... ok
+test ui::shell::sign_request::tests::records_survive_save_and_load_as_pending ... ok
+test ui::shell::sign_request::tests::duplicate_and_older_requests_wait_for_the_user ... ok
+test ui::shell::signing::tests::signed_badge_and_readout_are_scoped_to_the_signing_tab ... ignored, signs a real PDF with the pinned PFX fixture
+test ui::shell::signing::tests::signature_sequence_skips_names_already_in_the_document ... ok
+test ui::shell::signing::tests::signed_document_verifies_and_tampering_clears_the_badge ... ignored, signs a real PDF with the pinned PFX fixture
+test ui::shell::signing::tests::the_signature_block_shifts_clear_of_the_note_icon ... ok
+test ui::shell::signing::tests::signing_time_formats_utc_and_falls_back_to_seconds ... ok
+test ui::shell::signing::tests::signing_card_debug_redacts_the_pfx_password ... ok
+test ui::shell::signing::tests::sign_command_opens_the_card_and_close_closes_it ... ok
+test ui::shell::signing::tests::signature_scroll_target_reveals_the_block ... ok
+test ui::shell::sign_request::tests::corrupt_tracker_file_loads_as_empty ... ok
+test ui::shell::signing::tests::write_signed_capture_fixture ... ignored, writes the signed capture fixture with the pinned PFX
+test ui::shell::signing::tests::sign_card_footer_height_uses_the_live_style ... ok
+test ui::shell::signing::tests::sign_card_window_chrome_includes_the_title_bar ... ok
+test ui::shell::signing::tests::verification_from_another_tab_is_not_badged_or_shown ... ok
+test ui::shell::signing::tests::the_signed_page_and_appearance_survive_a_tab_round_trip ... ok
+test ui::shell::signing::tests::sign_card_keeps_close_out_of_the_sign_row ... ok
+test ui::shell::signing::tests::sign_card_labels_request_fields_and_explains_pkcs12 ... ok
+test ui::shell::signing::tests::sign_card_help_controls_open_the_request_signature_topic ... ok
+test ui::shell::signing::tests::sending_a_signature_request_records_it_and_passes_a_mailto_url ... ok
+test ui::shell::signing::tests::sign_card_title_bar_and_bottom_close_both_close_the_card ... ok
+test ui::shell::signing::tests::sign_card_explains_the_identity_and_request_fields_on_hover ... ok
+test ui::shell::signing::tests::a_legacy_signature_note_refuses_resolved_before_a_frame ... ok
+test ui::shell::signing::tests::an_unlocked_signature_note_from_an_older_build_is_refused_by_drag_and_delete ... ok
+test ui::shell::signing::tests::opening_an_unsigned_document_clears_the_signature_readout ... ok
+test ui::shell::signing::tests::a_failed_mail_launch_records_nothing_and_reports_an_error ... ok
+test ui::shell::signing::tests::a_signed_document_lists_only_comment_rows ... ok
+test ui::shell::signing::tests::the_signature_note_does_not_get_a_comment_label_over_the_block ... ok
+test ui::shell::signing::tests::a_reply_row_under_a_locked_root_cannot_be_resolved_from_the_panel ... ok
+test ui::shell::signing::tests::the_signature_chip_draws_a_vector_check_mark ... ok
+test ui::shell::signing::tests::resolved_on_a_signed_document_refuses_and_keeps_the_badge ... ok
+test ui::shell::signing::tests::sign_card_boxes_share_one_width_under_their_labels ... ok
+test ui::shell::signing::tests::a_returned_signed_copy_closes_only_the_confirmed_request ... ok
+test ui::shell::signing::tests::signature_block_text_stays_inside_the_block_at_low_zoom ... ok
+test ui::shell::signing::tests::unclear_return_pictures ... ok
+
+test result: ok. 39 passed; 0 failed; 4 ignored; 0 measured; 1501 filtered out; finished in 22.17s
+

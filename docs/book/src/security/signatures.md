@@ -103,8 +103,8 @@ in an independent reader as well.
 - **No drawn or image signature placement.** The appearance is the typed note
   plus the viewer overlay; there is no freehand ink, signature image, or
   drag-to-place rectangle.
-- **No request or tracker workflow.** PDFXI does not send a signature request,
-  track recipients, or contact a signing service.
+- **No signing service.** A [signature request](../tools/certificates-and-signature-requests.md)
+  is an email you send yourself plus a local list; no service is contacted.
 - **No revocation or RFC 3161 timestamp.** Both are future work; this build does
   not claim them.
 - **No trust anchor configuration.** The chain result is always unverified in

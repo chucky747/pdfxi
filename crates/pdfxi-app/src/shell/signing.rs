@@ -20,7 +20,9 @@ use pdfxi_security::{
 };
 
 use super::capabilities::Capability;
-use super::sign_request::{SignRequestStatus, SignRequestTracker, open_mailto, request_mailto_url};
+use super::sign_request::{
+    ReturnMatch, SentFile, SignRequestStatus, SignRequestTracker, open_mailto, request_mailto_url,
+};
 use super::widgets::{explained_field, text_area, text_box};
 use crate::design::typography::TypeRole;
 use crate::design::{Icon, Palette, icon, radii};
@@ -80,6 +82,10 @@ pub(crate) struct SigningUiState {
     pub(crate) tracker_path: Option<PathBuf>,
     /// Typed tracker or mail-client error.
     pub(crate) tracker_error: Option<String>,
+    /// Requests an opened signed copy may answer; the user decides which.
+    pub(crate) unclear_returns: Vec<u64>,
+    /// Tab holding that signed copy; the hint shows only while it is active.
+    pub(crate) unclear_tab: Option<crate::TabId>,
     /// Set when `Request signature` opens the card.
     ///
     /// The next card frame scrolls the body to the request form and focuses the
@@ -140,6 +146,7 @@ impl fmt::Debug for SigningUiState {
             .field("tracker_loaded", &self.tracker.is_some())
             .field("tracker_path", &tracker_name)
             .field("tracker_error", &self.tracker_error)
+            .field("unclear_returns", &self.unclear_returns)
             .field("focus_request", &self.focus_request)
             .finish_non_exhaustive()
     }
@@ -327,29 +334,61 @@ impl PdfxiApp {
         let _ = self.send_signature_request_with(open_mailto);
     }
 
-    /// Mark a pending request signed when its document comes back signed.
+    /// Match the signed document that was just opened to a pending request.
+    ///
+    /// Only an intact signature counts. One certain match is marked signed;
+    /// anything unclear is left pending for the user to confirm (BUG-160).
     pub(crate) fn mark_returned_signature(&mut self, document: &Path, signer: Option<&str>) {
-        let path = self
-            .signing
-            .tracker_path
-            .clone()
-            .unwrap_or_else(SignRequestTracker::tracker_path);
-        let mut tracker = self
-            .signing
-            .tracker
-            .take()
-            .unwrap_or_else(|| SignRequestTracker::load(path));
-        if tracker.mark_signed_for(document, signer) {
-            let _ = tracker.save();
-            self.signing.tracker_error = None;
-            self.status = "A returned signature was matched to a request".to_owned();
-            let signer_name = document.file_name().map_or_else(
-                || document.display().to_string(),
-                |name| name.to_string_lossy().into_owned(),
-            );
-            self.notify_real_event("Signed copy returned", &signer_name);
+        self.signing.unclear_returns.clear();
+        self.signing.unclear_tab = None;
+        let intact =
+            self.signing.verification.as_ref().is_some_and(|found| {
+                found.status() == SignatureStatus::Valid && found.bytes_match()
+            });
+        let (true, Some(signer), Some(id)) = (intact, signer, self.signing.verification_tab) else {
+            return;
+        };
+        self.load_sign_request_tracker();
+        let (Some(tracker), Some(session)) = (&self.signing.tracker, self.sessions.get(&id)) else {
+            return;
+        };
+        let outcome = tracker.match_return(document, session.bytes(), signer);
+        let name = document.file_name().map_or_else(
+            || document.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        match outcome {
+            ReturnMatch::None => {}
+            ReturnMatch::Request(request) => {
+                if self.confirm_signed_request(request) {
+                    self.notify_real_event("Signed copy returned", &name);
+                }
+            }
+            ReturnMatch::Unclear(requests) => {
+                self.signing.unclear_returns = requests;
+                self.signing.unclear_tab = Some(id);
+                self.notify_real_event("Signed copy needs matching", &name);
+            }
         }
-        self.signing.tracker = Some(tracker);
+    }
+
+    /// Mark one request signed and save it; report and undo a failed save.
+    pub(crate) fn confirm_signed_request(&mut self, id: u64) -> bool {
+        let Some(tracker) = self.signing.tracker.as_mut() else {
+            return false;
+        };
+        if !tracker.mark_signed(id) {
+            return false;
+        }
+        if let Err(error) = tracker.save() {
+            tracker.mark_pending(id);
+            self.request_error(&format!("Could not save the signature requests: {error}"));
+            return false;
+        }
+        self.signing.tracker_error = None;
+        self.signing.unclear_returns.clear();
+        self.status = "Signature request marked signed".to_owned();
+        true
     }
 
     /// Testable request flow: `launch` stands in for the mail client.
@@ -391,13 +430,19 @@ impl PdfxiApp {
         let body = format!(
             "{message}\n\nDocument: {document_name}\nReturn the signed copy by replying with the signed PDF attached."
         );
+        // The user attaches the saved file, so fingerprint that, not the tab.
+        let sent = std::fs::read(&document)
+            .map(|bytes| SentFile::new(&bytes))
+            .map_err(|error| {
+                self.request_error(&format!("Could not read {document_name}: {error}"))
+            })?;
         let url = request_mailto_url(&document_name, &recipient, &subject, &body);
         if let Err(error) = launch(&url) {
             return Err(self.request_error(&format!("Could not open the mail client: {error}")));
         }
         self.load_sign_request_tracker();
         let save_result = self.signing.tracker.as_mut().map(|tracker| {
-            tracker.record(document, &recipient, &subject, now_unix());
+            tracker.record(document, &recipient, &subject, now_unix(), Some(sent));
             tracker.save()
         });
         match save_result {
@@ -1009,6 +1054,7 @@ impl PdfxiApp {
         let mut request = false;
         let mut help_identity = false;
         let mut help_request = false;
+        let mut confirm_signed = None;
         // The title-bar close button writes `false` here; both it and the
         // bottom Close button leave through the same deferred `close` flag, so
         // the card never closes in the middle of its own layout pass.
@@ -1283,6 +1329,18 @@ impl PdfxiApp {
                         if awaiting > 0 {
                             ui.label(format!("{awaiting} awaiting a signed copy"));
                         }
+                        let unclear: &[u64] =
+                            if self.signing.unclear_tab == self.state.active_tab_id() {
+                                &self.signing.unclear_returns
+                            } else {
+                                &[]
+                            };
+                        if !unclear.is_empty() {
+                            ui.label(
+                                "A signed copy is open, but the signer does not match one \
+                                 request exactly. Mark the request it answers.",
+                            );
+                        }
                         for request in tracker.all() {
                             let document = request.document().file_name().map_or_else(
                                 || request.document().display().to_string(),
@@ -1293,6 +1351,21 @@ impl PdfxiApp {
                                 SignRequestStatus::Signed => "signed",
                             };
                             ui.label(format!("{} - {} - {status}", request.recipient(), document));
+                            if request.status() == SignRequestStatus::Pending {
+                                let label = if unclear.contains(&request.id()) {
+                                    "Mark signed (open copy)"
+                                } else {
+                                    "Mark signed"
+                                };
+                                let button = super::widgets::shell_small_button(ui, label)
+                                    .on_hover_text(super::widgets::tooltip_text(
+                                        ui,
+                                        "Use this when you have checked the signed copy yourself",
+                                    ));
+                                if button.clicked() {
+                                    confirm_signed = Some(request.id());
+                                }
+                            }
                         }
                     } else {
                         ui.label("No requests yet.");
@@ -1379,6 +1452,9 @@ impl PdfxiApp {
         }
         if request {
             self.send_signature_request();
+        }
+        if let Some(id) = confirm_signed {
+            self.confirm_signed_request(id);
         }
         if help_identity {
             self.open_help_topic(HelpTopic::RequestSignature);
@@ -2784,43 +2860,109 @@ mod tests {
         assert!(!path.exists(), "a failed launch writes no tracker file");
     }
 
+    /// BUG-160: a real signed return under a new name. The test certificate has
+    /// no address, so the app asks instead of guessing, and closes one request.
     #[test]
-    fn a_returned_signed_copy_marks_the_pending_request_signed() {
-        let (mut app, document, path) = app_with_request_tracker("returned");
-        app.signing.request_recipient = "ada@example.com".to_owned();
-        app.send_signature_request_with(|_| Ok(()))
-            .expect("the request is recorded");
-        assert_eq!(
+    fn a_returned_signed_copy_closes_only_the_confirmed_request() {
+        let returned = signed_synthetic_document("bug160", None);
+        let signed = std::fs::read(&returned).expect("signed copy");
+        let original = returned.with_file_name(format!("bug160-{}.pdf", std::process::id()));
+        // The unsigned source is the first revision of the signed copy.
+        let end = signed
+            .windows(5)
+            .position(|window| window == b"%%EOF")
+            .expect("first revision")
+            + 5;
+        std::fs::write(&original, &signed[..end]).expect("original");
+
+        let mut app = PdfxiApp::new();
+        let path = request_temp_path("bug160");
+        app.signing.tracker_path = Some(path.clone());
+        app.open_document(&original);
+        for recipient in ["ada@example.com", "grace@example.com"] {
+            app.signing.request_recipient = recipient.to_owned();
+            app.send_signature_request_with(|_| Ok(()))
+                .expect("recorded");
+        }
+        app.open_document(&returned);
+        assert_eq!(app.signing.unclear_returns, [1, 2]);
+        assert_eq!(app.signing.unclear_tab, app.state.active_tab_id());
+        let pending = |app: &PdfxiApp| {
             app.signing
                 .tracker
                 .as_ref()
-                .expect("tracker")
+                .expect("list")
                 .pending()
-                .count(),
-            1,
-            "the sent request starts pending"
+                .count()
+        };
+        assert_eq!(pending(&app), 2, "nothing is marked without a decision");
+
+        assert!(app.confirm_signed_request(2));
+        assert!(app.signing.unclear_returns.is_empty());
+        let saved = SignRequestTracker::load(path.clone());
+        let status: Vec<_> = saved.all().iter().map(|request| request.status()).collect();
+        assert_eq!(
+            status,
+            [SignRequestStatus::Pending, SignRequestStatus::Signed]
         );
 
-        app.mark_returned_signature(&document, Some("CN=Ada Lovelace, E=ada@example.com"));
+        // A failed save is reported and the request stays pending.
+        std::fs::remove_file(&path).expect("tracker");
+        std::fs::create_dir(&path).expect("block the tracker path");
+        assert!(!app.confirm_signed_request(1));
+        assert!(app.signing.tracker_error.is_some());
+        assert_eq!(pending(&app), 1);
+        std::fs::remove_dir(&path).expect("unblock");
+        for file in [original, returned] {
+            std::fs::remove_file(file).expect("cleanup");
+        }
+    }
 
-        let in_memory = app.signing.tracker.as_ref().expect("tracker");
-        assert_eq!(
-            in_memory.all()[0].status(),
-            SignRequestStatus::Signed,
-            "the matching request is marked signed"
-        );
-        assert_eq!(in_memory.pending().count(), 0);
-        assert_eq!(
-            app.status(),
-            "A returned signature was matched to a request"
-        );
-        let reloaded = SignRequestTracker::load(path.clone());
-        assert_eq!(
-            reloaded.all()[0].status(),
-            SignRequestStatus::Signed,
-            "the signed state is saved to disk"
-        );
-        let _ = std::fs::remove_file(&path);
+    /// Offscreen pictures for the BUG-160 visual review.
+    #[test]
+    fn unclear_return_pictures() {
+        use crate::settings::ThemePreference;
+        use crate::ui::shell::shots::{draw_with_scale, write_bmp};
+        let Some(folder) = std::env::var_os("PDFXI_RETURN_SHOTS").map(PathBuf::from) else {
+            return;
+        };
+        std::fs::create_dir_all(&folder).expect("pictures");
+        for (theme, label) in [
+            (ThemePreference::Light, "light"),
+            (ThemePreference::Dark, "dark"),
+        ] {
+            for width in [1200, 640] {
+                for state in ["unclear", "marked"] {
+                    let (mut app, _document, path) = app_with_request_tracker("pictures");
+                    app.set_theme_for_picture(theme);
+                    for recipient in ["ada@example.com", "grace@example.com"] {
+                        app.signing.request_recipient = recipient.to_owned();
+                        app.send_signature_request_with(|_| Ok(()))
+                            .expect("recorded");
+                    }
+                    app.signing.open = true;
+                    app.signing.unclear_returns = vec![1, 2];
+                    app.signing.unclear_tab = app.state.active_tab_id();
+                    if state == "marked" {
+                        assert!(app.confirm_signed_request(1));
+                    }
+                    let frame = draw_with_scale(
+                        &mut app,
+                        egui::vec2(width as f32, 760.0),
+                        Some(egui::pos2(if width == 640 { 400.0 } else { 600.0 }, 300.0)),
+                        1.0,
+                        &mut |app, ctx| {
+                            if ctx.input(|i| i.pointer.hover_pos().is_some()) {
+                                ctx.input_mut(|i| i.smooth_scroll_delta.y = -2000.0);
+                            }
+                            app.frame_ui(ctx);
+                        },
+                    );
+                    write_bmp(&folder.join(format!("{label}-{width}-{state}.bmp")), &frame);
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+        }
     }
 
     // -----------------------------------------------------------------------

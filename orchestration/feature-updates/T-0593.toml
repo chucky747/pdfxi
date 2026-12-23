@@ -1,0 +1,7 @@
+task = "T-0593"
+lane = "bug-160"
+feature_rows = []
+docs = ["docs/book/src/tools/certificates-and-signature-requests.md"]
+tests = ["a_return_answers_only_the_request_for_its_document_and_signer", "duplicate_and_older_requests_wait_for_the_user", "a_returned_signed_copy_closes_only_the_confirmed_request"]
+evidence = "docs/evidence/T-0593/review.md"
+notes = "No matrix row describes signature requests, so none is changed."

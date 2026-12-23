@@ -2,12 +2,14 @@
 //!
 //! This slice is the durable half of "Request signature by email": a bounded,
 //! tab-separated list of requests under the per-user configuration directory,
-//! the match that marks a request signed when a signed copy comes back, and a
+//! the match that marks one request signed when its signed copy comes back, and a
 //! pure `mailto:` builder. There is no UI and no network here; launching the
 //! mail client is an explicit host boundary in [`open_mailto`].
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use pdfxi_security::crypto::sha::sha256;
 
 use crate::settings;
 
@@ -39,6 +41,66 @@ impl SignRequestStatus {
     }
 }
 
+/// The exact file that was sent: its length and SHA-256 digest.
+///
+/// A PDF signature is appended, so a returned copy starts with these bytes
+/// even after it has been renamed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SentFile {
+    /// Length in bytes.
+    len: usize,
+    /// SHA-256 of the whole file.
+    digest: [u8; 32],
+}
+
+impl SentFile {
+    /// Fingerprint the bytes that are being sent.
+    pub(crate) fn new(bytes: &[u8]) -> Self {
+        Self {
+            len: bytes.len(),
+            digest: sha256(bytes),
+        }
+    }
+
+    /// Whether `returned` is this file with something appended.
+    fn is_extended_by(self, returned: &[u8]) -> bool {
+        returned.len() > self.len && sha256(&returned[..self.len]) == self.digest
+    }
+
+    /// The two tab-separated field spellings.
+    fn fields(self) -> (String, String) {
+        let digest = self.digest.iter().map(|byte| format!("{byte:02x}"));
+        (self.len.to_string(), digest.collect())
+    }
+
+    /// Parse [`Self::fields`]; `None` for an empty or damaged fingerprint.
+    fn parse(len: &str, digest: &str) -> Option<Self> {
+        if digest.len() != 64 || !digest.is_ascii() {
+            return None;
+        }
+        let mut bytes = [0; 32];
+        for (index, byte) in bytes.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&digest[index * 2..index * 2 + 2], 16).ok()?;
+        }
+        Some(Self {
+            len: len.parse().ok()?,
+            digest: bytes,
+        })
+    }
+}
+
+/// What a returned signed copy says about the pending requests.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ReturnMatch {
+    /// No pending request is about this document.
+    None,
+    /// Exactly this request was for this document and this signer.
+    Request(u64),
+    /// The document was requested, but the signer does not settle which
+    /// request it answers. The user has to decide.
+    Unclear(Vec<u64>),
+}
+
 /// One request that a named recipient sign a specific document.
 pub(crate) struct SignRequest {
     /// Stable request number, unique within the tracker file.
@@ -53,9 +115,16 @@ pub(crate) struct SignRequest {
     sent_at_unix: u64,
     /// Current state of the request.
     status: SignRequestStatus,
+    /// Fingerprint of the file that was sent; `None` in older trackers.
+    sent: Option<SentFile>,
 }
 
 impl SignRequest {
+    /// Stable request number.
+    pub(crate) fn id(&self) -> u64 {
+        self.id
+    }
+
     /// Document that was sent out.
     pub(crate) fn document(&self) -> &Path {
         &self.document
@@ -81,7 +150,7 @@ pub(crate) struct SignRequestTracker {
 }
 
 /// The header line written before every request row.
-const HEADER: &str = "id\tdocument\trecipient\tsubject\tsent_at_unix\tstatus";
+const HEADER: &str = "id\tdocument\trecipient\tsubject\tsent_at_unix\tstatus\tbytes\tsha256";
 
 impl SignRequestTracker {
     /// Load the tracker at `path`.
@@ -121,6 +190,11 @@ impl SignRequestTracker {
             text.push_str(&request.sent_at_unix.to_string());
             text.push('\t');
             text.push_str(request.status.as_str());
+            let (len, digest) = request.sent.map(SentFile::fields).unwrap_or_default();
+            text.push('\t');
+            text.push_str(&len);
+            text.push('\t');
+            text.push_str(&digest);
             text.push('\n');
         }
         std::fs::write(&self.path, text)
@@ -135,6 +209,7 @@ impl SignRequestTracker {
         recipient: &str,
         subject: &str,
         now_unix: u64,
+        sent: Option<SentFile>,
     ) -> u64 {
         let id = self
             .requests
@@ -150,37 +225,76 @@ impl SignRequestTracker {
             subject: subject.to_owned(),
             sent_at_unix: now_unix,
             status: SignRequestStatus::Pending,
+            sent,
         });
         id
     }
 
-    /// Mark pending requests signed when a returned copy matches.
+    /// Decide which pending request a returned signed copy answers.
     ///
-    /// A request matches when its document path equals `document`, or when its
-    /// recipient text appears (case-insensitively) in `signer_subject`. Returns
-    /// whether at least one request changed.
-    pub(crate) fn mark_signed_for(
-        &mut self,
+    /// The copy must extend the exact file that was sent and carry the
+    /// recipient's address as a whole name attribute of the signer. If several
+    /// revisions were sent, the longest one it contains wins. Anything less
+    /// certain is reported as [`ReturnMatch::Unclear`] and changes nothing.
+    pub(crate) fn match_return(
+        &self,
         document: &Path,
-        signer_subject: Option<&str>,
-    ) -> bool {
-        let signer_subject = signer_subject.map(str::to_lowercase);
-        let mut changed = false;
-        for request in &mut self.requests {
-            if request.status != SignRequestStatus::Pending {
-                continue;
-            }
-            let path_match = request.document == document;
-            let recipient = request.recipient.trim().to_lowercase();
-            let subject_match = signer_subject
-                .as_ref()
-                .is_some_and(|signer| !recipient.is_empty() && signer.contains(&recipient));
-            if path_match || subject_match {
-                request.status = SignRequestStatus::Signed;
-                changed = true;
-            }
+        returned: &[u8],
+        signer_subject: &str,
+    ) -> ReturnMatch {
+        let same_document: Vec<&SignRequest> = self
+            .pending()
+            .filter(|request| match request.sent {
+                Some(sent) => sent.is_extended_by(returned),
+                // Older rows have only the path, which never proves content.
+                None => request.document == document,
+            })
+            .collect();
+        if same_document.is_empty() {
+            return ReturnMatch::None;
         }
-        changed
+        let names = signer_addresses(signer_subject);
+        let exact = |request: &&SignRequest| {
+            request.sent.is_some() && names.contains(&address(&request.recipient))
+        };
+        let longest = same_document
+            .iter()
+            .copied()
+            .filter(exact)
+            .filter_map(|request| request.sent.map(|sent| sent.len))
+            .max();
+        let best: Vec<u64> = same_document
+            .iter()
+            .copied()
+            .filter(exact)
+            .filter(|request| request.sent.map(|sent| sent.len) == longest)
+            .map(|request| request.id)
+            .collect();
+        match best.as_slice() {
+            [id] => ReturnMatch::Request(*id),
+            [] => ReturnMatch::Unclear(same_document.iter().map(|request| request.id).collect()),
+            _ => ReturnMatch::Unclear(best),
+        }
+    }
+
+    /// Mark one pending request signed; `false` when it was not pending.
+    pub(crate) fn mark_signed(&mut self, id: u64) -> bool {
+        let request = self
+            .requests
+            .iter_mut()
+            .find(|request| request.id == id && request.status == SignRequestStatus::Pending);
+        let found = request.is_some();
+        if let Some(request) = request {
+            request.status = SignRequestStatus::Signed;
+        }
+        found
+    }
+
+    /// Return a request to pending after its change could not be saved.
+    pub(crate) fn mark_pending(&mut self, id: u64) {
+        if let Some(request) = self.requests.iter_mut().find(|request| request.id == id) {
+            request.status = SignRequestStatus::Pending;
+        }
     }
 
     /// Iterate over the requests that are still pending.
@@ -233,6 +347,48 @@ fn non_empty_env(name: &str) -> Option<String> {
         .map(|value| value.to_string_lossy().into_owned())
 }
 
+/// The bare, lower-case address in `Name <address>` or `address`.
+fn address(recipient: &str) -> String {
+    let inner = recipient
+        .rsplit_once('<')
+        .and_then(|(_, rest)| rest.split_once('>'))
+        .map_or(recipient, |(inner, _)| inner);
+    inner.trim().to_lowercase()
+}
+
+/// Whole e-mail or common-name values in an RFC 4514 subject, lower-case.
+///
+/// Values are split only at unescaped separators, so an address inside a longer
+/// or crafted value never counts as the signer's own.
+fn signer_addresses(subject: &str) -> Vec<String> {
+    let mut attributes = vec![String::new()];
+    let mut characters = subject.chars();
+    while let Some(character) = characters.next() {
+        match character {
+            '\\' => {
+                if let (Some(current), Some(escaped)) = (attributes.last_mut(), characters.next()) {
+                    current.push(escaped);
+                }
+            }
+            ',' | '+' => attributes.push(String::new()),
+            other => {
+                if let Some(current) = attributes.last_mut() {
+                    current.push(other);
+                }
+            }
+        }
+    }
+    attributes
+        .iter()
+        .filter_map(|attribute| attribute.split_once('='))
+        .filter(|(key, value)| {
+            let key = key.trim();
+            value.contains('@') && ["emailAddress", "E", "CN"].contains(&key)
+        })
+        .map(|(_, value)| value.trim().to_lowercase())
+        .collect()
+}
+
 /// Escape backslashes, tabs and line breaks so one field stays on one row.
 fn escape_field(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
@@ -276,11 +432,12 @@ fn unescape_field(value: &str) -> String {
 fn parse_requests(text: &str) -> Vec<SignRequest> {
     let mut requests = Vec::new();
     for line in text.lines() {
-        if line == HEADER || line.trim().is_empty() {
+        if line.starts_with("id\t") || line.trim().is_empty() {
             continue;
         }
         let fields: Vec<&str> = line.split('\t').collect();
-        if fields.len() != 6 {
+        // Trackers written before the fingerprint columns have six fields.
+        if fields.len() != 6 && fields.len() != 8 {
             continue;
         }
         let (Ok(id), Ok(sent_at_unix), Some(status)) = (
@@ -297,6 +454,10 @@ fn parse_requests(text: &str) -> Vec<SignRequest> {
             subject: unescape_field(fields[3]),
             sent_at_unix,
             status,
+            sent: fields
+                .get(6)
+                .zip(fields.get(7))
+                .and_then(|(len, digest)| SentFile::parse(len, digest)),
         });
     }
     requests
@@ -393,12 +554,14 @@ mod tests {
             "ada@example.com",
             "Sign A",
             1_700_000_000,
+            Some(SentFile::new(b"file a")),
         );
         let second = tracker.record(
             PathBuf::from(r"C:\docs\b.pdf"),
             "grace@example.com",
             "Sign B",
             1_700_000_100,
+            None,
         );
         assert_eq!((first, second), (1, 2));
         tracker.save().expect("save the tracker");
@@ -412,31 +575,82 @@ mod tests {
         assert_eq!(loaded.all()[0].sent_at_unix, 1_700_000_000);
         assert_eq!(loaded.all()[0].status, SignRequestStatus::Pending);
         assert_eq!(loaded.all()[1].document, PathBuf::from(r"C:\docs\b.pdf"));
+        assert_eq!(loaded.all()[0].sent, Some(SentFile::new(b"file a")));
+        assert_eq!(loaded.all()[1].sent, None);
         let _ = std::fs::remove_file(&path);
     }
 
+    /// BUG-160: one return closes one request, never its neighbours.
     #[test]
-    fn mark_signed_for_matches_document_or_signer_subject() {
-        let path = temp_path("mark");
-        let mut tracker = SignRequestTracker::load(path.clone());
-        tracker.record(PathBuf::from("a.pdf"), "ada@example.com", "Sign A", 1);
-        tracker.record(PathBuf::from("b.pdf"), "grace@example.com", "Sign B", 2);
+    fn a_return_answers_only_the_request_for_its_document_and_signer() {
+        let mut tracker = SignRequestTracker::load(temp_path("match"));
+        let mut send = |file: &str, bytes: &[u8], to: &str| {
+            tracker.record(file.into(), to, "Sign", 1, Some(SentFile::new(bytes)))
+        };
+        let ada = send("a.pdf", b"file a", "Ada <Ada@example.com>");
+        let grace = send("a.pdf", b"file a", "grace@example.com");
+        let other = send("b.pdf", b"file b", "ada@example.com");
+        let revised = send("a.pdf", b"file a, revised", "ada@example.com");
+        let renamed = Path::new("signed by ada.pdf");
+        let subject = "CN=Ada Lovelace,emailAddress=ada@example.com";
+        let check = |bytes: &[u8], subject: &str| tracker.match_return(renamed, bytes, subject);
 
-        assert!(tracker.mark_signed_for(Path::new("a.pdf"), None));
-        assert_eq!(tracker.all()[0].status, SignRequestStatus::Signed);
-        assert_eq!(tracker.all()[1].status, SignRequestStatus::Pending);
-        assert!(
-            !tracker.mark_signed_for(Path::new("a.pdf"), None),
-            "an already-signed request is not a change"
+        // The right file and signer, under a new name.
+        assert_eq!(check(b"file a+sig", subject), ReturnMatch::Request(ada));
+        assert_eq!(check(b"file b+sig", subject), ReturnMatch::Request(other));
+        // The copy contains both revisions; the later one was answered.
+        assert_eq!(
+            check(b"file a, revised+sig", subject),
+            ReturnMatch::Request(revised)
         );
+        // The unsigned original and an unrelated document are not returns.
+        assert_eq!(check(b"file b", subject), ReturnMatch::None);
+        assert_eq!(check(b"file c+sig", subject), ReturnMatch::None);
+        // Similar, embedded or missing addresses never pick a request.
+        for unclear in [
+            "CN=Ada,emailAddress=ada@example.com.evil.test",
+            "CN=Ada,emailAddress=xada@example.com",
+            "CN=Mallory\\,emailAddress=ada@example.com",
+            "CN=Ada,OU=ada@example.com",
+            "CN=Ada Lovelace",
+        ] {
+            assert_eq!(
+                check(b"file a+sig", unclear),
+                ReturnMatch::Unclear(vec![ada, grace]),
+                "{unclear}"
+            );
+        }
 
-        tracker.record(PathBuf::from("c.pdf"), "linus@example.com", "Sign C", 3);
-        assert!(tracker.mark_signed_for(
-            Path::new("elsewhere.pdf"),
-            Some("CN=Linus Torvalds, E=linus@example.com"),
-        ));
-        assert_eq!(tracker.all()[2].status, SignRequestStatus::Signed);
-        assert_eq!(tracker.pending().count(), 1);
+        assert!(tracker.mark_signed(ada));
+        assert!(!tracker.mark_signed(ada), "already signed");
+        let pending: Vec<u64> = tracker.pending().map(SignRequest::id).collect();
+        assert_eq!(pending, [grace, other, revised]);
+    }
+
+    /// The same person asked twice, and rows from an older tracker file.
+    #[test]
+    fn duplicate_and_older_requests_wait_for_the_user() {
+        let path = temp_path("older");
+        std::fs::write(
+            &path,
+            "id\tdocument\trecipient\tsubject\tsent_at_unix\tstatus\n\
+             7\told.pdf\tada@example.com\tSign\t1\tpending\n",
+        )
+        .expect("older tracker");
+        let mut tracker = SignRequestTracker::load(path.clone());
+        let subject = "emailAddress=ada@example.com";
+        assert_eq!(
+            tracker.match_return(Path::new("old.pdf"), b"anything", subject),
+            ReturnMatch::Unclear(vec![7])
+        );
+        let sent = Some(SentFile::new(b"file"));
+        let first = tracker.record("f.pdf".into(), "ada@example.com", "Sign", 2, sent);
+        let second = tracker.record("f.pdf".into(), "ada@example.com", "Again", 3, sent);
+        assert_eq!(
+            tracker.match_return(Path::new("f.pdf"), b"file+sig", subject),
+            ReturnMatch::Unclear(vec![first, second])
+        );
+        assert_eq!(tracker.pending().count(), 3);
         let _ = std::fs::remove_file(&path);
     }
 

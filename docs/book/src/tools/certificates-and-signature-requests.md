@@ -56,9 +56,13 @@ visible label above its editor:
 
 **Tracked requests** lists each request as `<recipient> - <document> -
 <pending|signed>` in a local TSV file (`sign-requests.tsv` in the platform config
-directory). When you later open a returned copy whose signature verifies, a
-matching document path or signer-subject substring marks the row **signed**.
-A matched row means "matched", not "trusted".
+directory), together with the length and SHA-256 of the file you sent. When you
+open a returned copy whose signature is intact, PDFXI marks a row **signed** only
+if the copy is that exact file with a signature added, even under a new name, and
+the signer's certificate names the recipient's address. If the document matches
+but the signer does not settle it, nothing is marked: the list asks you to press
+**Mark signed** beside the request the copy answers. The same button works for a
+copy that another program rewrote. A signed row means "matched", not "trusted".
 
 ## Limits
 

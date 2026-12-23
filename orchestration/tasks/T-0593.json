@@ -1,0 +1,21 @@
+{
+  "id": "T-0593",
+  "lane": "bug-160",
+  "title": "BUG-160: A returned signature closes only its own request",
+  "priority": "P1",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "orchestration/tasks/T-0593.json",
+    "crates/pdfxi-app/src/shell/sign_request.rs",
+    "crates/pdfxi-app/src/shell/signing.rs",
+    "docs/book/src/tools/certificates-and-signature-requests.md",
+    "docs/book/src/signing.md",
+    "docs/book/src/security/signatures.md",
+    "orchestration/feature-updates/T-0593.toml",
+    "docs/evidence/T-0593/",
+    "docs/memory/signature-return-identity.md"
+  ],
+  "acceptance": "mxzlf33u-1z-lxnboa: match the returned document and the intended signer by an unambiguous identity; ask the user when unclear; similar addresses, extra recipients and renamed copies close only the right request.",
+  "evidence": "docs/evidence/T-0593/review.md"
+}
