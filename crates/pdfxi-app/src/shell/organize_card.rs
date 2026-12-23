@@ -960,7 +960,7 @@ impl PdfxiApp {
         if self.combine.output.is_none()
             && let Some(first) = paths.first()
         {
-            self.combine.output = Some(first.with_file_name("combined.pdf"));
+            self.combine.output = self.suggest_new_pdf(&first.with_file_name("combined.pdf"));
         }
         self.combine.error = None;
         self.combine.sources.len()
@@ -1325,6 +1325,14 @@ impl PdfxiApp {
         if sources.len() < 2 {
             return Err(CombineError::TooFewSources(sources.len()).to_string());
         }
+        // Do not recreate an input if it disappears while we are merging.
+        let destination = crate::normalize_path_key(output);
+        if sources
+            .iter()
+            .any(|source| crate::normalize_path_key(source) == destination)
+        {
+            return Err("Choose a new PDF name, not one of the input files.".into());
+        }
         let mut documents = Vec::with_capacity(sources.len());
         for path in sources {
             let bytes = std::fs::read(path).map_err(|error| {
@@ -1351,7 +1359,7 @@ impl PdfxiApp {
         let bytes = primary
             .apply_page_plan(&plan)
             .map_err(|error| error.to_string())?;
-        write_pdf(output, &bytes)?;
+        self.write_new_pdf(output, &bytes)?;
         Document::from_bytes(bytes)
             .and_then(|document| document.page_count())
             .map_err(|error| error.to_string())
@@ -1668,6 +1676,112 @@ mod tests {
             "the Excel text is missing from {all_text:?}"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn combine_preserves_inputs_and_existing_outputs() {
+        let dir = temp_dir("combine-collision");
+        let first = dir.join("combined.pdf");
+        let second = dir.join("second.pdf");
+        let existing = dir.join("combined (2).pdf");
+        std::fs::copy(fixture("powerpoint-slides.pdf"), &first).expect("slides");
+        std::fs::copy(fixture("microsoft-excel-2019-sample.pdf"), &second).expect("sheet");
+        std::fs::write(&existing, b"unrelated").expect("prior output");
+        let sources = [first, second];
+        let originals = sources
+            .each_ref()
+            .map(|p| std::fs::read(p).expect("source"));
+        let expected: usize = originals
+            .iter()
+            .map(|bytes| {
+                Document::from_bytes(bytes.clone())
+                    .expect("source PDF")
+                    .page_count()
+                    .expect("pages")
+            })
+            .sum();
+        let mut app = PdfxiApp::new();
+        assert!(matches!(
+            app.open_document(&sources[0]),
+            crate::OpenOutcome::Opened { .. }
+        ));
+        app.add_combine_sources(&sources);
+        let output = app.combine.output.clone().expect("free name");
+        assert_eq!(output, dir.join("combined (3).pdf"));
+        for occupied in [&sources[0], &sources[1], &existing] {
+            assert!(app.combine_to_path(&sources, occupied).is_err());
+        }
+        assert_eq!(
+            app.combine_to_path(&sources, &output).expect("merge"),
+            expected
+        );
+        let merged = Document::from_bytes(std::fs::read(output).expect("output")).expect("PDF");
+        assert_eq!(merged.page_count().expect("pages"), expected);
+        assert_eq!(std::fs::read(existing).expect("existing"), b"unrelated");
+        assert_eq!(
+            sources.each_ref().map(|p| std::fs::read(p).expect("input")),
+            originals
+        );
+        drop(app);
+        std::fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    /// Offscreen pictures for the BUG-179 visual review.
+    #[test]
+    fn combine_collision_pictures() {
+        use crate::settings::ThemePreference;
+        use crate::ui::shell::shots::{draw_with_scale, write_bmp};
+        let Some(folder) = std::env::var_os("PDFXI_COMBINE_SHOTS").map(PathBuf::from) else {
+            return;
+        };
+        std::fs::create_dir_all(&folder).expect("picture folder");
+        let dir = temp_dir("combine-pictures");
+        let sources = [dir.join("combined.pdf"), dir.join("appendix.pdf")];
+        let taken = dir.join("archive.pdf");
+        for path in sources.iter().chain([&taken]) {
+            std::fs::write(path, include_bytes!("../../../../fixtures/minimal.pdf")).expect("copy");
+        }
+        for (theme, label) in [
+            (ThemePreference::Light, "light"),
+            (ThemePreference::Dark, "dark"),
+        ] {
+            for width in [1200, 640] {
+                for state in ["suggestion", "input", "existing"] {
+                    let mut app = PdfxiApp::new();
+                    app.set_theme_for_picture(theme);
+                    app.handle_combine_command();
+                    app.add_combine_sources(&sources);
+                    if state != "suggestion" {
+                        let target = if state == "input" {
+                            &sources[0]
+                        } else {
+                            &taken
+                        };
+                        app.combine.output = Some(target.clone());
+                        app.combine_to_path(&sources, target)
+                            .expect_err("collision");
+                    }
+                    // Show synthetic folder names instead of the checkout path.
+                    for path in app
+                        .combine
+                        .sources
+                        .iter_mut()
+                        .chain(app.combine.output.as_mut())
+                    {
+                        *path = Path::new("Reports").join(path.file_name().expect("name"));
+                    }
+                    let frame = draw_with_scale(
+                        &mut app,
+                        egui::vec2(width as f32, 760.0),
+                        None,
+                        1.0,
+                        &mut |app, ctx| app.frame_ui(ctx),
+                    );
+                    write_bmp(&folder.join(format!("{label}-{width}-{state}.bmp")), &frame);
+                }
+            }
+        }
+        std::fs::remove_dir_all(dir).expect("cleanup");
     }
 
     #[test]

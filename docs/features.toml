@@ -1003,6 +1003,8 @@ docs = [
     "crates/pdfxi-core/src/pages.rs",
     "crates/pdfxi-core/src/lib.rs",
     "crates/pdfxi-core/src/parser.rs",
+    "docs/book/src/tools/organize-and-combine.md",
+    "docs/evidence/T-0587/review.md",
 ]
 domain = "Create"
 evidence = "cargo test -p pdfxi-core (CARGO_TARGET_DIR=target/lanes/core): 94 unit + 6 integration passed; TEST_EXIT=0. Merge assigns disjoint deterministic object-number ranges to every source, rewrites all indirect references, and produces a fresh catalog/page tree whose /Kids order follows the source order. See docs/evidence/core/T-0041.md."
@@ -1016,12 +1018,15 @@ references that pointed at the old catalog/page tree become null because that
 tree is replaced by one new /Pages root. Merge keeps page order deterministic
 (primary document first, then each extra document in slice order) and rejects
 encrypted or xref-stream sources with Error::UnsupportedState.
+The native Combine card publishes to a new output only, even when an input is
+named combined.pdf. (T-0587)
 """
 priority = "P1"
 status = "verified"
 tests = [
     "pages::tests::merge_two_documents_reparses_all_pages_and_remaps_numbers",
     "pages::tests::merge_remaps_internal_content_references",
+    "ui::shell::organize_card::tests::combine_preserves_inputs_and_existing_outputs",
 ]
 title = "Combine multiple files into one PDF"
 

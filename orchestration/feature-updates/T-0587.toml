@@ -1,0 +1,7 @@
+task = "T-0587"
+lane = "bug-179"
+feature_rows = ["CREATE-009"]
+docs = ["docs/book/src/tools/organize-and-combine.md"]
+tests = ["combine_preserves_inputs_and_existing_outputs"]
+evidence = "docs/evidence/T-0587/review.md"
+notes = "The native Combine card publishes to a new output only, even when an input is named combined.pdf."

@@ -22,7 +22,10 @@ fills from the nearest selected page. Outside the card the same click navigates.
 ## Combine Files
 
 Add files with the native multi-select (PDFs only), remove rows, choose an output
-path (default `combined.pdf`), then press **Combine**. It reads each source as a
+path, then press **Combine**. The suggested name is `combined.pdf` or a free
+numbered name such as `combined (2).pdf`. Combine only creates new files.
+If the name is now in use, choose another name; even an input named
+`combined.pdf` is never replaced. It reads each source as a
 document, appends the remaining documents to the first, writes the result, and
 reopens it with the merged page count. Fewer than two sources is a typed error
 that writes nothing.

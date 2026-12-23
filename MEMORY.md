@@ -32,3 +32,4 @@ This short index points to durable, source-backed project decisions shared by Co
 - [Cancel pending Assistant startup questions when leaving the original tab](docs/memory/assistant-launch-origin.md)
 - [Convert suggestions do not authorize overwrites](docs/memory/output-create-only.md)
 - [Reserve every numbered image export before writing pages](docs/memory/numbered-export-reservations.md)
+- [Combine must preserve a source named combined.pdf](docs/memory/combine-source-preservation.md)

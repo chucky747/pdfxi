@@ -48,6 +48,21 @@
       "updated": "2026-12-20",
       "verified": "2026-12-20"
     },
+    "combine-source-preservation": {
+      "applied": "2026-12-23T05:30:24+00:00",
+      "note_sha256": "04c6a424650c2d7bc8231a79269ca20747bccd4df0e2c154d06106ca50cbc64f",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-23T05:30:24+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/evidence/T-0587/review.md": "2bbedd7b7a5d6d180475a3f7496bc4697c87201314db8b56a04720292d23b8a4"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
     "document-session-write-path": {
       "applied": "2026-12-13T20:20:09+00:00",
       "note_sha256": "d61209135baaf7e0c43c0956ccdc3083641523a8c2ee4afd96e6d6dbaa206497",

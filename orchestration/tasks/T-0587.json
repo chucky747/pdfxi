@@ -1,0 +1,19 @@
+{
+  "id": "T-0587",
+  "lane": "bug-179",
+  "title": "BUG-179: Combine never replaces one of its own inputs by default",
+  "priority": "P1",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "orchestration/tasks/T-0587.json",
+    "crates/pdfxi-app/src/shell/organize_card.rs",
+    "docs/evidence/T-0587/",
+    "docs/memory/combine-source-preservation.md",
+    "docs/book/src/tools/organize-and-combine.md",
+    "orchestration/feature-updates/T-0587.toml",
+    "docs/plans/operations/T-0587/"
+  ],
+  "acceptance": "Card mxzlosic-4n-q3z2s3 under epic mxzl0y6e-0-g70w69 (CREATE-009, pre-existing). In crates/pdfxi-app/src/shell/organize_card.rs:956-966,1058-1088 combined.pdf is assigned automatically and Combine is enabled, and write_combined (1324-1358) and write_pdf (1361-1371) replace it directly without confirming that it is unused. Choose a unique output name, prevent source and open-file aliases, and confirm any replacement. Tests cover input and existing-output collisions, including open tabs; source bytes stay unchanged and the output includes all pages. Evidence under docs/evidence/T-0587/.",
+  "evidence": "docs/evidence/T-0587/review.md"
+}
