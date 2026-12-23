@@ -1,6 +1,6 @@
 {
   "ok": true,
   "failures": [],
-  "decisions": ["redaction-proof-by-place"],
-  "checkLogSha256": "ccc06d2ba91858c4863d57f849b3fa70d9d86db340cb932b17e5e4e743d35bc8"
+  "decisions": [],
+  "checkLogSha256": "5c3d4278b449088bc93c1a1c7ee280dc170f5c957ae236fc8e1fd9bbf412bf4f"
 }

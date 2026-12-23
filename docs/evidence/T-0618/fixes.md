@@ -1,7 +1,8 @@
-# Three faults found while testing the Linux package
+# Four faults found while testing the Linux package
 
-Cards: BUG-224 (`my078tey-o8-2yah8w`), BUG-225 (`my07uoqt-ob-oav4x2`) and BUG-226
-(`my08rmyd-om-om8lxw`). All are also in the released Windows 0.1.16.
+Cards: BUG-224 (`my078tey-o8-2yah8w`), BUG-225 (`my07uoqt-ob-oav4x2`), BUG-226
+(`my08rmyd-om-om8lxw`) and BUG-227 (`my0c6rf2-qe-nl1suh`). The first three are also in the
+released Windows 0.1.16; BUG-227 was not tried there.
 
 ## BUG-225: Redact said "clean" and left the text in the file
 
@@ -42,6 +43,24 @@ uses the modifiers stored with its own key press (`keyboard::presses`). The same
 fixed for Shift+Enter in Find, Shift+Tab in questions, the presentation keys, and Ctrl or
 Shift clicks on thumbnails. `a_shortcut_released_before_the_frame_still_works` fails without
 the fix ("Ctrl+F opens Find").
+
+## BUG-227: Edit text could not be applied when the window was slow
+
+Seen with the real mouse in the package built from `3f775ac`: a click in the "Replace text"
+box cleared the page selection, and Apply text answered "Select a text object first". A slow
+frame holds a press and its release together. The release is always passed to the page tools,
+so that a drag can end anywhere, and the press went along with it although the pointer was
+over the card. The press now counts only when the page owns the pointer. The comment
+selection had the same fault. Also, a quick click on an object left a drag open that followed
+the bare pointer; it is closed now.
+
+| Test | Fails without the fix |
+|---|---|
+| `edit_text_is_applied_when_clicks_fit_in_one_frame` | "a click on the card keeps the page selection" |
+| `a_quick_click_on_a_window_keeps_the_selected_comment` | the comment is no longer selected |
+| `a_quick_click_on_an_object_leaves_no_drag_open` | "drag open" |
+
+Not changed: after Edit text, the box must be clicked once before typing.
 
 ## macOS test run
 

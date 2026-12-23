@@ -632,7 +632,9 @@ impl PdfxiApp {
                 // is over a panel or outside the pane clip (T-0454); the last
                 // page-mapped position is the one committed, because a pointer
                 // the canvas does not own is not mapped onto a hidden page
-                // point behind a bar.
+                // point behind a bar. A slow frame can hold a press and its
+                // release together: the press still counts only on the page, or
+                // a click on the card would drop the selection (BUG-227).
                 if self.edit.active
                     && (pointer_owned || released)
                     && !signature_press_owned
@@ -644,7 +646,7 @@ impl PdfxiApp {
                         pad_x,
                         super::edit_tool::CanvasPointer {
                             hover: if pointer_owned { hover } else { None },
-                            pressed,
+                            pressed: pressed && pointer_owned,
                             released,
                             double_clicked,
                         },
@@ -685,7 +687,7 @@ impl PdfxiApp {
                     && !self.note_tool_active()
                     && !self.note_draft_open()
                 {
-                    if pressed {
+                    if pressed && pointer_owned {
                         if let Some((page, object, x, y)) = comment_press_target {
                             self.begin_comment_drag_object_at_screen(page, object, x, y, hover);
                         } else {

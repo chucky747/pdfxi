@@ -924,13 +924,15 @@ impl PdfxiApp {
                 && let Some(rect) = selection.as_rect()
                 && let Some(handle) = edit_handle_at(&rect, point)
             {
-                self.edit.drag = Some(DragMode::Resize(handle));
+                self.edit.drag = (!released).then_some(DragMode::Resize(handle));
                 self.edit.drag_start = point;
                 self.edit.drag_current = point;
                 return;
             }
             if self.edit_hit_test(page, point.x, point.y) {
-                self.edit.drag = Some(DragMode::Move);
+                // A click whose release is in this same frame is over already;
+                // a drag left open would follow the bare pointer (BUG-227).
+                self.edit.drag = (!released).then_some(DragMode::Move);
                 self.edit.drag_start = point;
                 self.edit.drag_current = point;
             } else {

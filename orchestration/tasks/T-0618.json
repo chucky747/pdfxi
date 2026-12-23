@@ -52,6 +52,7 @@
     "docs/TESTING.md",
     "crates/pdfxi-app/src/selection.rs",
     "crates/pdfxi-app/src/shell/document_view.rs",
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
     "crates/pdfxi-app/src/shell/redact_card.rs",
     "crates/pdfxi-app/src/ui/widget_tests.rs",
     "crates/pdfxi-app/tests/ui_controls.rs",

@@ -2350,6 +2350,139 @@ fn pressing_redact_removes_the_selected_line_and_no_other() {
     }
 }
 
+/// Press and release in one frame, as a slow window receives a quick click.
+fn quick_click_at(harness: &mut Harness<'_, PdfxiApp>, pos: egui::Pos2) {
+    harness.event(egui::Event::PointerMoved(pos));
+    harness.step();
+    for pressed in [true, false] {
+        // `Harness::event` would give each event a frame of its own.
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    harness.step();
+}
+
+/// BUG-227: in a slow frame a click in the Replace text box cleared the page
+/// selection, and Apply text answered "Select a text object first".
+#[test]
+fn edit_text_is_applied_when_clicks_fit_in_one_frame() {
+    let dir = crate::test_scratch::folder("bug227-edit");
+    let path = dir.join("one-line.pdf");
+    std::fs::write(&path, selection_fixture_bytes()).expect("write the fixture");
+    let mut app = PdfxiApp::new();
+    let outcome = app.open_document(&path);
+    assert!(matches!(outcome, OpenOutcome::Opened { .. }), "{outcome:?}");
+    app.state
+        .set_zoom(Zoom::custom(1.5))
+        .expect("the tab accepts a zoom");
+    app.edit.active = true;
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1280.0, 800.0))
+        .build_state(
+            |ctx, app: &mut PdfxiApp| {
+                app.shell_ui(ctx);
+                app.edit_tool_ui(ctx);
+            },
+            app,
+        );
+    harness.run_steps(2);
+    let app = harness.state_mut();
+    let span = app.text_pages[0].spans()[0].clone();
+    let point = app
+        .page_local_to_pdf(0, span.x + 1.0, span.y + span.height * 0.5)
+        .expect("the text is on the page");
+    assert!(app.begin_text_edit_at(0, point.x, point.y));
+    harness.run_steps(3);
+
+    let label = harness.get_by_label("Replace text").rect();
+    let in_box = egui::pos2(label.left() + 40.0, label.bottom() + 24.0);
+    assert!(shell_page_rect(&harness).contains(in_box), "over the page");
+    quick_click_at(&mut harness, in_box);
+    assert!(
+        harness.state().edit.selection.is_some(),
+        "a click on the card keeps the page selection"
+    );
+    let ctrl = egui::Modifiers {
+        ctrl: true,
+        command: true,
+        ..egui::Modifiers::NONE
+    };
+    harness.event(egui::Event::Key {
+        key: egui::Key::A,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: ctrl,
+    });
+    harness.step();
+    harness.event(egui::Event::Text("Changed words".to_owned()));
+    harness.run_steps(3);
+    let apply = harness.get_by_label("Apply text").rect().center();
+    quick_click_at(&mut harness, apply);
+    harness.run_steps(2);
+
+    let app = harness.state();
+    assert_eq!(app.edit.error, None);
+    assert_eq!(app.status(), "Edit PDF: text replaced");
+}
+
+/// BUG-227: a quick click on an object selects it. The release is in the same
+/// frame, so no drag may stay open and follow the bare pointer.
+#[test]
+fn a_quick_click_on_an_object_leaves_no_drag_open() {
+    let mut app = app_with_zoomed_page();
+    app.edit.active = true;
+    let mut harness = canvas_overlay_harness(app);
+    harness.run_steps(2);
+    let page = canvas_page_rect(&harness, 0);
+    let visible = page.intersect(egui::Rect::from_min_size(
+        egui::Pos2::ZERO,
+        OVERLAY_CANVAS_SIZE,
+    ));
+    let mut hit = false;
+    for row in 0..40 {
+        for column in 0..10 {
+            let at = visible.lerp_inside(egui::vec2(
+                (column as f32 + 0.5) / 10.0,
+                (row as f32 + 0.5) / 40.0,
+            ));
+            quick_click_at(&mut harness, at);
+            assert!(harness.state().edit.drag.is_none(), "drag open at {at:?}");
+            hit |= harness.state().edit.selection.is_some();
+        }
+    }
+    assert!(hit, "at least one click must select an object");
+}
+
+/// BUG-227: the comment selection has the same rule as the edit selection.
+#[test]
+fn a_quick_click_on_a_window_keeps_the_selected_comment() {
+    let mut app = app_with_zoomed_page();
+    app.dispatch(
+        AppCommand::AddNote {
+            page: 0,
+            x: 100.0,
+            y: 500.0,
+            contents: "Quick click".to_owned(),
+        },
+        None,
+    );
+    let entry = app.annotations()[0].clone();
+    assert!(app.begin_comment_drag_object(0, entry.object, 112.0, 512.0));
+    assert!(!app.finish_comment_drag(112.0, 512.0), "a click selects");
+    app.help_open = true;
+    let mut harness = canvas_overlay_harness(app);
+    harness.run_steps(2);
+    let page = canvas_page_rect(&harness, 0);
+    let in_help = overlay_point(&harness, page, true).expect("Help covers the page");
+    quick_click_at(&mut harness, in_help);
+    assert!(harness.state().selected_annotation().is_some());
+}
+
 /// BUG-226: when the window is slow, a shortcut is pressed and released before
 /// the frame is drawn. The frame then sees no key held down; the press itself
 /// still says Ctrl. Ctrl+F must open Find, and must not count as a plain F,

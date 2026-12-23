@@ -36,7 +36,7 @@ real Mint desktop with mouse and keyboard events. An agent did this, not a perso
 and the reopened file. The saved bookmark was also found in the file itself. [linux/tests.log](linux/tests.log) has the test results on Mint.
 A 3D export test that had been limited to Windows was turned on afterwards; it also passes on Mint.
 
-**Final file:** `pdfxi_0.1.17_amd64.deb`, 14,386,474 bytes, SHA-256
+**File from `3f775ac`, superseded by the fix for BUG-227:** `pdfxi_0.1.17_amd64.deb`, 14,386,474 bytes, SHA-256
 `38e10b2adf7ade3e55d86345480e18dd9f9e18cf50b658e10e8a2cf52b740020`, built from public commit
 `3f775ac` (the fixes for BUG-224, BUG-225 and BUG-226). It was installed with `apt`, has 0 missing
 libraries, and reports `pdfxi 0.1.17`. All automated tests on it: `cargo test --workspace` and the
@@ -47,9 +47,13 @@ load, against 0 of 10 before the fix (BUG-226); the Find button's field received
 highlighted it (BUG-224); Print sent all pages, and "Pages: 2" sent only page 2 (one page, starting
 at line 50); Convert made `note.pdf` from Markdown; Combine made a 3-page file; Protect saved
 `sample-protected.pdf`, AES-256, which opens with its password and not without it; a certificate
-signature was checked by `pdfsig`; Split each page, extract, star, shared folder and the menu entry
-worked. A print with copies 3 and landscape arrived as one portrait file: the CUPS-PDF printer does
-not carry those two settings into its output, and only the unit test proves the command gets them.
+signature was checked by `pdfsig`; Split each page made two one-page files, Extract made one page
+starting at line 50, Delete left one page, and star, shared folder and the menu entry worked.
+(Split, extract and shared folder were first listed here from the `fa7606f` run only; they were
+repeated on this file afterwards.) A print with copies 3 and landscape reached the print system with
+both settings (`ipptool` on the job: `copies = 3`, `orientation-requested = landscape`); the CUPS-PDF
+printer does not show them in its output file. **Edit text failed on this file**: see BUG-227 in
+[fixes.md](fixes.md).
 The earlier `fa7606f` package below is superseded.
 
 Not tested: a real paper printer, Wayland, other Linux systems, and dropping a file
@@ -84,7 +88,12 @@ The automated tests on the Intel VM (macOS 14.8.9, commit `3f775ac`): `cargo tes
 PFX signing test 2 passed. **5,947 passed, 0 failed, 15 ignored.** An earlier run had 5
 failures: four were evidence documents missing from a partly copied source folder (the whole
 archive is copied now), and one test expected the window buttons to change to the Mac style,
-which is already the default on a Mac. The viewer itself: PENDING (a 17-case run with
+which is already the default on a Mac. Without the screen (Intel file): all 30 files of
+the installed app equal those in the `.dmg`; `--version`, `create text`, `info` and `text` give the
+right output; the viewer starts, still runs after 20 seconds, leaves no crash report and ends when
+asked. That shows only that it starts. Print jobs sent with the viewer's exact `lp` arguments: 3
+copies reach the test printer; landscape and fit to paper reach the macOS print system, which handles
+them itself. The viewer's window: PENDING (a 17-case run with
 the mouse and keyboard in the VM, including printing to the test printer `pdfxi_test`, the
 Command key shortcuts, Redact, signing and the first start of a quarantined copy).
 
