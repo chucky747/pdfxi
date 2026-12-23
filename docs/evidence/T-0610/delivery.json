@@ -1,0 +1,14 @@
+{
+  "ok": true,
+  "check": "cargo xtask verify",
+  "checkStatus": 0,
+  "failures": [],
+  "decisions": [
+    {
+      "id": "signature-readout-per-document",
+      "state": "active"
+    }
+  ],
+  "checkLog": "docs/evidence/T-0610/verify.log",
+  "checkLogSha256": "7d2b90f9f75b7f28f119f18e463dd2890b0d489b8d66804a3bd327fbcb79c2d5"
+}

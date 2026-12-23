@@ -39,8 +39,14 @@ verified**. See [Signatures: integrity and identity](../security/signatures.md).
 
 Opening a signed document verifies its signature once and shows the status,
 signer, SHA-256 fingerprint, asserted time, whole-file coverage, appended bytes,
-and chain. Unsigned documents show nothing. Any edit, undo, or redo clears the
-result until the bytes are checked again, and the readout is scoped to its tab.
+and chain. Unsigned documents show nothing. The viewer goes to the page that was
+signed and shows the **E-signed** chip there, with the text of that signature. When
+the file does not say which page was signed, the card still shows the result, but no
+chip is drawn. Any edit, undo, or redo clears the result until the bytes are checked
+again.
+
+Every open document keeps its own result. Opening, editing or closing another
+document does not change it.
 
 ## Requesting a signature
 

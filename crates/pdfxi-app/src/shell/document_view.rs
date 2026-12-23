@@ -335,6 +335,7 @@ impl PdfxiApp {
                     self.empty_home_ui(ui, palette);
                     return;
                 }
+                self.refresh_signature_readout();
                 // DESIGN.md 9.2: a tab switch crossfades the page content over
                 // m-base. The fade is keyed by the tab id, so activating another
                 // tab starts a fresh fade; reduced motion is instant.

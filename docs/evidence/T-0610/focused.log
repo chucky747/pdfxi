@@ -1,0 +1,13 @@
+## old behaviour put back: exit 101
+test ui::shell::signing::tests::a_reopened_signature_is_shown_on_its_own_page ... FAILED
+test ui::shell::signing::tests::each_tab_keeps_its_own_signature_readout ... FAILED
+thread 'ui::shell::signing::tests::a_reopened_signature_is_shown_on_its_own_page' (31912) panicked at crates\pdfxi-app\src\shell\signing.rs:2317:9:
+thread 'ui::shell::signing::tests::each_tab_keeps_its_own_signature_readout' (25592) panicked at crates\pdfxi-app\src\shell\signing.rs:2366:13:
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 1598 filtered out; finished in 0.19s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## with the fixes: exit 0
+test ui::shell::signing::tests::a_reopened_signature_is_shown_on_its_own_page ... ok
+test ui::shell::signing::tests::each_tab_keeps_its_own_signature_readout ... ok
+test ui::shell::signing::tests::signature_page_pictures ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1597 filtered out; finished in 21.27s

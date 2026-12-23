@@ -1,0 +1,7 @@
+task = "T-0610"
+lane = "bug-156-signature-readout"
+feature_rows = ["FORMS-010", "SEC-006"]
+docs = ["docs/book/src/tools/certificates-and-signature-requests.md"]
+tests = ["a_reopened_signature_is_shown_on_its_own_page", "each_tab_keeps_its_own_signature_readout"]
+evidence = "docs/evidence/T-0610/review.md"
+notes = "The signature badge is on the signed page after reopening, and every open document keeps its own result."

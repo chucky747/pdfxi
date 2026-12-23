@@ -1,0 +1,21 @@
+{
+  "id": "T-0610",
+  "lane": "bug-156-signature-readout",
+  "title": "BUG-156, 184: Signature badge on the signed page and one readout per tab",
+  "priority": "P2",
+  "status": "verified",
+  "depends_on": [
+    "T-0609"
+  ],
+  "owns": [
+    "orchestration/tasks/T-0610.json",
+    "crates/pdfxi-app/src/shell/signing.rs",
+    "crates/pdfxi-app/src/shell/document_view.rs",
+    "docs/book/src/tools/certificates-and-signature-requests.md",
+    "orchestration/feature-updates/T-0610.toml",
+    "docs/evidence/T-0610/",
+    "docs/memory/signature-readout-per-document.md"
+  ],
+  "acceptance": "Each card's own acceptance check, with a test that fails without the fix.",
+  "evidence": "docs/evidence/T-0610/review.md"
+}

@@ -2916,6 +2916,7 @@ docs = [
     "crates/pdfxi-forms/src/signing.rs",
     "crates/pdfxi-forms/src/signatureplan.rs",
     "docs/evidence/T-0609/review.md",
+    "docs/evidence/T-0610/review.md",
 ]
 domain = "Forms"
 evidence = "docs/evidence/cli/T-0342.md"
@@ -2956,6 +2957,7 @@ cryptography, hashing, key/certificate handling, timestamping, revocation,
 completed-signature byte-range patching or workflow UI. A structure-only result
 is never presented as an authentic signature.
 A signature request accepts one plain address, encodes every part of the mail link and opens it without a command processor. (T-0609)
+T-0610: a reopened signature is shown on the page that was signed.
 """
 priority = "P2"
 status = "verified"
@@ -2979,6 +2981,7 @@ tests = [
     "serialize::tests::integer_value_serializes_exactly_without_scientific_notation",
     "ui::shell::sign_request::tests::only_one_plain_address_is_accepted",
     "ui::shell::signing::tests::a_request_goes_to_exactly_one_address",
+    "ui::shell::signing::tests::a_reopened_signature_is_shown_on_its_own_page",
 ]
 title = "Electronic signature fields and workflows"
 
@@ -3304,6 +3307,7 @@ docs = [
     "docs/book/src/authoring.md",
     "docs/evidence/security/T-0143.md",
     "docs/evidence/security/T-0356.md",
+    "docs/evidence/T-0610/review.md",
 ]
 domain = "Security"
 evidence = "docs/evidence/security/T-0356.md"
@@ -3351,6 +3355,7 @@ Scope: real token minting and full RFC 3161 validation are user-reachable on
 caller-supplied content and trust material. Online TSA transport, OCSP/CRL
 status inside a PDF signature workflow, and the trust-manager desktop UI remain
 host/follow-on adapters and are not claimed.
+T-0610: the viewer keeps one signature result for every open document.
 """
 priority = "P3"
 status = "verified"
@@ -3383,6 +3388,7 @@ tests = [
     "timestamp::tests::status_mapping_keeps_valid_conservative",
     "cli::timestamp_signs_and_validates_a_real_token",
     "cli::timestamp_rejects_bad_tokens_and_arguments",
+    "ui::shell::signing::tests::each_tab_keeps_its_own_signature_readout",
 ]
 title = "Timestamp and signature validation"
 

@@ -10,10 +10,13 @@
 //! `pdfxi-security`, `pdfxi-edit` and `pdfxi-document` entry points and shows
 //! their typed results.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use pdfxi_document::DocumentSession;
 use pdfxi_edit::{Point, add_text_note};
+use pdfxi_forms::FormField;
 use pdfxi_forms::{FormFieldKind, read_acroform};
 use pdfxi_security::{
     SignOptions, SignatureStatus, SignatureVerification, SigningIdentity, verify_signature,
@@ -71,6 +74,12 @@ pub(crate) struct SigningUiState {
     pub(crate) verification_tab: Option<crate::TabId>,
     /// Typed verification error.
     pub(crate) verification_error: Option<String>,
+    /// Page of the verified signature; `None` when the file does not say.
+    pub(crate) signed_page: Option<usize>,
+    /// Text the verified signature shows on its page.
+    pub(crate) signed_text: String,
+    /// The readout of every open signed document (BUG-184).
+    readouts: HashMap<crate::TabId, SignatureReadout>,
     /// Recipient address for a signature request.
     pub(crate) request_recipient: String,
     /// Optional subject for a signature request.
@@ -151,6 +160,21 @@ impl fmt::Debug for SigningUiState {
             .field("focus_request", &self.focus_request)
             .finish_non_exhaustive()
     }
+}
+
+/// What checking one document's signature found, until that document changes.
+#[derive(Clone)]
+struct SignatureReadout {
+    /// The checked signature, or `None` when it could not be read.
+    verification: Option<SignatureVerification>,
+    /// Why it could not be read.
+    error: Option<String>,
+    /// See [`SigningUiState::signed_page`].
+    page: Option<usize>,
+    /// See [`SigningUiState::signed_text`].
+    text: String,
+    /// The document state that was checked; any edit moves it on.
+    revision: u64,
 }
 
 /// One signature request assembled from the card's fields.
@@ -522,42 +546,98 @@ impl PdfxiApp {
     /// is kept for that tab so the panel can show it. This runs only on open;
     /// [`Self::after_session_edit`] clears the readout after an edit.
     pub(crate) fn verify_signature_on_open(&mut self, id: crate::TabId) {
-        // Snapshot the bytes and the typed note while the session is borrowed,
-        // then update card state from the verification result.
-        let (result, appearance) = {
-            let Some(session) = self.sessions.get(&id) else {
-                return;
-            };
-            (
-                verify_signature(session.bytes()),
-                signature_appearance_from_document(session.document()),
-            )
+        let Some(session) = self.sessions.get(&id) else {
+            return;
         };
-        match result {
+        let revision = session.revision_id();
+        let readout = match verify_signature(session.bytes()) {
             Ok(verification) => {
-                self.signing.appearance = appearance.unwrap_or_else(|| {
-                    format!("Digitally signed by {}", verification.signer_subject())
-                });
-                self.signing.verification = Some(verification);
-                self.signing.verification_tab = Some(id);
-                self.signing.tab = Some(id);
-                self.signing.page = 0;
-                self.signing.verification_error = None;
-                self.pending_signature_scroll = Some(0);
+                // The page and the text come from the field that holds this
+                // signature, never from a guess (BUG-156).
+                let field = verified_field(session.document(), verification.byte_range());
+                let text = field
+                    .as_ref()
+                    .and_then(|(page, name)| signed_note_text(session.document(), *page, name))
+                    .unwrap_or_else(|| {
+                        format!("Digitally signed by {}", verification.signer_subject())
+                    });
+                Some(SignatureReadout {
+                    verification: Some(verification),
+                    error: None,
+                    page: field.map(|(page, _)| page),
+                    text,
+                    revision,
+                })
             }
-            Err(pdfxi_security::SecurityError::SignatureNotFound) => {
-                self.signing.verification = None;
-                self.signing.verification_tab = None;
-                self.signing.tab = None;
-                self.signing.verification_error = None;
-            }
-            Err(error) => {
-                self.signing.verification = None;
-                self.signing.verification_tab = Some(id);
-                self.signing.tab = Some(id);
-                self.signing.verification_error = Some(error.to_string());
-            }
+            Err(pdfxi_security::SecurityError::SignatureNotFound) => None,
+            Err(error) => Some(SignatureReadout {
+                verification: None,
+                error: Some(error.to_string()),
+                page: None,
+                text: String::new(),
+                revision,
+            }),
+        };
+        if let Some(page) = readout.as_ref().and_then(|readout| readout.page) {
+            self.pending_signature_scroll = Some(page);
         }
+        self.keep_signature_readout(id, readout);
+    }
+
+    /// Store what is known about the signature of `id` and show it.
+    fn keep_signature_readout(&mut self, id: crate::TabId, readout: Option<SignatureReadout>) {
+        match readout {
+            Some(readout) => self.signing.readouts.insert(id, readout),
+            None => self.signing.readouts.remove(&id),
+        };
+        self.show_signature_readout();
+    }
+
+    /// Show the active document's readout again when an edit of another tab
+    /// cleared it. Costs nothing while the readout is shown or there is none.
+    pub(crate) fn refresh_signature_readout(&mut self) {
+        let active = self.state.active_tab_id();
+        if self.signing.verification.is_none()
+            && self.signing.verification_error.is_none()
+            && active.is_some_and(|id| self.signing.readouts.contains_key(&id))
+        {
+            self.show_signature_readout();
+        }
+    }
+
+    /// The state of an open document, for a readout made just now.
+    fn document_revision(&self, id: crate::TabId) -> u64 {
+        self.sessions
+            .get(&id)
+            .map_or(0, DocumentSession::revision_id)
+    }
+
+    /// Show the active document's own readout, or none (BUG-184).
+    fn show_signature_readout(&mut self) {
+        // An edit moves the revision on, so its readout is out of date.
+        let sessions = &self.sessions;
+        self.signing.readouts.retain(|id, readout| {
+            sessions
+                .get(id)
+                .is_some_and(|session| session.revision_id() == readout.revision)
+        });
+        let active = self.state.active_tab_id();
+        let readout = active.and_then(|id| self.signing.readouts.get(&id).cloned());
+        if readout.is_some() {
+            self.signing.tab = active;
+        }
+        self.signing.verification_tab = readout.as_ref().and(active);
+        let readout = readout.unwrap_or(SignatureReadout {
+            verification: None,
+            error: None,
+            page: None,
+            text: String::new(),
+            revision: 0,
+        });
+        self.signing.verification = readout.verification;
+        self.signing.verification_error = readout.error;
+        self.signing.signed_page = readout.page;
+        self.signing.signed_text = readout.text;
     }
 
     /// Open the app's file dialog and remember the chosen PKCS#12 container.
@@ -634,22 +714,18 @@ impl PdfxiApp {
 
     /// Close the Sign card and drop the fields that describe the old document.
     ///
-    /// The password and messages, and the page and appearance text unless a
-    /// verified signature still needs them, belong to the file that was showing; leaving the card open could show the old signer under a new
+    /// The password, messages, page and appearance text belong to the file that
+    /// was showing; leaving the card open could show the old signer under a new
     /// document and a request form would send the new file's name with the old
     /// message. The imported PKCS#12 identity, subject, chain and container path
     /// are app-wide by design and survive, so switching files never makes the
-    /// user import the container again. The tab-scoped verification result also
-    /// survives: it is guarded by `verification_tab` and shown only for its own
-    /// document.
+    /// user import the container again. The readout of the document that is
+    /// showing now takes the place of the old one.
     pub(crate) fn reset_signing_card_for_document_change(&mut self) {
         self.signing.open = false;
-        // The E-signed badge of a verified tab is drawn from these two, so they
-        // stay while a verification is kept; otherwise they belong to the old file.
-        if self.signing.verification_tab.is_none() {
-            self.signing.page = 0;
-            self.signing.appearance.clear();
-        }
+        self.signing.page = 0;
+        self.signing.appearance.clear();
+        self.show_signature_readout();
         self.signing.password.clear();
         self.signing.reason.clear();
         self.signing.location.clear();
@@ -704,7 +780,9 @@ impl PdfxiApp {
         if !self.signature_badge_visible() {
             return;
         }
-        let page = self.signing.page;
+        let Some(page) = self.signing.signed_page else {
+            return;
+        };
         let Some(geometry) = layout.page(page) else {
             return;
         };
@@ -751,11 +829,7 @@ impl PdfxiApp {
             egui::Stroke::new(1.0_f32, border),
             egui::StrokeKind::Inside,
         );
-        let appearance = if self.signing.appearance.trim().is_empty() {
-            format!("Digitally signed by {}", self.settings.display_name)
-        } else {
-            self.signing.appearance.trim().to_owned()
-        };
+        let appearance = self.signing.signed_text.trim().to_owned();
         let (signer, when) = self.signing.verification.as_ref().map_or_else(
             || (self.settings.display_name.clone(), "unknown".to_owned()),
             |verification| {
@@ -933,9 +1007,16 @@ impl PdfxiApp {
                 // readout, and this signature's own result must survive it.
                 self.after_session_edit(id);
                 self.signing.signatures = sequence;
-                self.signing.verification = Some(verification);
-                self.signing.verification_tab = Some(id);
-                self.signing.verification_error = None;
+                self.keep_signature_readout(
+                    id,
+                    Some(SignatureReadout {
+                        verification: Some(verification),
+                        error: None,
+                        page: Some(page),
+                        text: appearance,
+                        revision: self.document_revision(id),
+                    }),
+                );
                 self.signing.error = None;
                 self.signing.progress = None;
                 self.status = format!("Signed page {} as {field_name}", page.saturating_add(1));
@@ -948,8 +1029,16 @@ impl PdfxiApp {
                 self.signing.signatures = sequence;
                 self.signing.progress = None;
                 self.signing.error = None;
-                self.signing.verification_error = Some(message);
-                self.signing.verification_tab = Some(id);
+                self.keep_signature_readout(
+                    id,
+                    Some(SignatureReadout {
+                        verification: None,
+                        error: Some(message),
+                        page: None,
+                        text: String::new(),
+                        revision: self.document_revision(id),
+                    }),
+                );
                 self.status = "Sign: the signature was written but did not verify".to_owned();
             }
             Err(failure) => {
@@ -1798,15 +1887,52 @@ use super::comments::SIGNATURE_NOTE_PREFIX;
 /// The app writes the appearance as a `/Text` note whose `/NM` starts with
 /// `pdfxi-signature-`; that text is what the signer actually approved, so a
 /// reopened signature must show it instead of the local display name.
-fn signature_appearance_from_document(document: &pdfxi_core::Document) -> Option<String> {
-    pdfxi_edit::list_annotations(document, 0)
+///
+/// `Signature-N` belongs to the note `pdfxi-signature-N`. A document with
+/// several signatures has several notes, so any other note is not used.
+fn signed_note_text(
+    document: &pdfxi_core::Document,
+    page: usize,
+    field_name: &str,
+) -> Option<String> {
+    let id = format!(
+        "{SIGNATURE_NOTE_PREFIX}{}",
+        field_name.strip_prefix("Signature-")?
+    );
+    pdfxi_edit::list_annotations(document, page)
         .ok()?
         .into_iter()
-        .find(|annotation| {
-            annotation.id.starts_with(SIGNATURE_NOTE_PREFIX)
-                && !annotation.contents.trim().is_empty()
-        })
+        .find(|annotation| annotation.id == id && !annotation.contents.trim().is_empty())
         .map(|annotation| annotation.contents.trim().to_owned())
+}
+
+/// Page and name of the signature field whose value covers `byte_range`.
+fn verified_field(
+    document: &pdfxi_core::Document,
+    byte_range: [usize; 4],
+) -> Option<(usize, String)> {
+    let covers = |field: &FormField| {
+        let object = document.object(field.field_object?).ok()?;
+        let value = object.as_dictionary()?.get("V")?.clone();
+        let value = match value.as_reference() {
+            Some(id) => document.object(id).ok()?,
+            None => value,
+        };
+        let range: Vec<usize> = value
+            .as_dictionary()?
+            .get("ByteRange")?
+            .as_array()?
+            .iter()
+            .filter_map(|number| usize::try_from(number.as_i64()?).ok())
+            .collect();
+        (range == byte_range).then_some(())
+    };
+    let model = read_acroform(document).ok()?;
+    let field = model
+        .fields()
+        .iter()
+        .find(|field| field.kind == FormFieldKind::Signature && covers(field).is_some())?;
+    Some((field.primary_page()?, field.name.clone()))
 }
 
 /// First `max_chars` characters of `text`, with an ellipsis when truncated.
@@ -2179,23 +2305,109 @@ mod tests {
         assert!(!app.signature_badge_visible());
     }
 
-    /// BUG-059 review: the badge is drawn from the signed page and appearance,
-    /// so leaving the signed tab and coming back must not move or rename it.
+    /// BUG-156: a document signed on its second page shows the badge there
+    /// after it is closed and opened again, with the text of that signature.
     #[test]
-    fn the_signed_page_and_appearance_survive_a_tab_round_trip() {
+    fn a_reopened_signature_is_shown_on_its_own_page() {
+        let path = signed_synthetic_pages("second-page", 2, 1, None, "Approved by Pat");
         let mut app = PdfxiApp::new();
-        let a = app.state.open_tab("sign-a.pdf");
-        let b = app.state.open_tab("sign-b.pdf");
-        app.dispatch(AppCommand::ActivateTab(a), None);
-        app.signing.verification_tab = Some(a);
-        app.signing.page = 2;
-        app.signing.appearance = "Digitally signed by Pat".to_owned();
-
-        app.dispatch(AppCommand::ActivateTab(b), None);
-        app.dispatch(AppCommand::ActivateTab(a), None);
-        assert_eq!(app.signing.page, 2);
-        assert_eq!(app.signing.appearance, "Digitally signed by Pat");
+        app.open_document(&path);
+        assert!(app.signature_badge_visible());
+        assert_eq!(app.signing.signed_page, Some(1));
+        assert_eq!(app.signing.signed_text, "Approved by Pat");
+        assert_eq!(app.pending_signature_scroll, Some(1), "it is scrolled to");
+        assert!(
+            app.signing.appearance.is_empty(),
+            "the next signature does not start with the old signer's text"
+        );
+        let id = app.state.active_tab_id().expect("tab");
+        app.close_tab_by_id(id);
+        app.open_document(&path);
+        assert_eq!(app.signing.signed_page, Some(1));
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1200.0, 900.0))
+            .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+        harness.run_steps(6);
+        assert_eq!(
+            harness
+                .state()
+                .state
+                .active_tab()
+                .map(|tab| tab.current_page()),
+            Some(1),
+            "the viewer shows the signed page"
+        );
+        let _ = std::fs::remove_file(path);
     }
+
+    /// BUG-184: every open signed document keeps its own readout.
+    #[test]
+    fn each_tab_keeps_its_own_signature_readout() {
+        let first = signed_synthetic_pages("tab-first", 2, 1, None, "First text");
+        let second = signed_synthetic_pages("tab-second", 1, 0, None, "Second text");
+        let unsigned = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/text.pdf");
+        let mut app = PdfxiApp::new();
+        app.open_document(&first);
+        let a = app.state.active_tab_id().expect("first");
+        app.open_document(&unsigned);
+        let b = app.state.active_tab_id().expect("unsigned");
+        assert!(!app.signature_badge_visible());
+        assert!(app.signing.verification.is_none());
+        app.open_document(&second);
+        let c = app.state.active_tab_id().expect("second");
+        for (tab, shown) in [
+            (a, Some((1, "First text"))),
+            (b, None),
+            (c, Some((0, "Second text"))),
+            (a, Some((1, "First text"))),
+        ] {
+            app.dispatch(AppCommand::ActivateTab(tab), None);
+            assert_eq!(app.signature_badge_visible(), shown.is_some());
+            let readout = app
+                .signing
+                .signed_page
+                .map(|page| (page, app.signing.signed_text.as_str()));
+            assert_eq!(readout, shown);
+            assert_eq!(app.signing.verification_tab, shown.map(|_| tab));
+        }
+        // An edit makes only the edited document's readout stale.
+        let edit = |app: &mut PdfxiApp, tab| {
+            app.sessions
+                .get_mut(&tab)
+                .expect("session")
+                .edit(|document| {
+                    add_text_note(document, 0, Point::new(9.0, 9.0), "New", "Pat", "new-note")
+                        .map(|_| ())
+                        .map_err(|error| {
+                            pdfxi_document::SessionError::Io(std::io::Error::other(
+                                error.to_string(),
+                            ))
+                        })
+                })
+                .expect("edited");
+            app.after_session_edit(tab);
+            app.refresh_signature_readout();
+        };
+        app.dispatch(AppCommand::ActivateTab(c), None);
+        edit(&mut app, a);
+        assert!(
+            app.signature_badge_visible(),
+            "the shown one is not touched"
+        );
+        app.dispatch(AppCommand::ActivateTab(a), None);
+        assert!(!app.signature_badge_visible());
+        app.dispatch(AppCommand::ActivateTab(c), None);
+        assert!(app.signature_badge_visible(), "the other one is untouched");
+        app.dispatch(AppCommand::ActivateTab(a), None);
+        assert!(!app.signature_badge_visible(), "and it stays stale");
+        app.close_tab_by_id(c);
+        app.show_signature_readout();
+        assert!(app.signing.readouts.is_empty(), "a closed tab is forgotten");
+        for path in [first, second] {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
     #[test]
     fn sign_command_opens_the_card_and_close_closes_it() {
         let mut app = PdfxiApp::new();
@@ -2740,11 +2952,11 @@ mod tests {
         assert!(app.signing.verification_error.is_none());
         assert!(app.signature_badge_visible());
         assert!(
-            app.signing.appearance.contains("PDFXI test"),
+            app.signing.signed_text.contains("PDFXI test"),
             "the reopened appearance comes from the document note: {:?}",
-            app.signing.appearance
+            app.signing.signed_text
         );
-        assert!(!app.signing.appearance.contains("Reader"));
+        assert!(!app.signing.signed_text.contains("Reader"));
 
         let _ = std::fs::remove_file(&path);
     }
@@ -3032,6 +3244,48 @@ mod tests {
         }
     }
 
+    /// Offscreen pictures for the BUG-156 and BUG-184 visual review.
+    #[test]
+    fn signature_page_pictures() {
+        use crate::settings::ThemePreference;
+        use crate::ui::shell::shots::{draw_with_scale, write_bmp};
+        let Some(folder) = std::env::var_os("PDFXI_BADGE_SHOTS").map(PathBuf::from) else {
+            return;
+        };
+        std::fs::create_dir_all(&folder).expect("pictures");
+        let signed = signed_synthetic_pages("pictures", 2, 1, None, "Approved by Pat");
+        let unsigned = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/text.pdf");
+        for (theme, label) in [
+            (ThemePreference::Light, "light"),
+            (ThemePreference::Dark, "dark"),
+        ] {
+            for width in [1200, 640] {
+                for state in ["reopened", "other-tab", "back"] {
+                    let mut app = PdfxiApp::new();
+                    app.set_theme_for_picture(theme);
+                    app.open_document(&signed);
+                    let first = app.state.active_tab_id().expect("signed tab");
+                    let size = egui::vec2(width as f32, 760.0);
+                    if state != "reopened" {
+                        // The signed file is seen before the next one opens.
+                        draw_with_scale(&mut app, size, None, 1.0, &mut |app, ctx| {
+                            app.frame_ui(ctx);
+                        });
+                        app.open_document(&unsigned);
+                    }
+                    if state == "back" {
+                        app.dispatch(AppCommand::ActivateTab(first), None);
+                    }
+                    let frame = draw_with_scale(&mut app, size, None, 1.0, &mut |app, ctx| {
+                        app.frame_ui(ctx);
+                    });
+                    write_bmp(&folder.join(format!("{label}-{width}-{state}.bmp")), &frame);
+                }
+            }
+        }
+        let _ = std::fs::remove_file(signed);
+    }
+
     // -----------------------------------------------------------------------
     // T-0462 / BUG-040 and BUG-046
     // -----------------------------------------------------------------------
@@ -3047,7 +3301,20 @@ mod tests {
     /// typed appearance note in the bottom-right corner of the MediaBox exactly
     /// as [`PdfxiApp::sign_document`] does.
     fn signed_synthetic_document(tag: &str, rotation: Option<i64>) -> PathBuf {
+        signed_synthetic_pages(tag, 1, 0, rotation, LONG_APPEARANCE)
+    }
+
+    /// The same for a document with `pages` pages, signed on `page`.
+    fn signed_synthetic_pages(
+        tag: &str,
+        pages: usize,
+        page: usize,
+        rotation: Option<i64>,
+        text: &str,
+    ) -> PathBuf {
         use crate::ui::shell::session::test_support;
+        use pdfxi_core::Document;
+        use pdfxi_core::pages::PagePlan;
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let pfx = root.join("../pdfxi-security/tests/fixtures/pfx/leaf-aes256.pfx");
         let identity = SigningIdentity::from_pfx(
@@ -3055,14 +3322,26 @@ mod tests {
             "pdfxi-test-pfx",
         )
         .expect("the pinned PFX imports");
-        let bytes = test_support::pdf_with_boxes([0, 0, 612, 792], None, rotation);
+        let mut bytes = test_support::pdf_with_boxes([0, 0, 612, 792], None, rotation);
+        for _ in 1..pages {
+            let next = Document::from_bytes(test_support::pdf_with_boxes(
+                [0, 0, 612, 792],
+                None,
+                rotation,
+            ))
+            .expect("one more page");
+            bytes = Document::from_bytes(bytes)
+                .expect("the pages so far")
+                .apply_page_plan(&PagePlan::merge(vec![next]))
+                .expect("the pages are joined");
+        }
         let mut session = DocumentSession::open_bytes(&bytes).expect("the synthetic page opens");
         let mut candidate = session.document().clone();
         add_text_note(
             &mut candidate,
-            0,
+            page,
             Point::new(552.0, 36.0),
-            LONG_APPEARANCE,
+            text,
             "PDFXI test",
             "pdfxi-signature-1",
         )
@@ -3077,7 +3356,7 @@ mod tests {
             .sign(
                 &identity,
                 &SignOptions {
-                    page_index: 0,
+                    page_index: page,
                     field_name: "Signature-1".to_owned(),
                     ..SignOptions::default()
                 },
