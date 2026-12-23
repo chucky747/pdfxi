@@ -36,19 +36,6 @@ real Mint desktop with mouse and keyboard events. An agent did this, not a perso
 and the reopened file. The saved bookmark was also found in the file itself. [linux/tests.log](linux/tests.log) has the test results on Mint.
 A 3D export test that had been limited to Windows was turned on afterwards; it also passes on Mint.
 
-## macOS (package not built yet)
-
-A trial build of commit `e281eaf` in the macOS 14.8.9 VM on MOM PC compiled for both
-`x86_64-apple-darwin` and `aarch64-apple-darwin` (exit 0 each). The package test is added
-here when it is done.
-
-The pinned PDFium libraries set the oldest macOS version. Read from the library files:
-
-| Archive | Value |
-|---|---|
-| `pdfium-mac-x64.tgz` | LC_BUILD_VERSION minos 13.0 |
-| `pdfium-mac-arm64.tgz` | LC_BUILD_VERSION minos 13.0 |
-
 **Final file:** `pdfxi_0.1.17_amd64.deb`, 14,386,474 bytes, SHA-256
 `38e10b2adf7ade3e55d86345480e18dd9f9e18cf50b658e10e8a2cf52b740020`, built from public commit
 `3f775ac` (the fixes for BUG-224, BUG-225 and BUG-226). It was installed with `apt`, has 0 missing
@@ -67,6 +54,37 @@ The earlier `fa7606f` package below is superseded.
 
 Not tested: a real paper printer, Wayland, other Linux systems, and dropping a file
 onto the window (drag and drop).
+
+## macOS (built and checked on Mom PC)
+
+The macOS 14.8.9 Intel VM on Mom PC was used through SSH; the owner of the VM allowed this,
+and nothing of the other project on that machine (`/Users/rp/rp-build`) was touched. An agent
+did this, not a person.
+
+| File | Size | SHA-256 |
+|---|---|---|
+| `PDFXI-0.1.17-macos-x86_64.dmg` | 17,455,357 | `87e67e315ae896735d76f23603c5fede8b48157da53c036d12a60b21afadde31` |
+| `PDFXI-0.1.17-macos-arm64.dmg` | 15,788,054 | `a4bd705adea2df0af59f923562b54cefdf689a842c870c57ced3749de27bd28f` |
+
+Both were built from commit `3f775ac` with `scripts/package-unix.sh`, one per target. On the
+VM: `hdiutil verify` says VALID; mounted read-only, `codesign --verify --deep --strict` says
+valid (the signature is ad hoc, not from Apple) and `lipo -archs` says `x86_64` or `arm64`
+for the viewer, the command-line tool and `libpdfium.dylib`; `LSMinimumSystemVersion` is
+13.0.
+
+The pinned PDFium libraries set the oldest macOS version. Read from the library files:
+
+| Archive | Value |
+|---|---|
+| `pdfium-mac-x64.tgz` | LC_BUILD_VERSION minos 13.0 |
+| `pdfium-mac-arm64.tgz` | LC_BUILD_VERSION minos 13.0 |
+
+The automated tests on the Intel VM: PENDING. The viewer itself: PENDING (a 17-case run with
+the mouse and keyboard in the VM, including printing to the test printer `pdfxi_test`, the
+Command key shortcuts, Redact, signing and the first start of a quarantined copy).
+
+Not tested: the arm64 file cannot be started on the Intel VM; a real Apple Silicon Mac, a
+real paper printer, and double-clicking a PDF in Finder (it does not open in PDFXI).
 
 ## GitHub failures
 
