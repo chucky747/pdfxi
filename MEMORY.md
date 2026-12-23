@@ -39,3 +39,4 @@ This short index points to durable, source-backed project decisions shared by Co
 - [Match a returned signature by sent bytes and signer, else ask](docs/memory/signature-return-identity.md)
 - [Check every open tab before replacing a PDF](docs/memory/protect-destination-guard.md)
 - [SearchMatch offsets are bytes, IndexMatch offsets are characters](docs/memory/search-offset-units.md)
+- [Place OCR words in the displayed page frame, then map back](docs/memory/ocr-displayed-frame.md)

@@ -1,0 +1,7 @@
+task = "T-0597"
+lane = "bug-166"
+feature_rows = ["EDIT-001"]
+docs = ["docs/book/src/tools/edit-pdf.md"]
+tests = ["recognized_words_land_on_the_pixels_they_came_from", "turned_ocr_text_keeps_its_place_and_direction_when_edited"]
+evidence = "docs/evidence/T-0597/review.md"
+notes = "OCR words follow the displayed page, and text turned by quarter turns can be edited in place."

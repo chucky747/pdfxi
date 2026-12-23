@@ -1,0 +1,20 @@
+{
+  "id": "T-0597",
+  "lane": "bug-166",
+  "title": "BUG-166: OCR words land on the scan on cropped and turned pages",
+  "priority": "P1",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "orchestration/tasks/T-0597.json",
+    "crates/pdfxi-edit/src/content_edit.rs",
+    "crates/pdfxi-edit/src/lib.rs",
+    "crates/pdfxi-app/src/shell/ocr.rs",
+    "docs/book/src/tools/edit-pdf.md",
+    "orchestration/feature-updates/T-0597.toml",
+    "docs/evidence/T-0597/",
+    "docs/memory/ocr-displayed-frame.md"
+  ],
+  "acceptance": "mxzll232-31-h82lf2: words placed on cropped and rotated fixtures match the source pixels, stay upright and keep their direction when edited.",
+  "evidence": "docs/evidence/T-0597/review.md"
+}

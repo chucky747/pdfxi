@@ -1,0 +1,1 @@
+{"ok": true, "failures": [], "check": "cargo xtask verify", "checkStatus": 0, "decisions": [{"id": "ocr-displayed-frame", "state": "active"}], "checkLogSha256": "0bf815d6b6cce4125e029be6404bce19c2d27963b03195f1ce25ff9eeeaa169d"}

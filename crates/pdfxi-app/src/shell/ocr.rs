@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use pdfxi_core::Document;
-use pdfxi_edit::{OcrLayerMode, OcrWordPlacement, apply_ocr_text_layer};
+use pdfxi_edit::{OcrLayerMode, OcrWordPlacement, apply_ocr_text_layer, displayed_page_size};
 use pdfxi_render::CancellationToken;
 #[cfg(feature = "pdfium")]
 use serde::Deserialize;
@@ -571,6 +571,9 @@ pub(crate) fn blocking_job_for_test(
 
 /// Convert recognized pixel boxes to page points and apply one OCR layer.
 ///
+/// The raster shows the page as displayed, cropped and turned, so its pixels
+/// scale to that size; the edit layer maps the boxes onto the page itself.
+///
 /// # Errors
 ///
 /// Returns a message when the page geometry is unavailable or the edit layer
@@ -584,14 +587,8 @@ pub(crate) fn apply_words(
     if recognized.width_px == 0 || recognized.height_px == 0 {
         return Err("the OCR raster has no pixels".to_owned());
     }
-    let geometry = document
-        .page(page)
+    let (width_pt, height_pt) = displayed_page_size(document, page)
         .map_err(|error| format!("cannot read page {}: {error}", page + 1))?;
-    let width_pt = geometry.media_box.width();
-    let height_pt = geometry.media_box.height();
-    if !width_pt.is_finite() || !height_pt.is_finite() || width_pt <= 1.0 || height_pt <= 1.0 {
-        return Err("the page has no usable media box".to_owned());
-    }
     let scale_x = width_pt / f64::from(recognized.width_px);
     let scale_y = height_pt / f64::from(recognized.height_px);
     let placements: Vec<OcrWordPlacement> = recognized
@@ -1322,6 +1319,143 @@ mod tests {
         let reopened = Document::from_bytes(saved).expect("reparse");
         let text = reopened.page_text(0).expect("text");
         assert!(text.contains("Hello"), "text {text:?}");
+    }
+
+    /// Render page one at 144 DPI and return it with the bounds of its dark pixels.
+    #[cfg(feature = "pdfium")]
+    fn dark_bounds(document: &Document) -> (pdfxi_render::RenderedPage, [f32; 4]) {
+        let bytes = document.save().expect("save");
+        let renderer = pdfxi_render::PdfiumRenderer::from_bytes(bytes).expect("renderer");
+        let page = pdfxi_render::Renderer::render_page(
+            &renderer,
+            pdfxi_render::PageIndex::new(0),
+            2.0,
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .expect("render");
+        let mut bounds = [f32::MAX, f32::MAX, 0.0, 0.0];
+        for (index, pixel) in page.pixels().as_chunks::<4>().0.iter().enumerate() {
+            if pixel[0] < 128 {
+                let x = (index % page.width() as usize) as f32;
+                let y = (index / page.width() as usize) as f32;
+                bounds = [
+                    bounds[0].min(x),
+                    bounds[1].min(y),
+                    bounds[2].max(x + 1.0),
+                    bounds[3].max(y + 1.0),
+                ];
+            }
+        }
+        assert!(bounds[2] > bounds[0], "nothing dark was drawn");
+        (page, bounds)
+    }
+
+    /// BUG-166: the words must cover the same pixels they were read from, on
+    /// pages with an offset MediaBox, a crop and every `/Rotate`.
+    #[cfg(feature = "pdfium")]
+    #[test]
+    fn recognized_words_land_on_the_pixels_they_came_from() {
+        use pdfxi_core::{Dictionary, Object, PageOperation, PagePlan, RotationTarget};
+        let folder = std::env::var_os("PDFXI_OCR_SHOTS").map(PathBuf::from);
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/text-hello.pdf");
+        // The second crop reaches past the MediaBox, which clips it.
+        let crops = [[100.0, 150.0, 500.0, 700.0], [100.0, 0.0, 900.0, 700.0]];
+        for (turns, crop) in (0..8).map(|case| (case % 4, crops[case as usize / 4])) {
+            // The scan stand-in: one bar that looks 160 by 24 points on screen.
+            let bar = if turns % 2 == 0 {
+                "200 400 160 24"
+            } else {
+                "200 400 24 160"
+            };
+            let mut document =
+                Document::from_bytes(std::fs::read(&path).expect("fixture")).expect("parse");
+            let contents = document.page(0).expect("page").contents[0];
+            document
+                .set_object(
+                    contents,
+                    Object::Stream {
+                        dictionary: Dictionary::new(),
+                        data: format!("0 g {bar} re f").into_bytes(),
+                    },
+                )
+                .expect("bar");
+            let document = Document::from_bytes(document.save().expect("save")).expect("parse");
+            let plan = PagePlan::identity()
+                .then(PageOperation::SetBoxes {
+                    target: RotationTarget::All,
+                    media_box: Some([20.0, 30.0, 640.0, 830.0]),
+                    crop_box: Some(crop),
+                })
+                .and_then(|plan| {
+                    plan.then(PageOperation::Rotate {
+                        target: RotationTarget::All,
+                        quarter_turns: turns,
+                    })
+                })
+                .expect("plan");
+            let document = Document::from_bytes(document.apply_page_plan(&plan).expect("apply"))
+                .expect("parse");
+
+            let (scan, bar) = dark_bounds(&document);
+            let recognized = RecognizedPage {
+                width_px: scan.width(),
+                height_px: scan.height(),
+                words: vec![OcrWord {
+                    text: "RECOGNIZED".to_owned(),
+                    x: bar[0],
+                    y: bar[1],
+                    width: bar[2] - bar[0],
+                    height: bar[3] - bar[1],
+                }],
+            };
+            let mut layered = document.clone();
+            apply_words(&mut layered, 0, &recognized, OcrMode::Editable).expect("apply");
+            let (after, text) = dark_bounds(&layered);
+            let near = 3.0;
+            assert!(
+                text[0] >= bar[0] - near
+                    && text[1] >= bar[1] - near
+                    && text[2] <= bar[2] + near
+                    && text[3] <= bar[3] + near,
+                "{turns} turns: text {text:?} left the scanned word {bar:?}"
+            );
+            assert!(
+                text[2] - text[0] > (bar[2] - bar[0]) * 0.7
+                    && text[3] - text[1] < (bar[3] - bar[1]) * 0.8,
+                "{turns} turns: text {text:?} is not one upright line in {bar:?}"
+            );
+            assert!((after.width(), after.height()) == (scan.width(), scan.height()));
+
+            // Editing the word keeps it in place and upright.
+            let mut edited = layered.clone();
+            pdfxi_edit::replace_text_block_inline(&mut edited, 0, 0, "RECOGNISED").expect("edit");
+            let (_, moved) = dark_bounds(&edited);
+            assert!(
+                text.iter().zip(moved).all(|(a, b)| (a - b).abs() <= near),
+                "{turns} turns: {text:?} moved to {moved:?}"
+            );
+
+            // The invisible layer sits on the scan and leaves it unchanged.
+            let mut searchable = document.clone();
+            apply_words(&mut searchable, 0, &recognized, OcrMode::Searchable).expect("apply");
+            let (same, _) = dark_bounds(&searchable);
+            assert!(same.pixels() == scan.pixels(), "the scan is unchanged");
+            let rect = |document: &Document| {
+                let saved = Document::from_bytes(document.save().expect("save")).expect("parse");
+                let model = pdfxi_edit::text_blocks(&saved, 0).expect("model");
+                model.blocks[0].rect
+            };
+            assert_eq!(rect(&searchable), rect(&layered), "{turns} turns");
+
+            if let Some(folder) = folder.as_ref().filter(|_| crop == crops[0]) {
+                std::fs::create_dir_all(folder).expect("folder");
+                for (name, page) in [("scan", &scan), ("text", &after)] {
+                    let bmp = bmp_rgb(page.width(), page.height(), page.pixels()).expect("BMP");
+                    std::fs::write(folder.join(format!("{turns}-{name}.bmp")), bmp).expect("write");
+                }
+            }
+        }
     }
 
     #[test]

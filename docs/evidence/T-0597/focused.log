@@ -1,0 +1,143 @@
+cargo test --offline --locked -p pdfxi-edit --lib -- content_edit:: exit 0
+   Compiling pdfxi-render v0.1.16 (.\crates\pdfxi-render)
+   Compiling pdfxi-edit v0.1.16 (.\crates\pdfxi-edit)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.86s
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-edit/d37c0e094a55c6db\out\pdfxi_edit-d37c0e094a55c6db.exe)
+
+running 44 tests
+test content_edit::tests::image_dimensions_reports_pixels_and_rejects_bad_files ... ok
+test content_edit::tests::png_decoding_rejects_bad_input ... ok
+test content_edit::tests::cid_assignment_and_width_array_use_spec_forms ... ok
+test content_edit::tests::ocr_layer_rejects_bad_boxes_and_bounds ... ok
+test content_edit::tests::fixture_model_has_heading_and_sentence_blocks ... ok
+test content_edit::tests::inline_replacement_extends_the_line_instead_of_wrapping ... ok
+test content_edit::tests::ocr_editable_layer_orders_words_geometrically ... ok
+test content_edit::tests::ocr_searchable_layer_keeps_content_and_adds_invisible_text ... ok
+test content_edit::tests::ocr_editable_layer_replaces_page_text_with_words ... ok
+test content_edit::tests::opaque_alpha_does_not_write_an_smask ... ok
+test content_edit::tests::png_gray_alpha_splits_colour_and_alpha ... ok
+test content_edit::tests::replacing_standard_type1_text_keeps_the_font_resource ... ok
+test content_edit::tests::png_palette_trns_becomes_an_smask ... ok
+test content_edit::tests::replace_image_rejects_shared_resource ... ok
+test content_edit::tests::object_identifiers_are_validated ... ok
+test content_edit::tests::restyle_override_validation_is_typed ... ok
+test content_edit::tests::list_objects_reports_added_text_and_image ... ok
+test content_edit::tests::move_image_changes_only_the_selected_usage ... ok
+test content_edit::tests::tokenizer_keeps_inline_dictionary_and_exact_sample_span ... ok
+test content_edit::tests::truncated_png_is_an_error_not_a_panic ... ok
+test content_edit::tests::png_gray_and_rgb_trns_become_smasks ... ok
+test content_edit::tests::standard_type1_font_without_widths_has_measurable_text ... ok
+test content_edit::tests::unsupported_png_formats_report_a_plain_place_message ... ok
+test content_edit::tests::resize_image_scales_placement_only ... ok
+test content_edit::tests::resize_rejects_invalid_scales_and_shared_placement ... ok
+test content_edit::tests::saved_pdf_keeps_the_alpha_soft_mask ... ok
+test content_edit::tests::replace_heading_keeps_page_geometry ... ok
+test content_edit::tests::png_rgba_decodes_with_every_scanline_filter_and_writes_an_smask ... ok
+test content_edit::tests::add_text_and_png_on_page_two ... ok
+test content_edit::tests::move_existing_fixture_heading_keeps_other_text ... ok
+test content_edit::tests::replace_sentence_reflows_and_extracts ... ok
+test content_edit::tests::delete_shared_image_keeps_object_and_other_usage ... ok
+test content_edit::tests::restyle_sentence_applies_size_spacing_and_colour ... ok
+test content_edit::tests::move_text_block_updates_geometry_and_extraction ... ok
+test content_edit::tests::delete_unshared_image_removes_resource_and_object ... ok
+test content_edit::tests::full_artifact_has_replacement_text_and_added_image ... ok
+test content_edit::tests::delete_text_block_keeps_the_rest_of_the_page ... ok
+test content_edit::tests::replace_image_swaps_stream_and_keeps_placement ... ok
+test content_edit::tests::replace_text_block_rewrites_content_and_extracts ... ok
+test content_edit::tests::a_transparent_png_corner_shows_the_page_behind ... ok
+test content_edit::tests::resize_text_block_reflows_at_the_new_width ... ok
+test content_edit::tests::turned_ocr_text_keeps_its_place_and_direction_when_edited ... ok
+test content_edit::tests::session_undo_restores_text_object_geometry ... ok
+test content_edit::tests::session_undo_restores_resized_and_replaced_objects ... ok
+
+test result: ok. 44 passed; 0 failed; 0 ignored; 0 measured; 345 filtered out; finished in 0.05s
+
+
+cargo test --offline --locked -p pdfxi-app --features ui,pdfium --lib -- ocr:: edit_tool:: exit 0
+   Compiling pdfxi-edit v0.1.16 (.\crates\pdfxi-edit)
+   Compiling pdfxi-app v0.1.16 (.\crates\pdfxi-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.17s
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-app/798770e6c031f4ce\out\pdfxi_app-798770e6c031f4ce.exe)
+
+running 77 tests
+test ui::shell::edit_tool::tests::corner_handles_map_to_expected_scales ... ok
+test ui::shell::edit_tool::tests::a_failed_ocr_start_logs_an_ocr_error_not_an_edit_error ... ok
+test ui::shell::edit_tool::tests::edit_pdf_card_has_a_named_help_control_that_opens_the_edit_text_topic ... ok
+test ui::shell::edit_tool::tests::a_disconnected_ocr_worker_is_cancelled_and_reported ... ok
+test ui::shell::edit_tool::tests::edit_text_on_a_text_page_does_not_start_ocr ... ok
+test ui::shell::edit_tool::tests::closing_the_tab_cancels_the_job_and_leaves_no_render_running ... ok
+test ui::shell::edit_tool::tests::edit_text_with_nothing_selected_on_an_image_only_page_starts_an_editable_job ... ok
+test ui::shell::edit_tool::tests::cancel_ocr_leaves_the_document_unchanged_and_reports_canceled ... ok
+test ui::shell::edit_tool::tests::a_form_xobject_text_page_is_not_classified_as_image_only ... ok
+test ui::shell::edit_tool::tests::arming_add_text_clears_the_pending_edit_text_action ... ok
+test ui::shell::edit_tool::tests::edit_text_action_opens_the_selected_text_block ... ok
+test ui::shell::edit_tool::tests::enter_edit_text_on_a_vector_highlight_page_starts_no_job_and_changes_nothing ... ok
+test ui::shell::edit_tool::tests::a_same_length_whole_file_rewrite_invalidates_the_ocr_result ... ok
+test ui::shell::edit_tool::tests::edit_text_on_a_form_xobject_page_says_it_cannot_edit_in_place ... ok
+test ui::shell::edit_tool::tests::edit_text_on_an_image_only_page_starts_an_editable_job ... ok
+test ui::shell::edit_tool::tests::after_ocr_an_edit_text_click_selects_the_recognized_line_not_the_image ... ok
+test ui::shell::edit_tool::tests::load_image_file_identifies_png_and_rejects_other_bytes ... ok
+test ui::shell::edit_tool::tests::enter_edit_text_on_a_form_xobject_page_starts_no_job_and_keeps_the_highlight ... ok
+test ui::shell::edit_tool::tests::image_only_page_still_selects_the_image_before_ocr ... ok
+test ui::shell::edit_tool::tests::edit_text_hit_wins_over_a_whole_page_image ... ok
+test ui::shell::edit_tool::tests::clicking_a_text_line_still_opens_the_inline_editor ... ok
+test ui::shell::edit_tool::tests::page_has_text_is_false_for_an_image_only_page_and_true_for_text ... ok
+test ui::shell::edit_tool::tests::ocr_progress_label_reports_rendering_then_recognizing ... ok
+test ui::shell::edit_tool::tests::ocr_job_requests_repaints_while_running ... ok
+test ui::shell::edit_tool::tests::ocr_completion_opens_the_inline_editor_at_the_clicked_line ... ok
+test ui::shell::edit_tool::tests::ocr_failure_keeps_manual_recognize_available ... ok
+test ui::shell::edit_tool::tests::edit_and_recognize_buttons_are_disabled_while_ocr_runs ... ok
+test ui::shell::edit_tool::tests::a_document_change_clears_the_previous_ocr_status ... ok
+test ui::shell::edit_tool::tests::edit_text_with_nothing_selected_on_a_text_page_arms_the_click_instead_of_ocr ... ok
+test ui::shell::edit_tool::tests::the_auto_ocr_refusal_status_names_the_visible_control ... ok
+test ui::shell::edit_tool::tests::the_content_gate_ignores_operators_inside_comments_and_strings ... ok
+test ui::shell::edit_tool::tests::the_content_gate_refuses_a_form_xobject_do_on_an_otherwise_empty_page ... ok
+test ui::shell::edit_tool::tests::the_content_gate_checks_the_raw_stream_length_before_decoding ... ok
+test ui::shell::edit_tool::tests::the_content_gate_refuses_a_well_formed_inline_image ... ok
+test ui::shell::edit_tool::tests::the_content_gate_accepts_only_image_painting ... ok
+test ui::shell::edit_tool::tests::the_content_gate_refuses_ahx_inline_image_hiding_a_shading ... ok
+test ui::shell::edit_tool::tests::the_content_gate_refuses_an_inline_image_without_id ... ok
+test ui::shell::edit_tool::tests::the_content_gate_refuses_ascii85_inline_image_hiding_a_vector_fill ... ok
+test ui::shell::edit_tool::tests::entering_and_leaving_edit_text_without_an_edit_keeps_the_document ... ok
+test ui::shell::ocr::tests::a_failed_ocr_setup_removes_files_written_before_the_failure ... ok
+test ui::shell::ocr::tests::bmp_is_bottom_up_with_padding ... ok
+test ui::shell::edit_tool::tests::hit_test_selects_the_topmost_listed_object ... ok
+test ui::shell::ocr::tests::bmp_rejects_a_mismatched_buffer ... ok
+test ui::shell::edit_tool::tests::editing_text_extends_the_line_instead_of_wrapping ... ok
+test ui::shell::ocr::tests::apply_words_converts_pixels_and_replaces_content ... ok
+test ui::shell::ocr::tests::cancel_before_the_sidecar_is_a_typed_cancellation ... ok
+test ui::shell::ocr::tests::sidecar_json_control_beside_an_escape_does_not_confuse_the_scan ... ok
+test ui::shell::ocr::tests::sidecar_json_empty_is_an_error ... ok
+test ui::shell::ocr::tests::sidecar_json_escaped_control_character_is_stripped_from_the_word ... ok
+test ui::shell::ocr::tests::sidecar_json_parses_words_and_skips_bad_boxes ... ok
+test ui::shell::ocr::tests::sidecar_json_raw_control_character_in_a_word_is_replaced ... ok
+test ui::shell::ocr::tests::sidecar_json_valid_escapes_are_preserved ... ok
+test ui::shell::edit_tool::tests::ocr_completion_uses_the_nearest_line_when_the_click_is_between_lines ... ok
+test ui::shell::ocr::tests::sidecar_json_whitespace_between_tokens_still_parses ... ok
+test ui::shell::ocr::tests::windows_ocr_recognizes_a_rendered_page ... ignored, requires the Windows OCR language pack
+test ui::shell::edit_tool::tests::ocr_timeout_is_reported ... ok
+test ui::shell::edit_tool::tests::a_document_change_clears_the_edit_selection_drag_and_text_draft ... ok
+test ui::shell::edit_tool::tests::the_image_only_fixture_is_still_allowed_through_the_gate ... ok
+test ui::shell::edit_tool::tests::adding_an_image_creates_a_listed_image_object_at_the_click ... ok
+test ui::shell::edit_tool::tests::text_line_hit_returns_the_clicked_line ... ok
+test ui::shell::edit_tool::tests::standard_font_text_edit_preserves_the_helvetica_font ... ok
+test ui::shell::edit_tool::tests::renderer_text_detects_form_xobject_text_the_run_model_misses ... ok
+test ui::shell::edit_tool::tests::adding_text_places_extractable_text ... ok
+test ui::shell::edit_tool::tests::in_place_text_editing_replaces_the_reopened_text ... ok
+test ui::shell::edit_tool::tests::normal_click_still_selects_the_image_after_ocr ... ok
+test ui::shell::edit_tool::tests::moving_a_text_block_updates_the_reopened_rect ... ok
+test ui::shell::edit_tool::tests::deleting_a_text_block_drops_one_object ... ok
+test ui::shell::edit_tool::tests::resizing_a_text_block_reflows_the_reopened_text ... ok
+test ui::shell::edit_tool::tests::ocr_completion_reaches_card_and_footer_in_the_same_frame ... ok
+test ui::shell::edit_tool::tests::the_content_gate_fails_closed_when_the_token_budget_is_exceeded ... ok
+test ui::shell::ocr::tests::recognized_words_land_on_the_pixels_they_came_from ... ok
+test ui::shell::edit_tool::tests::a_clean_os_close_cancels_ocr_before_exit ... ok
+test ui::shell::ocr::tests::a_failed_liveness_query_fails_the_cancel_check - should panic ... ok
+test ui::shell::ocr::tests::a_failed_liveness_query_fails_the_dead_check - should panic ... ok
+test ui::shell::ocr::tests::cancelling_the_sidecar_kills_the_child_and_removes_the_work_directory ... ok
+test ui::shell::ocr::tests::the_sidecar_liveness_answer_comes_from_its_own_handle ... ok
+test ui::shell::edit_tool::tests::closing_the_window_cancels_the_ocr_job ... ok
+
+test result: ok. 76 passed; 0 failed; 1 ignored; 0 measured; 1482 filtered out; finished in 1.28s
+
+

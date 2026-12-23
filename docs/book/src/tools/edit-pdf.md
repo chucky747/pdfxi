@@ -90,6 +90,10 @@ searchable-only layer that must not replace the scan:
   bundled Courier Prime face is embedded, so the result is editable but is not
   a pixel-perfect recreation of the scan.
 
+Words are placed on the page as you see it, so they line up with the scan on
+cropped pages and on pages turned by 90, 180 or 270 degrees. Editing or resizing
+such text keeps its direction.
+
 Both buttons cover the selected page, or the current page when nothing is
 selected. Only one page is processed per action, and both use the same job,
 progress line and **Cancel** button as the automatic path. Each successful

@@ -31,9 +31,10 @@
 //!
 //! # Limits
 //!
-//! One font per reflowed block, greedy (no justified) wrapping, horizontal text
-//! only, and no alpha channel for inserted images. Redaction and annotation
-//! appearance belong to their own modules.
+//! One font per reflowed block, greedy (no justified) wrapping, and no alpha
+//! channel for inserted images. Text may read in any of the four quarter turns;
+//! slanted, mirrored or skewed text is treated as horizontal. Redaction and
+//! annotation appearance belong to their own modules.
 //!
 //! # Object operations
 //!
@@ -113,6 +114,8 @@ pub struct TextRun {
     pub matrix: [f64; 6],
     /// Approximate baseline bounding rectangle in default user space.
     pub rect: Rect,
+    /// Counter-clockwise quarter turns of the run's writing direction.
+    pub(crate) turn: u8,
     /// Byte offset of the first operand of the showing operator.
     pub(crate) show_start: usize,
     /// Byte offset just past the showing operator.
@@ -137,7 +140,10 @@ pub struct TextBlock {
     pub index: usize,
     /// Union of every run rectangle in the block.
     pub rect: Rect,
-    /// Width used as the reflow target, in default user space units.
+    /// Line length used as the reflow target, in default user space units.
+    ///
+    /// This runs along the text, so it is the rectangle's height when the text
+    /// is turned a quarter.
     pub width: f32,
     /// Lines in reading order.
     pub lines: Vec<TextLine>,
@@ -355,22 +361,24 @@ pub enum OcrLayerMode {
     Editable,
 }
 
-/// One recognized word, positioned in PDF user space with a top-left origin.
+/// One recognized word, positioned on the page as a viewer displays it.
 ///
-/// `x` and `y` are offsets from the page's media-box left and top edges, in
-/// points. `width` and `height` are the word's pixel box converted to points by
-/// the caller. OCR boxes may extend slightly past the page; they are clamped.
+/// The displayed page is the CropBox clipped to the MediaBox, turned by
+/// `/Rotate`; [`displayed_page_size`] gives its size. `x` and `y` are offsets
+/// from its left and top edges, in points, not PDF user-space coordinates.
+/// `width` and `height` are the word's pixel box converted to points by the
+/// caller. Boxes may extend slightly past the displayed page; they are clamped.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OcrWordPlacement {
     /// Recognized word text.
     pub text: String,
-    /// Left offset from the page's left edge, in points.
+    /// Offset from the displayed page's left edge, in points.
     pub x: f32,
-    /// Top offset from the page's top edge, in points.
+    /// Offset from the displayed page's top edge, in points.
     pub y: f32,
-    /// Word box width, in points.
+    /// Word box width as displayed, in points.
     pub width: f32,
-    /// Word box height, in points.
+    /// Word box height as displayed, in points.
     pub height: f32,
 }
 
@@ -857,8 +865,10 @@ fn rebuild_block(
             .to_owned();
     }
 
-    let start_x = f64::from(anchor.start.x);
-    let first_baseline = f64::from(anchor.start.y);
+    let (start_x, first_baseline) = to_line_frame(
+        anchor.turn,
+        (f64::from(anchor.start.x), f64::from(anchor.start.y)),
+    );
     let line_step = font_size * LINE_HEIGHT_FACTOR;
     let character_spacing = style
         .and_then(|style| style.character_spacing)
@@ -882,10 +892,10 @@ fn rebuild_block(
             shown.push(' ');
         }
         let encoded = encode_line(&metrics, &shown)?;
+        let (x, y) = from_line_frame(anchor.turn, (start_x, baseline));
         generated.push_str(&format!(
-            "1 0 0 1 {:.4} {:.4} Tm <{}> Tj ",
-            start_x,
-            baseline,
+            "{} {x:.4} {y:.4} Tm <{}> Tj ",
+            turn_operands(anchor.turn),
             hex_encode(&encoded)
         ));
     }
@@ -1172,7 +1182,87 @@ struct OcrCandidate {
     bottom: f64,
 }
 
+/// The part of a page a viewer shows, and how far it turns it.
+#[derive(Clone, Copy, Debug)]
+struct DisplayFrame {
+    left: f64,
+    bottom: f64,
+    right: f64,
+    top: f64,
+    /// Clockwise quarter turns of `/Rotate`. Text that reads upright on such a
+    /// page is turned the same number of quarters counter-clockwise.
+    turn: u8,
+}
+
+impl DisplayFrame {
+    /// Read the CropBox, clipped to the MediaBox, and `/Rotate` of one page.
+    fn of(document: &Document, page_index: usize) -> Result<Self, TextEditError> {
+        let media = document.page(page_index)?.media_box;
+        let crop = document
+            .page_boxes(page_index)
+            .map_or(media, |boxes| boxes.crop());
+        let mut frame = Self {
+            left: crop.left.max(media.left),
+            bottom: crop.bottom.max(media.bottom),
+            right: crop.right.min(media.right),
+            top: crop.top.min(media.top),
+            turn: (document.page_frame(page_index)?.rotation / 90 % 4) as u8,
+        };
+        if frame.right <= frame.left || frame.top <= frame.bottom {
+            // PDF viewers ignore a CropBox that misses the page.
+            (frame.left, frame.bottom) = (media.left, media.bottom);
+            (frame.right, frame.top) = (media.right, media.top);
+        }
+        let (width, height) = frame.size();
+        if width.is_finite() && height.is_finite() && width > 1.0 && height > 1.0 {
+            Ok(frame)
+        } else {
+            Err(TextEditError::UnsupportedPage(page_index))
+        }
+    }
+
+    /// Displayed width and height.
+    fn size(self) -> (f64, f64) {
+        let (width, height) = (self.right - self.left, self.top - self.bottom);
+        if self.turn % 2 == 1 {
+            (height, width)
+        } else {
+            (width, height)
+        }
+    }
+
+    /// Map a displayed point, measured from the lower-left corner, to the page.
+    fn to_page(self, x: f64, up: f64) -> (f64, f64) {
+        match self.turn {
+            1 => (self.right - up, self.bottom + x),
+            2 => (self.right - x, self.top - up),
+            3 => (self.left + up, self.top - x),
+            _ => (self.left + x, self.bottom + up),
+        }
+    }
+}
+
+/// The width and height, in points, at which a viewer shows one page.
+///
+/// This is the CropBox clipped to the MediaBox, with the sides exchanged when
+/// `/Rotate` is 90 or 270. [`OcrWordPlacement`] boxes are measured in it.
+///
+/// # Errors
+///
+/// Returns [`TextEditError::UnsupportedPage`] when the page has no usable area,
+/// and the core error of a missing or damaged page.
+pub fn displayed_page_size(
+    document: &Document,
+    page_index: usize,
+) -> Result<(f64, f64), TextEditError> {
+    Ok(DisplayFrame::of(&effective_document(document)?, page_index)?.size())
+}
+
 /// Apply recognized words to one page as an OCR text layer.
+///
+/// Word boxes are measured on the page as displayed (see
+/// [`displayed_page_size`]), so words land on the scan even when the page is
+/// cropped or turned.
 ///
 /// [`OcrLayerMode::Searchable`] appends an invisible text run (`3 Tr`) for each
 /// word and leaves the existing page content, including a scanned image,
@@ -1210,20 +1300,11 @@ pub fn apply_ocr_text_layer(
     }
     let effective = effective_document(document)?;
     let page = effective.page(page_index)?;
-    let left = page.media_box.left;
-    let bottom = page.media_box.bottom;
-    let top = page.media_box.top;
-    let page_width = page.media_box.width();
-    let page_height = page.media_box.height();
-    if !page_width.is_finite()
-        || !page_height.is_finite()
-        || page_width <= 1.0
-        || page_height <= 1.0
-    {
-        return Err(TextEditError::UnsupportedPage(page_index));
-    }
+    let frame = DisplayFrame::of(&effective, page_index)?;
+    let (page_width, page_height) = frame.size();
 
-    // (text, absolute x, baseline y, font size, top, bottom) in page points.
+    // Laid out as displayed: x from the left, baselines up from the bottom,
+    // tops and bottoms down from the top. Mapped to the page when written.
     let mut candidates: Vec<OcrCandidate> = Vec::new();
     let mut characters = BTreeSet::new();
     let mut total_characters = 0usize;
@@ -1258,11 +1339,10 @@ pub fn apply_ocr_text_layer(
             continue;
         }
         let size = ((y1 - y0) * 0.9).clamp(4.0, 72.0);
-        let baseline = top - y1 + size * 0.18;
-        let absolute_x = left + x0;
+        let baseline = page_height - y1 + size * 0.18;
         candidates.push(OcrCandidate {
             text: text.to_owned(),
-            x: absolute_x,
+            x: x0,
             baseline,
             size,
             top: y0,
@@ -1337,8 +1417,13 @@ pub fn apply_ocr_text_layer(
     let mut content = String::new();
     if mode == OcrLayerMode::Editable {
         content.push_str("q\n1 1 1 rg\n");
+        let media = page.media_box;
         content.push_str(&format!(
-            "{left:.4} {bottom:.4} {page_width:.4} {page_height:.4} re\nf\nQ\n"
+            "{:.4} {:.4} {:.4} {:.4} re\nf\nQ\n",
+            media.left,
+            media.bottom,
+            media.width(),
+            media.height()
         ));
     }
     content.push_str("q\nBT\n0 g\n");
@@ -1347,8 +1432,10 @@ pub fn apply_ocr_text_layer(
     }
     for (text, x, baseline, size) in &laid_out {
         let encoded = encode_line(&metrics, text)?;
+        let (x, y) = frame.to_page(*x, *baseline);
         content.push_str(&format!(
-            "1 0 0 1 {x:.4} {baseline:.4} Tm\n/{resource} {size:.4} Tf\n<{}> Tj\n",
+            "{} {x:.4} {y:.4} Tm\n/{resource} {size:.4} Tf\n<{}> Tj\n",
+            turn_operands(frame.turn),
             hex_encode(&encoded)
         ));
     }
@@ -1505,18 +1592,15 @@ pub fn move_object(
     }
 }
 
-/// Resize one existing text block or image XObject by `(sx, sy)` about the
-/// object's lower-left origin.
+/// Resize one existing text block or image XObject by `(sx, sy)`.
 ///
 /// # Text blocks
 ///
-/// Text keeps its font resource and stays extractable. Every `Tf` in the
-/// block's text objects is scaled to `size * sy`, every `Tm` horizontal term is
-/// corrected by `sx / sy` (the larger font already scales advance by `sy`),
-/// `Tm` translations are mapped about the block origin, and `Td`/`TD` operands
-/// are multiplied by `sy`. Glyphs, advances, line pitch and the reported block
-/// rectangle therefore scale by `(sx, sy)` while other blocks stay
-/// byte-identical.
+/// Text reflows: the scale along the lines changes the wrap width, up to the
+/// page edge, and the font size stays the same. That scale is `sx`, or `sy` for
+/// text turned a quarter or three quarters; the other scale is ignored. The
+/// block is written again as [`replace_object`] does, so the same font rules
+/// apply and turned text keeps its direction.
 ///
 /// # Images
 ///
@@ -1529,9 +1613,7 @@ pub fn move_object(
 ///
 /// # Fail-closed rules
 ///
-/// Shared text objects are rejected with [`ObjectEditError::SharedTextObject`].
-/// Rotated or relative-only text, text without a `Tf`, an image draw inside a
-/// text object, an image without its own placement matrix, a shared placement,
+/// An image draw inside a text object, an image without its own placement matrix, a shared placement,
 /// an image outside a `q`/`Q` pair and a non-identity parent transform are
 /// [`ObjectEditError::UnsupportedContent`]. Both scales must be finite and in
 /// `(0, 1000]`; a resize that would leave the page entirely is
@@ -1677,8 +1759,8 @@ pub fn replace_text_block_inline(
             page: page_index,
             id: text_object_id(block_index),
         })?;
-    let available = page.media_box.right - f64::from(block.rect.x0());
-    let target_width = available.max(f64::from(block.rect.width())).max(4.0);
+    let (length, room) = line_length_and_room(page_media_box(&page), block);
+    let target_width = room.max(length).max(4.0);
     replace_text_block(
         document,
         &effective,
@@ -1941,7 +2023,6 @@ fn resize_text_block(
     sx: f64,
     sy: f64,
 ) -> Result<(), ObjectEditError> {
-    let _ = sy; // Text boxes reflow; a vertical drag does not scale glyphs.
     let model = text_blocks(effective, page_index)?;
     let block = model
         .blocks
@@ -1951,8 +2032,12 @@ fn resize_text_block(
             page: page_index,
             id: text_object_id(block_index),
         })?;
-    let available = f64::from(media_box.x1()) - f64::from(block.rect.x0());
-    let target_width = (f64::from(block.rect.width()) * sx).min(available).max(4.0);
+    // Text boxes reflow: only the drag along the lines counts, and a drag
+    // across them does not scale glyphs.
+    let turned = block.runs.first().is_some_and(|run| run.turn % 2 == 1);
+    let scale = if turned { sy } else { sx };
+    let (length, available) = line_length_and_room(media_box, block);
+    let target_width = (length * scale).min(available).max(4.0);
     if !target_width.is_finite() || available < 4.0 {
         return Err(ObjectEditError::ResizeOutOfBounds { page: page_index });
     }
@@ -3878,6 +3963,8 @@ struct RawRun {
     text: String,
     font: String,
     font_size: f64,
+    /// Quarter turns; the coordinates below are in that turned frame.
+    turn: u8,
     start_x: f64,
     start_y: f64,
     end_x: f64,
@@ -4278,18 +4365,80 @@ fn push_run(runs: &mut Vec<RawRun>, shown: ShownRun) {
     if text.trim().is_empty() {
         return;
     }
+    let turn = quarter_turn(Matrix::multiply(Matrix(shown.matrix), shown.state.ctm));
+    let start = to_line_frame(turn, shown.start);
     runs.push(RawRun {
         text,
         font: shown.state.font,
         font_size: shown.state.font_size,
-        start_x: shown.start.0,
-        start_y: shown.start.1,
-        end_x: shown.end.0,
+        turn,
+        start_x: start.0,
+        start_y: start.1,
+        end_x: to_line_frame(turn, shown.end).0,
         matrix: shown.matrix,
         block: shown.block,
         show_start: shown.show_start,
         show_end: shown.show_end,
     });
+}
+
+/// Counter-clockwise quarter turns that `matrix` gives to upright text.
+///
+/// Slanted, mirrored and skewed text reports zero and keeps the horizontal
+/// approximation.
+fn quarter_turn(matrix: Matrix) -> u8 {
+    let [a, b, c, d, ..] = matrix.0;
+    let small = |value: f64, other: f64| value.abs() <= other.abs() * 0.01;
+    if small(a, b) && small(d, c) && b * c < 0.0 {
+        if b > 0.0 { 1 } else { 3 }
+    } else if small(b, a) && small(c, d) && a < 0.0 && d < 0.0 {
+        2
+    } else {
+        0
+    }
+}
+
+/// Turn a user-space point so that text with `turn` reads left to right.
+fn to_line_frame(turn: u8, (x, y): (f64, f64)) -> (f64, f64) {
+    match turn {
+        1 => (y, -x),
+        2 => (-x, -y),
+        3 => (-y, x),
+        _ => (x, y),
+    }
+}
+
+/// The inverse of [`to_line_frame`].
+fn from_line_frame(turn: u8, (along, up): (f64, f64)) -> (f64, f64) {
+    match turn {
+        1 => (-up, along),
+        2 => (-along, -up),
+        3 => (up, -along),
+        _ => (along, up),
+    }
+}
+
+/// The linear part of the text matrix for `turn`, as `a b c d` operands.
+fn turn_operands(turn: u8) -> &'static str {
+    match turn {
+        1 => "0 1 -1 0",
+        2 => "-1 0 0 -1",
+        3 => "0 -1 1 0",
+        _ => "1 0 0 1",
+    }
+}
+
+/// How long a block's lines are, and how long they may grow before the page ends.
+fn line_length_and_room(media_box: Rect, block: &TextBlock) -> (f64, f64) {
+    let rect = block.rect;
+    let turn = block.runs.first().map_or(0, |run| run.turn);
+    let (length, room) = match turn {
+        1 => (rect.height(), media_box.y1() - rect.y0()),
+        2 => (rect.width(), rect.x1() - media_box.x0()),
+        3 => (rect.height(), rect.y1() - media_box.y0()),
+        _ => (rect.width(), media_box.x1() - rect.x0()),
+    };
+    (f64::from(length), f64::from(room))
 }
 
 /// Advance `text_matrix` over one shown string and return the text-space advance.
@@ -4893,10 +5042,14 @@ fn build_model(page_index: usize, page: &pdfxi_core::Page, raw: Vec<RawRun>) -> 
     for (block_index, raw_runs) in blocks.into_iter().enumerate() {
         let mut sorted = raw_runs;
         sorted.sort_by(|left, right| {
-            right
-                .start_y
-                .partial_cmp(&left.start_y)
-                .unwrap_or(std::cmp::Ordering::Equal)
+            left.turn
+                .cmp(&right.turn)
+                .then_with(|| {
+                    right
+                        .start_y
+                        .partial_cmp(&left.start_y)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
                 .then_with(|| {
                     left.start_x
                         .partial_cmp(&right.start_x)
@@ -4914,12 +5067,11 @@ fn build_model(page_index: usize, page: &pdfxi_core::Page, raw: Vec<RawRun>) -> 
                 let size = raw.font_size.max(1.0);
                 let height = size * 0.8;
                 let descent = size * 0.2;
-                let rect = Rect::saturating(
-                    raw.start_x as f32,
-                    (raw.start_y - descent) as f32,
-                    raw.end_x as f32,
-                    (raw.start_y + height) as f32,
-                );
+                let low = from_line_frame(raw.turn, (raw.start_x, raw.start_y - descent));
+                let high = from_line_frame(raw.turn, (raw.end_x, raw.start_y + height));
+                let rect =
+                    Rect::saturating(low.0 as f32, low.1 as f32, high.0 as f32, high.1 as f32);
+                let start = from_line_frame(raw.turn, (raw.start_x, raw.start_y));
                 line_rect = Some(match line_rect {
                     Some(existing) => union(existing, rect),
                     None => rect,
@@ -4936,9 +5088,10 @@ fn build_model(page_index: usize, page: &pdfxi_core::Page, raw: Vec<RawRun>) -> 
                     font: raw.font.clone(),
                     font_size: raw.font_size,
                     text: raw.text.clone(),
-                    start: Point::new(raw.start_x as f32, raw.start_y as f32),
+                    start: Point::new(start.0 as f32, start.1 as f32),
                     matrix: raw.matrix,
                     rect,
+                    turn: raw.turn,
                     show_start: raw.show_start,
                     show_end: raw.show_end,
                 });
@@ -4959,11 +5112,13 @@ fn build_model(page_index: usize, page: &pdfxi_core::Page, raw: Vec<RawRun>) -> 
                 page.media_box.bottom as f32,
             )
         });
+        let turned = runs.first().is_some_and(|run| run.turn % 2 == 1);
+        let length = if turned { rect.height() } else { rect.width() };
         model_blocks.push(TextBlock {
             page_index,
             index: block_index,
             rect,
-            width: rect.width().max(MIN_BLOCK_WIDTH as f32),
+            width: length.max(MIN_BLOCK_WIDTH as f32),
             lines: text_lines,
             runs,
         });
@@ -4978,10 +5133,14 @@ fn build_model(page_index: usize, page: &pdfxi_core::Page, raw: Vec<RawRun>) -> 
 fn cluster_blocks(runs: Vec<RawRun>) -> Vec<Vec<RawRun>> {
     let mut sorted = runs;
     sorted.sort_by(|left, right| {
-        right
-            .start_y
-            .partial_cmp(&left.start_y)
-            .unwrap_or(std::cmp::Ordering::Equal)
+        left.turn
+            .cmp(&right.turn)
+            .then_with(|| {
+                right
+                    .start_y
+                    .partial_cmp(&left.start_y)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
             .then_with(|| {
                 left.start_x
                     .partial_cmp(&right.start_x)
@@ -4993,6 +5152,7 @@ fn cluster_blocks(runs: Vec<RawRun>) -> Vec<Vec<RawRun>> {
         let mut placed = false;
         if let Some(block) = blocks.last_mut()
             && let Some(previous) = block.last()
+            && previous.turn == run.turn
         {
             let size = previous.font_size.max(1.0);
             let gap = previous.start_y - run.start_y;
@@ -5019,6 +5179,7 @@ fn group_lines(runs: &[RawRun]) -> Vec<Vec<RawRun>> {
         let tolerance = run.font_size.max(1.0) * 0.5;
         if let Some(line) = lines.last_mut()
             && let Some(first) = line.first()
+            && first.turn == run.turn
             && (first.start_y - run.start_y).abs() <= tolerance
         {
             line.push(run.clone());
@@ -7311,6 +7472,81 @@ mod tests {
             String::from_utf8_lossy(&content).contains("3 Tr"),
             "the layer must be invisible"
         );
+    }
+
+    /// BUG-166: words on a turned page are written turned, and editing or
+    /// resizing them keeps their place and direction.
+    #[test]
+    fn turned_ocr_text_keeps_its_place_and_direction_when_edited() {
+        let word = |text: &str, y: f32| OcrWordPlacement {
+            text: text.to_owned(),
+            x: 72.0,
+            y,
+            width: 60.0,
+            height: 20.0,
+        };
+        for degrees in [0_u16, 90, 180, 270] {
+            let mut document = standard_font_document();
+            let id = document.page(0).expect("page").id;
+            let mut dictionary = document
+                .object(id)
+                .expect("page object")
+                .as_dictionary()
+                .expect("page dictionary")
+                .clone();
+            dictionary.insert("Rotate".to_owned(), Object::Integer(i64::from(degrees)));
+            document
+                .set_object(id, Object::Dictionary(dictionary))
+                .expect("turn the page");
+            let (width, height) = displayed_page_size(&document, 0).expect("size");
+            assert_eq!(width > height, degrees % 180 == 90);
+            apply_ocr_text_layer(
+                &mut document,
+                0,
+                &[word("Beta", 85.0), word("Alpha", 60.0)],
+                OcrLayerMode::Editable,
+            )
+            .expect("OCR layer");
+
+            // 80 points down to the box bottom, plus the 18-point descender.
+            let up = height - 80.0 + 18.0 * 0.18;
+            let expected = match degrees {
+                90 => (612.0 - up, 72.0),
+                180 => (612.0 - 72.0, 792.0 - up),
+                270 => (up, 792.0 - 72.0),
+                _ => (72.0, up),
+            };
+            let block = |document: &Document| {
+                let saved = document.save().expect("save");
+                let document = Document::from_bytes(saved).expect("reparse");
+                let mut model = text_blocks(&document, 0).expect("model");
+                assert_eq!(model.blocks.len(), 1, "{degrees}");
+                let block = model.blocks.remove(0);
+                let start = block.runs[0].start;
+                assert!(
+                    (f64::from(start.x) - expected.0).abs() < 0.01
+                        && (f64::from(start.y) - expected.1).abs() < 0.01,
+                    "{degrees}: {start:?} is not {expected:?}"
+                );
+                let across = if degrees % 180 == 90 {
+                    block.lines[0].rect.width()
+                } else {
+                    block.lines[0].rect.height()
+                };
+                assert!((across - 18.0).abs() < 0.01, "{degrees}: line height");
+                (block.lines.len(), block.width)
+            };
+            let (lines, before) = block(&document);
+            assert_eq!(lines, 2, "{degrees}");
+            replace_text_block_inline(&mut document, 0, 0, "Alpha and Beta and more words")
+                .expect("edit");
+            let (lines, after) = block(&document);
+            assert_eq!(lines, 1, "{degrees}: the line grows toward the page edge");
+            assert!(after > before * 3.0, "{degrees}: {before} to {after}");
+            resize_object(&mut document, 0, &text_object_id(0), 0.5, 0.5).expect("resize");
+            let (lines, narrow) = block(&document);
+            assert!(lines > 1 && narrow < after, "{degrees}: it wraps again");
+        }
     }
 
     #[test]
