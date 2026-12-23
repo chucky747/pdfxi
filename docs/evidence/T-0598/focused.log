@@ -1,0 +1,21 @@
+cargo test --offline --locked -p pdfxi-cli --bin pdfxi -- snippets exit 0
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.48s
+     Running unittests src\main.rs (target\integration\debug\build\pdfxi-cli/3fb59d9aa30bbdaa\out\pdfxi-3fb59d9aa30bbdaa.exe)
+
+running 2 tests
+test find_files::tests::snippets_are_one_line_and_trim_only_the_context ... ok
+test find_files::tests::snippets_keep_the_match_beside_multibyte_text ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 72 filtered out; finished in 0.00s
+
+cargo test --offline --locked -p pdfxi-cli --test cli -- find_files exit 0
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.47s
+     Running tests\cli.rs (target\integration\debug\build\pdfxi-cli/528a47e9332eda18\out\cli-528a47e9332eda18.exe)
+
+running 3 tests
+test find_files_snippets_survive_accented_text ... ok
+test find_files_ranks_and_groups_matches ... ok
+test find_files_applies_caps_and_rejects_bad_inputs ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 291 filtered out; finished in 0.16s
+

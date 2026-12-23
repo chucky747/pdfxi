@@ -101,6 +101,36 @@ fn collect(path: &Path, depth: usize, out: &mut Vec<PathBuf>) -> anyhow::Result<
     Ok(())
 }
 
+/// The match with up to 40 characters on each side, on one line.
+///
+/// `start` and `end` are the matcher's byte offsets, which always sit on
+/// character boundaries. The context is counted in characters, so it never cuts
+/// one in half. Only the context is trimmed, never the match.
+fn snippet(text: &str, start: usize, end: usize) -> String {
+    const CONTEXT: usize = 40;
+    let (Some(before), Some(hit), Some(after)) =
+        (text.get(..start), text.get(start..end), text.get(end..))
+    else {
+        return String::new();
+    };
+    let from = before
+        .char_indices()
+        .rev()
+        .take(CONTEXT)
+        .last()
+        .map_or(start, |(index, _)| index);
+    let to = after
+        .char_indices()
+        .nth(CONTEXT)
+        .map_or(after.len(), |(index, _)| index);
+    format!(
+        "{}{hit}{}",
+        before[from..].trim_start(),
+        after[..to].trim_end()
+    )
+    .replace(['\n', '\r'], " ")
+}
+
 /// Search one file and return its page groups and total.
 fn search_file(
     path: &Path,
@@ -128,17 +158,11 @@ fn search_file(
             continue;
         }
         let first = &found[0];
-        let start = first.start().saturating_sub(40);
-        let end = (first.end() + 40).min(text.len());
-        let snippet = text
-            .get(start..end)
-            .unwrap_or_default()
-            .replace(['\n', '\r'], " ");
         total += found.len();
         pages.push(PageRow {
             page: index + 1,
             matches: found.len(),
-            snippet: snippet.trim().to_owned(),
+            snippet: snippet(&text, first.start(), first.end()),
         });
     }
     Ok((total > 0).then_some((total, pages)))
@@ -260,4 +284,39 @@ pub(crate) fn find_files(
         println!("truncated: true");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// BUG-162: a context window that ended inside a multibyte character
+    /// emptied the whole snippet.
+    #[test]
+    fn snippets_keep_the_match_beside_multibyte_text() {
+        for wide in ["\u{e9}", "\u{20ac}", "\u{1f600}"] {
+            for before in [0, 1, 39, 40, 41, 200] {
+                for after in [0, 1, 39, 40, 41, 200] {
+                    for lead in [wide.repeat(before), format!("{wide}{}", "x".repeat(before))] {
+                        for tail in [wide.repeat(after), format!("{}{wide}", "x".repeat(after))] {
+                            let text = format!("{lead}needle{tail}");
+                            let page =
+                                TextPage::new(0, vec![TextSpan::new(text.clone(), 0.0, 0.0)]);
+                            let hits = search(&page, "needle", &SearchOptions::default());
+                            let shown = snippet(&text, hits[0].start(), hits[0].end());
+                            let (left, right) = shown.split_once("needle").expect("the match");
+                            assert_eq!(left.chars().count(), lead.chars().count().min(40));
+                            assert_eq!(right.chars().count(), tail.chars().count().min(40));
+                            assert!(lead.ends_with(left) && tail.starts_with(right));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn snippets_are_one_line_and_trim_only_the_context() {
+        assert_eq!(snippet("  a\nb needle \r\n", 6, 13), "a b needle ");
+    }
 }

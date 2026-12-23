@@ -1,0 +1,7 @@
+task = "T-0598"
+lane = "bug-162"
+feature_rows = ["MANAGE-003"]
+docs = ["docs/book/src/authoring.md"]
+tests = ["find_files_snippets_survive_accented_text", "snippets_keep_the_match_beside_multibyte_text", "snippets_are_one_line_and_trim_only_the_context"]
+evidence = "docs/evidence/T-0598/review.md"
+notes = "Snippets hold the match and up to 40 whole characters on each side."

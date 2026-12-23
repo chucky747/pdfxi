@@ -5377,6 +5377,7 @@ docs = [
     "crates/pdfxi-cli/src/find_files.rs",
     "docs/book/src/authoring.md",
     "docs/evidence/cli/T-0326.md",
+    "docs/evidence/T-0598/review.md",
 ]
 domain = "Document Management"
 evidence = "docs/evidence/cli/T-0326.md"
@@ -5407,6 +5408,7 @@ fmt/clippy/tests green.
 
 Scope: live search, not a persisted index; each run re-reads the folder. Only
 .pdf files are considered and unparseable/encrypted inputs fail the command.
+Snippets hold the match and up to 40 whole characters on each side. (T-0598)
 """
 priority = "P2"
 status = "verified"
@@ -5421,6 +5423,9 @@ tests = [
     "cross_file::tests::results_are_deterministic_and_input_order_independent",
     "cross_file::tests::invalid_input_returns_typed_errors",
     "cross_file::tests::file_and_page_bounds_are_enforced",
+    "cli::find_files_snippets_survive_accented_text",
+    "find_files::tests::snippets_keep_the_match_beside_multibyte_text",
+    "find_files::tests::snippets_are_one_line_and_trim_only_the_context",
 ]
 title = "Cross-file search and index"
 

@@ -1,0 +1,1 @@
+{"ok": true, "failures": [], "check": "cargo xtask verify", "checkStatus": 0, "decisions": [{"id": "search-offset-units", "state": "active"}], "checkLogSha256": "9ba451cb1515b3f8d79ee89629acd9de7e037d7582921721a36d126be2cd397e"}

@@ -11080,6 +11080,25 @@ fn find_files_ranks_and_groups_matches() {
 }
 
 #[test]
+fn find_files_snippets_survive_accented_text() {
+    for text in [
+        format!("needle{}\u{e9} ending", "X".repeat(39)),
+        format!("{} needle ending", "\u{e9}".repeat(60)),
+    ] {
+        let dir = TempDir::new();
+        let source = create_text_pdf(&text);
+        fs::copy(&source.path, dir.child("accents.pdf")).expect("copy");
+        let found = run(&["find-files", dir.arg(), "--query", "needle", "--json"]);
+        assert!(found.status.success(), "stderr: {}", stderr(&found));
+        let value: Value = serde_json::from_str(&stdout(&found)).expect("valid JSON");
+        assert_eq!(value["total_matches"], 1);
+        let snippet = value["files"][0]["pages"][0]["snippet"].as_str();
+        assert!(snippet.unwrap_or("").contains("needle"), "{snippet:?}");
+        assert!(snippet.unwrap_or("").contains('\u{e9}'), "{snippet:?}");
+    }
+}
+
+#[test]
 fn find_files_applies_caps_and_rejects_bad_inputs() {
     let dir = TempDir::new();
     let one = dir.child("one.pdf");
