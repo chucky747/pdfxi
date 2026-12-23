@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use pdfxi_edit::document_annotations::{export_xfdf, import_xfdf};
+use pdfxi_edit::document_annotations::import_xfdf;
 
 use crate::design::typography::{TypeRole, mixed_line_in};
 use crate::design::{Icon, Palette, radii, space};
@@ -454,7 +454,9 @@ impl PdfxiApp {
             );
             let mut share = false;
             let mut import = false;
-            ui.horizontal_wrapped(|ui| {
+            // One button per row: both labels do not fit the panel side by
+            // side, and the second was squeezed to one letter per line.
+            ui.vertical(|ui| {
                 if super::widgets::shell_button(
                     ui,
                     palette,
@@ -487,8 +489,26 @@ impl PdfxiApp {
                     import = true;
                 }
             });
+            let mut replace = false;
+            if let Some(conflict) = self.shared_review_conflict() {
+                ui.colored_label(ui.visuals().error_fg_color, conflict);
+                replace = shell_tooltip(
+                    super::widgets::shell_button(
+                        ui,
+                        palette,
+                        "Replace review file",
+                        crate::design::ButtonKind::Danger,
+                    ),
+                    ui,
+                    "Removes the comments you have not imported from the shared file",
+                )
+                .clicked();
+            }
             if share {
                 let _ = self.sync_review_to_shared_folder();
+            }
+            if replace {
+                let _ = self.replace_shared_review();
             }
             if import {
                 let _ = self.import_review_from_shared_folder();
@@ -546,32 +566,6 @@ impl PdfxiApp {
             .map(|(_, _, sidecar)| sidecar)
     }
 
-    /// Export the active document's annotations beside it as `<stem>.xfdf`.
-    pub(crate) fn sync_review_to_shared_folder(&mut self) -> Result<PathBuf, String> {
-        let (id, document_path, sidecar) = self.shared_review_target()?;
-        let xml = self
-            .sessions
-            .get(&id)
-            .ok_or_else(|| "The document has no open session".to_owned())
-            .and_then(|session| {
-                export_xfdf(session.document()).map_err(|error| error.to_string())
-            })?;
-        let temporary = sidecar.with_extension("xfdf.tmp");
-        std::fs::write(&temporary, xml)
-            .map_err(|error| format!("Could not write {}: {error}", temporary.display()))?;
-        if let Err(error) = std::fs::rename(&temporary, &sidecar) {
-            let _ = std::fs::remove_file(&temporary);
-            return Err(format!("Could not write {}: {error}", sidecar.display()));
-        }
-        let name = document_path.file_name().map_or_else(
-            || document_path.display().to_string(),
-            |name| name.to_string_lossy().into_owned(),
-        );
-        self.notify_real_event("Review comments shared", &name);
-        self.status = format!("Shared review comments to {}", sidecar.display());
-        Ok(sidecar)
-    }
-
     /// Import the sidecar XFDF into the active document as one session edit.
     pub(crate) fn import_review_from_shared_folder(&mut self) -> Result<usize, String> {
         let (id, _document_path, sidecar) = self.shared_review_target()?;
@@ -605,12 +599,13 @@ impl PdfxiApp {
             })
             .map_err(|error| error.to_string())?;
         self.after_session_edit(id);
+        self.note_review_imported(id, xml.as_bytes());
         self.status = format!("Imported {imported} review comment(s)");
         Ok(imported)
     }
 
     /// Active tab id, canonical document path and sidecar for shared review.
-    fn shared_review_target(&self) -> Result<(crate::TabId, PathBuf, PathBuf), String> {
+    pub(super) fn shared_review_target(&self) -> Result<(crate::TabId, PathBuf, PathBuf), String> {
         let root = self
             .settings
             .shared_folder

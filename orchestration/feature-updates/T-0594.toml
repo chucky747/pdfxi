@@ -1,0 +1,7 @@
+task = "T-0594"
+lane = "bug-202"
+feature_rows = ["REVIEW-006"]
+docs = ["docs/book/src/tools/shared-and-notifications.md"]
+tests = ["sharing_never_erases_comments_this_document_lacks", "replacing_is_explicit_and_only_for_the_version_shown", "a_share_in_progress_elsewhere_blocks_this_one"]
+evidence = "docs/evidence/T-0594/review.md"
+notes = "The viewer shares comments through a sidecar file and never replaces comments the document lacks without an explicit choice."

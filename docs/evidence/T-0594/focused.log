@@ -1,0 +1,46 @@
+cargo test --offline --locked -p pdfxi-app --features ui,pdfium --lib -- shared_review:: side_panel:: exit 0
+   Compiling pdfxi-app v0.1.16 (.\crates\pdfxi-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.08s
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-app/798770e6c031f4ce\out\pdfxi_app-798770e6c031f4ce.exe)
+
+running 37 tests
+test ui::shell::side_panel::tests::pictures::pages_panel_1280x800_review_pictures ... ok
+test ui::shell::side_panel::tests::pictures::pages_panel_800x400_review_pictures ... ok
+test ui::shell::side_panel::tests::pictures::pages_panel_800x400_scrolled_review_pictures ... ok
+test ui::shell::side_panel::tests::pictures::pages_panel_800x600_review_pictures ... ok
+test ui::shell::side_panel::tests::no_folder_and_empty_folder_states ... ok
+test ui::shell::side_panel::tests::home_recent_count_paints_in_the_mono_data_face ... ok
+test ui::shell::shared_review::tests::a_share_in_progress_elsewhere_blocks_this_one ... ok
+test ui::shell::shared_review::tests::replacing_is_explicit_and_only_for_the_version_shown ... ok
+test ui::shell::side_panel::tests::storage_line_paints_byte_counts_in_mono_data ... ok
+test ui::shell::side_panel::tests::storage_bar_is_not_full_above_one_gigabyte ... ok
+test ui::shell::side_panel::tests::storage_bar_hides_the_fill_above_its_scale ... ok
+test ui::shell::side_panel::tests::thumbnail_frames_are_neutral_unselected_and_accent_selected ... ok
+test ui::shell::side_panel::tests::the_real_panel_icon_actions_paint_the_shared_ring ... ok
+test ui::shell::side_panel::tests::thumbnail_tiles_use_the_r2_component_radius ... ok
+test ui::shell::side_panel::tests::share_review_writes_the_sidecar_with_the_highlight ... ok
+test ui::shell::side_panel::tests::lists_pdfs_sorted_by_name_and_opens_a_row ... ok
+test ui::shell::side_panel::tests::storage_label_paints_mixed_caption_and_mono_runs ... ok
+test ui::shell::shared_review::tests::sharing_never_erases_comments_this_document_lacks ... ok
+test ui::shell::side_panel::tests::thumbnail_page_label_paints_in_mono_medium ... ok
+test ui::shell::side_panel::tests::storage_meter_names_what_it_measures ... ok
+test ui::shell::side_panel::tests::import_review_adds_one_annotation_and_persists ... ok
+test ui::shell::side_panel::tests::bookmark_buttons_keep_a_six_point_text_inset ... ok
+test ui::shell::side_panel::tests::panel_icon_actions_meet_the_24_point_target ... ok
+test ui::shell::side_panel::tests::bookmark_actions_share_one_width_and_height ... ok
+test ui::shell::side_panel::tests::a_single_bookmark_does_not_shrink_the_220_default ... ok
+test ui::shell::side_panel::tests::a_focused_bookmark_control_is_revealed_once ... ok
+test ui::shell::side_panel::tests::a_long_bookmark_list_keeps_the_220_default_and_scrolls_at_the_minimum ... ok
+test ui::shell::side_panel::tests::bookmark_dock_returns_to_its_default_height_after_the_window_grows ... ok
+test ui::shell::side_panel::tests::a_drag_at_the_minimum_does_not_pin_the_dock_height ... ok
+test ui::shell::side_panel::tests::bookmark_dock_restores_in_grid_view_and_a_narrow_panel ... ok
+test ui::shell::side_panel::tests::a_user_dragged_dock_height_survives_a_window_growth ... ok
+test ui::shell::side_panel::tests::a_roomy_window_keeps_the_dock_and_needs_no_scrollbar ... ok
+test ui::shell::side_panel::tests::page_tile_stays_on_ordinary_screens_at_800x400 ... ok
+test ui::shell::side_panel::tests::pages_dock_stays_visible_with_find_or_banner_at_the_minimum_window ... ok
+test ui::shell::side_panel::tests::pages_and_bookmarks_do_not_overlap_at_documented_sizes_and_scales ... ok
+test ui::shell::side_panel::tests::every_page_and_bookmark_control_is_reachable ... ok
+test ui::shell::shared_review::tests::review_conflict_pictures ... ok
+
+test result: ok. 37 passed; 0 failed; 0 ignored; 0 measured; 1512 filtered out; finished in 14.20s
+

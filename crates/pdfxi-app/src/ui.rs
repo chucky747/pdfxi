@@ -848,6 +848,8 @@ pub struct PdfxiApp {
     forms: shell::forms::FormsUiState,
     /// Certificate signing card and signature verification readout.
     signing: shell::signing::SigningUiState,
+    /// Versions of shared review files this run knows, and any conflict.
+    shared_review: shell::shared_review::SharedReviewState,
     /// Fill & Sign typed/drawn/image signature placement card.
     signature_place: shell::signature_place::SignaturePlaceState,
     /// Bookmarks panel state for the active document.

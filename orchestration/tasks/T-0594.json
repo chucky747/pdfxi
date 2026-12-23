@@ -1,0 +1,23 @@
+{
+  "id": "T-0594",
+  "lane": "bug-202",
+  "title": "BUG-202: Sharing a review never erases another reviewer's comments",
+  "priority": "P1",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "orchestration/tasks/T-0594.json",
+    "crates/pdfxi-app/src/shell/shared_review.rs",
+    "crates/pdfxi-app/src/shell/side_panel.rs",
+    "crates/pdfxi-app/src/shell/mod.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-edit/src/document_annotations.rs",
+    "crates/pdfxi-edit/src/document_annotations/xfdf_sync.rs",
+    "docs/book/src/tools/shared-and-notifications.md",
+    "orchestration/feature-updates/T-0594.toml",
+    "docs/evidence/T-0594/",
+    "docs/memory/shared-review-replacement.md"
+  ],
+  "acceptance": "mxzm0s8f-61-gsmrqx: detect unimported or changed review files, including concurrent writes; require import or explicit replacement; keep prior comments on conflict.",
+  "evidence": "docs/evidence/T-0594/review.md"
+}

@@ -18,15 +18,22 @@ When the active document's path is inside the shared folder, the panel shows a
 **Shared review** block naming `<stem>.xfdf` as present or "not written yet":
 
 - **Share review comments** exports the document's annotations to the sidecar,
-  writing a temporary file and renaming it into place.
+  writing a temporary file and renaming it into place. If the sidecar holds
+  comments this document does not have, or different versions of them, nothing is
+  written and the panel says so. Import them first, or press **Replace review
+  file** to discard them. Replacing applies only to the version you were warned
+  about; if someone shares again in between, you are asked again.
 - **Import review comments** reads the sidecar into a copy of the document and
   commits it, reporting "Imported N review comment(s)". It is enabled only when
-  the sidecar exists and the tab is writable.
+  the sidecar exists.
 
 The separate **Import XFDF** / **Export XFDF** commands exchange *form field
 values*; review sync exchanges *annotations*. Only annotations travel in the
-sidecar. There is no locking, conflict merge, or author identity check: the last
-writer wins.
+sidecar. While one viewer shares, others are asked to try again, so two viewers
+cannot overwrite each other. Older PDFXI versions do not take part in this and
+still overwrite the file. Comments are paired by page and identifier; there is no
+author identity check. Replies get a new identifier when imported, so a shared
+review with replies can still ask you to replace the file.
 
 ## Notifications
 

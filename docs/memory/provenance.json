@@ -517,6 +517,21 @@
       "updated": "2026-12-20",
       "verified": "2026-12-20"
     },
+    "shared-review-replacement": {
+      "applied": "2026-12-23T05:47:58+00:00",
+      "note_sha256": "8ed5462d306a1a0a79fdbd3b6d531c1274e6eef285a402605adae9cf0066b1ef",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-23T05:47:58+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/evidence/T-0594/review.md": "036601026f614319b73512f51b289ad44b72b3e3b4254bdb67fa5c088b67304d"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
     "test-reliability-lessons": {
       "applied": "2026-12-13T20:20:56+00:00",
       "note_sha256": "71b489996718a7abe6124de2ee15798a1c8cf319cebf79d952e23554b12d00da",

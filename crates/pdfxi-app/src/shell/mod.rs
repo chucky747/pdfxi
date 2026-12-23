@@ -41,6 +41,7 @@ pub(crate) mod protect_card;
 pub mod rail;
 pub(crate) mod redact_card;
 pub mod session;
+pub(crate) mod shared_review;
 #[cfg(test)]
 mod shots;
 pub mod side_panel;

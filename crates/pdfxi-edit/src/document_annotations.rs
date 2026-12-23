@@ -38,6 +38,10 @@
 //!
 //! [`DocumentSession`]: https://docs.rs/pdfxi-document
 
+mod xfdf_sync;
+
+pub use xfdf_sync::{XfdfDifference, xfdf_difference};
+
 use std::collections::BTreeSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
