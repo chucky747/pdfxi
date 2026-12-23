@@ -5007,3 +5007,98 @@ fn no_large_clickable_layer_is_without_a_name() {
         );
     }
 }
+
+/// BUG-230 and BUG-231: a page of 49 separate lines opens in the Edit PDF card
+/// one line per row, Apply text and the bottom buttons stay in the card, and
+/// changing one word leaves every other line where it was.
+#[test]
+fn editing_one_word_of_a_full_page_keeps_the_lines_and_the_buttons() {
+    let mut text = String::from("BT /F1 10 Tf 13 TL 72 720 Td ");
+    for line in 1..=49 {
+        text.push_str(&format!(
+            "(Line {line} keeps the word alpha{line} here) Tj T* "
+        ));
+    }
+    text.push_str("ET");
+    let mut document =
+        pdfxi_core::Document::from_bytes(selection_fixture_bytes()).expect("parse the fixture");
+    let id = document.page(0).expect("page").contents[0];
+    document
+        .set_object(
+            id,
+            pdfxi_core::Object::Stream {
+                dictionary: pdfxi_core::Dictionary::new(),
+                data: text.into_bytes(),
+            },
+        )
+        .expect("page content");
+    let bytes = document.save().expect("save the fixture");
+    for size in [egui::vec2(800.0, 512.0), egui::vec2(1440.0, 900.0)] {
+        let dir = crate::test_scratch::folder("bug230-lines");
+        let path = dir.join("lines.pdf");
+        std::fs::write(&path, &bytes).expect("write the fixture");
+        let mut app = PdfxiApp::new();
+        let outcome = app.open_document(&path);
+        assert!(matches!(outcome, OpenOutcome::Opened { .. }), "{outcome:?}");
+        app.edit.active = true;
+        let mut harness = Harness::builder()
+            .with_size(size)
+            .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+        harness.run_steps(4);
+        let y = 720.0 - 19.0 * 13.0 + 2.0;
+        assert!(harness.state_mut().begin_text_edit_at(0, 90.0, y));
+        harness.run_steps(6);
+        let shown = harness.state().edit.edit_text.clone();
+        assert_eq!(shown.lines().count(), 49, "{shown}");
+        assert!(
+            harness.state().edit.edit_text_row.is_none(),
+            "the box scrolled to the clicked line"
+        );
+
+        let card = harness.get_by_role_and_label(egui::accesskit::Role::Window, "Edit PDF");
+        let card = card.rect();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+        assert!(screen.contains_rect(card), "{card:?} at {size:?}");
+        for name in ["Apply text", "Done", "Edit text", "Add image"] {
+            let found = harness
+                .get_all_by_role_and_label(egui::accesskit::Role::Button, name)
+                .map(|node| node.rect())
+                .any(|rect| card.contains_rect(rect));
+            assert!(found, "{name} is not whole inside {card:?} at {size:?}");
+        }
+
+        harness.state_mut().edit.edit_text = shown.replace("alpha20 ", "EDITED20 ");
+        harness.run_steps(2);
+        let apply = harness.get_by_label("Apply text").rect().center();
+        quick_click_at(&mut harness, apply);
+        harness.run_steps(2);
+        let app = harness.state();
+        assert_eq!(app.edit.error, None);
+        assert_eq!(app.status(), "Edit PDF: text replaced");
+        let id = app.state.active_tab_id().expect("a tab");
+        let saved = app
+            .sessions
+            .get(&id)
+            .expect("a session")
+            .document()
+            .save()
+            .expect("save");
+        let saved = pdfxi_core::Document::from_bytes(saved).expect("reparse");
+        let model = pdfxi_edit::text_blocks(&saved, 0).expect("model");
+        assert_eq!(model.blocks.len(), 1);
+        assert_eq!(
+            model.blocks[0].text(),
+            shown.replace("alpha20 ", "EDITED20 "),
+            "at {size:?}"
+        );
+        for (index, line) in model.blocks[0].lines.iter().enumerate() {
+            let y = model.blocks[0]
+                .run(line.run_indices[0])
+                .expect("a run")
+                .start
+                .y;
+            let expected = 720.0 - 13.0 * index as f32;
+            assert!((y - expected).abs() < 0.05, "line {index} is at {y}");
+        }
+    }
+}

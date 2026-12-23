@@ -19,8 +19,8 @@ route reach the same state.
 - An **Edit text** click (the **Edit text** button, double-click, or an armed
   click) prefers a recognized text line at the point: the card reports
   `Text line N: ...` and a thin accent outline marks that line inside the block.
-  Editing stays block-level — the prefilled editor and **Apply text** operate on
-  the whole block.
+  The editor shows the whole block with one row per line on the page, and
+  **Apply text** rewrites only the lines you changed.
 - A normal click keeps the topmost-object order. After a searchable OCR layer is
   added, the page image remains selectable by an ordinary click so it can still
   be moved, resized or deleted; only the explicit Edit text action prefers the
@@ -43,7 +43,7 @@ route reach the same state.
 | Resize | Drag a corner handle | Text blocks reflow at the new width with the same font size; images scale. The opposite corner stays in place |
 | Replace image | Select an image, choose **Replace image**, pick PNG/JPEG | The new image fills the same place on the page, so a picture with other proportions is stretched |
 | Delete | Press Delete | Object removed; selection cleared |
-| Change words | Select text, choose **Edit text** (or double-click), edit the text, then **Apply text** | On a page with text the inline editor opens immediately. On a genuinely image-only page one editable OCR job runs first, with progress and **Cancel**, then the editor opens on the recognized (or nearest) line. A page that fails that content check keeps its content and reports `This page has content that OCR would replace. Use Make page editable to continue.` The block extends toward the page edge so added words stay on the line; it wraps only at the page edge. The original font is reused when it can encode the new words |
+| Change words | Select text, choose **Edit text** (or double-click), edit the text, then **Apply text** | On a page with text the inline editor opens immediately. On a genuinely image-only page one editable OCR job runs first, with progress and **Cancel**, then the editor opens on the recognized (or nearest) line. A page that fails that content check keeps its content and reports `This page has content that OCR would replace. Use Make page editable to continue.` Lines you do not change stay exactly as they are. Added words stay on their line, which wraps only at the page edge. A new row in the editor is a new line on the page. The original font is reused when it can encode the new words |
 | Add text | Type text, then place | New text box at a clamped 220x28 pt box |
 | Add image | Add image, pick PNG/JPEG, then click to place | Image at a 120x120 pt box |
 | Recognize text | Select the scanned page, choose **Recognize text**, then **Add searchable text** or **Make page editable** | OCR runs on the page at 300 DPI; searchable adds invisible text over the scan, editable replaces the scan with real text |
@@ -67,7 +67,7 @@ The card shows `OCR page N: Rendering...` and then `Recognizing...` with a
 **Cancel** button; **Edit text** and **Recognize text** are disabled until the
 job ends. When the words arrive they are committed as one undoable edit and the
 inline editor opens on the recognized line closest to the click, prefilled with
-the whole text block. **Apply text** then replaces that block. Pages that
+the whole text block. **Apply text** then writes the lines you changed. Pages that
 already contain text (including a previous OCR layer) never start OCR: the
 editor opens immediately. With no selection, a text-capable page instead arms
 the next canvas click and reports `Edit PDF: click the text to edit`; no editor
@@ -125,7 +125,10 @@ Save to write the edits to disk ([Open, save, and print](../open-save-print.md))
 
 - No font picker, size, or colour control; text replacement keeps the object's
   existing styling. A simple font that cannot encode the replacement falls back
-  to the bundled Courier Prime face.
+  to the bundled Courier Prime face, for the changed line only.
+- When a line is added or removed, or a changed line is too long for the page, the
+  block is written again with one font and colour. Its line breaks and line
+  distance stay.
 - Standard-14 fonts without a `/Widths` array use a half-em advance for hit
   testing and reflow; the text stays in its original font, but exact glyph
   advances may differ until the font is embedded.
@@ -140,9 +143,8 @@ Save to write the edits to disk ([Open, save, and print](../open-save-print.md))
   selection is cleared after a delete.
 - An image that the document uses more than once cannot be replaced on its own;
   the card says so. Delete that copy and add the new image instead.
-- Line selection is a hit-test and overlay hint only: word/run/caret selection
-  and line-only replacement are not offered. **Apply text** still replaces the
-  whole text block.
+- Line selection is a hit-test and overlay hint only: the editor always opens the
+  whole text block, and word or run selection on the page is not offered.
 - OCR uses the Windows.Media.Ocr engine through PowerShell. It covers one page
   per action, has a 120-second sidecar limit, has no deskew or rotation detection,
   and follows the Windows OCR language profile. Editable mode substitutes the

@@ -1308,10 +1308,10 @@ T-0137 supplied the model-only paragraph reflow contract; T-0233 makes it real
 on pdfxi_core. `content_edit::text_blocks` reads a page content stream into
 geometry-aware TextBlock/TextLine/TextRun values (font resource, size, text
 matrix, baseline origin, decoded text, page-space rect), grouping marked-content
-/P paragraphs or baseline/proximity clusters. `replace_run_text` removes the
-block's text-showing operators, reflows the paragraph greedily at the block
-width and re-emits it at the original baseline while preserving other
-operators. The source font is reused only when it is a non-subset simple font
+/P paragraphs or baseline/proximity clusters. `replace_run_text` and
+`replace_text_block_inline` replace only the strings of the changed lines, so
+every other byte stays (BUG-230). When lines are added or removed, or a line no
+longer fits the page, the block is written again with its line breaks. The source font is reused only when it is a non-subset simple font
 that encodes every character; otherwise Courier Prime Regular (SIL OFL 1.1) is
 embedded in full as a Type0/CIDFontType2 with FontFile2, sequential CIDs, a
 CIDToGIDMap stream, spec-valid CID-keyed /W widths in thousandths of text space
@@ -1323,7 +1323,7 @@ survive. A PDFium render test (dev-dependency) rasterizes the edited bytes and
 rejects a solid bar: the edited sentence crop has 221 distinct luminance values
 and 7.2% dark pixels versus 210/9.8% on the original, and the added text box has
 184/3.6%. Limits:
-one font per block, greedy non-justified wrap, horizontal or quarter-turn text, per-operation
+one font per rebuilt block, greedy non-justified wrap, horizontal or quarter-turn text, per-operation
 font embedding, alpha ignored for PNG. The app shell task still owns the
 verified row. The Windows OCR sidecar writes explicit UTF-8 JSON, so control
 characters cannot break the page. OCR words follow the displayed page, so they
@@ -1374,6 +1374,14 @@ tests = [
     "truetype::tests::truncated_program_is_rejected",
     "text_render::tests::edited_sentence_and_added_text_render_as_glyphs_not_bars",
     "content_edit::tests::inline_replacement_extends_the_line_instead_of_wrapping",
+    "content_edit::tests::editing_one_line_keeps_every_other_byte",
+    "content_edit::tests::replacing_one_run_keeps_the_other_lines",
+    "content_edit::tests::white_space_at_the_ends_of_a_string_stays",
+    "content_edit::tests::a_character_outside_the_font_changes_the_font_of_its_line_only",
+    "content_edit::tests::columns_on_one_line_stay_in_place",
+    "content_edit::tests::added_and_removed_lines_keep_the_line_breaks_and_indents",
+    "content_edit::tests::scaled_and_flipped_pages_keep_text_in_place",
+    "ui::widget_tests::editing_one_word_of_a_full_page_keeps_the_lines_and_the_buttons",
     "content_edit::tests::resize_text_block_reflows_at_the_new_width",
     "ui::shell::edit_tool::tests::editing_text_extends_the_line_instead_of_wrapping",
     "ui::shell::edit_tool::tests::resizing_a_text_block_reflows_the_reopened_text",

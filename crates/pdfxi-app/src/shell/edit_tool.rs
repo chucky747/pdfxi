@@ -145,7 +145,9 @@ pub(crate) struct EditToolState {
     /// Text placed by **Add text**.
     draft_text: String,
     /// Text shown by the inline editor for the selected text object.
-    edit_text: String,
+    pub(crate) edit_text: String,
+    /// Row of the clicked line that the editor shows when it opens.
+    pub(crate) edit_text_row: Option<usize>,
     /// Whether the inline text editor is open for the selected text object.
     text_editing: bool,
     /// Whether the next canvas click should open the inline text editor.
@@ -182,6 +184,7 @@ impl Default for EditToolState {
             error: None,
             draft_text: "New text".to_owned(),
             edit_text: String::new(),
+            edit_text_row: None,
             text_editing: false,
             edit_text_armed: false,
             placing_text: false,
@@ -573,6 +576,7 @@ impl PdfxiApp {
             // up the line, so the editor is prefilled without a second model
             // read. Applying still replaces the block, not just this line.
             self.edit.edit_text = selection.block_text.clone().unwrap_or_default();
+            self.edit.edit_text_row = Some(line);
             self.edit.text_editing = true;
             self.edit.edit_text_armed = false;
             self.edit.error = None;
@@ -606,7 +610,7 @@ impl PdfxiApp {
         else {
             return false;
         };
-        self.edit.edit_text = normalized_text(block.runs.iter().map(|run| run.text.as_str()));
+        self.edit.edit_text = block.text();
         self.edit.text_editing = true;
         self.edit.edit_text_armed = false;
         self.edit.error = None;
@@ -1068,7 +1072,54 @@ impl PdfxiApp {
             .show(ctx, |ui| {
                 ui.set_max_width(ui.available_width());
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-                super::widgets::card_scroll("edit-pdf-body", body_height).show(ui, |ui| {
+                // The editor gets its own scroll position, so it opens at the top.
+                let body = if self.edit.text_editing {
+                    "edit-pdf-text"
+                } else {
+                    "edit-pdf-body"
+                };
+                super::widgets::card_scroll(body, body_height).show(ui, |ui| {
+                    // BUG-231: the box comes first and scrolls inside, so Apply
+                    // text stays in view however long the text is.
+                    if self.edit.text_editing {
+                        ui.horizontal(|ui| {
+                            ui.label("Replace text");
+                            if ui.button("Apply text").clicked() {
+                                apply_text = true;
+                            }
+                        });
+                        let height = (body_height - 60.0).clamp(24.0, 240.0);
+                        let area =
+                            super::widgets::card_scroll("edit-pdf-replace", height).animated(false);
+                        // The scroll bar of the box stays beside the one of the card.
+                        let width = ui.available_width() - 16.0;
+                        ui.allocate_ui(egui::vec2(width, height), |ui| {
+                            area.show(ui, |ui| {
+                                let shown =
+                                    crate::ui::shell::widgets::text_area(&mut self.edit.edit_text)
+                                        .desired_rows(3)
+                                        .desired_width(f32::INFINITY)
+                                        .show(ui);
+                                if let Some(line) = self.edit.edit_text_row.take() {
+                                    // A long line can take several rows.
+                                    let mut breaks = 0;
+                                    let row = shown.galley.rows.iter().find(|row| {
+                                        let found = breaks == line;
+                                        breaks += usize::from(row.ends_with_newline);
+                                        found
+                                    });
+                                    if let Some(row) = row {
+                                        ui.scroll_to_rect_animation(
+                                            row.rect().translate(shown.galley_pos.to_vec2()),
+                                            Some(egui::Align::Center),
+                                            egui::style::ScrollAnimation::none(),
+                                        );
+                                    }
+                                }
+                            });
+                        });
+                        ui.separator();
+                    }
                     ui.label(
                     egui::RichText::new(
                         "Click an object to select it. Double-click text or choose Edit text to \
@@ -1158,18 +1209,6 @@ impl PdfxiApp {
                     if self.edit.placing_image.is_some() {
                         ui.label("Click on the page to place the image.");
                     }
-                    if self.edit.text_editing {
-                        ui.separator();
-                        ui.label("Replace text");
-                        ui.add(
-                            crate::ui::shell::widgets::text_area(&mut self.edit.edit_text)
-                                .desired_rows(3)
-                                .desired_width(f32::INFINITY),
-                        );
-                        if ui.button("Apply text").clicked() {
-                            apply_text = true;
-                        }
-                    }
                     if let Some(error) = &self.edit.error {
                         ui.colored_label(ui.visuals().error_fg_color, error);
                     }
@@ -1186,17 +1225,18 @@ impl PdfxiApp {
                         let width = selection.rect[2] - selection.rect[0];
                         let height = selection.rect[3] - selection.rect[1];
                         format!(
-                            "{} on page {}: x {:.1}, y {:.1}, {:.1} x {:.1}",
-                            selection.label,
+                            "Page {}: x {:.1}, y {:.1}, {:.1} x {:.1}. {}",
                             selection.page + 1,
                             selection.rect[0],
                             selection.rect[1],
                             width,
-                            height
+                            height,
+                            selection.label
                         )
                     },
                 );
-                ui.label(status);
+                // One line, so the reserved footer height always fits.
+                ui.add(egui::Label::new(status).truncate());
                 ui.separator();
                 ui.horizontal_wrapped(|ui| {
                     if ui.button("Done").clicked() {
@@ -1581,6 +1621,7 @@ impl PdfxiApp {
             return;
         };
         self.edit.edit_text = hit.block_text.clone();
+        self.edit.edit_text_row = Some(hit.line_index);
         self.edit.selection = Some(selection_from_line_hit(page, &hit));
         self.edit.text_editing = true;
         self.edit.edit_text_armed = false;
@@ -2290,8 +2331,8 @@ struct LineHit {
     line_rect: [f32; 4],
     /// Trimmed, whitespace-normalized text of the clicked line.
     text: String,
-    /// Trimmed, whitespace-normalized text of the whole block, used to prefill
-    /// the inline editor so editing stays block-level.
+    /// Text of the whole block, one line per line on the page. It prefills the
+    /// inline editor, so an edit keeps the lines it does not change.
     block_text: String,
 }
 
@@ -2304,7 +2345,7 @@ fn line_hit(document: &Document, page: usize, point: Point) -> Option<LineHit> {
     let model = text_blocks(document, page).ok()?;
     let mut best: Option<(LineHit, f32)> = None;
     for block in &model.blocks {
-        let block_text = normalized_text(block.runs.iter().map(|run| run.text.as_str()));
+        let block_text = block.text();
         for (line_index, line) in block.lines.iter().enumerate() {
             if !line.rect.contains_point(point) {
                 continue;
@@ -2315,12 +2356,7 @@ fn line_hit(document: &Document, page: usize, point: Point) -> Option<LineHit> {
                 .as_ref()
                 .is_none_or(|(_, best_area)| area <= *best_area)
             {
-                let text = normalized_text(
-                    line.run_indices
-                        .iter()
-                        .filter_map(|index| block.run(*index))
-                        .map(|run| run.text.as_str()),
-                );
+                let text = block.line_text(line);
                 best = Some((
                     LineHit {
                         block_index: block.index,
@@ -2349,19 +2385,14 @@ fn nearest_line_hit(document: &Document, page: usize, point: Point) -> Option<Li
     let model = text_blocks(document, page).ok()?;
     let mut best: Option<(LineHit, f32)> = None;
     for block in &model.blocks {
-        let block_text = normalized_text(block.runs.iter().map(|run| run.text.as_str()));
+        let block_text = block.text();
         for (line_index, line) in block.lines.iter().enumerate() {
             let distance = rect_distance(&line.rect, point);
             if best
                 .as_ref()
                 .is_none_or(|(_, best_distance)| distance <= *best_distance)
             {
-                let text = normalized_text(
-                    line.run_indices
-                        .iter()
-                        .filter_map(|index| block.run(*index))
-                        .map(|run| run.text.as_str()),
-                );
+                let text = block.line_text(line);
                 best = Some((
                     LineHit {
                         block_index: block.index,
@@ -2420,16 +2451,6 @@ fn selection_from_line_hit(page: usize, hit: &LineHit) -> EditSelection {
 /// A geometry rectangle as `[x0, y0, x1, y1]`, y up.
 fn rect_array(rect: &Rect) -> [f32; 4] {
     [rect.x0(), rect.y0(), rect.x1(), rect.y1()]
-}
-
-/// Join text fragments with single spaces and trim the result.
-fn normalized_text<'a>(parts: impl Iterator<Item = &'a str>) -> String {
-    parts
-        .collect::<Vec<_>>()
-        .join(" ")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 /// The identifier of the object at `index` in the current page listing.
@@ -3902,6 +3923,54 @@ mod tests {
                         &frame,
                     );
                 }
+            }
+        }
+    }
+
+    /// Pictures of a long text block in the editor (BUG-231).
+    #[test]
+    fn edit_text_pictures() {
+        let Some(folder) = std::env::var_os("PDFXI_EDIT_SHOTS").map(PathBuf::from) else {
+            return;
+        };
+        std::fs::create_dir_all(&folder).expect("pictures");
+        let mut content = String::from("BT /F1 10 Tf 13 TL 72 720 Td ");
+        for line in 1..=49 {
+            content.push_str(&format!(
+                "(Line {line} keeps the word alpha{line} here) Tj T* "
+            ));
+        }
+        content.push_str("ET");
+        for (theme, label) in [
+            (crate::ui::ThemePreference::Light, "light"),
+            (crate::ui::ThemePreference::Dark, "dark"),
+        ] {
+            for size in [egui::vec2(800.0, 512.0), egui::vec2(1440.0, 900.0)] {
+                let mut document = active_document(&app_with_text_hello());
+                let id = document.page(0).expect("page").contents[0];
+                document
+                    .set_object(id, content_stream(&content))
+                    .expect("content");
+                let name = format!("text-{label}-{}", size.x);
+                let mut app = app_from_document(&name, &document);
+                app.edit.active = true;
+                app.set_theme_for_picture(theme);
+                // The first frame has no style yet, so open the editor later.
+                let mut frames = 0;
+                let frame = super::super::shots::draw_with_scale(
+                    &mut app,
+                    size,
+                    None,
+                    1.0,
+                    &mut |app, ctx| {
+                        frames += 1;
+                        if frames == 3 {
+                            assert!(app.begin_text_edit_at(0, 90.0, 475.0));
+                        }
+                        app.frame_ui(ctx);
+                    },
+                );
+                super::super::shots::write_bmp(&folder.join(format!("{name}.bmp")), &frame);
             }
         }
     }

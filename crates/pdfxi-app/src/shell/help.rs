@@ -102,7 +102,8 @@ impl HelpTopic {
             }
             Self::EditText => {
                 "Open Edit PDF, choose Edit text, then click a line on the page; the words \
-                 become an editable box and Apply text writes your replacement. Entering edit \
+                 become an editable box, one row for each line, and Apply text writes the lines you \
+                 changed. Entering edit \
                  text changes nothing by itself: the original fonts, spacing, colours and \
                  highlight annotations stay until you apply an edit. A page with a real text \
                  layer is edited directly and never sent to OCR. Text drawn inside a form XObject \
