@@ -55,7 +55,11 @@ Not tested: a real paper printer, Wayland, other Linux systems.
 
 Run 51325866403 failed on 12 viewer tests that need a generated certificate file, and on
 tests with Windows paths. `ci.yml` now generates the file, and fetches PDFium on Linux.
-Tests of Windows-only behaviour run only on Windows. The GitHub Mac job was removed by
+Tests of Windows-only behaviour run only on Windows.
+The next run (51337792856, commit `fa7606f`) passed every test on all three systems, but its
+last step failed: generating the certificates changes tracked files, and the milestone check
+needs an unchanged checkout. The job now puts the
+committed `.pem` files back after generating; the tests need only the `.pfx` files. The GitHub Mac job was removed by
 owner decision; macOS is tested in the VM on MOM PC.
 
 ## Full check

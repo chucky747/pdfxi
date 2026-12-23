@@ -31,7 +31,12 @@ jobs:
         run: cargo test --workspace
       - name: Generate test certificates
         shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File crates/pdfxi-security/tests/fixtures/pfx/generate.ps1
+        # The tests need only the .pfx files. Put the tracked .pem files back, because
+        # the milestone check needs an unchanged checkout.
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File crates/pdfxi-security/tests/fixtures/pfx/generate.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git restore crates/pdfxi-security/tests/fixtures/pfx
       - name: Test UI and PDFium features
         run: cargo test -p pdfxi-app --features ui,pdfium
       - name: Test render PDFium feature
