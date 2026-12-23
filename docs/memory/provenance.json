@@ -624,6 +624,21 @@
       "updated": "2026-12-23",
       "verified": "2026-12-23"
     },
+    "whole-word-one-rule": {
+      "applied": "2026-12-23T06:44:40+00:00",
+      "note_sha256": "9be941d9d4aaf950e26a4e1f7913edfa098d543485ffb463ccfae3368892fcda",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-23T06:44:40+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/evidence/T-0602/review.md": "000ec18874f00e704740b18e08aa6c3dee7168cd9e5aed7ba69a33c4826e3bd9"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
     "windows-x64-release-scope-and-plat-002-waiver": {
       "applied": "2026-12-20T08:25:36+00:00",
       "note_sha256": "8c73696e2dcb3236172877c7bf98624f243d7bd72df2d70a2983f0b8ba3240a5",

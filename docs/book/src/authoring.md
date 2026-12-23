@@ -131,7 +131,8 @@ Directories are scanned recursively for `.pdf` files (bounded to 10000 files and
 32 levels); explicit files are searched as given. Each page's text is matched
 with the shared `pdfxi-text` engine, grouped by file then page, and files rank
 by match count with a path tie-break. Each page shows its first match with up to
-40 characters on either side. Caps report `truncated`. This is a live
+40 characters on either side. `--whole-word` skips a match that touches a letter,
+digit or underscore, the same rule as `search`. Caps report `truncated`. This is a live
 search, not a persisted index.
 Transparency inspection is exposed as:
 

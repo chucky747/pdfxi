@@ -1,0 +1,19 @@
+{
+  "id": "T-0602",
+  "lane": "bug-218",
+  "title": "BUG-218: Text search honours whole words everywhere",
+  "priority": "P2",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "orchestration/tasks/T-0602.json",
+    "crates/pdfxi-cli/tests/cli.rs",
+    "docs/book/src/authoring.md",
+    "crates/pdfxi-text/src/lib.rs",
+    "orchestration/feature-updates/T-0602.toml",
+    "docs/evidence/T-0602/",
+    "docs/memory/whole-word-one-rule.md"
+  ],
+  "acceptance": "mxzqbvot-1f-n954kw: search and find-files match whole words with the same rule as SearchIndex.",
+  "evidence": "docs/evidence/T-0602/review.md"
+}

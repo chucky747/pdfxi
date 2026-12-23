@@ -356,8 +356,8 @@ impl SearchMatch {
 /// preserves byte lengths and therefore keeps offsets valid for Unicode text.
 /// An empty query or an empty page yields no matches.
 ///
-/// For character offsets, whole-word matching, and queries across many pages,
-/// use [`SearchIndex`] instead.
+/// For character offsets and queries across many pages, use [`SearchIndex`]
+/// instead. Whole words mean the same in both.
 ///
 /// ```text
 /// use pdfxi_text::{search, SearchOptions, TextPage, TextSpan};
@@ -376,7 +376,7 @@ pub fn search(page: &TextPage, query: &str, options: &SearchOptions) -> Vec<Sear
 
     let text = page.text();
     let mut from = 0usize;
-    while let Some((start, end)) = find_from(&text, query, from, options.case_sensitive) {
+    while let Some((start, end)) = find_from(&text, query, from, options) {
         matches.push(SearchMatch::new(
             page.page(),
             start,
@@ -394,7 +394,7 @@ fn find_from(
     haystack: &str,
     needle: &str,
     from: usize,
-    case_sensitive: bool,
+    options: &SearchOptions,
 ) -> Option<(usize, usize)> {
     let h = haystack.as_bytes();
     let n = needle.as_bytes();
@@ -408,7 +408,7 @@ fn find_from(
         let mut equal = true;
         for (offset, expected) in n.iter().enumerate() {
             let actual = h[i + offset];
-            let (actual, expected) = if case_sensitive {
+            let (actual, expected) = if options.case_sensitive {
                 (actual, *expected)
             } else {
                 (actual.to_ascii_lowercase(), expected.to_ascii_lowercase())
@@ -418,7 +418,15 @@ fn find_from(
                 break;
             }
         }
-        if equal && haystack.is_char_boundary(i) && haystack.is_char_boundary(i + n.len()) {
+        if equal
+            && let (Some(before), Some(after)) = (haystack.get(..i), haystack.get(i + n.len()..))
+            && (!options.whole_word
+                || !(before
+                    .chars()
+                    .next_back()
+                    .is_some_and(boundaries::is_word_char)
+                    || after.chars().next().is_some_and(boundaries::is_word_char)))
+        {
             return Some((i, i + n.len()));
         }
         i += 1;
@@ -1288,6 +1296,27 @@ mod tests {
         let _ = index.find("beta", &SearchOptions::default());
         let _ = index.find("gamma", &SearchOptions::new(true));
         assert_eq!(first, index.find("alpha", &SearchOptions::default()));
+    }
+
+    /// BUG-218: `search` accepted the whole-word option and ignored it.
+    #[test]
+    fn whole_words_mean_the_same_in_search_and_in_the_index() {
+        let text = "cat category Cat, concat _cat cat2 \u{e9}cat cat\u{e9} (cat) \u{65e5}cat\ncat";
+        let page = TextPage::new(0, vec![TextSpan::new(text, 0.0, 0.0)]);
+        let index = SearchIndex::new([(0, page.clone())]);
+        for (case_sensitive, expected) in [(false, 4), (true, 3)] {
+            let options = SearchOptions::with_options(case_sensitive, true);
+            let found = search(&page, "cat", &options);
+            assert_eq!(found.len(), expected);
+            let starts: Vec<_> = found
+                .iter()
+                .map(|hit| text[..hit.start()].chars().count())
+                .collect();
+            let indexed = index.find("cat", &options);
+            let indexed: Vec<_> = indexed[0].matches().iter().map(IndexMatch::start).collect();
+            assert_eq!(starts, indexed);
+        }
+        assert_eq!(search(&page, "cat", &SearchOptions::default()).len(), 11);
     }
 
     #[test]

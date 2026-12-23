@@ -1,0 +1,7 @@
+task = "T-0602"
+lane = "bug-218"
+feature_rows = ["MANAGE-003"]
+docs = ["docs/book/src/authoring.md"]
+tests = ["find_files_honors_whole_word", "whole_words_mean_the_same_in_search_and_in_the_index"]
+evidence = "docs/evidence/T-0602/review.md"
+notes = "Whole-word search in find-files uses the same rule as SearchIndex."

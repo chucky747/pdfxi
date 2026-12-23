@@ -11098,6 +11098,29 @@ fn find_files_snippets_survive_accented_text() {
     }
 }
 
+/// BUG-218: `find-files` accepted `--whole-word` and ignored it.
+#[test]
+fn find_files_honors_whole_word() {
+    let dir = TempDir::new();
+    for (name, text) in [
+        ("inside.pdf", "category only"),
+        ("word.pdf", "a cat, a category"),
+    ] {
+        let source = create_text_pdf(text);
+        fs::copy(&source.path, dir.child(name)).expect("copy");
+    }
+    for (whole_word, expected) in [(false, 3), (true, 1)] {
+        let mut arguments = vec!["find-files", dir.arg(), "--query", "cat", "--json"];
+        if whole_word {
+            arguments.push("--whole-word");
+        }
+        let found = run(&arguments);
+        assert!(found.status.success(), "stderr: {}", stderr(&found));
+        let value: Value = serde_json::from_str(&stdout(&found)).expect("valid JSON");
+        assert_eq!(value["total_matches"], expected, "whole word: {whole_word}");
+    }
+}
+
 #[test]
 fn find_files_applies_caps_and_rejects_bad_inputs() {
     let dir = TempDir::new();

@@ -5382,6 +5382,7 @@ docs = [
     "docs/book/src/authoring.md",
     "docs/evidence/cli/T-0326.md",
     "docs/evidence/T-0598/review.md",
+    "docs/evidence/T-0602/review.md",
 ]
 domain = "Document Management"
 evidence = "docs/evidence/cli/T-0326.md"
@@ -5407,12 +5408,14 @@ truncated true; a case-sensitive NEEDLE search reports 0; an explicit file scans
 1 file with 2 matches. A missing directory reports does not exist and an empty
 query is rejected by the parser.
 
-Gates: cargo test -p pdfxi-cli --test cli find_files = 2 passed; whole workspace
+Gates: cargo test -p pdfxi-cli --test cli find_files passes; whole workspace
 fmt/clippy/tests green.
 
 Scope: live search, not a persisted index; each run re-reads the folder. Only
 .pdf files are considered and unparseable/encrypted inputs fail the command.
 Snippets hold the match and up to 40 whole characters on each side. (T-0598)
+Before T-0602 pdfxi_text::search ignored the whole-word option; it now uses the
+same word rule as SearchIndex.
 """
 priority = "P2"
 status = "verified"
@@ -5430,6 +5433,8 @@ tests = [
     "cli::find_files_snippets_survive_accented_text",
     "find_files::tests::snippets_keep_the_match_beside_multibyte_text",
     "find_files::tests::snippets_are_one_line_and_trim_only_the_context",
+    "cli::find_files_honors_whole_word",
+    "tests::whole_words_mean_the_same_in_search_and_in_the_index",
 ]
 title = "Cross-file search and index"
 

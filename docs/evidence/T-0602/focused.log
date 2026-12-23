@@ -1,0 +1,95 @@
+cargo test --offline --locked -p pdfxi-text --lib exit 0
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.27s
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-text/64d5024c2bb19604\out\pdfxi_text-64d5024c2bb19604.exe)
+
+running 70 tests
+test font::cmap::tests::cid_to_gid_map_parses_stream_and_identity ... ok
+test font::cmap::tests::cid_widths_reject_malformed_tables ... ok
+test font::cmap::tests::cid_widths_parse_arrays_and_ranges ... ok
+test font::cmap::tests::tounicode_non_bmp_surrogate_pairs_and_lone_surrogate_rejection ... ok
+test font::tests::embedded_font_flag_controls_standard14_fallback ... ok
+test font::tests::pdf_names_and_encodings_parse ... ok
+test font::standard14::tests::win_ansi_high_range_maps_special_and_undefined_codes ... ok
+test ocr::tests::confidence_policy_filters_low_confidence_spans ... ok
+test ocr::tests::detect_script_uses_dominant_letters_with_deterministic_ties ... ok
+test font::tests::font_matrix_transforms_and_non_finite_matrices_are_rejected ... ok
+test font::standard14::tests::standard14_vertical_metrics_and_ascii_widths ... ok
+test font::tests::identity_h_cid_advances_respect_font_matrix ... ok
+test font::tests::malformed_tables_are_rejected_without_panicking ... ok
+test font::tests::missing_width_is_used_for_codes_outside_the_table ... ok
+test font::standard14::tests::subset_prefix_is_ignored_for_standard14_lookup ... ok
+test font::tests::simple_type1_widths_are_reported_in_text_space ... ok
+test font::tests::standard14_metrics_are_synthesized_for_non_embedded_base_fonts ... ok
+test font::tests::truetype_widths_are_indexed_from_first_char ... ok
+test font::tests::tounicode_bfchar_and_bfrange_are_mapped ... ok
+test font::tests::type0_w_array_supports_lists_and_ranges ... ok
+test font::tests::cid_to_gid_map_supports_identity_and_explicit_streams ... ok
+test ocr::tests::confidence_policy_validates_thresholds ... ok
+test ocr::tests::mock_engine_recognizes_image_and_reports_metadata ... ok
+test font::tests::simple_encoding_fallback_recovers_unicode ... ok
+test ocr::tests::ocr_image_rejects_out_of_range_dpi ... ok
+test ocr::tests::ocr_image_validates_dimensions_and_pixel_count ... ok
+test ocr::tests::ocr_operations_leave_cancellation_and_progress_untouched ... ok
+test ocr::tests::ocr_page_sorts_spans_deterministically ... ok
+test ocr::tests::router_auto_undetected_and_unsupported_have_documented_reasons ... ok
+test ocr::tests::router_routes_exact_fallback_and_auto ... ok
+test ocr::tests::sidecar_request_json_round_trip ... ok
+test ocr::tests::sidecar_json_accepts_surrogate_pairs_and_rejects_lone_surrogates ... ok
+test ocr::tests::sidecar_validates_sizes_dpi_and_language_tags ... ok
+test ocr::tests::sidecar_response_json_round_trip_and_conversion ... ok
+test ocr::tests::strict_router_rejects_unsupported_language ... ok
+test ocr::tests::sidecar_json_rejects_malformed_inputs ... ok
+test ocr::tests::suspect_report_flags_low_confidence_and_unusual_characters ... ok
+test ocr::tests::validate_language_tags_accepts_expected_forms ... ok
+test sidecar::tests::environment_filter_forwards_only_allowlisted_names ... ok
+test tests::cancellation_stops_extraction_before_work ... ok
+test tests::copy_range_clamps_offsets_and_handles_multibyte_characters ... ok
+test sidecar::tests::executable_validation_rejects_symlinks_when_creation_is_permitted ... ok
+test tests::copy_range_uses_newline_and_space_rules ... ok
+test tests::empty_pages_and_out_of_range_pages_are_handled ... ok
+test tests::fold_char_folds_ascii_and_passes_non_ascii_through ... ok
+test tests::index_build_and_find_leave_cancellation_and_progress_untouched ... ok
+test tests::index_honors_whole_word_option ... ok
+test tests::index_is_case_insensitive_by_default_and_can_be_exact ... ok
+test tests::index_is_deterministic_when_reused ... ok
+test tests::index_orders_results_by_page_then_offset ... ok
+test sidecar::tests::working_directory_validation_requires_existing_directory ... ok
+test tests::index_resolves_overlapping_matches_leftmost_first ... ok
+test sidecar::tests::executable_validation_requires_absolute_existing_regular_file ... ok
+test sidecar::tests::arguments_are_validated_but_shell_looking_text_is_allowed ... ok
+test tests::index_returns_empty_for_no_match_and_empty_query ... ok
+test sidecar::tests::config_builders_validate_limits_and_environment_names ... ok
+test tests::index_uses_character_offsets_for_multibyte_text ... ok
+test sidecar::tests::engine_exposes_documented_defaults ... ok
+test tests::mock_extractor_returns_spans_and_reports_progress ... ok
+test sidecar::tests::engine_rejects_unsupported_language_before_spawning ... ok
+test sidecar::tests::config_rejects_empty_paths_and_empty_language_sets ... ok
+test tests::plain_text_exposes_span_character_offsets ... ok
+test tests::search_handles_repeats_empty_queries_and_multibyte_text ... ok
+test tests::search_is_case_insensitive_by_default_and_can_be_exact ... ok
+test tests::search_returns_exact_byte_offsets_in_reading_order ... ok
+test tests::selection_contains_and_iter_pages ... ok
+test tests::selection_copies_text_across_pages ... ok
+test tests::selection_normalizes_in_both_directions ... ok
+test tests::span_direction_defaults_to_zero_and_can_be_attached ... ok
+test tests::whole_words_mean_the_same_in_search_and_in_the_index ... ok
+
+test result: ok. 70 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+cargo test --offline --locked -p pdfxi-cli --test cli -- find_files search_honors exit 0
+   Compiling pdfxi-edit v0.1.16 (.\crates\pdfxi-edit)
+   Compiling pdfxi-cli v0.1.16 (.\crates\pdfxi-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.68s
+     Running tests\cli.rs (target\integration\debug\build\pdfxi-cli/528a47e9332eda18\out\cli-528a47e9332eda18.exe)
+
+running 5 tests
+test search_honors_whole_word ... ok
+test find_files_honors_whole_word ... ok
+test find_files_ranks_and_groups_matches ... ok
+test find_files_snippets_survive_accented_text ... ok
+test find_files_applies_caps_and_rejects_bad_inputs ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 290 filtered out; finished in 0.87s
+
+
