@@ -28,6 +28,8 @@ sudo apt install ./pdfxi_0.1.17_amd64.deb
 
 PDFXI then appears in the menu under Office, and `pdfxi` works in a terminal. Remove it
 with `sudo apt remove pdfxi`. Settings are in `~/.config/PDFXI`.
+The `.deb` has no cryptographic signature: check the download with the `.sha256` file
+above, which is what the first command does.
 
 **macOS 13 or newer**
 

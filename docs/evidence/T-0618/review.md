@@ -65,7 +65,8 @@ worked. A print with copies 3 and landscape arrived as one portrait file: the CU
 not carry those two settings into its output, and only the unit test proves the command gets them.
 The earlier `fa7606f` package below is superseded.
 
-Not tested: a real paper printer, Wayland, other Linux systems.
+Not tested: a real paper printer, Wayland, other Linux systems, and dropping a file
+onto the window (drag and drop).
 
 ## GitHub failures
 
