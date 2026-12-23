@@ -31,6 +31,11 @@ page part named `<stem>-<part.name>.<ext>`, creates missing parent directories,
 and reports "Exported N page(s) to `<path>`". Typed failures are shown as
 "Export failed: ...".
 
+For a multi-page image export, choosing `doc.png` requests `doc-page-1.png`,
+`doc-page-2.png` and so on. If any page name is taken, choose another stem.
+PDFXI reserves all page names before writing and tries to remove only the new
+files if a write fails.
+
 ## Office caveat
 
 Office targets write files with a real Office container signature, but the app

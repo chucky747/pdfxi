@@ -2209,6 +2209,8 @@ docs = [
     "crates/pdfxi-app/src/shell/export_card.rs",
     "crates/pdfxi-cli/src/main.rs",
     "docs/evidence/review/T-0374.md",
+    "docs/book/src/tools/export.md",
+    "docs/evidence/T-0590/review.md",
 ]
 domain = "Export"
 evidence = "docs/evidence/review/T-0374.md"
@@ -2223,6 +2225,8 @@ card offers all nine A-27 targets, including TIFF, and the CLI reaches the same
 encoder through `pdfxi render --format tiff`.
 On the Excel fixture page 1 (612x792 pt) the measured output is 612x792 px at
 72 DPI and 1224x1584 px at 144 DPI, and the rendered page is not uniform.
+Check numbered outputs, reserve all paths before writing and clean up on
+failure. (T-0590)
 """
 priority = "P0"
 status = "verified"
@@ -2233,6 +2237,7 @@ tests = [
     "pdf_export::tests::invalid_export_options_are_rejected_before_writing",
     "ui::shell::export_card::tests::every_export_choice_writes_real_bytes",
     "cli::render_writes_a_single_page_tiff_with_the_same_geometry",
+    "ui::shell::export_card::tests::numbered_exports_preserve_occupied_pages_and_rollback_write_failures",
 ]
 title = "Export pages to JPEG PNG and TIFF"
 

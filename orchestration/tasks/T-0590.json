@@ -1,0 +1,12 @@
+{
+  "id": "T-0590",
+  "lane": "bug-158",
+  "title": "BUG-158: protect numbered export destinations",
+  "priority": "P1",
+  "status": "verified",
+  "depends_on": [],
+  "owns": ["orchestration/tasks/T-0590.json", "crates/pdfxi-app/src/shell/export_card.rs", "crates/pdfxi-app/src/shell/export_card/parts.rs", "docs/book/src/tools/export.md", "docs/evidence/T-0590/",
+    "docs/memory/numbered-export-reservations.md", "orchestration/feature-updates/T-0590.toml"],
+  "acceptance": "mxzld3zn-1v-6nkva5: preflight and reserve all derived outputs; preserve existing files and roll back on second-part failure.",
+  "evidence": "docs/evidence/T-0590/review.md"
+}

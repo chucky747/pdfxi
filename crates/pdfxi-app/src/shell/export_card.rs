@@ -23,6 +23,8 @@
 //! matches `shell::empty_state`; Windows does not treat every Unicode pair as
 //! the same name, and a wide fold here could hide a genuinely different folder.
 
+mod parts;
+
 use std::path::{Path, PathBuf};
 
 use pdfxi_convert::pdf_export::{ExportFormat, ExportOptions, ExportedFile, export_pdf};
@@ -763,16 +765,25 @@ impl PdfxiApp {
                 )
             })?;
         } else {
-            for part in &exported.parts {
-                let target = path.with_file_name(format!("{stem}-{}.{extension}", part.name));
-                std::fs::write(&target, &part.bytes).map_err(|error| {
-                    export_failure(
-                        "Export failed: PDFXI could not write the file. Check that the folder \
-                         exists and that you may save there.",
-                        &format!("Could not write {}: {error}", target.display()),
+            let pages: Vec<_> = exported
+                .parts
+                .iter()
+                .map(|part| {
+                    (
+                        path.with_file_name(format!("{stem}-{}.{extension}", part.name)),
+                        part.bytes.as_slice(),
                     )
-                })?;
-            }
+                })
+                .collect();
+            parts::write_pages(&pages, std::io::Write::write_all).map_err(|error| {
+                if error.kind() == std::io::ErrorKind::AlreadyExists {
+                    return "Export failed: a page file exists. Choose a new name.".to_owned();
+                }
+                export_failure(
+                    "Export failed: PDFXI could not save all pages. Check the folder and available space.",
+                    &format!("Numbered export: {error}"),
+                )
+            })?;
         }
         let mut status = format!(
             "Exported {} page(s) to {}",
@@ -1069,6 +1080,80 @@ mod tests {
             "status reports the page count: {}",
             app.status()
         );
+    }
+
+    #[test]
+    #[cfg(feature = "pdfium")]
+    fn numbered_collision_pictures() {
+        use crate::settings::ThemePreference;
+        use crate::ui::shell::shots::{draw_with_scale, write_bmp};
+        let Some(folder) = std::env::var_os("PDFXI_NUMBERED_SHOTS").map(PathBuf::from) else {
+            return;
+        };
+        std::fs::create_dir_all(&folder).expect("pictures");
+        let dir = export_dir("numbered");
+        std::fs::write(dir.join("doc-page-2.png"), b"occupied").expect("existing page");
+        for (theme, label) in [
+            (ThemePreference::Light, "light"),
+            (ThemePreference::Dark, "dark"),
+        ] {
+            for width in [1200, 640] {
+                let mut app = app_with_excel();
+                app.set_theme_for_picture(theme);
+                app.handle_export_command();
+                app.export_ui.format = ExportChoice::Png;
+                app.export_ui.dpi = 72;
+                app.export_to_path(&dir.join("doc.png"))
+                    .expect_err("occupied page");
+                let frame = draw_with_scale(
+                    &mut app,
+                    egui::vec2(width as f32, 760.0),
+                    None,
+                    1.0,
+                    &mut |app, ctx| app.frame_ui(ctx),
+                );
+                write_bmp(&folder.join(format!("{label}-{width}-export.bmp")), &frame);
+            }
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "pdfium")]
+    fn numbered_exports_preserve_occupied_pages_and_rollback_write_failures() {
+        use std::io::Write;
+        let mut app = app_with_excel();
+        app.export_ui.format = ExportChoice::Png;
+        app.export_ui.dpi = 72;
+        let dir = export_dir("collisions");
+        let chosen = dir.join("doc.png");
+        let first = dir.join("doc-page-1.png");
+        let second = dir.join("doc-page-2.png");
+        for occupied in [&first, &second] {
+            std::fs::write(occupied, b"original").expect("prior page");
+            assert!(app.export_to_path(&chosen).is_err());
+            assert_eq!(std::fs::read(occupied).expect("preserved"), b"original");
+            assert_eq!(std::fs::read_dir(dir.path()).expect("folder").count(), 1);
+            std::fs::remove_file(occupied).expect("clear fixture");
+        }
+        let pages = [(first, b"first".as_slice()), (second, b"second".as_slice())];
+        // Both names pass preflight; the second exclusive open must fail.
+        let duplicate = [pages[0].clone(), pages[0].clone()];
+        let error = parts::write_pages(&duplicate, |_, _| panic!("unreserved write"))
+            .expect_err("duplicate reservation");
+        assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+        assert!(!pages[0].0.exists());
+        let mut writes = 0;
+        let result = parts::write_pages(&pages, |file, bytes| {
+            writes += 1;
+            file.write_all(bytes)?;
+            if writes == 2 {
+                return Err(std::io::Error::other("part two failed"));
+            }
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert_eq!(writes, 2);
+        assert_eq!(std::fs::read_dir(dir.path()).expect("rollback").count(), 0);
     }
 
     #[test]

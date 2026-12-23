@@ -1,0 +1,7 @@
+task = "T-0590"
+lane = "bug-158"
+feature_rows = ["EXPORT-006"]
+docs = ["docs/book/src/tools/export.md"]
+tests = ["numbered_exports_preserve_occupied_pages_and_rollback_write_failures"]
+evidence = "docs/evidence/T-0590/review.md"
+notes = "Check numbered outputs, reserve all paths before writing and clean up on failure."
