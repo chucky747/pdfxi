@@ -735,6 +735,7 @@ tests = [
     "create::tests::malformed_image_returns_typed_error",
     "create::tests::unsupported_png_alpha_is_rejected",
     "image_pdf_round_trips_with_media_box_and_dpi_scaling",
+    "shell::convert_card::tests::converts_all_sources_to_a_pdf_with_the_text_marker",
 ]
 title = "Create PDF from images"
 
@@ -771,6 +772,7 @@ tests = [
     "create::tests::deterministic_bytes_are_stable",
     "text_pdf_round_trips_through_core_with_all_lines",
     "markdown_pdf_round_trips_with_pagination",
+    "shell::convert_card::tests::converts_all_sources_to_a_pdf_with_the_text_marker",
 ]
 title = "Create PDF from plain text and Markdown"
 
@@ -781,6 +783,8 @@ docs = [
     "crates/pdfxi-convert/src/lib.rs",
     "docs/evidence/convert/T-0084.md",
     "docs/evidence/hardening/T-0240.md",
+    "docs/book/src/tools/convert-to-pdf.md",
+    "docs/evidence/T-0586/review.md",
 ]
 domain = "Create"
 evidence = "docs/evidence/convert/T-0084.md for the HTML importer; docs/evidence/hardening/T-0240.md for the A-28 document-level entry point: cargo test -p pdfxi-convert = 417 lib + 62 integration tests passed, 0 failed, including html_file_with_table_renders_cells (HTML file with a table converts, reopens through pdfxi_core with 1 page, and extracts Regional Summary/Region/North/1200/South/900). fmt/clippy -D warnings/RUSTDOCFLAGS=-D warnings doc all clean for pdfxi-convert."
@@ -794,7 +798,8 @@ caller-supplied markup) can be one of several sources in a single
 one PDF through `pdfxi_core::PagePlan`. Local images still resolve only inside
 the source file's directory; active content, remote URLs, and traversal stay
 typed errors, surfaced as `ConvertError::Source { source: CreateError::... }`.
-Status remains `library` until the Convert-tool shell task lands.
+The viewer's Convert to PDF card imports local HTML and creates a new PDF
+without replacing an existing sibling (T-0586).
 """
 priority = "P1"
 status = "verified"
@@ -803,6 +808,8 @@ tests = [
     "create::html::tests::table_rows_and_cells_render_with_borders",
     "create::html::tests::scripts_event_handlers_and_javascript_urls_are_rejected",
     "html_file_with_table_renders_cells",
+    "shell::convert_card::tests::conversion_preserves_the_open_sibling_and_late_collisions",
+    "shell::new_output::tests::a_late_collision_or_alias_never_truncates_the_destination",
 ]
 title = "Create PDF from HTML"
 

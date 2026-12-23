@@ -27,7 +27,8 @@ set. An unknown extension names the missing Office extractor.
 ## The window
 
 - chosen files with a per-row **Remove**;
-- **Choose output**, defaulting to the first source stem plus `.pdf`;
+- **Choose output**, suggesting `report.pdf` for `report.html` or a free
+  numbered name such as `report (2).pdf` if the first name is taken;
 - an optional **Title** field;
 - a fixed `Page size: Letter` line;
 - **Convert**, enabled only with at least one source and an output.
@@ -35,6 +36,10 @@ set. An unknown extension names the missing Office extractor.
 Conversion writes the result, reports "Converted N file(s) to a PDF with M
 page(s) at `<path>`", and records a PDF converted notification. Failures are
 shown as "Convert failed: ..." and keep the source list.
+
+Convert only creates new files. If a file appears at the suggested path
+before you press **Convert**, or you choose an existing or open document,
+choose another name. Cancelling the picker does not write anything.
 
 ## Office is unavailable
 
@@ -67,7 +72,10 @@ integration, and the narrower scope is recorded here and in the row notes.
 ## Limits
 
 - Page size is fixed to Letter; margins and font size are not exposed.
-- Conversion is synchronous on the UI thread with no progress or cancel.
+- Conversion runs on the UI thread. It sets a “Converting...” note, but the
+  window may not repaint until it finishes. There is no progress meter or cancel.
+- A disk error can leave an incomplete new file. Inspect it before retrying
+  or choose another name. PDFXI will not replace it on retry.
 - The result is not opened automatically after conversion.
 - Images with alpha are flattened by the converter's image path.
 

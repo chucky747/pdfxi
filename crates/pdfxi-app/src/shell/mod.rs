@@ -31,6 +31,7 @@ pub(crate) mod export_card;
 pub mod find_bar;
 pub mod forms;
 pub mod help;
+mod new_output;
 pub(crate) mod notifications;
 pub(crate) mod ocr;
 pub(crate) mod organize_card;

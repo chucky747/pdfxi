@@ -1,0 +1,17 @@
+cargo test --locked --offline -p pdfxi-app --features ui,pdfium --lib -- convert_card:: organize_card:: print_dialog:: new_output:: exit 0
+Card-specific test names; summary covers all filters.
+   Compiling pdfxi-app v0.1.16 (.\crates\pdfxi-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.53s
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-app/798770e6c031f4ce\out\pdfxi_app-798770e6c031f4ce.exe)
+
+running 28 tests
+test ui::shell::convert_card::tests::loads_every_native_source_and_classifies_by_extension ... ok
+test ui::shell::new_output::tests::a_late_collision_or_alias_never_truncates_the_destination ... ok
+test ui::shell::convert_card::tests::empty_input_and_bad_extensions_are_typed_errors ... ok
+test ui::shell::convert_card::tests::removing_a_source_keeps_names_in_step ... ok
+test ui::shell::convert_card::tests::converts_all_sources_to_a_pdf_with_the_text_marker ... ok
+test ui::shell::convert_card::tests::conversion_preserves_the_open_sibling_and_late_collisions ... ok
+test ui::shell::convert_card::tests::convert_title_survives_a_tab_switch_while_document_cards_close ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 1504 filtered out; finished in 0.37s
+

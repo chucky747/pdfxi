@@ -1,0 +1,697 @@
+cargo xtask verify exit 0 started 2026-12-23T00:14:32.065363
+Test names filtered; suite totals preserved.
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.40s
+     Running `target\integration\debug\xtask.exe verify`
+$ cargo fmt --all --check
+$ cargo clippy --workspace --all-targets --all-features -- -D warnings
+   Compiling ring v0.17.14
+   Compiling rustls v0.23.46
+    Checking rustls-webpki v0.103.17
+    Checking ureq v3.5.2
+    Checking tungstenite v0.30.0
+    Checking pdfxi-assistant v0.1.16 (.\crates\pdfxi-assistant)
+    Checking pdfxi-app v0.1.16 (.\crates\pdfxi-app)
+    Checking pdfxi-cli v0.1.16 (.\crates\pdfxi-cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 16.17s
+$ cargo test --workspace
+   Compiling ring v0.17.14
+warning: associated functions `queued_clear_for_test`, `disabled_for_test`, `dead_writer_for_test`, and `sync_for_test` are never used
+    --> crates\pdfxi-app\src\app_log.rs:1211:19
+     |
+1119 | impl AppLog {
+     | ----------- associated functions in this implementation
+...
+1211 |     pub(crate) fn queued_clear_for_test(directory: PathBuf) -> Self {
+     |                   ^^^^^^^^^^^^^^^^^^^^^
+...
+1230 |     pub(crate) fn disabled_for_test(directory: PathBuf) -> Self {
+     |                   ^^^^^^^^^^^^^^^^^
+...
+1248 |     pub(crate) fn dead_writer_for_test(directory: PathBuf) -> Self {
+     |                   ^^^^^^^^^^^^^^^^^^^^
+...
+1269 |     pub(crate) fn sync_for_test(directory: PathBuf) -> Self {
+     |                   ^^^^^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `pdfxi-app` (lib test) generated 1 warning
+   Compiling rustls-webpki v0.103.17
+   Compiling rustls v0.23.46
+   Compiling tungstenite v0.30.0
+   Compiling ureq v3.5.2
+   Compiling pdfxi-assistant v0.1.16 (.\crates\pdfxi-assistant)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.71s
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-accessibility/0ebc8cae41decc77\out\pdfxi_accessibility-0ebc8cae41decc77.exe)
+
+running 116 tests
+
+test result: ok. 116 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-app/0decf8a5f9dbb95e\out\pdfxi_app-0decf8a5f9dbb95e.exe)
+
+running 445 tests
+
+test result: ok. 445 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests\app_log_privacy.rs (target\integration\debug\build\pdfxi-app/239cca50f71c8761\out\app_log_privacy-239cca50f71c8761.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\mcp_edit_verify.rs (target\integration\debug\build\pdfxi-app/feafe8edacef5e9b\out\mcp_edit_verify-feafe8edacef5e9b.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\ui_controls.rs (target\integration\debug\build\pdfxi-app/efd8f3440c7f2106\out\ui_controls-efd8f3440c7f2106.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-assistant/624b4d91894bcd8f\out\pdfxi_assistant-624b4d91894bcd8f.exe)
+
+running 57 tests
+
+test result: ok. 57 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\live.rs (target\integration\debug\build\pdfxi-assistant/55067a1da1e0f072\out\live-55067a1da1e0f072.exe)
+
+running 1 test
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\lockdown_live.rs (target\integration\debug\build\pdfxi-assistant/e789cbe0d1727bca\out\lockdown_live-e789cbe0d1727bca.exe)
+
+running 1 test
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\mcp.rs (target\integration\debug\build\pdfxi-assistant/203f33ec311137a2\out\mcp-203f33ec311137a2.exe)
+
+running 3 tests
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\mcp_live.rs (target\integration\debug\build\pdfxi-assistant/557bbeb5fc8c1979\out\mcp_live-557bbeb5fc8c1979.exe)
+
+running 1 test
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\service.rs (target\integration\debug\build\pdfxi-assistant/dbfac98982e715ab\out\service-dbfac98982e715ab.exe)
+
+running 16 tests
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.71s
+
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-automation/41ed670b9a106485\out\pdfxi_automation-41ed670b9a106485.exe)
+
+running 220 tests
+
+test result: ok. 220 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running unittests src\main.rs (target\integration\debug\build\pdfxi-cli/37b87b529d19dec5\out\pdfxi-37b87b529d19dec5.exe)
+
+running 72 tests
+
+test result: ok. 72 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\cli.rs (target\integration\debug\build\pdfxi-cli/6aa089c911ee7f7f\out\cli-6aa089c911ee7f7f.exe)
+
+running 293 tests
+The operation completed successfully.
+
+
+test result: ok. 293 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.20s
+
+     Running tests\mcp_stdio.rs (target\integration\debug\build\pdfxi-cli/b5aa56907b442fa7\out\mcp_stdio-b5aa56907b442fa7.exe)
+
+running 13 tests
+
+test result: ok. 12 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests\packaging.rs (target\integration\debug\build\pdfxi-cli/8e0b9873d8ca4e4b\out\packaging-8e0b9873d8ca4e4b.exe)
+
+running 1 test
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-convert/75a69fbc508b90c2\out\pdfxi_convert-75a69fbc508b90c2.exe)
+
+running 422 tests
+
+test result: ok. 422 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests\conformance_export.rs (target\integration\debug\build\pdfxi-convert/a5e4f8a8fe80227d\out\conformance_export-a5e4f8a8fe80227d.exe)
+
+running 3 tests
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\convert_to_pdf.rs (target\integration\debug\build\pdfxi-convert/60fa1433f5b99513\out\convert_to_pdf-60fa1433f5b99513.exe)
+
+running 16 tests
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\create_pdf.rs (target\integration\debug\build\pdfxi-convert/419877b21e83e0ae\out\create_pdf-419877b21e83e0ae.exe)
+
+running 5 tests
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\export_adapters.rs (target\integration\debug\build\pdfxi-convert/4762677a3b112b8e\out\export_adapters-4762677a3b112b8e.exe)
+
+running 10 tests
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\html_pdf.rs (target\integration\debug\build\pdfxi-convert/34fb674bcb0d0e58\out\html_pdf-34fb674bcb0d0e58.exe)
+
+running 4 tests
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\preflight_bytes.rs (target\integration\debug\build\pdfxi-convert/03cfd41cb9e2621d\out\preflight_bytes-03cfd41cb9e2621d.exe)
+
+running 9 tests
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\t0180_closure.rs (target\integration\debug\build\pdfxi-convert/b514b14aa0488e13\out\t0180_closure-b514b14aa0488e13.exe)
+
+running 9 tests
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\t0182_closure.rs (target\integration\debug\build\pdfxi-convert/2fce3842a400079a\out\t0182_closure-2fce3842a400079a.exe)
+
+running 6 tests
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-core/3e473b713dfec08d\out\pdfxi_core-3e473b713dfec08d.exe)
+
+running 448 tests
+
+test result: ok. 448 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running tests\deep_page_tree.rs (target\integration\debug\build\pdfxi-core/0b83f2f79b416d70\out\deep_page_tree-0b83f2f79b416d70.exe)
+
+running 2 tests
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests\identity_h_cmap.rs (target\integration\debug\build\pdfxi-core/5c7fb5a5ccb45e5d\out\identity_h_cmap-5c7fb5a5ccb45e5d.exe)
+
+running 8 tests
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\malformed.rs (target\integration\debug\build\pdfxi-core/4914938b6d7d4c36\out\malformed-4914938b6d7d4c36.exe)
+
+running 6 tests
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\png_predictor.rs (target\integration\debug\build\pdfxi-core/b531abb442662ac0\out\png_predictor-b531abb442662ac0.exe)
+
+running 1 test
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\realworld.rs (target\integration\debug\build\pdfxi-core/1d5b99d011ccc290\out\realworld-1d5b99d011ccc290.exe)
+
+running 8 tests
+
+test result: ok. 7 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\tounicode_text.rs (target\integration\debug\build\pdfxi-core/095ed461ba679584\out\tounicode_text-095ed461ba679584.exe)
+
+running 4 tests
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-document/da4f52bd6754e869\out\pdfxi_document-da4f52bd6754e869.exe)
+
+running 3 tests
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\session.rs (target\integration\debug\build\pdfxi-document/e3e4a33720be532f\out\session-e3e4a33720be532f.exe)
+
+running 8 tests
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+
+     Running tests\signing.rs (target\integration\debug\build\pdfxi-document/ceacc7ef181e8905\out\signing-ceacc7ef181e8905.exe)
+
+running 1 test
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-edit/50ebbe492f532a78\out\pdfxi_edit-50ebbe492f532a78.exe)
+
+running 388 tests
+
+test result: ok. 388 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests\annotations.rs (target\integration\debug\build\pdfxi-edit/014e170ca43fa5ad\out\annotations-014e170ca43fa5ad.exe)
+
+running 18 tests
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\object_render.rs (target\integration\debug\build\pdfxi-edit/7706e633a2cfa0eb\out\object_render-7706e633a2cfa0eb.exe)
+
+running 5 tests
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests\real_document_annotations.rs (target\integration\debug\build\pdfxi-edit/68cfb43ff859e3d4\out\real_document_annotations-68cfb43ff859e3d4.exe)
+
+running 17 tests
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests\real_document_navigation.rs (target\integration\debug\build\pdfxi-edit/970238c27e087d53\out\real_document_navigation-970238c27e087d53.exe)
+
+running 3 tests
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\redaction_document.rs (target\integration\debug\build\pdfxi-edit/4cf628fd3be0ccd7\out\redaction_document-4cf628fd3be0ccd7.exe)
+
+running 28 tests
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests\text_render.rs (target\integration\debug\build\pdfxi-edit/8db9af7e2d9b7569\out\text_render-8db9af7e2d9b7569.exe)
+
+running 1 test
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-forms/8570401b3302c7af\out\pdfxi_forms-8570401b3302c7af.exe)
+
+running 340 tests
+
+test result: ok. 340 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\appearance_fidelity.rs (target\integration\debug\build\pdfxi-forms/d993581de681264d\out\appearance_fidelity-d993581de681264d.exe)
+
+running 4 tests
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\real_document_form.rs (target\integration\debug\build\pdfxi-forms/b787230439d349dd\out\real_document_form-b787230439d349dd.exe)
+
+running 10 tests
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-render/3514b4acd5d7ed5e\out\pdfxi_render-3514b4acd5d7ed5e.exe)
+
+running 188 tests
+
+test result: ok. 188 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+
+     Running tests\export_pdfium.rs (target\integration\debug\build\pdfxi-render/fb2d09fcbdbcae40\out\export_pdfium-fb2d09fcbdbcae40.exe)
+
+running 1 test
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.98s
+
+     Running tests\pdfium_backend.rs (target\integration\debug\build\pdfxi-render/cf6308e7470f253e\out\pdfium_backend-cf6308e7470f253e.exe)
+
+running 4 tests
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\pdfium_protected.rs (target\integration\debug\build\pdfxi-render/b02fdb8d6ace2517\out\pdfium_protected-b02fdb8d6ace2517.exe)
+
+running 2 tests
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.91s
+
+     Running tests\pdfium_text.rs (target\integration\debug\build\pdfxi-render/f58123159c15c5d2\out\pdfium_text-f58123159c15c5d2.exe)
+
+running 6 tests
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\thumbnail_pdfium.rs (target\integration\debug\build\pdfxi-render/66e423c1ac0906e8\out\thumbnail_pdfium-66e423c1ac0906e8.exe)
+
+running 2 tests
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-security/c4aabc582917162d\out\pdfxi_security-c4aabc582917162d.exe)
+
+running 397 tests
+
+test result: ok. 397 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 25.78s
+
+     Running tests\pfx_signing.rs (target\integration\debug\build\pdfxi-security/9edfbf0d369ca0e7\out\pfx_signing-9edfbf0d369ca0e7.exe)
+
+running 2 tests
+
+test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\protect_document.rs (target\integration\debug\build\pdfxi-security/ced9755c1eda4220\out\protect_document-ced9755c1eda4220.exe)
+
+running 10 tests
+
+test result: ok. 9 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 18.17s
+
+     Running tests\rsa_usage_scope.rs (target\integration\debug\build\pdfxi-security/b06d1a6c4b46621f\out\rsa_usage_scope-b06d1a6c4b46621f.exe)
+
+running 1 test
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\sanitize_pdfium.rs (target\integration\debug\build\pdfxi-security/a3303f87dd6252d4\out\sanitize_pdfium-a3303f87dd6252d4.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\sanitize_verified.rs (target\integration\debug\build\pdfxi-security/b5f0e6b1646af624\out\sanitize_verified-b5f0e6b1646af624.exe)
+
+running 8 tests
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-standards/8359a966d216c9b7\out\pdfxi_standards-8359a966d216c9b7.exe)
+
+running 118 tests
+
+test result: ok. 118 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-testkit/d2b446d9f413702b\out\pdfxi_testkit-d2b446d9f413702b.exe)
+
+running 88 tests
+
+test result: ok. 88 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests\authoring_corpus.rs (target\integration\debug\build\pdfxi-testkit/1d185c45cc6dfcbc\out\authoring_corpus-1d185c45cc6dfcbc.exe)
+
+running 11 tests
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\committed_fixtures.rs (target\integration\debug\build\pdfxi-testkit/0602b1c191ecfa5e\out\committed_fixtures-0602b1c191ecfa5e.exe)
+
+running 10 tests
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\evidence_refs.rs (target\integration\debug\build\pdfxi-testkit/bf446ddf9e26f66b\out\evidence_refs-bf446ddf9e26f66b.exe)
+
+running 3 tests
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\external_corpus.rs (target\integration\debug\build\pdfxi-testkit/c5c45fdc9f2ee068\out\external_corpus-c5c45fdc9f2ee068.exe)
+
+running 8 tests
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\fuzz_seed_corpus.rs (target\integration\debug\build\pdfxi-testkit/3f7bc90f6599872b\out\fuzz_seed_corpus-3f7bc90f6599872b.exe)
+
+running 6 tests
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\fuzz_smoke.rs (target\integration\debug\build\pdfxi-testkit/5e529be81e421278\out\fuzz_smoke-5e529be81e421278.exe)
+
+running 5 tests
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests\hostile_fixtures.rs (target\integration\debug\build\pdfxi-testkit/67e9a88586bf2d95\out\hostile_fixtures-67e9a88586bf2d95.exe)
+
+running 18 tests
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\realworld_corpus.rs (target\integration\debug\build\pdfxi-testkit/f67e38831badc989\out\realworld_corpus-f67e38831badc989.exe)
+
+running 6 tests
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-text/26bc3121147c0cbb\out\pdfxi_text-26bc3121147c0cbb.exe)
+
+running 69 tests
+
+test result: ok. 69 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\bin\fake_sidecar.rs (target\integration\debug\build\pdfxi-text/4729b42cec396eb2\out\fake_sidecar-4729b42cec396eb2.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\sidecar_bridge.rs (target\integration\debug\build\pdfxi-text/70c39d88ae01e85e\out\sidecar_bridge-70c39d88ae01e85e.exe)
+
+running 15 tests
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.50s
+
+     Running unittests src\main.rs (target\integration\debug\build\xtask/c95d207524fe246a\out\xtask-c95d207524fe246a.exe)
+
+running 47 tests
+
+test result: ok. 47 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests pdfxi_accessibility
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pdfxi_app
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pdfxi_assistant
+
+running 1 test
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+all doctests ran in 1.44s; merged doctests compilation took 0.87s
+   Doc-tests pdfxi_automation
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pdfxi_convert
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pdfxi_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pdfxi_document
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pdfxi_edit
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pdfxi_forms
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pdfxi_render
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pdfxi_security
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pdfxi_standards
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pdfxi_testkit
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pdfxi_text
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+$ cargo test -p pdfxi-app --features ui,pdfium
+   Compiling ring v0.17.14
+   Compiling rustls v0.23.46
+   Compiling rustls-webpki v0.103.17
+   Compiling tungstenite v0.30.0
+   Compiling ureq v3.5.2
+   Compiling pdfxi-assistant v0.1.16 (.\crates\pdfxi-assistant)
+   Compiling pdfxi-app v0.1.16 (.\crates\pdfxi-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 29.09s
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-app/798770e6c031f4ce\out\pdfxi_app-798770e6c031f4ce.exe)
+
+running 1538 tests
+Junction created for .\target\integration\tmp\pdfxi-library-18228-links-6\junction <<===>> .\target\integration\tmp\pdfxi-library-18228-links-outside-7
+test ui::shell::convert_card::tests::convert_collision_pictures ... ok
+test ui::shell::convert_card::tests::converts_all_sources_to_a_pdf_with_the_text_marker ... ok
+test ui::shell::convert_card::tests::loads_every_native_source_and_classifies_by_extension ... ok
+test ui::shell::convert_card::tests::empty_input_and_bad_extensions_are_typed_errors ... ok
+test ui::shell::convert_card::tests::removing_a_source_keeps_names_in_step ... ok
+test ui::shell::convert_card::tests::conversion_preserves_the_open_sibling_and_late_collisions ... ok
+test ui::shell::convert_card::tests::convert_title_survives_a_tab_switch_while_document_cards_close ... ok
+test ui::shell::new_output::tests::a_late_collision_or_alias_never_truncates_the_destination ... ok
+test ui::shell::organize_card::tests::blank_page_template_is_a_valid_one_page_letter_pdf ... ok
+test ui::shell::organize_card::tests::add_page_and_page_menu_report_a_missing_document ... ok
+test ui::shell::organize_card::tests::combining_one_source_is_a_typed_error_and_writes_nothing ... ok
+test ui::shell::organize_card::tests::moving_down_from_the_bottom_is_a_no_op ... ok
+test ui::shell::organize_card::tests::extracted_page_is_opened_and_the_source_stays_unchanged ... ok
+test ui::shell::organize_card::tests::combine_sums_pages_and_keeps_text_from_both_files ... ok
+test ui::shell::organize_card::tests::organize_command_needs_a_document_then_opens_the_card ... ok
+test ui::shell::organize_card::tests::extracting_page_one_writes_a_one_page_pdf ... ok
+test ui::shell::organize_card::tests::splitting_writes_one_file_per_page ... ok
+test ui::shell::organize_card::tests::deleting_page_one_removes_its_text_and_page ... ok
+test ui::shell::organize_card::tests::thumbnail_click_selects_inside_organize_and_navigates_outside ... ok
+test ui::shell::organize_card::tests::combine_preserves_inputs_and_existing_outputs ... ok
+test ui::shell::organize_card::tests::insert_blank_page_before_page_zero_shifts_the_first_text ... ok
+test ui::shell::organize_card::tests::rotate_left_is_counterclockwise ... ok
+test ui::shell::organize_card::tests::rotate_page_zero_by_ninety_degrees_commits_and_reopts ... ok
+test ui::shell::organize_card::tests::reorder_two_zero_one_puts_old_page_two_first ... ok
+test ui::shell::organize_card::tests::add_page_inserts_a_blank_page_after_the_current_page ... ok
+test ui::shell::organize_card::tests::page_menu_dispatch_opens_the_menu_and_every_action_changes_the_document ... ok
+test ui::shell::redact_card::tests::a_failed_verification_writes_no_file ... ok
+test ui::shell::redact_card::tests::empty_selection_is_typed_and_writes_nothing ... ok
+test ui::shell::redact_card::tests::cropped_page_selection_redacts_the_drawn_words_not_a_raw_rectangle ... ok
+test ui::shell::redact_card::tests::redacting_the_whole_page_removes_the_secret_text ... ok
+test ui::shell::redact_card::tests::repeated_verified_copies_preserve_dirty_tabs_and_match_disk ... ok
+test ui::shell::redact_card::tests::unconfirmed_copy_cannot_receive_a_verification_message ... ok
+test ui::shell::redact_card::tests::verified_copy_pictures ... ok
+test ui::shell::redact_card::tests::sanitizing_removes_info_metadata_and_keeps_the_pages ... ok
+
+test result: ok. 1532 passed; 0 failed; 6 ignored; 0 measured; 0 filtered out; finished in 51.87s
+
+     Running unittests src\bin\pdfxi-ui.rs (target\integration\debug\build\pdfxi-app/602f079c78386bcb\out\pdfxi_ui-602f079c78386bcb.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\app_log_privacy.rs (target\integration\debug\build\pdfxi-app/85ebb417a10e2b17\out\app_log_privacy-85ebb417a10e2b17.exe)
+
+running 5 tests
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests\mcp_edit_verify.rs (target\integration\debug\build\pdfxi-app/4131308c57cb9e6f\out\mcp_edit_verify-4131308c57cb9e6f.exe)
+
+running 1 test
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\ui_controls.rs (target\integration\debug\build\pdfxi-app/e5a6a09ba034e701\out\ui_controls-e5a6a09ba034e701.exe)
+
+running 54 tests
+
+test result: ok. 54 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+
+   Doc-tests pdfxi_app
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+$ cargo test -p pdfxi-render --features pdfium
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.50s
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-render/9b0d0801b667d882\out\pdfxi_render-9b0d0801b667d882.exe)
+
+running 188 tests
+
+test result: ok. 188 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+
+     Running tests\export_pdfium.rs (target\integration\debug\build\pdfxi-render/4344dff7e08b8248\out\export_pdfium-4344dff7e08b8248.exe)
+
+running 1 test
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.97s
+
+     Running tests\pdfium_backend.rs (target\integration\debug\build\pdfxi-render/06512d9b5c58d95d\out\pdfium_backend-06512d9b5c58d95d.exe)
+
+running 4 tests
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\pdfium_protected.rs (target\integration\debug\build\pdfxi-render/cf5e8f89cc5cc1af\out\pdfium_protected-cf5e8f89cc5cc1af.exe)
+
+running 2 tests
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.65s
+
+     Running tests\pdfium_text.rs (target\integration\debug\build\pdfxi-render/22889165a852d54c\out\pdfium_text-22889165a852d54c.exe)
+
+running 6 tests
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\thumbnail_pdfium.rs (target\integration\debug\build\pdfxi-render/3eb436697b25f790\out\thumbnail_pdfium-3eb436697b25f790.exe)
+
+running 2 tests
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests pdfxi_render
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+$ cargo doc --workspace --no-deps -j 1
+   Compiling ring v0.17.14
+   Compiling rustls v0.23.46
+    Checking rustls-webpki v0.103.17
+    Checking tungstenite v0.30.0
+    Checking ureq v3.5.2
+ Documenting pdfxi-assistant v0.1.16 (.\crates\pdfxi-assistant)
+ Documenting pdfxi-app v0.1.16 (.\crates\pdfxi-app)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 36.88s
+   Generated .\target\integration\doc\pdfxi_accessibility\index.html and 16 other files
+warning: 3 `tests` entr(ies) are not test citations and were skipped:
+  PLAT-001: scripts/package.ps1 -SkipBuild (package + manifest + secret scan)
+  PLAT-001: scripts/install.ps1 -DesktopShortcut (installed GUI + CLI smoke)
+  PLAT-002: cargo check --workspace --all-targets
+FEATURES OK: 146 rows, 142 verified (58 gui, 84 cli)
+VERIFY OK

@@ -1,0 +1,7 @@
+task = "T-0586"
+lane = "bug-154"
+feature_rows = ["CREATE-003", "CREATE-004", "CREATE-005"]
+docs = ["docs/book/src/tools/convert-to-pdf.md"]
+tests = ["conversion_preserves_the_open_sibling_and_late_collisions", "a_late_collision_or_alias_never_truncates_the_destination"]
+evidence = "docs/evidence/T-0586/review.md"
+notes = "The native Convert card suggests an unused sibling and never truncates an existing output."

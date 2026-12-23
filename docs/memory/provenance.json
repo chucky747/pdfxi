@@ -279,6 +279,21 @@
       "updated": "2026-12-20",
       "verified": "2026-12-20"
     },
+    "output-create-only": {
+      "applied": "2026-12-23T05:02:26+00:00",
+      "note_sha256": "467be47cacaa553a56f14caeaabc44589bd1435585647012f1121ca411d22ba3",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-23T05:02:26+00:00",
+        "reference": "T-0586 focused.log collision and hard-link cases passed"
+      },
+      "sources": {
+        "docs/evidence/T-0586/review.md": "2ed1753eab256b1d99fdf83744552760cd42719ca9a24ec9392ea8e8581cba3c"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
     "packaging-and-code-signing": {
       "applied": "2026-12-21T00:33:58+00:00",
       "note_sha256": "021b30b5da0e8f44f4ee57027f317f65e8917fd8ae954c8094f7220d68c0e630",

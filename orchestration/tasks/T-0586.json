@@ -1,0 +1,24 @@
+{
+  "id": "T-0586",
+  "lane": "bug-154",
+  "title": "BUG-154: Convert never silently replaces an existing PDF",
+  "priority": "P1",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "orchestration/tasks/T-0586.json",
+    "crates/pdfxi-app/src/shell/convert_card.rs",
+    "crates/pdfxi-app/src/shell/mod.rs",
+    "crates/pdfxi-app/src/shell/new_output.rs",
+    "docs/evidence/T-0586/",
+    "docs/book/src/tools/convert-to-pdf.md",
+    "docs/features.toml",
+    "MEMORY.md",
+    "docs/memory/output-create-only.md",
+    "docs/memory/provenance.json",
+    "orchestration/feature-updates/T-0586.toml",
+    "docs/plans/operations/T-0586/"
+  ],
+  "acceptance": "Card mxzld391-1h-pluepm under epic mxzl0y6e-0-g70w69 (pre-existing). In crates/pdfxi-app/src/shell/convert_card.rs:154-182,241-245,283-306 adding report.html sets report.pdf as the output and enables Convert without opening the save dialog, and the converter overwrites that file directly, including when it is open in another tab. Default to a new destination, reject aliases of open files, and require explicit confirmation before replacing anything. Tests cover same-stem HTML/PDF siblings, an open tab and a cancelled overwrite: the original bytes must survive, and conversion to a fresh path must work. Evidence under docs/evidence/T-0586/.",
+  "evidence": "docs/evidence/T-0586/review.md"
+}

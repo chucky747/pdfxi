@@ -215,12 +215,16 @@ impl PdfxiApp {
             || "converted.pdf".to_owned(),
             |name| name.to_string_lossy().into_owned(),
         );
-        if let Some(path) = rfd::FileDialog::new()
+        let selected = rfd::FileDialog::new()
             .set_title("Save the converted PDF")
             .add_filter("PDF documents", &["pdf"])
             .set_file_name(file_name)
-            .save_file()
-        {
+            .save_file();
+        self.apply_convert_output(selected);
+    }
+
+    fn apply_convert_output(&mut self, selected: Option<PathBuf>) {
+        if let Some(path) = selected {
             self.convert.output = Some(path);
         }
     }
@@ -241,7 +245,7 @@ impl PdfxiApp {
         if self.convert.output.is_none()
             && let Some(first) = paths.first()
         {
-            self.convert.output = Some(first.with_extension("pdf"));
+            self.convert.output = self.suggest_new_pdf(&first.with_extension("pdf"));
         }
         self.convert.error = None;
         Ok(())
@@ -294,16 +298,7 @@ impl PdfxiApp {
             options,
         )
         .map_err(|error| error.to_string())?;
-        if let Some(parent) = output
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-        {
-            std::fs::create_dir_all(parent)
-                .map_err(|error| format!("Could not create {}: {error}", parent.display()))?;
-        }
-        converted
-            .write_to(output)
-            .map_err(|error| format!("Could not write {}: {error}", output.display()))?;
+        self.write_new_pdf(output, converted.bytes())?;
         let pages = converted.page_count();
         let count = self.convert.sources.len();
         self.status = format!(
@@ -427,6 +422,93 @@ mod tests {
             .collect();
         assert_eq!(kinds, vec!["text", "markdown", "html", "image"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn convert_collision_pictures() {
+        use crate::settings::ThemePreference;
+        use crate::ui::shell::shots::{draw_with_scale, write_bmp};
+        let Some(folder) = std::env::var_os("PDFXI_CONVERT_SHOTS").map(PathBuf::from) else {
+            return;
+        };
+        std::fs::create_dir_all(&folder).expect("picture folder");
+        let dir = temp_dir("pictures");
+        let html = dir.join("report.html");
+        let sibling = dir.join("report.pdf");
+        std::fs::write(&html, "<p>Quarterly report</p>").expect("html");
+        std::fs::write(&sibling, include_bytes!("../../../../fixtures/minimal.pdf")).expect("pdf");
+        let taken = dir.join("archive.pdf");
+        std::fs::write(&taken, b"occupied").expect("existing file");
+        for (theme, label) in [
+            (ThemePreference::Light, "light"),
+            (ThemePreference::Dark, "dark"),
+        ] {
+            for width in [1200, 640] {
+                for state in ["suggestion", "open", "existing"] {
+                    let mut app = PdfxiApp::new();
+                    app.set_theme_for_picture(theme);
+                    app.open_document(&sibling);
+                    app.handle_convert_command();
+                    app.add_convert_paths(std::slice::from_ref(&html))
+                        .expect("source");
+                    if state != "suggestion" {
+                        let target = if state == "open" { &sibling } else { &taken };
+                        app.apply_convert_output(Some(target.clone()));
+                        app.convert_to_path(target).expect_err("collision");
+                    }
+                    // Show synthetic folder names instead of the checkout path.
+                    let name = app.convert.output.as_ref().unwrap().file_name().unwrap();
+                    app.convert.output = Some(Path::new("Reports").join(name));
+                    let frame = draw_with_scale(
+                        &mut app,
+                        egui::vec2(width as f32, 760.0),
+                        None,
+                        1.0,
+                        &mut |app, ctx| app.frame_ui(ctx),
+                    );
+                    write_bmp(&folder.join(format!("{label}-{width}-{state}.bmp")), &frame);
+                }
+            }
+        }
+        std::fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[test]
+    fn conversion_preserves_the_open_sibling_and_late_collisions() {
+        let dir = temp_dir("collision");
+        let html = dir.join("report.html");
+        let sibling = dir.join("report.pdf");
+        std::fs::write(&html, "<p>Replacement marker</p>").expect("html");
+        let original = include_bytes!("../../../../fixtures/minimal.pdf");
+        std::fs::write(&sibling, original).expect("existing PDF");
+        let mut app = PdfxiApp::new();
+        assert!(matches!(
+            app.open_document(&sibling),
+            crate::OpenOutcome::Opened { .. }
+        ));
+        app.add_convert_paths(&[html]).expect("load HTML");
+        let suggested = app.convert.output.clone().expect("unused sibling");
+        assert_eq!(suggested, dir.join("report (2).pdf"));
+        app.apply_convert_output(None);
+        assert_eq!(app.convert.output.as_ref(), Some(&suggested));
+        assert!(!suggested.exists());
+        assert!(
+            app.convert_to_path(&sibling)
+                .expect_err("open")
+                .contains("open")
+        );
+        assert_eq!(std::fs::read(&sibling).expect("preserved"), original);
+        std::fs::write(&suggested, b"late arrival").expect("race");
+        assert!(app.convert_to_path(&suggested).is_err());
+        assert_eq!(
+            std::fs::read(&suggested).expect("unchanged"),
+            b"late arrival"
+        );
+        let fresh = dir.join("new.pdf");
+        assert_eq!(app.convert_to_path(&fresh).expect("fresh conversion"), 1);
+        assert!(std::fs::read(fresh).expect("written").starts_with(b"%PDF"));
+        drop(app);
+        std::fs::remove_dir_all(dir).expect("cleanup");
     }
 
     #[test]
