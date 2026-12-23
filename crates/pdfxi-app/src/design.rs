@@ -19,9 +19,10 @@ use egui::{Color32, Rect, Stroke, Vec2, pos2, vec2};
 /// Geist is the UI sans and JetBrains Mono is the data face. egui selects no
 /// weight within a family, so each weight is its own registered family
 /// (`Geist Medium`, `Geist SemiBold`, `JetBrains Mono Medium`) and the type
-/// roles pick the family that carries their weight. When an embedded file is
-/// missing or unreadable the families fall back to egui's default faces and
-/// nothing is reported in the UI.
+/// roles pick the family that carries their weight. The files are part of the
+/// program, so a missing file stops the build. A damaged file is refused at
+/// start: its family falls back to egui's default faces and nothing is reported
+/// in the UI.
 pub mod typography {
     use std::sync::Arc;
 
@@ -57,15 +58,23 @@ pub mod typography {
     /// Named family that paints JetBrains Mono Medium.
     pub const MONO_MEDIUM_FAMILY: &str = "JetBrains Mono Medium";
 
-    /// Validate an sfnt (TrueType/OpenType) face before handing it to egui.
+    /// Whether egui can use this face; it panics on one that it cannot.
     ///
-    /// A bare magic-tag check is not enough: epaint's font parser indexes the
-    /// table directory and expects the tables text layout needs, so a
-    /// truncated or corrupt body with a valid tag would panic inside the font
-    /// loader. This checks the offset table, a sane table count, every table
-    /// record's bounds against the file, and the required text tables. A
-    /// TrueType collection is accepted through its first font.
+    /// The parser egui uses has the last word, because a table can have a
+    /// correct entry and broken contents (BUG-148). egui also needs a unit
+    /// size in the range the parser reports. The directory check comes first:
+    /// the parser accepts a face without some of the tables text needs.
     fn looks_like_font(bytes: &[u8]) -> bool {
+        use ab_glyph::Font;
+        has_text_tables(bytes)
+            && ab_glyph::FontRef::try_from_slice(bytes)
+                .is_ok_and(|face| face.units_per_em().is_some())
+    }
+
+    /// Check the offset table, a sane table count, every table record's bounds
+    /// against the file, and the tables text needs. A TrueType collection is
+    /// accepted through its first font.
+    fn has_text_tables(bytes: &[u8]) -> bool {
         let Some(magic) = bytes.get(..4) else {
             return false;
         };
@@ -179,6 +188,19 @@ pub mod typography {
     /// data, default faces kept as glyph fallbacks.
     #[must_use]
     pub fn font_definitions() -> FontDefinitions {
+        definitions_with([
+            GEIST_REGULAR,
+            GEIST_MEDIUM,
+            GEIST_SEMIBOLD,
+            JETBRAINS_MONO_REGULAR,
+            JETBRAINS_MONO_MEDIUM,
+        ])
+    }
+
+    /// [`font_definitions`] from the given files: Geist Regular, Medium and
+    /// SemiBold, then JetBrains Mono Regular and Medium.
+    pub(crate) fn definitions_with(faces: [&'static [u8]; 5]) -> FontDefinitions {
+        let [geist, geist_medium, geist_semibold, mono, mono_medium] = faces;
         let mut definitions = FontDefinitions::default();
         let sans_fallback = definitions
             .families
@@ -191,19 +213,11 @@ pub mod typography {
             .cloned()
             .unwrap_or_default();
 
-        let geist = insert_font(&mut definitions, GEIST_REGULAR_FONT, GEIST_REGULAR);
-        let geist_medium = insert_font(&mut definitions, GEIST_MEDIUM_FONT, GEIST_MEDIUM);
-        let geist_semibold = insert_font(&mut definitions, GEIST_SEMIBOLD_FONT, GEIST_SEMIBOLD);
-        let mono = insert_font(
-            &mut definitions,
-            JETBRAINS_MONO_REGULAR_FONT,
-            JETBRAINS_MONO_REGULAR,
-        );
-        let mono_medium = insert_font(
-            &mut definitions,
-            JETBRAINS_MONO_MEDIUM_FONT,
-            JETBRAINS_MONO_MEDIUM,
-        );
+        let geist = insert_font(&mut definitions, GEIST_REGULAR_FONT, geist);
+        let geist_medium = insert_font(&mut definitions, GEIST_MEDIUM_FONT, geist_medium);
+        let geist_semibold = insert_font(&mut definitions, GEIST_SEMIBOLD_FONT, geist_semibold);
+        let mono = insert_font(&mut definitions, JETBRAINS_MONO_REGULAR_FONT, mono);
+        let mono_medium = insert_font(&mut definitions, JETBRAINS_MONO_MEDIUM_FONT, mono_medium);
 
         definitions.families.insert(
             FontFamily::Proportional,
@@ -4494,6 +4508,75 @@ mod tests {
                 }
             });
         });
+    }
+
+    /// BUG-148: a bundled font with a correct table list and a broken table
+    /// panicked in the first frame. It is refused and the window still draws.
+    #[test]
+    fn a_damaged_bundled_font_falls_back_in_a_complete_frame() {
+        use egui::{FontFamily, FontId};
+        use typography::{
+            MONO_MEDIUM_FAMILY, SANS_MEDIUM_FAMILY, SANS_SEMIBOLD_FAMILY, definitions_with,
+            face_is_accepted,
+        };
+
+        let good: [&'static [u8]; 5] = [
+            include_bytes!("../assets/fonts/Geist-Regular.ttf"),
+            include_bytes!("../assets/fonts/Geist-Medium.ttf"),
+            include_bytes!("../assets/fonts/Geist-SemiBold.ttf"),
+            include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf"),
+            include_bytes!("../assets/fonts/JetBrainsMono-Medium.ttf"),
+        ];
+        // `head`: no length, and a unit size of zero.
+        let entry = |bytes: &[u8]| {
+            (12..)
+                .step_by(16)
+                .find(|at| &bytes[*at..*at + 4] == b"head")
+                .expect("head")
+        };
+        let no_length = |bytes: &[u8]| {
+            let at = entry(bytes);
+            let mut bytes = bytes.to_vec();
+            bytes[at + 12..at + 16].fill(0);
+            bytes
+        };
+        let no_units = |bytes: &[u8]| {
+            let at = entry(bytes) + 8;
+            let table = u32::from_be_bytes(bytes[at..at + 4].try_into().expect("four")) as usize;
+            let mut bytes = bytes.to_vec();
+            bytes[table + 18..table + 20].fill(0);
+            bytes
+        };
+        let families = [
+            FontFamily::Proportional,
+            FontFamily::Name(SANS_MEDIUM_FAMILY.into()),
+            FontFamily::Name(SANS_SEMIBOLD_FAMILY.into()),
+            FontFamily::Monospace,
+            FontFamily::Name(MONO_MEDIUM_FAMILY.into()),
+        ];
+        for index in 0..good.len() {
+            for damaged in [no_length(good[index]), no_units(good[index])] {
+                let damaged: &'static [u8] = damaged.leak();
+                assert!(!face_is_accepted(damaged), "face {index} is refused");
+                let mut faces = good;
+                faces[index] = damaged;
+                let ctx = egui::Context::default();
+                ctx.set_fonts(definitions_with(faces));
+                for _ in 0..2 {
+                    let output = ctx.run(egui::RawInput::default(), |ctx| {
+                        egui::CentralPanel::default().show(ctx, |ui| {
+                            for family in &families {
+                                let font = FontId::new(14.0, family.clone());
+                                let text = egui::RichText::new("Open 12 files").font(font);
+                                assert!(ui.label(text).rect.width() > 20.0, "{family:?}");
+                            }
+                        });
+                    });
+                    let shapes = ctx.tessellate(output.shapes, 1.5);
+                    assert!(!shapes.is_empty(), "face {index}: the frame is drawn");
+                }
+            }
+        }
     }
 
     /// D-01 follow-up: a real egui pass at 1.5 and 2.0 pixels per point

@@ -425,6 +425,70 @@ fn enter_commits_typed_choice_text_on_a_later_frame() {
     assert_eq!(choices(harness.state(), "editable"), typed);
 }
 
+/// BUG-222: a click on another control dropped the typed text.
+#[test]
+fn a_click_on_another_control_saves_the_typed_choice_first() {
+    let combo = |name: &str, place: &str| {
+        let extra = "/Ff 393216 /Opt [(one) (two)] /V (one)";
+        widget("Ch", name, place, extra)
+    };
+    let mut app = open_form(
+        "typed-click",
+        &[(PAGE, &[0, 1, 2, 3])],
+        &[0, 1, 2, 3],
+        &[
+            combo("editable", "20 100 140 120"),
+            combo("second", "20 140 140 160"),
+            widget("Tx", "note", "20 180 140 200", "/V (text)"),
+            widget("Btn", "tick", "20 220 40 240", "/V /Off /AS /Off"),
+        ],
+    );
+    open_popup(&mut app, "editable");
+    let mut harness = full_harness(app, egui::vec2(1200.0, 900.0));
+    harness.run_steps(3);
+    for other in ["second", "note", "tick"] {
+        for escape in [false, true] {
+            open_popup(harness.state_mut(), "editable");
+            harness.run_steps(3);
+            let before = revisions(harness.state());
+            let value = choices(harness.state(), "editable");
+            // The text box of the list, found by the text it holds.
+            let text_box = harness
+                .get_all_by_role(egui::accesskit::Role::TextInput)
+                .find(|node| node.value().as_deref() == Some(value[0].as_str()))
+                .expect("the text box")
+                .rect();
+            click_at(&mut harness, text_box.center());
+            harness.event(egui::Event::Text(" more".to_owned()));
+            harness.run_steps(2);
+            let typed = harness.state().forms.choice_text.clone();
+            assert!(typed.contains(" more"), "{typed}");
+            if escape {
+                harness.key_press(egui::Key::Escape);
+                harness.run_steps(2);
+            }
+            let label = format!("Form field {other}");
+            let at = harness.get_by_label(&label).rect().center();
+            click_at(&mut harness, at);
+            harness.run_steps(3);
+            let app = harness.state();
+            assert_eq!(app.active_form_field(), Some(other), "the click works");
+            let open = (other == "second").then_some(other);
+            assert_eq!(app.form_choice_popup(), open, "the first list is closed");
+            // The tick itself is a change of its own.
+            let ticked = usize::from(other == "tick");
+            if escape {
+                assert_eq!(choices(app, "editable"), value, "Escape drops the text");
+                assert_eq!(revisions(app), before + ticked);
+            } else {
+                assert_eq!(choices(app, "editable"), [typed], "the text is saved");
+                assert_eq!(revisions(app), before + 1 + ticked, "in one step");
+            }
+            assert_eq!(choices(app, "second"), ["one"], "and only in its field");
+        }
+    }
+}
+
 fn option_rect(harness: &Harness<'_>, option: &str) -> egui::Rect {
     let role = egui::accesskit::Role::RadioButton;
     harness.get_by_role_and_label(role, option).rect()

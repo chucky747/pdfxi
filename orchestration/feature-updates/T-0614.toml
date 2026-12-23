@@ -1,0 +1,7 @@
+task = "T-0614"
+lane = "bug-147-gates-and-forms"
+feature_rows = ["FORMS-001"]
+docs = ["docs/book/src/fill-and-sign.md"]
+tests = ["every_shared_control_helper_is_in_the_scan", "scanner_flags_every_dead_shared_helper", "a_damaged_bundled_font_falls_back_in_a_complete_frame", "the_password_scrollbar_is_only_there_when_needed_and_covers_nothing", "a_click_on_another_control_saves_the_typed_choice_first"]
+evidence = "docs/evidence/T-0614/review.md"
+notes = "The dead-control check covers every shared helper; damaged fonts, the password scrollbar and typed choices are fixed."

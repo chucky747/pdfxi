@@ -78,6 +78,21 @@
       "updated": "2026-12-23",
       "verified": "2026-12-23"
     },
+    "control-helpers-are-registered-and-share-one-path": {
+      "applied": "2026-12-23T09:15:44+00:00",
+      "note_sha256": "f318fdc2ca24f2437276c6f48c6326baa236385606ba645e5f1b6246356859fc",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-23T09:15:44+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/evidence/T-0614/review.md": "f56a30478d6893c82af2216f516dc005f8e5e48ddf459512ba59332e4c08ffda"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
     "document-session-write-path": {
       "applied": "2026-12-13T20:20:09+00:00",
       "note_sha256": "d61209135baaf7e0c43c0956ccdc3083641523a8c2ee4afd96e6d6dbaa206497",

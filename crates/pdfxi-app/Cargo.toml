@@ -16,6 +16,7 @@ default = []
 ui = [
     "dep:eframe",
     "dep:egui",
+    "dep:ab_glyph",
     "dep:rfd",
     "dep:pdfxi-assistant",
     "dep:pdfxi-convert",
@@ -71,6 +72,9 @@ serde_json.workspace = true
 toml.workspace = true
 eframe = { version = "0.33", optional = true }
 egui = { version = "0.33", optional = true }
+# The font parser egui itself uses. The shell asks it about the bundled fonts
+# first, because egui panics on a font it cannot read. Apache-2.0.
+ab_glyph = { version = "0.2", optional = true }
 
 [[bin]]
 name = "pdfxi-ui"

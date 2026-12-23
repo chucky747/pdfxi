@@ -1539,7 +1539,11 @@ impl PdfxiApp {
     /// The on-page click dispatches this command instead of mutating form state
     /// directly, so the no-dead-controls gate sees a real action and focus
     /// changes are available to command-driven tests without OS input.
+    ///
+    /// Text typed in an open choice list belongs to that field and is saved
+    /// first; Escape is the way to drop it (BUG-222).
     pub(crate) fn focus_form_widget(&mut self, name: &str, widget: usize, anchor: [f32; 2]) {
+        self.save_typed_choice();
         let Some(field) = self
             .forms
             .model
@@ -1556,12 +1560,7 @@ impl PdfxiApp {
             self.note_form_failure();
             return;
         }
-        self.forms.active = Some(name.to_owned());
-        self.forms.focus_index = widget;
-        self.forms.choice_popup = None;
-        self.forms.choice_popup_anchor = None;
-        self.forms.choice_popup_drawn = false;
-        self.forms.choice_text.clear();
+        self.activate_form_widget(name, widget);
         if field.kind == FormFieldKind::Choice {
             self.forms.choice_popup = Some(name.to_owned());
             self.forms.choice_popup_anchor = Some(egui::pos2(anchor[0], anchor[1]));
@@ -2033,6 +2032,38 @@ impl PdfxiApp {
         }
     }
 
+    /// Save the text typed in the open choice list when it differs from the
+    /// value of its field.
+    fn save_typed_choice(&mut self) {
+        let field = self.forms.choice_popup.as_deref().and_then(|name| {
+            let field = self.forms.model.as_ref()?.field(name)?;
+            field
+                .flags
+                .contains(FieldFlags::CHOICE_EDIT)
+                .then_some(field)
+        });
+        let Some(field) = field else {
+            return;
+        };
+        if self.forms.choice_text != display_value(&field.value) {
+            let name = field.name.clone();
+            let typed = std::mem::take(&mut self.forms.choice_text);
+            self.set_form_choice(&name, Some(&typed));
+        }
+    }
+
+    /// Make a clicked widget the active one. An open choice list closes, and
+    /// text typed in it is saved to its own field first (BUG-222).
+    fn activate_form_widget(&mut self, name: &str, widget: usize) {
+        self.save_typed_choice();
+        self.forms.active = Some(name.to_owned());
+        self.forms.focus_index = widget;
+        self.forms.choice_popup = None;
+        self.forms.choice_popup_anchor = None;
+        self.forms.choice_popup_drawn = false;
+        self.forms.choice_text.clear();
+    }
+
     /// Option popup for the focused choice widget, anchored on the page.
     ///
     /// The options come straight from the cached model's `/Opt` entries; an
@@ -2119,6 +2150,9 @@ impl PdfxiApp {
         let inside = window.is_some_and(|window| {
             pressed.is_some_and(|pressed| window.response.rect.contains(pressed))
         });
+        if escape {
+            self.forms.choice_text.clone_from(&shown);
+        }
         if left_text_box
             && !escape
             && !inside
@@ -2633,8 +2667,7 @@ impl PdfxiApp {
             return;
         }
         if response.clicked() {
-            self.forms.active = Some(field.name.clone());
-            self.forms.focus_index = widget_index;
+            self.activate_form_widget(&field.name, widget_index);
             self.forms.draft = raw_value;
             ui.ctx().memory_mut(|memory| memory.request_focus(id));
         }
@@ -2693,8 +2726,7 @@ impl PdfxiApp {
             );
         }
         if response.clicked() && editable && !field.read_only {
-            self.forms.active = Some(field.name.clone());
-            self.forms.focus_index = widget_index;
+            self.activate_form_widget(&field.name, widget_index);
             self.dispatch(
                 AppCommand::ToggleFormCheckbox {
                     name: field.name.clone(),
@@ -2854,8 +2886,7 @@ impl PdfxiApp {
             );
         }
         if response.clicked() && editable && !field.read_only {
-            self.forms.active = Some(field.name.clone());
-            self.forms.focus_index = widget_index;
+            self.activate_form_widget(&field.name, widget_index);
             if let Some(on_state) = on_state {
                 let state = on_state.to_owned();
                 self.dispatch(

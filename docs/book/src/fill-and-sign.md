@@ -14,7 +14,7 @@ page is the shell workflow.
 | Text | Type into the field; commit with <kbd>Enter</kbd> or by leaving the field |
 | Checkbox | Toggle with <kbd>Space</kbd> or a click |
 | Radio | Choose one button in the group |
-| Choice | Open the option list and pick a value, or type in an editable choice and press <kbd>Enter</kbd> |
+| Choice | Open the option list and pick a value, or type in an editable choice and press <kbd>Enter</kbd> or click outside the list; <kbd>Escape</kbd> drops the typed text |
 | Choice with several options | Tick every option you want; the list stays open. The document's own setting decides whether a field takes several |
 
 Field-level read-only flags are respected. A read-only document, or a document

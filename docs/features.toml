@@ -2457,6 +2457,7 @@ docs = [
     "crates/pdfxi-forms/tests/appearance_fidelity.rs",
     "docs/evidence/hardening/T-0248.md",
     "docs/evidence/T-0605/review.md",
+    "docs/evidence/T-0614/review.md",
 ]
 domain = "Forms"
 evidence = "docs/evidence/hardening/T-0248.md"
@@ -2478,6 +2479,7 @@ MacRoman/Standard/Differences ASCII-only, page /Rotate not composed. The app
 shell still has to call the library and promote this row.
 A field for several options keeps, draws and saves the whole selection. Controls lie on
 the printed field on cropped and turned pages, and long option lists scroll (T-0605).
+Text typed in an editable choice is kept when another form control is clicked (BUG-222).
 """
 priority = "P1"
 status = "verified"
@@ -2496,6 +2498,7 @@ tests = [
     "crates/pdfxi-app/src/shell/forms/integration_tests/field_tests.rs::a_list_keeps_every_selected_option",
     "crates/pdfxi-app/src/shell/forms/integration_tests/field_tests.rs::a_control_lies_on_its_printed_field_on_cropped_and_turned_pages",
     "crates/pdfxi-app/src/shell/forms/integration_tests/field_tests.rs::a_long_option_list_scrolls_and_keeps_clear_in_reach",
+    "ui::shell::forms::integration_tests::field_tests::a_click_on_another_control_saves_the_typed_choice_first",
 ]
 title = "Fill existing AcroForm fields"
 

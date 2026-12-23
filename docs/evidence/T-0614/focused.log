@@ -1,0 +1,119 @@
+## old behaviour put back - BUG-147: one shared helper is missing from the scan
+command: cargo test -p pdfxi-app --all-features --test ui_controls -- every_shared_control_helper scanner_flags_every
+exit 101
+test scanner_flags_every_dead_shared_helper ... ok
+test every_shared_control_helper_is_in_the_scan ... FAILED
+thread 'every_shared_control_helper_is_in_the_scan' (32388) panicked at crates\pdfxi-app\tests\ui_controls.rs:3456:9:
+  `shell_small_button` returns a response: add it to CONTROL_PATTERNS, or to NOT_A_CONTROL with a reason
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 55 filtered out; finished in 0.03s
+error: test failed, to rerun pass `-p pdfxi-app --test ui_controls`
+
+## old behaviour put back - BUG-148: only the table list is checked
+command: cargo test -p pdfxi-app --all-features --lib -- a_damaged_bundled_font
+exit 101
+test design::tests::a_damaged_bundled_font_falls_back_in_a_complete_frame ... FAILED
+thread 'design::tests::a_damaged_bundled_font_falls_back_in_a_complete_frame' (29884) panicked at crates\pdfxi-app\src\design.rs:4558:17:
+  face 0 is refused
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1621 filtered out; finished in 0.00s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## old behaviour put back - BUG-219: the bar is always drawn and has no width of its own
+command: cargo test -p pdfxi-app --all-features --lib -- the_password_scrollbar
+exit 101
+test ui::shell::dialogs::tests::the_password_scrollbar_is_only_there_when_needed_and_covers_nothing ... FAILED
+thread 'ui::shell::dialogs::tests::the_password_scrollbar_is_only_there_when_needed_and_covers_nothing' (21464) panicked at crates\pdfxi-app\src\shell\dialogs.rs:565:17:
+  [800.0, 340.0]: 0 points for the bar
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1621 filtered out; finished in 0.14s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## old behaviour put back - BUG-222: a click on another control drops the text
+command: cargo test -p pdfxi-app --all-features --lib -- a_click_on_another_control_saves
+exit 101
+test ui::shell::forms::integration_tests::field_tests::a_click_on_another_control_saves_the_typed_choice_first ... FAILED
+thread 'ui::shell::forms::integration_tests::field_tests::a_click_on_another_control_saves_the_typed_choice_first' (32884) panicked at crates\pdfxi-app\src\shell\forms\integration_tests\field_tests.rs
+  assertion `left == right` failed: the text is saved
+    left: ["one"]
+   right: ["one more"]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1621 filtered out; finished in 0.14s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## with the fix
+command: cargo test -p pdfxi-app --all-features --lib -- a_damaged_bundled_font the_password_scrollbar a_click_on_another_control_saves
+exit 0
+test design::tests::a_damaged_bundled_font_falls_back_in_a_complete_frame ... ok
+test ui::shell::dialogs::tests::the_password_scrollbar_is_only_there_when_needed_and_covers_nothing ... ok
+test ui::shell::forms::integration_tests::field_tests::a_click_on_another_control_saves_the_typed_choice_first ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1619 filtered out; finished in 0.43s
+
+## the first run of the longer scan found an unregistered helper, list_row
+command: cargo test -p pdfxi-app --all-features --test ui_controls --
+exit 101
+test repository_shell_has_no_dead_controls ... FAILED
+thread 'repository_shell_has_no_dead_controls' (33836) panicked at crates\pdfxi-app\tests\ui_controls.rs:3715:5:
+  dead UI controls found (T-0212 gate):
+  src/shell\side_panel.rs:1029: `shell_row_label(` has no dispatch/AppCommand in its enclosing function
+    fix: route the control through PdfxiApp::dispatch(AppCommand::...) or allowlist it with a reason
+test result: FAILED. 56 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.53s
+error: test failed, to rerun pass `-p pdfxi-app --test ui_controls`
+
+## with list_row registered
+command: cargo test -p pdfxi-app --all-features --test ui_controls
+exit 0
+test cancel_ocr_command_reports_a_no_op_when_no_job_is_running ... ok
+test command_labels_are_stable_unique_and_non_empty ... ok
+test dispatched_capability_commands_report_unavailable ... ok
+test every_shared_control_helper_is_in_the_scan ... ok
+test functions_end_a_multiline_declaration_at_its_semicolon ... ok
+test functions_end_a_one_line_body_on_its_own_line ... ok
+test a_full_path_typed_into_open_never_reaches_the_banner_or_its_details ... ok
+test convert_to_pdf_opens_the_card_without_a_document ... ok
+test every_app_command_is_proven_or_allowlisted ... ok
+test allowlisted_commands_have_a_reason ... ok
+test bookmark_sized_actions_are_in_scope_of_the_gate ... ok
+test edit_document_command_activates_the_edit_tool ... ok
+test dispatched_shell_and_settings_commands_act ... ok
+test document_properties_tool_row_appears_with_a_document_and_opens_the_window ... ok
+test is_fn_start_recognises_const_and_unsafe_functions ... ok
+test real_ocr_test_module_range_covers_the_whole_module ... ok
+test export_command_opens_the_card_with_a_document_and_explains_without_one ... ok
+test protect_command_opens_the_card_with_a_document_and_explains_without_one ... ok
+test dispatched_navigation_and_view_commands_act ... ok
+test guides_do_not_call_working_tools_unavailable ... ok
+test place_signature_tool_row_appears_with_a_document_and_opens_the_card ... ok
+test dispatched_find_commands_act ... ok
+test redact_command_opens_the_card_with_a_document_and_explains_without_one ... ok
+test dispatched_split_presentation_and_markup_commands_act ... ok
+test organize_and_combine_commands_open_their_cards ... ok
+test request_signature_tool_row_appears_with_a_document_and_opens_the_window ... ok
+test scanner_accepts_an_allowlisted_text_field ... ok
+test dispatched_round_b_form_commands_act ... ok
+test add_page_and_page_menu_commands_act_on_a_real_document ... ok
+test scanner_flags_a_dead_button ... ok
+test save_note_draft_commits_and_cancels_the_public_draft ... ok
+test scanner_accepts_a_dispatched_button ... ok
+test scanner_accepts_a_deferred_tab_action ... ok
+test dispatched_form_commands_act ... ok
+test scanner_accepts_a_dispatched_shell_button ... ok
+test scanner_flags_a_dead_control_in_a_const_or_unsafe_fn ... ok
+test dispatched_app_log_commands_act ... ok
+test dispatched_annotation_commands_act ... ok
+test scanner_flags_a_dead_primary_button ... ok
+test scanner_flags_a_dead_shell_button ... ok
+test save_writes_a_temp_copy_and_clears_dirty ... ok
+test source_guard_reports_a_missing_variant ... ok
+test scanner_scans_modules_behind_other_cfg_predicates ... ok
+test scanner_skips_only_cfg_test_and_all_test_modules ... ok
+test scanner_flags_a_dead_shell_button_sized ... ok
+test scanner_flags_every_dead_shared_helper ... ok
+test scanner_reports_dead_controls_after_a_cfg_test_module ... ok
+test scanner_reports_dead_controls_after_a_next_line_brace_module ... ok
+test scanner_flags_a_dead_custom_click_target ... ok
+test source_variants_are_all_covered ... ok
+test test_module_ranges_handle_a_brace_on_the_same_or_next_line ... ok
+test toggle_notifications_opens_the_window_and_an_empty_store_says_so ... ok
+test set_display_name_and_document_title_act ... ok
+test viewport_commands_reach_the_egui_context ... ok
+test repository_shell_has_no_dead_controls ... ok
+test undo_redo_and_help_commands_act ... ok
+test dispatched_tab_commands_act ... ok
+test result: ok. 57 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.55s

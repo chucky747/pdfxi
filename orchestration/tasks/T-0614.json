@@ -1,0 +1,27 @@
+{
+  "id": "T-0614",
+  "lane": "bug-147-gates-and-forms",
+  "title": "BUG-147, 148, 219, 222: Dead-control check, damaged fonts, password scrollbar and typed choices",
+  "priority": "P2",
+  "status": "verified",
+  "depends_on": [
+    "T-0605",
+    "T-0608"
+  ],
+  "owns": [
+    "orchestration/tasks/T-0614.json",
+    "Cargo.lock",
+    "crates/pdfxi-app/Cargo.toml",
+    "crates/pdfxi-app/src/design.rs",
+    "crates/pdfxi-app/src/shell/dialogs.rs",
+    "crates/pdfxi-app/src/shell/forms.rs",
+    "crates/pdfxi-app/src/shell/forms/integration_tests/field_tests.rs",
+    "crates/pdfxi-app/tests/ui_controls.rs",
+    "docs/book/src/fill-and-sign.md",
+    "orchestration/feature-updates/T-0614.toml",
+    "docs/evidence/T-0614/",
+    "docs/memory/control-helpers-are-registered-and-share-one-path.md"
+  ],
+  "acceptance": "Each card's own acceptance check, with a test that fails without the fix.",
+  "evidence": "docs/evidence/T-0614/review.md"
+}

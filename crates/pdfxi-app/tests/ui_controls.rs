@@ -2406,8 +2406,8 @@ impl std::fmt::Display for Finding {
 
 /// Control constructors whose response is (or should be) acted on.
 ///
-/// Name-based on purpose: it is cheap and stable, but a new helper wrapper is a
-/// known false negative. Add helpers here when introducing one.
+/// Name-based on purpose: it is cheap and stable. A new shared helper has to be
+/// added here; `every_shared_control_helper_is_in_the_scan` fails until it is.
 const CONTROL_PATTERNS: &[&str] = &[
     ".button(",
     "menu_button(",
@@ -2417,11 +2417,22 @@ const CONTROL_PATTERNS: &[&str] = &[
     "add(Button",
     "shell_button(",
     "shell_button_sized(",
+    "shell_button_named(",
+    "shell_compact_button(",
+    "shell_small_button(",
+    "shell_row_label(",
+    "shell_choice_row(",
+    "shell_checkbox(",
+    "shell_menu_item(",
+    "shell_tool_row(",
+    "shell_compact_tool_button(",
+    "title_icon_button_badged(",
     "primary_button(",
     "shell_tool_button(",
     "shell_icon_button(",
     "title_icon_button(",
     "bar_button(",
+    "list_row(",
     "option_box(",
     "traffic_light(",
     "text_edit_singleline(",
@@ -2561,8 +2572,44 @@ const FUNCTION_ALLOWLIST: &[(&str, &str)] = &[
         "control factory: returns egui::Response; the caller dispatches the action",
     ),
     (
+        "shell_compact_button",
+        "control factory: returns egui::Response; the caller dispatches the action",
+    ),
+    (
+        "shell_small_button",
+        "control factory: returns egui::Response; the caller dispatches the action",
+    ),
+    (
+        "shell_row_label",
+        "control factory: returns egui::Response; the caller dispatches the action",
+    ),
+    (
+        "shell_choice_row",
+        "control factory: returns egui::Response; the caller dispatches the action",
+    ),
+    (
+        "shell_checkbox",
+        "control factory: returns egui::Response; the caller dispatches the action",
+    ),
+    (
+        "shell_menu_item",
+        "control factory: returns egui::Response; the caller dispatches the action",
+    ),
+    (
+        "shell_tool_row",
+        "control factory: returns egui::Response; the caller dispatches the action",
+    ),
+    (
+        "shell_compact_tool_button",
+        "control factory: returns egui::Response; the caller dispatches the action",
+    ),
+    (
         "title_icon_button",
         "control factory: returns egui::Response; the caller dispatches the action",
+    ),
+    (
+        "list_row",
+        "control factory: a document row with one action; returns both responses and the caller dispatches the actions",
     ),
     (
         "bar_button",
@@ -3354,6 +3401,89 @@ impl X {
     assert_eq!(findings.len(), 1, "findings: {findings:?}");
     assert_eq!(findings[0].kind, "shell_button_sized(");
     assert_eq!(findings[0].line, 3);
+}
+
+/// Helpers in `widgets.rs` that return a response without being a control.
+const NOT_A_CONTROL: &[(&str, &str)] = &[
+    ("shell_tooltip", "adds a tooltip to a response it was given"),
+    (
+        "shell_busy",
+        "text that shows running work; it cannot be pressed",
+    ),
+    (
+        "labelled_field",
+        "a text field; its value goes through a binding",
+    ),
+    (
+        "explained_field",
+        "a text field; its value goes through a binding",
+    ),
+];
+
+/// Names of the functions in `source` that return an `egui::Response`.
+fn response_helpers(source: &str) -> Vec<String> {
+    let lines: Vec<&str> = source.lines().collect();
+    let tests = test_module_ranges(source);
+    functions(source)
+        .into_iter()
+        .filter(|function| {
+            let line = lines[function.start].trim_start();
+            let head = lines[function.start..=function.end]
+                .iter()
+                .take_while(|line| !line.trim_end().ends_with('{'))
+                .chain(
+                    lines[function.start..=function.end]
+                        .iter()
+                        .find(|line| line.trim_end().ends_with('{')),
+                )
+                .copied()
+                .collect::<String>();
+            line.starts_with("pub")
+                && head.contains("-> egui::Response")
+                && !tests
+                    .iter()
+                    .any(|(start, end)| (*start..=*end).contains(&function.start))
+        })
+        .map(|function| function.name)
+        .collect()
+}
+
+/// BUG-147: ten shared helpers were missing from the scan, so a dead control
+/// built with one of them passed.
+#[test]
+fn every_shared_control_helper_is_in_the_scan() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/shell/widgets.rs");
+    let source = std::fs::read_to_string(&path).expect("widgets.rs");
+    let helpers = response_helpers(&source);
+    assert!(helpers.len() >= 15, "the helpers are found: {helpers:?}");
+    for name in helpers {
+        let scanned = CONTROL_PATTERNS.contains(&format!("{name}(").as_str());
+        let exempt = NOT_A_CONTROL.iter().any(|(known, _)| *known == name);
+        assert!(
+            scanned != exempt,
+            "`{name}` returns a response: add it to CONTROL_PATTERNS, or to NOT_A_CONTROL with a reason"
+        );
+    }
+}
+
+/// BUG-147: a discarded response is found for every helper, and the same
+/// control with an action is accepted.
+#[test]
+fn scanner_flags_every_dead_shared_helper() {
+    for pattern in CONTROL_PATTERNS.iter().filter(|name| {
+        name.starts_with("shell_") || name.starts_with("title_") || **name == "traffic_light("
+    }) {
+        let dead = format!(
+            "impl X {{\n    fn dead(&mut self, ui: &mut egui::Ui) {{\n        let _ = {pattern}ui, \"Dead\");\n    }}\n}}\n"
+        );
+        let findings = scan_source(&dead, "dead.rs");
+        assert_eq!(findings.len(), 1, "{pattern}: {findings:?}");
+        assert_eq!((findings[0].line, findings[0].kind.as_str()), (3, *pattern));
+        let live = format!(
+            "impl X {{\n    fn live(&mut self, ui: &mut egui::Ui) {{\n        if {pattern}ui, \"Zoom\").clicked() {{\n            self.dispatch(AppCommand::ZoomIn, Some(ui.ctx()));\n        }}\n    }}\n}}\n"
+        );
+        assert!(scan_source(&live, "live.rs").is_empty(), "{pattern}");
+    }
 }
 
 /// BUG-121: the bookmark dock's five actions go through `shell_button_sized`;

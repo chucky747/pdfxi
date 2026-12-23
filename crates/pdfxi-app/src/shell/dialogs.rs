@@ -94,7 +94,15 @@ impl PdfxiApp {
                 ctx.memory_mut(|memory| memory.set_modal_layer(ui.layer_id()));
                 ui.set_max_width(ui.available_width());
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-                super::widgets::card_scroll("password-body", body_height).show(ui, |ui| {
+                // BUG-219: a bar only when the question does not fit, and then
+                // beside the controls instead of on top of Show.
+                let bar = &mut ui.spacing_mut().scroll;
+                bar.floating_allocated_width = bar.bar_width + bar.bar_outer_margin + 2.0;
+                let body = super::widgets::card_scroll("password-body", body_height)
+                    .scroll_bar_visibility(
+                        egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                    );
+                body.show(ui, |ui| {
                     ui.set_width(card_width.min(ui.available_width()));
                     ui.add(
                         egui::Label::new(
@@ -532,6 +540,75 @@ mod tests {
         let edge = open.right().max(cancel.right());
         assert!((show.right() - edge).abs() <= 1.5, "one right edge");
         assert!(open.height() >= 32.0 && cancel.height() >= 32.0);
+    }
+
+    /// BUG-219: the scrollbar was always drawn, over the edge of Show.
+    #[test]
+    fn the_password_scrollbar_is_only_there_when_needed_and_covers_nothing() {
+        for (size, wrong, needed) in [
+            ([640.0, 760.0], false, false),
+            ([640.0, 760.0], true, false),
+            ([1200.0, 760.0], false, false),
+            ([1200.0, 760.0], true, false),
+            ([640.0, 480.0], false, false),
+            ([800.0, 340.0], true, true),
+        ] {
+            let mut app = PdfxiApp::new();
+            let mut prompt = PasswordPrompt::new(std::path::Path::new("bank statement.pdf"));
+            prompt.error = wrong.then(|| pdfxi_document::SessionError::WrongPassword.to_string());
+            app.password_prompt = Some(prompt);
+            let mut harness = Harness::builder()
+                .with_size(egui::Vec2::from(size))
+                .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+            harness.run_steps(6);
+            let show = harness.get_by_label("Show password").rect();
+            let open = harness
+                .get_by_role_and_label(Role::Button, "Open document")
+                .rect();
+            let free = open.right() - show.right();
+            if needed {
+                assert!(free >= 10.0, "{size:?}: {free} points for the bar");
+            } else {
+                assert!(free.abs() <= 1.5, "{size:?}: no bar, {free} points");
+            }
+        }
+    }
+
+    /// Pictures for the review; set `PDFXI_PROMPT_SHOTS` to a folder.
+    #[test]
+    fn password_window_pictures() {
+        use crate::settings::ThemePreference;
+        use crate::ui::shell::shots::{draw_with_scale, write_bmp};
+        let Some(folder) = std::env::var_os("PDFXI_PROMPT_SHOTS").map(std::path::PathBuf::from)
+        else {
+            return;
+        };
+        std::fs::create_dir_all(&folder).expect("pictures");
+        for (theme, label) in [
+            (ThemePreference::Light, "light"),
+            (ThemePreference::Dark, "dark"),
+        ] {
+            for width in [1200, 640] {
+                for (state, height, wrong) in [
+                    ("fits", 760.0, false),
+                    ("wrong", 760.0, true),
+                    ("short", 340.0, true),
+                ] {
+                    let mut app = PdfxiApp::new();
+                    app.set_theme_for_picture(theme);
+                    let mut prompt =
+                        PasswordPrompt::new(std::path::Path::new("bank statement.pdf"));
+                    prompt.error =
+                        wrong.then(|| pdfxi_document::SessionError::WrongPassword.to_string());
+                    app.password_prompt = Some(prompt);
+                    let size = egui::vec2(width as f32, height);
+                    let frame = draw_with_scale(&mut app, size, None, 1.0, &mut |app, ctx| {
+                        app.frame_ui(ctx);
+                    });
+                    write_bmp(&folder.join(format!("{label}-{width}-{state}.bmp")), &frame);
+                }
+            }
+        }
     }
 
     /// BUG-065: the typed password can be shown and hidden again.

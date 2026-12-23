@@ -3058,6 +3058,7 @@ version = "0.1.16"
 name = "pdfxi-app"
 version = "0.1.16"
 dependencies = [
+ "ab_glyph",
  "eframe",
  "egui",
  "egui_kittest",
