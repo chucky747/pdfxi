@@ -307,10 +307,16 @@ impl PdfxiApp {
             };
             if let Some(path) = self.redacted_output_path() {
                 let _ = self.redact_quads_to_path(&quads, &secrets, &path);
+            } else {
+                self.no_free_copy_name();
             }
         }
-        if sanitize && let Some(path) = self.sanitized_output_path() {
-            let _ = self.sanitize_to_path(&path);
+        if sanitize {
+            if let Some(path) = self.sanitized_output_path() {
+                let _ = self.sanitize_to_path(&path);
+            } else {
+                self.no_free_copy_name();
+            }
         }
         if !self.redact.open {
             return;
@@ -320,30 +326,55 @@ impl PdfxiApp {
         }
     }
 
-    /// `<stem>-redacted.pdf` next to the active document.
-    pub(crate) fn redacted_output_path(&self) -> Option<PathBuf> {
-        self.active_document_path().map(|path| {
-            path.with_file_name(format!(
-                "{}-redacted.pdf",
-                path.file_stem().map_or_else(
-                    || "document".to_owned(),
-                    |stem| stem.to_string_lossy().into_owned()
-                )
-            ))
-        })
+    fn no_free_copy_name(&mut self) {
+        self.redact.verified = None;
+        self.redact.result = None;
+        self.redact.error = Some("Could not find a free name beside the source PDF.".into());
     }
 
-    /// `<stem>-sanitized.pdf` next to the active document.
+    /// Prefer `<stem>-redacted.pdf`, never a previous copy.
+    pub(crate) fn redacted_output_path(&self) -> Option<PathBuf> {
+        self.copy_output_path("-redacted.pdf")
+    }
+
+    /// Prefer `<stem>-sanitized.pdf`, never a previous copy.
     pub(crate) fn sanitized_output_path(&self) -> Option<PathBuf> {
-        self.active_document_path().map(|path| {
-            path.with_file_name(format!(
-                "{}-sanitized.pdf",
-                path.file_stem().map_or_else(
-                    || "document".to_owned(),
-                    |stem| stem.to_string_lossy().into_owned()
-                )
-            ))
-        })
+        self.copy_output_path("-sanitized.pdf")
+    }
+
+    fn copy_output_path(&self, suffix: &str) -> Option<PathBuf> {
+        let path = self.active_document_path()?;
+        let mut name = path.file_stem()?.to_owned();
+        name.push(suffix);
+        self.suggest_new_pdf(&path.with_file_name(name))
+    }
+
+    fn publish_verified_copy(&mut self, path: &Path, bytes: &[u8]) -> Result<(), String> {
+        // Unlike Convert, this card picks a fresh name on each attempt.
+        if path.symlink_metadata().is_ok() {
+            return Err("Copy name taken. Try again to use a new name.".into());
+        }
+        self.write_new_pdf(path, bytes)?;
+        self.open_verified_copy(path, bytes)
+    }
+
+    fn open_verified_copy(&mut self, path: &Path, bytes: &[u8]) -> Result<(), String> {
+        // Focusing an existing tab is not proof that it displays the new bytes.
+        let opened = self.open_document(path);
+        self.redact.open = true;
+        if let crate::OpenOutcome::Opened { id } = opened
+            && self.state.active_tab_id() == Some(id)
+            && self
+                .sessions
+                .get(&id)
+                .is_some_and(|session| session.bytes() == bytes)
+        {
+            return Ok(());
+        }
+        Err(format!(
+            "Copy saved to {}, but the viewer could not confirm its contents.",
+            path.display()
+        ))
     }
 
     /// Redact `quads` on a clone, verify with `secrets`, and write `path`.
@@ -359,14 +390,6 @@ impl PdfxiApp {
         let result = self.write_redacted(quads, secrets, path);
         match result {
             Ok(report) => {
-                // Opening the redacted copy is a document change, which clears
-                // the card's per-document fields. Restore this operation's own
-                // result afterwards so the card still reports what it just did
-                // and names the new file (BUG-059).
-                let verified = self.redact.verified.clone();
-                let _ = self.open_document(path);
-                self.redact.open = true;
-                self.redact.verified = verified;
                 self.redact.error = None;
                 self.redact.result = Some(format!("Redacted copy saved to {}", path.display()));
                 self.status = self
@@ -486,15 +509,7 @@ impl PdfxiApp {
             ));
         }
         let bytes = candidate.save().map_err(|error| error.to_string())?;
-        if let Some(parent) = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-        {
-            std::fs::create_dir_all(parent)
-                .map_err(|error| format!("Could not create {}: {error}", parent.display()))?;
-        }
-        std::fs::write(path, bytes)
-            .map_err(|error| format!("Could not write {}: {error}", path.display()))?;
+        self.publish_verified_copy(path, &bytes)?;
 
         let mut pages: Vec<usize> = report.marks.iter().map(|mark| mark.page).collect();
         pages.sort_unstable();
@@ -514,12 +529,6 @@ impl PdfxiApp {
         let result = self.write_sanitized(path);
         match result {
             Ok(removed) => {
-                // Opening the sanitized copy clears the card's per-document
-                // fields; restore this operation's result afterwards (BUG-059).
-                let verified = self.redact.verified.clone();
-                let _ = self.open_document(path);
-                self.redact.open = true;
-                self.redact.verified = verified;
                 self.redact.error = None;
                 self.redact.result = Some(format!("Sanitized copy saved to {}", path.display()));
                 self.status = self
@@ -539,6 +548,7 @@ impl PdfxiApp {
             Err(error) => {
                 self.redact.error = Some(error.clone());
                 self.redact.result = None;
+                self.redact.verified = None;
                 self.status = format!("Sanitize failed: {error}");
                 Err(error)
             }
@@ -563,15 +573,7 @@ impl PdfxiApp {
         }
         let sanitized = sanitize_document_full(session.document(), &SanitizeRequest::all())
             .map_err(|error| error.to_string())?;
-        if let Some(parent) = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-        {
-            std::fs::create_dir_all(parent)
-                .map_err(|error| format!("Could not create {}: {error}", parent.display()))?;
-        }
-        std::fs::write(path, sanitized.bytes())
-            .map_err(|error| format!("Could not write {}: {error}", path.display()))?;
+        self.publish_verified_copy(path, sanitized.bytes())?;
         let report = sanitized.report();
         let mut categories: Vec<SanitizeCategory> =
             report.removed.iter().map(|item| item.category()).collect();
@@ -623,6 +625,58 @@ mod tests {
             .join(format!("{}-{unique}-{tag}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("create the redact directory");
         dir
+    }
+
+    #[test]
+    fn unconfirmed_copy_cannot_receive_a_verification_message() {
+        let dir = temp_dir("unconfirmed");
+        let path = dir.join("output.pdf");
+        let bytes = std::fs::read(fixture()).expect("valid PDF");
+        let mut app = PdfxiApp::new();
+        assert!(
+            app.open_verified_copy(&dir.join("gone.pdf"), &bytes)
+                .is_err()
+        );
+
+        // A file that really opens as a new tab, but with other contents.
+        std::fs::write(&path, &bytes).expect("file at the saved name");
+        let before = app.state.active_tab_id();
+        assert!(app.open_verified_copy(&path, b"different bytes").is_err());
+        let opened = app.state.active_tab_id().expect("a new tab");
+        assert_ne!(Some(opened), before, "this case must not merely focus");
+        assert_eq!(app.sessions[&opened].bytes(), bytes);
+
+        // Matching bytes alone are not enough if the viewer just focused a tab.
+        assert!(app.open_verified_copy(&path, &bytes).is_err());
+        assert_eq!(app.state.active_tab_id(), Some(opened));
+        drop(app);
+        std::fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    /// A failure must not leave an earlier success message on the card.
+    #[test]
+    fn a_failure_clears_the_earlier_verification() {
+        let dir = temp_dir("stale-summary");
+        let taken = dir.join("taken.pdf");
+        std::fs::write(&taken, b"earlier").expect("occupied name");
+        let mut app = PdfxiApp::new();
+        app.open_document(&fixture());
+        for (attempt, redact) in [("a.pdf", true), ("b.pdf", false)] {
+            app.sanitize_to_path(&dir.join(attempt)).expect("success");
+            assert!(app.redact.verified.is_some() && app.redact.result.is_some());
+            if redact {
+                app.redact_quads_to_path(&[], &[], &taken)
+                    .expect_err("nothing selected");
+            } else {
+                app.sanitize_to_path(&taken).expect_err("name taken");
+            }
+            assert_eq!(app.redact.verified, None, "{attempt}");
+            assert_eq!(app.redact.result, None, "{attempt}");
+            assert!(app.redact.error.is_some());
+        }
+        assert_eq!(std::fs::read(&taken).expect("kept"), b"earlier");
+        drop(app);
+        std::fs::remove_dir_all(dir).expect("cleanup");
     }
 
     #[test]
@@ -770,7 +824,11 @@ mod tests {
     /// test measures.
     #[cfg(feature = "pdfium")]
     fn cropped_probe_bytes() -> Vec<u8> {
-        let content = "BT /F1 18 Tf 72 720 Td (All five page boxes) Tj ET";
+        probe_with_text("BT /F1 18 Tf 72 720 Td (All five page boxes) Tj ET")
+    }
+
+    #[cfg(feature = "pdfium")]
+    fn probe_with_text(content: &str) -> Vec<u8> {
         let widths = vec!["600"; 95].join(" ");
         let objects = [
             "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
@@ -805,6 +863,142 @@ mod tests {
             objects.len() + 1
         ));
         out.into_bytes()
+    }
+
+    #[cfg(feature = "pdfium")]
+    #[test]
+    fn verified_copy_pictures() {
+        use crate::settings::ThemePreference;
+        use crate::ui::shell::shots::{draw_with_scale, write_bmp};
+        let Some(folder) = std::env::var_os("PDFXI_COPY_SHOTS").map(PathBuf::from) else {
+            return;
+        };
+        std::fs::create_dir_all(&folder).expect("pictures");
+        for (theme, label) in [
+            (ThemePreference::Light, "light"),
+            (ThemePreference::Dark, "dark"),
+        ] {
+            for width in [1200, 640] {
+                for state in ["redacted", "sanitized", "occupied"] {
+                    let dir = temp_dir("copy-pictures");
+                    let source = dir.join("report.pdf");
+                    std::fs::write(
+                        &source,
+                        probe_with_text("BT /F1 18 Tf 72 720 Td (Amber) Tj ET"),
+                    )
+                    .expect("fixture");
+                    let mut app = PdfxiApp::new();
+                    app.set_theme_for_picture(theme);
+                    app.open_document(&source);
+                    app.handle_redact_command();
+                    let existing = dir.join(if state == "redacted" {
+                        "report-redacted.pdf"
+                    } else {
+                        "report-sanitized.pdf"
+                    });
+                    std::fs::write(&existing, b"existing copy").expect("prior");
+                    match state {
+                        "occupied" => {
+                            // The error must replace this earlier success.
+                            let first = app.sanitized_output_path().expect("available");
+                            app.sanitize_to_path(&first).expect("sanitize");
+                            app.sanitize_to_path(&existing).expect_err("occupied");
+                        }
+                        "redacted" => {
+                            let output = app.redacted_output_path().expect("available");
+                            let mark = Rect::new(40.0, 700.0, 300.0, 760.0).expect("mark");
+                            app.redact_quads_to_path(&[(0, vec![mark])], &["Amber"], &output)
+                                .expect("redact");
+                        }
+                        _ => {
+                            let output = app.sanitized_output_path().expect("available");
+                            app.sanitize_to_path(&output).expect("sanitize");
+                        }
+                    }
+                    let prefix = dir.display().to_string();
+                    app.status = app.status.replace(&prefix, "Reports");
+                    if let Some(result) = &mut app.redact.result {
+                        *result = result.replace(&prefix, "Reports");
+                    }
+                    let frame = draw_with_scale(
+                        &mut app,
+                        egui::vec2(width as f32, 760.0),
+                        Some(egui::pos2(if width == 640 { 484.0 } else { 708.0 }, 230.0)),
+                        1.0,
+                        &mut |app, ctx| {
+                            // Scroll within the card, not the PDF behind it.
+                            if ctx.input(|i| i.pointer.hover_pos().is_some()) {
+                                ctx.input_mut(|i| i.smooth_scroll_delta.y = -480.0);
+                            }
+                            app.frame_ui(ctx);
+                        },
+                    );
+                    write_bmp(&folder.join(format!("{label}-{width}-{state}.bmp")), &frame);
+                    drop(app);
+                    std::fs::remove_dir_all(dir).expect("cleanup");
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "pdfium")]
+    #[test]
+    fn repeated_verified_copies_preserve_dirty_tabs_and_match_disk() {
+        let dir = temp_dir("repeat");
+        let source = dir.join("source.pdf");
+        let bytes = probe_with_text(
+            "BT /F1 18 Tf 72 720 Td (Amber) Tj ET\nBT /F1 18 Tf 72 520 Td (Indigo) Tj ET",
+        );
+        std::fs::write(&source, &bytes).expect("two passages");
+        let mut app = PdfxiApp::new();
+        app.open_document(&source);
+        let original = app.state.active_tab_id().expect("source");
+        for sanitize in [false, true] {
+            let mut prior: Option<(PathBuf, crate::TabId, Vec<u8>, Vec<u8>)> = None;
+            for (y, secret, retained) in [(720.0, "Amber", "Indigo"), (520.0, "Indigo", "Amber")] {
+                app.activate_tab(original);
+                let output = if sanitize {
+                    app.sanitized_output_path()
+                } else {
+                    app.redacted_output_path()
+                }
+                .expect("available output");
+                let mark = Rect::new(40.0, y - 20.0, 300.0, y + 40.0).expect("mark");
+                let mut save = |path: &Path| {
+                    if sanitize {
+                        app.sanitize_to_path(path).map(|_| ())
+                    } else {
+                        app.redact_quads_to_path(&[(0, vec![mark])], &[secret], path)
+                            .map(|_| ())
+                    }
+                };
+                if let Some((ref path, _, _, _)) = prior {
+                    assert_ne!(path, &output);
+                    assert!(save(path).is_err());
+                }
+                save(&output).expect("new copy");
+                let id = app.state.active_tab_id().expect("copy tab");
+                let disk = std::fs::read(&output).expect("copy");
+                assert_eq!(app.sessions[&id].bytes(), disk);
+                assert!(app.redact.verified.is_some());
+                let text = app.sessions[&id].document().page_text(0).expect("text");
+                assert!(text.contains(retained));
+                assert_eq!(text.contains(secret), sanitize);
+                if let Some((path, tab, saved, edited)) = prior {
+                    assert_eq!(std::fs::read(path).expect("first copy"), saved);
+                    assert_eq!(app.sessions[&tab].bytes(), edited);
+                    assert!(app.state.tab(tab).expect("first tab").is_dirty());
+                    prior = None;
+                } else {
+                    app.set_active_document_title("Unsaved title")
+                        .expect("edit");
+                    prior = Some((output, id, disk, app.sessions[&id].bytes().to_vec()));
+                }
+            }
+        }
+        assert_eq!(std::fs::read(source).expect("original"), bytes);
+        drop(app);
+        std::fs::remove_dir_all(dir).expect("cleanup");
     }
 
     /// T-0453 item 3: on a cropped page the selection must be converted with the

@@ -1,12 +1,18 @@
 # Redaction
 
-Redaction removes content instead of covering it. In this build the capability
-is **library-level only**: the viewer's **Redact** and **Protect PDF** commands
-report that they are not available, and T-0263 is pending. This page states what
+Redaction removes content instead of covering it. In the viewer, select text
+and use **Redact** to make a redacted copy. **Sanitize** removes supported
+hidden data from a copy of the document. This page states what
 the implementation removes, what an independent reader can still recover, and
 how the removal is verified. The API and evidence are in
 [T-0237](../../../evidence/hardening/T-0237.md); the surrounding security model
 is in [Security](../security.md).
+
+The viewer saves a new `-redacted.pdf` or `-sanitized.pdf` beside the source.
+If that name is taken it tries a numbered name, leaving earlier copies and
+their unsaved edits untouched. A verification message applies only to a newly
+opened tab whose bytes match the copy. If the viewer cannot confirm the
+contents after saving, it reports the path and does not claim success.
 
 ## A mark is a rectangle on a page
 
@@ -116,8 +122,7 @@ automated verification.
 
 ## Limits
 
-- **No viewer or CLI entry point.** T-0263 is pending; `EDIT-013` remains a
-  `library` row.
+- **No command-line entry point.** Redaction is available in the viewer only.
 - **Vector paths under a mark are not removed.** This is the most important
   recovery surface.
 - Form XObjects are not recursed and inline images are not decoded; both fail

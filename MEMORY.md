@@ -34,3 +34,4 @@ This short index points to durable, source-backed project decisions shared by Co
 - [Reserve every numbered image export before writing pages](docs/memory/numbered-export-reservations.md)
 - [Combine must preserve a source named combined.pdf](docs/memory/combine-source-preservation.md)
 - [Carry the selected page list into the native print job](docs/memory/print-job-selection.md)
+- [Only report a verified copy for matching newly opened bytes](docs/memory/verified-copy-session.md)

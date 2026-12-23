@@ -1,0 +1,7 @@
+task = "T-0589"
+lane = "bug-155"
+feature_rows = ["EDIT-013", "SEC-008"]
+docs = ["docs/book/src/security/redaction.md"]
+tests = ["repeated_verified_copies_preserve_dirty_tabs_and_match_disk", "unconfirmed_copy_cannot_receive_a_verification_message", "a_failure_clears_the_earlier_verification"]
+evidence = "docs/evidence/T-0589/review.md"
+notes = "Redact and Sanitize preserve earlier copies and check new tab bytes before reporting verification."

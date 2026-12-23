@@ -1962,7 +1962,11 @@ tests = [
 title = "Flatten annotations and form fields"
 
 [[feature]]
-docs = "docs/evidence/hardening/T-0268.md"
+docs = [
+    "docs/evidence/hardening/T-0268.md",
+    "docs/book/src/security/redaction.md",
+    "docs/evidence/T-0589/review.md",
+]
 domain = "Edit"
 evidence = "docs/evidence/hardening/T-0268.md"
 host = "gui"
@@ -1983,7 +1987,9 @@ a cycle, depth/visit overflow, undecodable form stream or unsupported filter.
 `keep_images = true` reports an intersecting form as a survivor. Unresolved Do
 names and unsupported non-form XObjects stay fail-closed. Form vector graphics
 are not removed, matching page content. Inline images (BI/ID/EI) remain
-fail-closed (Round B), and no app shell is exposed.
+fail-closed (Round B).
+Redact and Sanitize preserve earlier copies and check new tab bytes before
+reporting verification. (T-0589)
 """
 priority = "P1"
 status = "verified"
@@ -1999,6 +2005,9 @@ tests = [
     "redaction_document::form_xobject_opt_out_is_a_survivor",
     "redaction_document::cyclic_form_xobject_fails_closed",
     "redaction_document::unresolvable_xobject_under_a_mark_fails_closed",
+    "ui::shell::redact_card::tests::repeated_verified_copies_preserve_dirty_tabs_and_match_disk",
+    "ui::shell::redact_card::tests::unconfirmed_copy_cannot_receive_a_verification_message",
+    "ui::shell::redact_card::tests::a_failure_clears_the_earlier_verification",
 ]
 title = "Redaction marks and permanent removal"
 
@@ -3397,6 +3406,8 @@ docs = [
     "crates/pdfxi-security/src/error.rs",
     "crates/pdfxi-security/src/lib.rs",
     "docs/evidence/security/T-0148.md",
+    "docs/book/src/security/redaction.md",
+    "docs/evidence/T-0589/review.md",
 ]
 domain = "Security"
 evidence = "cargo test -p pdfxi-security: 305 passed, 0 failed, TEST_EXIT=0; includes 9 new sanitize_document::extended_tests. fmt/clippy(all-targets, -D warnings)/rustdoc(-D warnings) all EXIT=0. docs/evidence/security/T-0148.md"
@@ -3424,6 +3435,8 @@ Library scope boundary: as in SEC-008's earlier note, classic-xref unencrypted
 sources are the supported layout (xref-stream/linearized/encrypted inputs are
 rejected with a typed core error), detached objects remain null placeholders,
 and host UI/CLI exposure is outside this crate. No secrets/documents logged.
+Redact and Sanitize preserve earlier copies and check new tab bytes before
+reporting verification. (T-0589)
 """
 priority = "P1"
 status = "verified"
@@ -3437,6 +3450,9 @@ tests = [
     "sanitize_document::extended_tests::private_key_prefix_is_configurable_and_validated",
     "sanitize_document::extended_tests::empty_selection_is_a_no_op",
     "sanitize_document::tests::damaged_source_returns_a_typed_core_error",
+    "ui::shell::redact_card::tests::repeated_verified_copies_preserve_dirty_tabs_and_match_disk",
+    "ui::shell::redact_card::tests::unconfirmed_copy_cannot_receive_a_verification_message",
+    "ui::shell::redact_card::tests::a_failure_clears_the_earlier_verification",
 ]
 title = "Sanitize document and remove hidden information"
 

@@ -1,0 +1,18 @@
+{
+  "id": "T-0589",
+  "lane": "bug-155",
+  "title": "BUG-155: Open only the exact verified redacted or sanitized copy",
+  "priority": "P1",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "orchestration/tasks/T-0589.json",
+    "crates/pdfxi-app/src/shell/redact_card.rs",
+    "docs/book/src/security/redaction.md",
+    "orchestration/feature-updates/T-0589.toml",
+    "docs/evidence/T-0589/",
+    "docs/memory/verified-copy-session.md"
+  ],
+  "acceptance": "mxzld3ih-1j-gf8eom: preserve prior copies and dirty tabs, fail closed on reopen or byte mismatch. Repeat distinct redactions and sanitizations and compare displayed and saved bytes. Integrate after T-0586.",
+  "evidence": "docs/evidence/T-0589/review.md"
+}
