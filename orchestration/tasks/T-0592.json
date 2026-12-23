@@ -1,0 +1,20 @@
+{
+  "id": "T-0592",
+  "lane": "bug-175",
+  "title": "BUG-175: Extract and Split never replace existing page PDFs",
+  "priority": "P1",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "orchestration/tasks/T-0592.json",
+    "crates/pdfxi-app/src/shell/organize_card.rs",
+    "crates/pdfxi-app/src/shell/new_output.rs",
+    "crates/pdfxi-app/src/shell/export_card.rs",
+    "crates/pdfxi-app/src/shell/export_card/parts.rs",
+    "docs/book/src/tools/organize-and-combine.md",
+    "orchestration/feature-updates/T-0592.toml",
+    "docs/evidence/T-0592/"
+  ],
+  "acceptance": "mxzlm1k2-4d-345brc: Extract and Split create only new files; a set shares one free number; earlier files, open tabs and edits survive; a failed split removes only its own files.",
+  "evidence": "docs/evidence/T-0592/review.md"
+}

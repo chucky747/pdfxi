@@ -475,14 +475,17 @@ impl PdfxiApp {
         let bytes = source
             .apply_page_plan(&plan)
             .map_err(|error| error.to_string())?;
-        let path = self.active_page_stem().map_or_else(
+        let preferred = self.active_page_stem().map_or_else(
             || PathBuf::from(format!("page-{}.pdf", page + 1)),
             |stem| {
                 self.active_page_directory()
                     .join(format!("{stem}-page-{}.pdf", page + 1))
             },
         );
-        write_pdf(&path, &bytes)?;
+        let path = self
+            .suggest_new_pdf(&preferred)
+            .ok_or_else(|| NO_FREE_NAME.to_owned())?;
+        self.write_new_pdf(&path, &bytes)?;
         let _ = self.open_document(&path);
         self.notify_real_event("Page extracted", &path.display().to_string());
         Ok(format!("Extracted page {} to {}", page + 1, path.display()))
@@ -762,7 +765,12 @@ impl PdfxiApp {
                         .join(format!("{stem}-extract.pdf"))
                 })
                 .unwrap_or_else(|| PathBuf::from("extract.pdf"));
-            self.organize_extract(&path);
+            if let Some(path) = self.suggest_new_pdf(&path) {
+                self.organize_extract(&path);
+            } else {
+                self.organize.error = Some(NO_FREE_NAME.to_owned());
+                self.status = NO_FREE_NAME.to_owned();
+            }
         }
         if split {
             let dir = self.active_page_directory();
@@ -1285,7 +1293,7 @@ impl PdfxiApp {
         let bytes = source
             .apply_page_plan(&plan)
             .map_err(|error| error.to_string())?;
-        write_pdf(path, &bytes)?;
+        self.write_new_pdf(path, &bytes)?;
         let pages = Document::from_bytes(bytes)
             .and_then(|document| document.page_count())
             .map_err(|error| error.to_string())?;
@@ -1294,6 +1302,10 @@ impl PdfxiApp {
     }
 
     /// Apply one plan per page and write `<stem>-page-N.pdf` under `dir`.
+    ///
+    /// If any of those names is taken or open, the whole set gets the next
+    /// free number instead. Every name is reserved before the first page is
+    /// written, and a failure removes only the files this split created.
     fn write_split_pages(&mut self, dir: &Path) -> Result<usize, String> {
         let source = self.page_source()?;
         let count = source.page_count().map_err(|error| error.to_string())?;
@@ -1307,15 +1319,22 @@ impl PdfxiApp {
         let plans = PagePlan::split(&chunks).map_err(|error| error.to_string())?;
         std::fs::create_dir_all(dir)
             .map_err(|error| format!("Could not create {}: {error}", dir.display()))?;
-        let mut last = None;
-        for (index, plan) in plans.iter().enumerate() {
+        let preferred: Vec<PathBuf> = (1..=plans.len())
+            .map(|page| dir.join(format!("{stem}-page-{page}.pdf")))
+            .collect();
+        let names = self
+            .suggest_new_pdfs(&preferred)
+            .ok_or_else(|| NO_FREE_NAME.to_owned())?;
+        let last = names.last().cloned();
+        let pages: Vec<(PathBuf, &PagePlan)> = names.into_iter().zip(&plans).collect();
+        // Build one page at a time: a split can be far larger than its source.
+        super::export_card::parts::write_pages(&pages, |file, plan| {
             let bytes = source
                 .apply_page_plan(plan)
-                .map_err(|error| error.to_string())?;
-            let path = dir.join(format!("{stem}-page-{}.pdf", index + 1));
-            write_pdf(&path, &bytes)?;
-            last = Some(path);
-        }
+                .map_err(std::io::Error::other)?;
+            std::io::Write::write_all(file, &bytes)
+        })
+        .map_err(|error| format!("Could not split into {}: {error}", dir.display()))?;
         self.organize.last_output = last;
         Ok(plans.len())
     }
@@ -1366,18 +1385,8 @@ impl PdfxiApp {
     }
 }
 
-/// Write `bytes` to `path`, creating missing parent directories.
-fn write_pdf(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    if let Some(parent) = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    {
-        std::fs::create_dir_all(parent)
-            .map_err(|error| format!("Could not create {}: {error}", parent.display()))?;
-    }
-    std::fs::write(path, bytes)
-        .map_err(|error| format!("Could not write {}: {error}", path.display()))
-}
+/// Shown when a hundred numbered copies already exist beside the document.
+const NO_FREE_NAME: &str = "No free file name. Move or rename earlier page files, then try again.";
 
 /// Parse the blank-page template into a document.
 fn blank_page_document() -> Result<Document, PageInsertError> {
@@ -1634,6 +1643,60 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// BUG-175: Extract and Split generate their own names, so no save dialog
+    /// ever approved replacing an earlier, possibly edited, page file.
+    #[test]
+    fn extract_and_split_never_replace_earlier_page_files() {
+        let dir = temp_dir("page-collisions");
+        let source = dir.join("slides.pdf");
+        std::fs::copy(fixture("powerpoint-slides.pdf"), &source).expect("copy");
+        let mut app = PdfxiApp::new();
+        app.open_document(&source);
+        let source_tab = app.state.active_tab_id().expect("source tab");
+
+        // Extract page 1, edit that copy without saving, then extract again.
+        app.extract_active_page(0).expect("first extract");
+        let first = dir.join("slides-page-1.pdf");
+        let first_disk = std::fs::read(&first).expect("first copy");
+        let first_tab = app.state.active_tab_id().expect("first tab");
+        app.set_active_document_title("Unsaved title")
+            .expect("edit the copy");
+        let edited = app.sessions[&first_tab].bytes().to_vec();
+        app.state.activate_tab(source_tab).expect("source");
+        app.on_active_tab_changed();
+        app.extract_active_page(0).expect("second extract");
+        assert_eq!(std::fs::read(&first).expect("kept"), first_disk);
+        assert_eq!(app.sessions[&first_tab].bytes(), edited);
+        assert!(dir.join("slides-page-1 (2).pdf").exists());
+
+        // A set gets one shared number, skipping any that is partly taken.
+        let other = dir.join("slides-page-2 (3).pdf");
+        std::fs::write(&other, b"someone else's file").expect("existing");
+        app.state.activate_tab(source_tab).expect("source");
+        app.on_active_tab_changed();
+        app.organize_split(&dir);
+        assert!(app.organize.error.is_none(), "{:?}", app.organize.error);
+        for page in 1..=3 {
+            assert!(dir.join(format!("slides-page-{page} (4).pdf")).exists());
+        }
+        assert!(!dir.join("slides-page-2.pdf").exists());
+        assert!(!dir.join("slides-page-1 (3).pdf").exists());
+        assert_eq!(std::fs::read(&other).expect("kept"), b"someone else's file");
+        assert_eq!(std::fs::read(&first).expect("kept"), first_disk);
+
+        // Extract selected refuses an existing file and an open tab.
+        app.organize.open = true;
+        app.organize.selection.insert(1);
+        for taken in [&other, &first] {
+            app.organize_extract(taken);
+            assert!(app.organize.error.is_some(), "{}", taken.display());
+        }
+        assert_eq!(std::fs::read(&other).expect("kept"), b"someone else's file");
+        assert_eq!(std::fs::read(&first).expect("kept"), first_disk);
+        drop(app);
+        std::fs::remove_dir_all(dir).expect("cleanup");
+    }
+
     #[test]
     fn combine_sums_pages_and_keeps_text_from_both_files() {
         let dir = temp_dir("combine");
@@ -1724,6 +1787,56 @@ mod tests {
         );
         drop(app);
         std::fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    /// Offscreen pictures for the BUG-175 visual review.
+    #[test]
+    fn split_name_pictures() {
+        use crate::settings::ThemePreference;
+        use crate::ui::shell::shots::{draw_with_scale, write_bmp};
+        let Some(folder) = std::env::var_os("PDFXI_SPLIT_SHOTS").map(PathBuf::from) else {
+            return;
+        };
+        std::fs::create_dir_all(&folder).expect("picture folder");
+        for (theme, label) in [
+            (ThemePreference::Light, "light"),
+            (ThemePreference::Dark, "dark"),
+        ] {
+            for width in [1200, 640] {
+                for state in ["split", "full"] {
+                    let dir = temp_dir("split-pictures");
+                    let source = dir.join("slides.pdf");
+                    std::fs::copy(fixture("powerpoint-slides.pdf"), &source).expect("copy");
+                    std::fs::write(dir.join("slides-page-2.pdf"), b"earlier").expect("earlier");
+                    if state == "full" {
+                        for number in 2..=100 {
+                            let name = format!("slides-page-2 ({number}).pdf");
+                            std::fs::write(dir.join(name), b"earlier").expect("earlier");
+                        }
+                    }
+                    let mut app = PdfxiApp::new();
+                    app.set_theme_for_picture(theme);
+                    app.open_document(&source);
+                    app.handle_organize_command();
+                    app.organize_split(&dir);
+                    assert_eq!(app.organize.error.is_some(), state == "full");
+                    // Show a synthetic folder name instead of the checkout path.
+                    if let Some(path) = app.organize.last_output.as_mut() {
+                        *path = Path::new("Reports").join(path.file_name().expect("name"));
+                    }
+                    let frame = draw_with_scale(
+                        &mut app,
+                        egui::vec2(width as f32, 760.0),
+                        None,
+                        1.0,
+                        &mut |app, ctx| app.frame_ui(ctx),
+                    );
+                    write_bmp(&folder.join(format!("{label}-{width}-{state}.bmp")), &frame);
+                    drop(app);
+                    std::fs::remove_dir_all(dir).expect("cleanup");
+                }
+            }
+        }
     }
 
     /// Offscreen pictures for the BUG-179 visual review.

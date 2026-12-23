@@ -1,0 +1,7 @@
+task = "T-0592"
+lane = "bug-175"
+feature_rows = []
+docs = ["docs/book/src/tools/organize-and-combine.md"]
+tests = ["extract_and_split_never_replace_earlier_page_files"]
+evidence = "docs/evidence/T-0592/review.md"
+notes = "EDIT-005 and EDIT-007 describe the command-line tools, so no row is changed."

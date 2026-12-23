@@ -23,7 +23,7 @@
 //! matches `shell::empty_state`; Windows does not treat every Unicode pair as
 //! the same name, and a wide fold here could hide a genuinely different folder.
 
-mod parts;
+pub(super) mod parts;
 
 use std::path::{Path, PathBuf};
 

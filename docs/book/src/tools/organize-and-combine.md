@@ -19,6 +19,11 @@ fills from the nearest selected page. Outside the card the same click navigates.
 | Extract selected | Writes the selected pages to a new PDF and opens it |
 | Split each page | Writes one PDF per page |
 
+Extract and Split only create new files, beside the document. If a name such as
+`report-page-2.pdf` is taken or open, a free number is added, as in
+`report-page-2 (2).pdf`; a split gives every page the same number. If a split
+fails, the files it had created are removed.
+
 ## Combine Files
 
 Add files with the native multi-select (PDFs only), remove rows, choose an output

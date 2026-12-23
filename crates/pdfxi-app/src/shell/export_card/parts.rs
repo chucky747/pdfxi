@@ -1,12 +1,15 @@
-//! Publish already-rendered page buffers only to a fully reserved set of names.
+//! Publish a batch of files only to a fully reserved set of names.
 
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::PathBuf;
 
-pub(super) fn write_pages(
-    pages: &[(PathBuf, &[u8])],
-    mut write: impl FnMut(&mut File, &[u8]) -> io::Result<()>,
+/// Reserve every path in `pages`, then call `write` with each payload.
+///
+/// A failure removes the files this call created and no others.
+pub(in crate::ui::shell) fn write_pages<T: Copy>(
+    pages: &[(PathBuf, T)],
+    mut write: impl FnMut(&mut File, T) -> io::Result<()>,
 ) -> io::Result<()> {
     for (path, _) in pages {
         if path.try_exists()? {
@@ -24,8 +27,8 @@ pub(super) fn write_pages(
         for (path, _) in pages {
             reserved.push(options.open(path)?);
         }
-        for (file, (_, bytes)) in reserved.iter_mut().zip(pages) {
-            write(file, bytes)?;
+        for (file, (_, payload)) in reserved.iter_mut().zip(pages) {
+            write(file, *payload)?;
             file.sync_all()?;
         }
         Ok(())

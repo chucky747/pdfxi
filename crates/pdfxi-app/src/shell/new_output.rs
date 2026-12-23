@@ -21,29 +21,38 @@ fn output_key(path: &Path) -> String {
 impl PdfxiApp {
     /// Suggest an unoccupied sibling without reserving it or truncating a file.
     pub(super) fn suggest_new_pdf(&self, preferred: &Path) -> Option<PathBuf> {
-        let stem = preferred.file_stem()?;
+        self.suggest_new_pdfs(&[preferred.to_path_buf()])?.pop()
+    }
+
+    /// Suggest one unoccupied name per entry, all sharing the same number.
+    pub(super) fn suggest_new_pdfs(&self, preferred: &[PathBuf]) -> Option<Vec<PathBuf>> {
         let open: Vec<_> = self
             .state
             .tabs()
             .filter_map(|tab| tab.path())
             .map(output_key)
             .collect();
-        for number in 1..=100 {
-            let mut name = stem.to_owned();
-            if number > 1 {
-                name.push(format!(" ({number})"));
-            }
-            name.push(".pdf");
-            let candidate = preferred.with_file_name(name);
-            match candidate.symlink_metadata() {
-                Ok(_) => continue,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    if !open.contains(&output_key(&candidate)) {
-                        return Some(candidate);
-                    }
+        'number: for number in 1..=100 {
+            let mut names = Vec::with_capacity(preferred.len());
+            for path in preferred {
+                let mut name = path.file_stem()?.to_owned();
+                if number > 1 {
+                    name.push(format!(" ({number})"));
                 }
-                Err(_) => return None,
+                name.push(".pdf");
+                let candidate = path.with_file_name(name);
+                match candidate.symlink_metadata() {
+                    Ok(_) => continue 'number,
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                        if open.contains(&output_key(&candidate)) {
+                            continue 'number;
+                        }
+                    }
+                    Err(_) => return None,
+                }
+                names.push(candidate);
             }
+            return Some(names);
         }
         None
     }
