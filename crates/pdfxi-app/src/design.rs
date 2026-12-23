@@ -3103,19 +3103,21 @@ pub mod motion {
         ctx.animate_value_with_time(id, target, duration(ctx, token))
     }
 
-    /// Animate a freshly keyed element in: the first call starts at zero and
-    /// moves toward one.
+    /// Animate an element in each time `shown` changes: that call starts at zero
+    /// and later ones move toward one.
+    ///
+    /// Going back to an earlier value starts again too (BUG-190).
     ///
     /// egui's [`Context::animate_bool_with_time`] returns the target on its
     /// first call for an id, which makes a new element pop at its end state.
     /// This seeds the animation at zero (a zero-duration step to `false`)
     /// before starting it, so a tab switch really crossfades. Reduced motion
     /// still returns the target immediately.
-    pub fn animate_in(ctx: &Context, id: Id, token: Token) -> f32 {
-        let seeded = id.with("seeded");
-        if ctx.data(|data| data.get_temp::<bool>(seeded)).is_none() {
+    pub fn animate_in(ctx: &Context, id: Id, shown: Id, token: Token) -> f32 {
+        let last = id.with("shown");
+        if ctx.data(|data| data.get_temp::<Id>(last)) != Some(shown) {
             ctx.animate_bool_with_time_and_easing(id, false, 0.0, egui::emath::easing::cubic_out);
-            ctx.data_mut(|data| data.insert_temp(seeded, true));
+            ctx.data_mut(|data| data.insert_temp(last, shown));
         }
         animate(ctx, id, true, token)
     }
@@ -3599,13 +3601,23 @@ mod tests {
         assert_eq!(motion::animate(&reduced, id, true, Token::Slow), 1.0);
         assert_eq!(motion::animate_value(&reduced, id, 8.0, Token::Slow), 8.0);
         assert_eq!(
-            motion::animate_in(&reduced, egui::Id::new("reduced-fade"), Token::Base),
+            motion::animate_in(
+                &reduced,
+                egui::Id::new("reduced-fade"),
+                egui::Id::new(1),
+                Token::Base
+            ),
             1.0
         );
 
         // A new element fades in from zero instead of popping at its end.
         let fresh = egui::Context::default();
-        let fade = motion::animate_in(&fresh, egui::Id::new("fresh-fade"), Token::Base);
+        let fade = motion::animate_in(
+            &fresh,
+            egui::Id::new("fresh-fade"),
+            egui::Id::new(1),
+            Token::Base,
+        );
         assert!(
             fade > 0.0 && fade < 1.0,
             "the first fade frame must be mid-animation, got {fade}"

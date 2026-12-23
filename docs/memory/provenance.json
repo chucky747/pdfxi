@@ -124,6 +124,21 @@
       "updated": "2026-12-13",
       "verified": "2026-12-13"
     },
+    "drawers-never-measure-or-paint-outside": {
+      "applied": "2026-12-23T09:54:23+00:00",
+      "note_sha256": "a60d3000e546d609a69cac89ca69358743106be3bf39e1357708c874d7ad586e",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-23T09:54:23+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/evidence/T-0616/review.md": "9eeb18858bca8e84c17119e9e298b0a34c9776e0dbf777621a65e900a05e234e"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
     "egui-test-harness-lessons": {
       "applied": "2026-12-22T04:42:43+00:00",
       "note_sha256": "58181012eb40356b81263c0840c1973a754efe2d8b24298cf43b9c0457785d5f",

@@ -1,0 +1,7 @@
+task = "T-0616"
+lane = "bug-190-motion-and-drawers"
+feature_rows = []
+docs = ["docs/book/src/gui.md", "docs/design/DESIGN.md"]
+tests = ["every_tab_switch_fades_in_again", "a_short_drawer_stays_off_the_bars_and_scrolls"]
+evidence = "docs/evidence/T-0616/review.md"
+notes = "Tab switches always fade in; short drawers stay off the bars and scroll. No feature row owns shell motion or drawers."

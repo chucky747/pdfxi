@@ -618,12 +618,16 @@ impl PdfxiApp {
             let requested = user_height
                 .unwrap_or(DOCK_DEFAULT_HEIGHT)
                 .clamp(min_dock, max_dock);
+            let outer_clip = ui.clip_rect();
             let dock = egui::TopBottomPanel::bottom(dock_id)
                 .resizable(true)
                 .default_height(requested)
                 .height_range(min_dock..=max_dock)
                 .frame(egui::Frame::new())
                 .show_inside(ui, |ui| {
+                    // egui clips a panel to itself only; in a drawer that
+                    // scrolls it would be painted over the bars (BUG-223).
+                    ui.set_clip_rect(ui.clip_rect().intersect(outer_clip));
                     let scroll = egui::ScrollArea::vertical()
                         .id_salt("pages_bookmarks_scroll")
                         .show(ui, |ui| self.bookmarks_section_ui(ui, palette));

@@ -337,13 +337,17 @@ impl PdfxiApp {
                 }
                 self.refresh_signature_readout();
                 // DESIGN.md 9.2: a tab switch crossfades the page content over
-                // m-base. The fade is keyed by the tab id, so activating another
-                // tab starts a fresh fade; reduced motion is instant.
+                // m-base. Every activation of another tab starts a fresh fade;
+                // reduced motion is instant.
                 let fade = motion::animate_in(
                     ui.ctx(),
-                    egui::Id::new(("pdfxi.tab-crossfade", self.state.active_tab_id())),
+                    egui::Id::new("pdfxi.tab-crossfade"),
+                    egui::Id::new(self.state.active_tab_id()),
                     motion::Token::Base,
                 );
+                #[cfg(test)]
+                ui.ctx()
+                    .data_mut(|data| data.insert_temp(egui::Id::new("pdfxi.tab-fade"), fade));
                 ui.multiply_opacity(fade);
                 let viewport = CanvasSize::new(ui.available_width(), ui.available_height());
                 let origin = ui.min_rect().left_top();

@@ -3737,6 +3737,7 @@ impl PdfxiApp {
                 pages_reveal,
                 pages_open,
                 -1.0,
+                PAGES_DRAWER_NEEDS,
                 Self::side_panel_drawer_ui,
             );
         }
@@ -3761,6 +3762,7 @@ impl PdfxiApp {
                 tools_reveal,
                 tools_open,
                 1.0,
+                TOOLS_DRAWER_NEEDS,
                 Self::tools_panel_ui,
             );
         }
@@ -3811,6 +3813,7 @@ impl PdfxiApp {
         reveal: f32,
         open: bool,
         slide: f32,
+        needs: f32,
         content: fn(&mut Self, &mut egui::Ui, Palette),
     ) {
         if rect.width() < 80.0 || rect.height() <= 0.0 {
@@ -3826,6 +3829,8 @@ impl PdfxiApp {
         egui::Area::new(egui::Id::new(id))
             .order(egui::Order::Middle)
             .fixed_pos(rect.min)
+            // egui would move an area that is too tall up over the toolbars.
+            .constrain(false)
             .interactable(true)
             .show(ctx, |ui| {
                 ui.set_min_size(rect.size());
@@ -3846,7 +3851,12 @@ impl PdfxiApp {
                 )
                 .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, title));
                 let inner = rect.shrink(space::PANEL_PADDING);
-                ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
+                // A child that is not measured: its content can never make the
+                // drawer, and the area that takes clicks, larger (BUG-223).
+                let mut inside =
+                    ui.new_child(egui::UiBuilder::new().id_salt("inside").max_rect(inner));
+                {
+                    let ui = &mut inside;
                     // Nothing inside a drawer may paint past its edge onto
                     // the canvas or the bars below (the ClipRect is what the
                     // painter, including scroll areas, honours).
@@ -3859,8 +3869,19 @@ impl PdfxiApp {
                         ui.disable();
                     }
                     shell::widgets::block_behind_question(ui, question_open);
-                    content(self, ui, palette);
-                });
+                    if inner.height() < needs {
+                        egui::ScrollArea::vertical()
+                            .id_salt("short-drawer")
+                            .max_height(inner.height())
+                            .min_scrolled_height(inner.height())
+                            .show(ui, |ui| {
+                                ui.set_max_height(needs);
+                                content(self, ui, palette);
+                            });
+                    } else {
+                        content(self, ui, palette);
+                    }
+                }
                 if !open {
                     // The drawer is finishing its exit animation: cover the
                     // content with one pointer-blocking layer so a click during
@@ -4146,6 +4167,11 @@ impl PdfxiApp {
         }
     }
 }
+
+/// Height the Pages drawer's content needs; a shorter one scrolls as a whole.
+const PAGES_DRAWER_NEEDS: f32 = 150.0;
+/// The same for the Tools drawer, whose list scrolls by itself.
+const TOOLS_DRAWER_NEEDS: f32 = 60.0;
 
 /// The 0..1 reveal of a panel's drawer, advanced every frame.
 ///
@@ -5789,6 +5815,140 @@ mod tests {
             rows.viewport.height() > 0.0,
             "the tools drawer must still offer a scroll viewport at 533x267"
         );
+    }
+
+    /// BUG-223: the Pages drawer grew over the toolbars and took their clicks.
+    #[cfg(feature = "pdfium")]
+    #[test]
+    fn a_short_drawer_stays_off_the_bars_and_scrolls() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable;
+
+        for (find, drawer) in [
+            (false, "shell_pages_drawer"),
+            (true, "shell_pages_drawer"),
+            (false, "shell_tools_drawer"),
+            (true, "shell_tools_drawer"),
+        ] {
+            let pages = drawer == "shell_pages_drawer";
+            let mut app = PdfxiApp::new();
+            app.open_document(
+                &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../fixtures/multipage-10.pdf"),
+            );
+            app.active_rail = RailItem::Pages;
+            app.pages_drawer_closed = !pages;
+            app.tools_open = !pages;
+            app.find_open = find;
+            app.shell_prefs.reduce_motion = true;
+            let mut harness = Harness::builder()
+                .with_size(egui::vec2(533.0, 267.0))
+                .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+            harness.run_steps(4);
+            let drawn = harness
+                .ctx
+                .data(|data| data.get_temp::<ShellLayoutMetrics>(egui::Id::new(SHELL_METRICS_ID)))
+                .expect("the shell records its layout");
+            let area = harness
+                .ctx
+                .memory(|memory| memory.area_rect(egui::Id::new(drawer)))
+                .expect("the drawer is drawn");
+            let at = format!("{drawer} {area:?}, find {find}, body {:?}", drawn.body);
+            assert!(drawn.body.expand(0.5).contains_rect(area), "{at}");
+            assert!(area.height() >= 30.0, "{at}");
+            // No bar is under the drawer's layer.
+            for y in 0..267_u16 {
+                let pos = egui::pos2(area.center().x, f32::from(y) + 0.5);
+                let layer = harness.ctx.layer_id_at(pos).map(|layer| layer.id);
+                assert!(
+                    area.contains(pos) || layer != Some(egui::Id::new(drawer)),
+                    "the drawer takes clicks at {pos:?}: {at}"
+                );
+            }
+            // Nothing of the drawer is painted over a bar either.
+            let titles: Vec<egui::Rect> = harness
+                .output()
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text) if text.galley.text().contains("ookmarks") => {
+                        Some(text.visual_bounding_rect().intersect(clipped.clip_rect))
+                    }
+                    _ => None,
+                })
+                .filter(|shown| shown.is_positive())
+                .collect();
+            assert!(
+                titles.iter().all(|shown| area.contains_rect(*shown)),
+                "painted outside at {titles:?}: {at}"
+            );
+            if pages {
+                // The wheel reaches the last page and the last bookmark button.
+                // With Find open the panel shows only the bookmarks (T-0515).
+                let in_view = |harness: &Harness<'_, PdfxiApp>, label: &str| {
+                    harness.query_all_by_label(label).any(|node| {
+                        let shown = node.rect().intersect(area);
+                        shown.width() > 10.0 && shown.height() > 10.0
+                    })
+                };
+                let mut wanted = vec!["Move down"];
+                if !find {
+                    wanted.push("Page 10");
+                }
+                for label in &wanted {
+                    assert!(!in_view(&harness, label), "{label} does not fit: {at}");
+                }
+                for _ in 0..80 {
+                    harness.hover_at(area.center());
+                    harness.event(egui::Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: egui::vec2(0.0, -30.0),
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                    harness.run_steps(2);
+                    wanted.retain(|label| !in_view(&harness, label));
+                }
+                assert!(wanted.is_empty(), "{wanted:?} cannot be reached: {at}");
+            }
+        }
+    }
+
+    /// BUG-190: the page faded in only the first time a tab was shown.
+    #[test]
+    fn every_tab_switch_fades_in_again() {
+        use egui_kittest::Harness;
+
+        for reduced in [false, true] {
+            let mut app = PdfxiApp::new();
+            app.shell_prefs.reduce_motion = reduced;
+            let a = app.state.open_tab("a.pdf");
+            let b = app.state.open_tab("b.pdf");
+            let mut harness = Harness::builder()
+                .with_size(egui::vec2(1200.0, 800.0))
+                .with_step_dt(1.0 / 60.0)
+                .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+            harness.run_steps(30);
+            for tab in [a, b, a, b] {
+                harness.state_mut().activate_tab(tab);
+                let mut fades = Vec::new();
+                for _ in 0..20 {
+                    harness.step();
+                    fades.push(
+                        harness
+                            .ctx
+                            .data(|data| data.get_temp::<f32>(egui::Id::new("pdfxi.tab-fade")))
+                            .expect("the page is drawn"),
+                    );
+                }
+                if reduced {
+                    assert!(fades.iter().all(|fade| *fade == 1.0), "{fades:?}");
+                } else {
+                    assert!(fades[0] < 0.5, "{tab}: {fades:?}");
+                    assert!(fades.windows(2).all(|pair| pair[0] <= pair[1]), "{fades:?}");
+                    assert_eq!(fades[19], 1.0, "it ends and is not repeated");
+                }
+            }
+        }
     }
 
     /// BUG-187: crossing a width class moves a panel between its dock and its

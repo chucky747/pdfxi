@@ -1,0 +1,26 @@
+{
+  "id": "T-0616",
+  "lane": "bug-190-motion-and-drawers",
+  "title": "BUG-190, 223: every tab switch fades in, and a short drawer stays off the bars",
+  "priority": "P3",
+  "status": "verified",
+  "depends_on": [
+    "T-0612",
+    "T-0614"
+  ],
+  "owns": [
+    "orchestration/tasks/T-0616.json",
+    "crates/pdfxi-app/src/design.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/shell/document_view.rs",
+    "crates/pdfxi-app/src/shell/side_panel.rs",
+    "crates/pdfxi-app/src/shell/find_bar/progress_tests.rs",
+    "docs/design/DESIGN.md",
+    "docs/book/src/gui.md",
+    "orchestration/feature-updates/T-0616.toml",
+    "docs/evidence/T-0616/",
+    "docs/memory/drawers-never-measure-or-paint-outside.md"
+  ],
+  "acceptance": "Each card's own acceptance check, with a test that fails without the fix.",
+  "evidence": "docs/evidence/T-0616/review.md"
+}

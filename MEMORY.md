@@ -56,3 +56,4 @@ This short index points to durable, source-backed project decisions shared by Co
 - [A setting that was not saved says so; a star or removal that was not saved does not happen](docs/memory/saves-report-failure-and-roll-back.md)
 - [Register every control helper with the dead-control check, and give form clicks one shared path](docs/memory/control-helpers-are-registered-and-share-one-path.md)
 - [An Assistant session belongs to one service, one rule picks models, and one function opens panels](docs/memory/assistant-session-belongs-to-one-service.md)
+- [A drawer never takes its size from its content, and a nested panel needs the outer clip](docs/memory/drawers-never-measure-or-paint-outside.md)

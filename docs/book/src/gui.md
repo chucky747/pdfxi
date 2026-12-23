@@ -136,7 +136,8 @@ its controls do nothing, including for screen readers. The storage meter is part
 only. Below the product minimum the shell still draws (Compact degradation):
 panels collapse, drawers keep their nominal width and clip their content to
 their own edge instead of painting over the bars, and below about 520 points the
-two nominal-width drawers can overlap each other. At those Compact widths the
+two nominal-width drawers can overlap each other. In a very short window a
+drawer stays between the bars and scrolls. At those Compact widths the
 command bar overflows as well: the page and feature controls move into a **More
 toolbar actions** menu, with every moved control keeping its name, tooltip and
 action, rather than wrapping to a second row.

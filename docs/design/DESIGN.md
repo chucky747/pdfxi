@@ -569,7 +569,7 @@ rather than clipping the page. Document content is never clipped by a panel.
 | --- | --- | --- |
 | 1920x1200 | 1280x800 | Full chrome in both themes; labelled toolbar where it fits; no clipped primary action; paper and shell text readable; no overlap. |
 | 1200x768 | 800x512 | Minimum class (narrow physical window): icon-only toolbar with tooltips; rail scrolls to every item; pages and tools become overlay drawers; document not clipped by the tools panel; status bar overflows into More. |
-| 800x400 | 533x267 | Below the shipped minimum. The shell must still draw: everything collapsible, rail icons only, no negative rectangles, no panic, no overlap. Record as a degradation check, not a supported layout. |
+| 800x400 | 533x267 | Below the shipped minimum. The shell must still draw: everything collapsible, rail icons only, no negative rectangles, no panic, no overlap. A drawer stays between the bars and scrolls. Record as a degradation check, not a supported layout. |
 
 And at 100% DPI: 1920x1200 and 1200x768 as the reference points. The host is
 fixed at 150%, so a 100% capture is a stated limit unless the owner changes
@@ -621,7 +621,7 @@ properties: colour, opacity, offset within a fixed rect).
 ### 9.2 Motion inventory
 
 - Hover/press/focus: `m-fast`, colour only.
-- Tab switch: `m-base` crossfade of page content; no slide.
+- Tab switch: `m-base` crossfade of page content on every switch; no slide.
 - Drawer opening (narrow layouts): `m-slow` slide + fade; closes the same.
 - Dialog: `m-base` fade with a 0.98 to 1.0 scale (paint transform only).
 - Toast/status message: `m-slow` slide 8 pt + fade.

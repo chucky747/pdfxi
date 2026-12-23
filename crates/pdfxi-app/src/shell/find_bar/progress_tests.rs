@@ -105,9 +105,6 @@ fn the_find_bar_fits_every_window_width() {
         app.find.set_progress(100, 0);
         let summary = app.find.match_summary();
         assert_eq!(summary, "1 of 8, searching\u{2026}");
-        // Below the supported size the Pages drawer lies over the bars
-        // (BUG-223), so it is closed there.
-        app.pages_drawer_closed = width < 600.0;
         let mut harness = Harness::builder()
             .with_size(egui::vec2(width, height))
             .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
@@ -204,6 +201,47 @@ fn find_pictures() {
                     1.0,
                     &mut |app, ctx| app.frame_ui(ctx),
                 );
+                write_bmp(&folder.join(format!("{label}-{width}-{state}.bmp")), &frame);
+            }
+        }
+    }
+}
+
+/// Pictures for the review; set `PDFXI_SHORT_SHOTS` to a folder.
+#[cfg(feature = "pdfium")]
+#[test]
+fn short_drawer_pictures() {
+    use crate::settings::ThemePreference;
+    use crate::ui::shell::shots::{draw_with_scale, write_bmp};
+    let Some(folder) = std::env::var_os("PDFXI_SHORT_SHOTS").map(std::path::PathBuf::from) else {
+        return;
+    };
+    std::fs::create_dir_all(&folder).expect("pictures");
+    for (theme, label) in [
+        (ThemePreference::Light, "light"),
+        (ThemePreference::Dark, "dark"),
+    ] {
+        for (width, height) in [(533.0, 267.0), (640.0, 760.0), (1200.0, 760.0)] {
+            for (state, pages, find) in [
+                ("pages", true, false),
+                ("pagesfind", true, true),
+                ("tools", false, false),
+                ("toolsfind", false, true),
+            ] {
+                let mut app = crate::ui::PdfxiApp::new();
+                app.set_theme_for_picture(theme);
+                app.open_document(
+                    &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("../../fixtures/multipage-10.pdf"),
+                );
+                app.active_rail = crate::ui::RailItem::Pages;
+                app.pages_drawer_closed = !pages;
+                app.tools_open = !pages;
+                app.find_open = find;
+                let size = egui::vec2(width, height);
+                let frame = draw_with_scale(&mut app, size, None, 1.0, &mut |app, ctx| {
+                    app.frame_ui(ctx);
+                });
                 write_bmp(&folder.join(format!("{label}-{width}-{state}.bmp")), &frame);
             }
         }

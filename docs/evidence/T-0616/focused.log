@@ -1,0 +1,95 @@
+## old behaviour put back - BUG-190: only the first activation fades
+command: cargo test -p pdfxi-app --all-features --lib -- every_tab_switch_fades_in_again
+exit 101
+test ui::tests::every_tab_switch_fades_in_again ... FAILED
+thread 'ui::tests::every_tab_switch_fades_in_again' (22748) panicked at crates\pdfxi-app\src\ui.rs:5929:21:
+  1: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1630 filtered out; finished in 0.09s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## old behaviour put back - BUG-223: the old drawer
+command: cargo test -p pdfxi-app --all-features --lib -- a_short_drawer_stays_off
+exit 101
+test ui::tests::a_short_drawer_stays_off_the_bars_and_scrolls ... FAILED
+thread 'ui::tests::a_short_drawer_stays_off_the_bars_and_scrolls' (35108) panicked at crates\pdfxi-app\src\ui.rs:5839:13:
+  shell_pages_drawer [[72.0 96.0] - [296.0 251.0]], find false, body [[72.0 102.0] - [533.0 199.0]]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1630 filtered out; finished in 0.06s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## old behaviour put back - BUG-223: the bookmarks are clipped only to themselves
+command: cargo test -p pdfxi-app --all-features --lib -- a_short_drawer_stays_off
+exit 101
+test ui::tests::a_short_drawer_stays_off_the_bars_and_scrolls ... FAILED
+thread 'ui::tests::a_short_drawer_stays_off_the_bars_and_scrolls' (14980) panicked at crates\pdfxi-app\src\ui.rs:5881:13:
+  painted outside at [[[100.0 251.5] - [163.0 261.5]]]: shell_pages_drawer [[72.0 102.0] - [296.0 199.0]], find false, body [[72.0 102.0] - [533.0 199.0]]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1630 filtered out; finished in 0.09s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## with the fix
+command: cargo test -p pdfxi-app --all-features --lib -- every_tab_switch_fades_in_again a_short_drawer_stays_off motion drawer progress_tests side_panel
+exit 0
+test design::tests::drawer_width_keeps_the_canvas_minimum ... ok
+test design::tests::reduced_motion_collapses_every_duration ... ok
+test ui::shell::find_bar::progress_tests::find_pictures ... ok
+test design::tests::motion_colour_mix_spans_the_endpoints ... ok
+test design::tests::motion_tokens_match_the_design_contract ... ok
+test ui::shell::find_bar::progress_tests::short_drawer_pictures ... ok
+test ui::shell::shots::drawer_pictures ... ok
+test ui::shell::side_panel::list_tests::list_pictures ... ok
+test design::tests::motion_animation_respects_reduced_motion ... ok
+test ui::shell::saving_tests::reduced_motion_says_when_it_was_not_saved ... ok
+test ui::shell::preferences::tests::reduce_motion_round_trips_and_defaults_off ... ok
+test ui::shell::side_panel::tests::home_recent_count_paints_in_the_mono_data_face ... ok
+test ui::shell::assistant_chat::tests::reduced_motion_turns_the_thinking_indicator_static ... ok
+test ui::shell::empty_state::tests::home_hides_the_empty_side_panel_and_uses_the_width ... ok
+test ui::shell::side_panel::tests::no_folder_and_empty_folder_states ... ok
+test ui::shell::side_panel::list_tests::a_long_title_does_not_run_under_the_button ... ok
+test ui::shell::side_panel::tests::lists_pdfs_sorted_by_name_and_opens_a_row ... ok
+test ui::shell::side_panel::list_tests::the_storage_line_fits_the_docked_footer ... ok
+test ui::shell::side_panel::tests::pictures::pages_panel_1280x800_review_pictures ... ok
+test ui::shell::side_panel::tests::pictures::pages_panel_800x400_review_pictures ... ok
+test ui::shell::side_panel::tests::pictures::pages_panel_800x400_scrolled_review_pictures ... ok
+test ui::shell::side_panel::tests::pictures::pages_panel_800x600_review_pictures ... ok
+test ui::shell::side_panel::tests::share_review_writes_the_sidecar_with_the_highlight ... ok
+test ui::shell::side_panel::tests::import_review_adds_one_annotation_and_persists ... ok
+test ui::shell::side_panel::list_tests::the_recent_list_is_drawn_while_a_file_check_hangs ... ok
+test ui::shell::side_panel::tests::bookmark_actions_share_one_width_and_height ... ok
+test ui::shell::side_panel::tests::storage_line_paints_byte_counts_in_mono_data ... ok
+test ui::shell::side_panel::tests::bookmark_buttons_keep_a_six_point_text_inset ... ok
+test ui::shell::side_panel::tests::a_focused_bookmark_control_is_revealed_once ... ok
+test ui::shell::side_panel::tests::thumbnail_frames_are_neutral_unselected_and_accent_selected ... ok
+test ui::shell::side_panel::tests::the_real_panel_icon_actions_paint_the_shared_ring ... ok
+test ui::shell::side_panel::tests::thumbnail_tiles_use_the_r2_component_radius ... ok
+test ui::shell::side_panel::tests::storage_bar_hides_the_fill_above_its_scale ... ok
+test ui::shell::widgets::tests::reduced_motion_makes_the_busy_indicator_static ... ok
+test ui::shell::side_panel::tests::storage_bar_is_not_full_above_one_gigabyte ... ok
+test ui::shell::title_bar::tests::the_reduce_motion_checkbox_is_a_full_row_and_persists ... ok
+test ui::shell::side_panel::tests::panel_icon_actions_meet_the_24_point_target ... ok
+test ui::tests::drawers_stay_inside_the_body_and_clip_their_content ... ok
+test ui::shell::side_panel::tests::storage_label_paints_mixed_caption_and_mono_runs ... ok
+test ui::shell::side_panel::tests::storage_meter_names_what_it_measures ... ok
+test ui::shell::side_panel::tests::a_single_bookmark_does_not_shrink_the_220_default ... ok
+test ui::shell::side_panel::tests::a_long_bookmark_list_keeps_the_220_default_and_scrolls_at_the_minimum ... ok
+test ui::shell::side_panel::tests::thumbnail_page_label_paints_in_mono_medium ... ok
+test ui::shell::side_panel::tests::bookmark_dock_restores_in_grid_view_and_a_narrow_panel ... ok
+test ui::tests::the_pages_rail_entry_toggles_its_drawer_at_minimum ... ok
+test ui::shell::side_panel::tests::bookmark_dock_returns_to_its_default_height_after_the_window_grows ... ok
+test ui::shell::side_panel::tests::a_drag_at_the_minimum_does_not_pin_the_dock_height ... ok
+test ui::tests::the_assistant_commands_reopen_a_dismissed_drawer ... ok
+test ui::shell::side_panel::tests::a_user_dragged_dock_height_survives_a_window_growth ... ok
+test ui::tests::drawer_entrance_animates_and_reduced_motion_is_instant ... ok
+test ui::tests::every_tab_switch_fades_in_again ... ok
+test ui::keyboard::tests::accesskit_cannot_use_a_side_panel_behind_a_question_or_while_it_closes ... ok
+test ui::shell::side_panel::list_tests::the_review_buttons_work_in_a_full_folder ... ok
+test ui::shell::side_panel::tests::a_roomy_window_keeps_the_dock_and_needs_no_scrollbar ... ok
+test ui::shell::side_panel::list_tests::the_last_row_of_every_list_can_be_reached_and_used ... ok
+test ui::shell::side_panel::tests::page_tile_stays_on_ordinary_screens_at_800x400 ... ok
+test ui::shell::side_panel::tests::pages_dock_stays_visible_with_find_or_banner_at_the_minimum_window ... ok
+test ui::shell::find_bar::progress_tests::the_find_bar_fits_every_window_width ... ok
+test ui::tests::a_panel_is_never_docked_and_a_drawer_in_the_same_frame ... ok
+test ui::shell::side_panel::tests::pages_and_bookmarks_do_not_overlap_at_documented_sizes_and_scales ... ok
+test ui::shell::find_bar::progress_tests::reading_a_long_document_visits_every_page_once ... ok
+test ui::shell::side_panel::tests::every_page_and_bookmark_control_is_reachable ... ok
+test ui::tests::a_short_drawer_stays_off_the_bars_and_scrolls ... ok
+test ui::shell::find_bar::progress_tests::find_says_searching_until_every_page_was_read ... ok
+test result: ok. 64 passed; 0 failed; 0 ignored; 0 measured; 1567 filtered out; finished in 5.64s
