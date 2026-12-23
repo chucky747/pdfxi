@@ -748,7 +748,8 @@ impl crate::ui::PdfxiApp {
             AppCommand::SelectThumbnailPage(page) => {
                 if self.organize.open {
                     let (additive, range) = ctx.map_or((false, false), |ctx| {
-                        ctx.input(|input| (input.modifiers.command, input.modifiers.shift))
+                        let held = ctx.input(crate::ui::keyboard::click_modifiers);
+                        (held.command, held.shift)
                     });
                     self.organize_select_page(page, additive, range);
                 } else {

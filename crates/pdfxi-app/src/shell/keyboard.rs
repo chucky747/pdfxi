@@ -483,10 +483,10 @@ fn question_window_layer(kind: ModalKind) -> Option<egui::LayerId> {
 /// [`PdfxiApp::register_question_focus_ids`]), so this manual move is what
 /// advances focus and wraps at the ends.
 fn cycle_tab_if_requested(ctx: &egui::Context, kind: ModalKind) {
-    if !ctx.input(|input| input.key_pressed(Key::Tab)) {
+    let Some(held) = ctx.input(|input| presses(input, Key::Tab).next()) else {
         return;
-    }
-    let backwards = ctx.input(|input| input.modifiers.shift);
+    };
+    let backwards = held.shift;
     if cycle_question_focus(ctx, kind, backwards) {
         let _ = consume_plain(ctx, Key::Tab);
     }
@@ -511,6 +511,38 @@ fn cycle_question_focus(ctx: &egui::Context, kind: ModalKind, backwards: bool) -
     };
     ctx.memory_mut(|memory| memory.request_focus(ids[next]));
     true
+}
+
+/// The modifiers held at each press of `key` in this frame.
+///
+/// `InputState::modifiers` is the state when the frame is drawn. In a slow
+/// frame the keys may already be up again, so Ctrl+S would be lost and Ctrl+F
+/// would count as a plain F (BUG-226). A key's meaning is decided here, by the
+/// modifiers stored with the press itself.
+pub(crate) fn presses(input: &egui::InputState, key: Key) -> impl Iterator<Item = Modifiers> + '_ {
+    input.events.iter().filter_map(move |event| match event {
+        egui::Event::Key {
+            key: pressed_key,
+            pressed: true,
+            modifiers,
+            ..
+        } if *pressed_key == key => Some(*modifiers),
+        _ => None,
+    })
+}
+
+/// The modifiers held at the last mouse button event of this frame, or the
+/// current ones when there is none (a click made with the keyboard).
+pub(crate) fn click_modifiers(input: &egui::InputState) -> Modifiers {
+    input
+        .events
+        .iter()
+        .rev()
+        .find_map(|event| match event {
+            egui::Event::PointerButton { modifiers, .. } => Some(*modifiers),
+            _ => None,
+        })
+        .unwrap_or(input.modifiers)
 }
 
 /// Consume one plain press of `key`, ignoring extra Shift/Alt.

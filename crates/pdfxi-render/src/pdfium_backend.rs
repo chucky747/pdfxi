@@ -604,20 +604,30 @@ impl Renderer for PdfiumRenderer {
     }
 }
 
-impl TextExtractor for PdfiumRenderer {
-    /// Recover the text of `page` through PDFium.
+impl PdfiumRenderer {
+    /// Return the visible characters whose middle lies inside one of `areas`.
     ///
-    /// Characters are returned in PDFium's own text-page order (the order its
-    /// text operators produce for ordinary PDFs); this implementation does not
-    /// sort or regroup them geometrically. Consecutive characters that share a
-    /// baseline, font size, and direction become one [`pdfxi_text::TextSpan`].
-    /// Cancellation is checked before any native work and between characters.
-    fn extract_page(
+    /// Each area is `[left, bottom, right, top]` in PDF page points, the space
+    /// [`TextExtractor::extract_page`] reports. White space is left out. This
+    /// reads characters one by one, so words on both sides of a gap are never
+    /// taken for text inside it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TextError`] when the page does not exist or PDFium cannot read
+    /// its text.
+    pub fn text_inside(&self, page: usize, areas: &[[f32; 4]]) -> Result<String, TextError> {
+        let chars = self.read_chars(page, &TextCancellationToken::new(), &mut |_| {})?;
+        Ok(crate::text_extract::chars_inside(&chars, areas))
+    }
+
+    /// Read every character of `page` in PDFium's own order.
+    fn read_chars(
         &self,
         page: usize,
         cancellation: &TextCancellationToken,
         progress: &mut dyn FnMut(TextProgress),
-    ) -> Result<TextPage, TextError> {
+    ) -> Result<Vec<RawChar>, TextError> {
         // Check before touching PDFium so a cancelled job does no native work.
         cancellation.check()?;
         progress(TextProgress::new(0, 3));
@@ -699,6 +709,25 @@ impl TextExtractor for PdfiumRenderer {
             ));
         }
 
+        Ok(chars)
+    }
+}
+
+impl TextExtractor for PdfiumRenderer {
+    /// Recover the text of `page` through PDFium.
+    ///
+    /// Characters are returned in PDFium's own text-page order (the order its
+    /// text operators produce for ordinary PDFs); this implementation does not
+    /// sort or regroup them geometrically. Consecutive characters that share a
+    /// baseline, font size, and direction become one [`pdfxi_text::TextSpan`].
+    /// Cancellation is checked before any native work and between characters.
+    fn extract_page(
+        &self,
+        page: usize,
+        cancellation: &TextCancellationToken,
+        progress: &mut dyn FnMut(TextProgress),
+    ) -> Result<TextPage, TextError> {
+        let chars = self.read_chars(page, cancellation, progress)?;
         progress(TextProgress::new(3, 3));
         Ok(chars_to_text_page(page, &chars))
     }

@@ -161,7 +161,10 @@ impl PdfxiApp {
                 // The card's controls are created inside export_card_ui, so
                 // give whichever one just gained keyboard focus the same
                 // one-shot reveal as a row (notably the card's Export button).
-                if let Some(focused) = ui.ctx().memory(|memory| memory.focused())
+                // Not in the frame of a click: `read_response` then makes egui
+                // take the focus from a field that this click opened (BUG-224).
+                if !ui.input(|input| input.pointer.any_click())
+                    && let Some(focused) = ui.ctx().memory(|memory| memory.focused())
                     && let Some(response) = ui.ctx().read_response(focused)
                     && response.gained_focus()
                     && ui.min_rect().contains_rect(response.rect)

@@ -580,9 +580,16 @@ impl PdfxiApp {
                 // over a shell bar or outside the pane clip: the gesture began
                 // on the page, so ignoring the release would leave the last
                 // frame's head and status stale (T-0453).
+                //
+                // Only a drag that began on the page counts. A finished
+                // selection must not follow a later press on a card or a bar:
+                // pressing Redact used to stretch it to the text behind the
+                // button (BUG-225).
+                if pressed {
+                    self.selection.end_drag();
+                }
                 if text_tool && !signature_press_owned && !comment_press_owned && !card_owns_pointer
                 {
-                    let dragging_selection = self.selection.is_active();
                     let point = hover.map(|pos| {
                         screen_to_canvas(pos, origin, self.scroll_x - pad_x, self.scroll_y)
                     });
@@ -591,12 +598,12 @@ impl PdfxiApp {
                             self.selection.begin_at(point, &layout, &self.text_pages);
                         }
                     } else if dragging
-                        && (pointer_owned || dragging_selection)
+                        && self.selection.is_dragging()
                         && let Some(point) = point
                     {
                         self.selection.update_to(point, &layout, &self.text_pages);
                     }
-                    if released && (pointer_owned || dragging_selection) {
+                    if released && self.selection.is_dragging() {
                         // Record the final head position when it still maps to
                         // the page; a release below the last line then reaches
                         // the end of the text instead of stopping short.
@@ -613,6 +620,9 @@ impl PdfxiApp {
                             ui.ctx().request_repaint();
                         }
                     }
+                }
+                if released {
+                    self.selection.end_drag();
                 }
 
                 // Edit PDF tool: hit-test, move, resize and place text. The

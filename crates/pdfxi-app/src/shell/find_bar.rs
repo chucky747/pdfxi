@@ -134,23 +134,28 @@ impl PdfxiApp {
             // held the keyboard, so Enter keeps its meaning in every other
             // focused control, and dispatching goes through the same
             // commands the buttons use.
-            let enter_pressed = (response.lost_focus() || response.has_focus())
-                && ui.input(|input| input.key_pressed(egui::Key::Enter));
-            if enter_pressed && !self.find_query.is_empty() {
-                let modifiers = ui.input(|input| input.modifiers);
-                if !modifiers.ctrl && !modifiers.command && !modifiers.alt {
-                    self.dispatch(
-                        if modifiers.shift {
-                            AppCommand::FindPrevious
-                        } else {
-                            AppCommand::FindNext
-                        },
-                        Some(ui.ctx()),
-                    );
-                    // The text edit gave focus up for Enter; take it back so
-                    // the next Enter can advance again.
-                    response.request_focus();
-                }
+            let enter = (response.lost_focus() || response.has_focus())
+                .then(|| {
+                    ui.input(|input| crate::ui::keyboard::presses(input, egui::Key::Enter).next())
+                })
+                .flatten();
+            if let Some(modifiers) = enter
+                && !self.find_query.is_empty()
+                && !modifiers.ctrl
+                && !modifiers.command
+                && !modifiers.alt
+            {
+                self.dispatch(
+                    if modifiers.shift {
+                        AppCommand::FindPrevious
+                    } else {
+                        AppCommand::FindNext
+                    },
+                    Some(ui.ctx()),
+                );
+                // The text edit gave focus up for Enter; take it back so
+                // the next Enter can advance again.
+                response.request_focus();
             }
             if option_box(ui, palette, narrow, self.find_case, "Match case", "Case").clicked() {
                 self.find_case = !self.find_case;

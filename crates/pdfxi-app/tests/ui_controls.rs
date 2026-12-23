@@ -1929,6 +1929,8 @@ fn dispatched_shell_and_settings_commands_act() {
     );
     assert_eq!(app.theme_preference(), ThemePreference::Light);
 
+    // Start from the other style: on a Mac the default is already MacOs.
+    app.set_window_controls(WindowControlStyle::Windows);
     assert_dispatch_acts(
         "set-window-controls",
         &mut app,

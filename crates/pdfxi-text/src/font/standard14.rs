@@ -3,7 +3,7 @@
 //! The 14 standard fonts of PDF (ISO 32000-1, Annex D) are the only fonts whose
 //! metrics a reader may synthesize when a font is neither embedded nor supplied
 //! with a `/Widths` (or `/W`) array. This module carries a compact subset of the
-//! published AFM data: vertical metrics, bounding boxes, and WinAnsi ASCII
+//! published AFM data: vertical metrics, bounding boxes, and WinAnsi
 //! advances for the core families. It is deliberately conservative — where an
 //! exact table is not carried, a documented nominal advance is used rather than
 //! inventing a value.
@@ -67,6 +67,49 @@ impl Standard14Font {
             "Symbol" => Some(Self::Symbol),
             "ZapfDingbats" => Some(Self::ZapfDingbats),
             _ => None,
+        }
+    }
+
+    /// Resolve a font name, including the common names of the metric-compatible
+    /// Windows fonts (Arial, Times New Roman and Courier New).
+    ///
+    /// Readers draw those names with the matching standard font when a file
+    /// neither embeds them nor lists their widths.
+    pub fn from_font_name(name: &str) -> Option<Self> {
+        if let Some(font) = Self::from_base_font(name) {
+            return Some(font);
+        }
+        let base: String = strip_subset_prefix(name)
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .collect::<String>()
+            .to_ascii_lowercase();
+        let bold = base.contains("bold");
+        let italic = base.contains("italic") || base.contains("oblique");
+        let pick = |fonts: [Self; 4]| fonts[usize::from(bold) + 2 * usize::from(italic)];
+        if base.starts_with("arial") && !base.contains("narrow") && !base.contains("black") {
+            Some(pick([
+                Self::Helvetica,
+                Self::HelveticaBold,
+                Self::HelveticaOblique,
+                Self::HelveticaBoldOblique,
+            ]))
+        } else if base.starts_with("timesnewroman") {
+            Some(pick([
+                Self::TimesRoman,
+                Self::TimesBold,
+                Self::TimesItalic,
+                Self::TimesBoldItalic,
+            ]))
+        } else if base.starts_with("couriernew") {
+            Some(pick([
+                Self::Courier,
+                Self::CourierBold,
+                Self::CourierOblique,
+                Self::CourierBoldOblique,
+            ]))
+        } else {
+            None
         }
     }
 
@@ -144,12 +187,11 @@ impl Standard14Font {
         }
     }
 
-    /// Return the AFM advance for an ASCII character, or `None` when the font
+    /// Return the AFM advance for a WinAnsi character, or `None` when the font
     /// has no carried table for that character.
     ///
-    /// Italic variants reuse their upright family's table (a documented
-    /// approximation). Symbol and ZapfDingbats have symbolic encodings and use
-    /// [`Self::nominal_width`] instead of an ASCII table.
+    /// Symbol and ZapfDingbats have symbolic encodings and use
+    /// [`Self::nominal_width`] instead of a character table.
     pub fn width_for_char(self, c: char) -> Option<u16> {
         match self {
             Self::Symbol | Self::ZapfDingbats => None,
@@ -158,7 +200,15 @@ impl Standard14Font {
                 if (0x20..=0x7e).contains(&code) {
                     Some(self.width_table()[(code - 0x20) as usize])
                 } else {
-                    None
+                    let index = if (0xa0..=0xff).contains(&code) {
+                        (code - 0xa0) as usize + WIN_ANSI_HIGH.len()
+                    } else {
+                        WIN_ANSI_HIGH.iter().position(|high| *high == code)?
+                    };
+                    Some(
+                        self.high_width_table()
+                            .map_or(self.nominal_width(), |table| table[index]),
+                    )
                 }
             }
         }
@@ -179,16 +229,30 @@ impl Standard14Font {
     /// Width table for codes `0x20..=0x7e` (95 entries), in glyph-space units.
     fn width_table(self) -> &'static [u16; 95] {
         match self {
-            Self::Helvetica | Self::HelveticaOblique | Self::HelveticaBoldOblique => {
-                &HELVETICA_WIDTHS
-            }
-            Self::HelveticaBold => &HELVETICA_BOLD_WIDTHS,
-            Self::TimesRoman | Self::TimesItalic => &TIMES_ROMAN_WIDTHS,
-            Self::TimesBold | Self::TimesBoldItalic => &TIMES_BOLD_WIDTHS,
+            Self::Helvetica | Self::HelveticaOblique => &HELVETICA_WIDTHS,
+            Self::HelveticaBold | Self::HelveticaBoldOblique => &HELVETICA_BOLD_WIDTHS,
+            Self::TimesRoman => &TIMES_ROMAN_WIDTHS,
+            Self::TimesItalic => &TIMES_ITALIC_WIDTHS,
+            Self::TimesBold => &TIMES_BOLD_WIDTHS,
+            Self::TimesBoldItalic => &TIMES_BOLD_ITALIC_WIDTHS,
             Self::Courier | Self::CourierBold | Self::CourierOblique | Self::CourierBoldOblique => {
                 &COURIER_WIDTHS
             }
             Self::Symbol | Self::ZapfDingbats => &COURIER_WIDTHS,
+        }
+    }
+
+    /// Widths for the WinAnsi codes above ASCII, or `None` for a fixed pitch
+    /// or symbolic font.
+    fn high_width_table(self) -> Option<&'static [u16; 128]> {
+        match self {
+            Self::Helvetica | Self::HelveticaOblique => Some(&HELVETICA_HIGH),
+            Self::HelveticaBold | Self::HelveticaBoldOblique => Some(&HELVETICA_BOLD_HIGH),
+            Self::TimesRoman => Some(&TIMES_ROMAN_HIGH),
+            Self::TimesItalic => Some(&TIMES_ITALIC_HIGH),
+            Self::TimesBold => Some(&TIMES_BOLD_HIGH),
+            Self::TimesBoldItalic => Some(&TIMES_BOLD_ITALIC_HIGH),
+            _ => None,
         }
     }
 }
@@ -303,6 +367,90 @@ const TIMES_BOLD_WIDTHS: [u16; 95] = [
 
 /// Courier is fixed-pitch: every glyph advances 600 units.
 const COURIER_WIDTHS: [u16; 95] = [600; 95];
+
+/// Times Italic ASCII (0x20..=0x7e) widths from the AFM.
+const TIMES_ITALIC_WIDTHS: [u16; 95] = [
+    250, 333, 420, 500, 500, 833, 778, 214, 333, 333, 500, 675, 250, 333, 250, 278, 500, 500, 500,
+    500, 500, 500, 500, 500, 500, 500, 333, 333, 675, 675, 675, 500, 920, 611, 611, 667, 722, 611,
+    611, 722, 722, 333, 444, 667, 556, 833, 667, 722, 611, 722, 611, 500, 556, 722, 611, 833, 611,
+    556, 556, 389, 278, 389, 422, 500, 333, 500, 500, 444, 500, 444, 278, 500, 500, 278, 278, 444,
+    278, 722, 500, 500, 500, 500, 389, 389, 278, 500, 444, 667, 444, 444, 389, 400, 275, 400, 541,
+];
+
+/// Times Bold Italic ASCII (0x20..=0x7e) widths from the AFM.
+const TIMES_BOLD_ITALIC_WIDTHS: [u16; 95] = [
+    250, 389, 555, 500, 500, 833, 778, 278, 333, 333, 500, 570, 250, 333, 250, 278, 500, 500, 500,
+    500, 500, 500, 500, 500, 500, 500, 333, 333, 570, 570, 570, 500, 832, 667, 667, 667, 722, 667,
+    667, 722, 778, 389, 500, 667, 611, 889, 722, 722, 611, 722, 667, 556, 611, 722, 667, 889, 667,
+    611, 611, 333, 278, 333, 570, 500, 333, 500, 500, 444, 500, 444, 333, 500, 556, 278, 278, 500,
+    278, 778, 556, 500, 500, 500, 389, 389, 278, 556, 444, 667, 500, 444, 389, 348, 220, 348, 570,
+];
+
+/// Helvetica widths for WinAnsi 0x80..=0x9f, then 0xa0..=0xff.
+const HELVETICA_HIGH: [u16; 128] = [
+    556, 350, 222, 556, 333, 1000, 556, 556, 333, 1000, 667, 333, 1000, 350, 611, 350, 350, 222,
+    222, 333, 333, 350, 556, 1000, 333, 1000, 500, 333, 944, 350, 500, 667, 278, 333, 556, 556,
+    556, 556, 260, 556, 333, 737, 370, 556, 584, 333, 737, 333, 400, 584, 333, 333, 333, 556, 537,
+    278, 333, 333, 365, 556, 834, 834, 834, 611, 667, 667, 667, 667, 667, 667, 1000, 722, 667, 667,
+    667, 667, 278, 278, 278, 278, 722, 722, 778, 778, 778, 778, 778, 584, 778, 722, 722, 722, 722,
+    667, 667, 611, 556, 556, 556, 556, 556, 556, 889, 500, 556, 556, 556, 556, 278, 278, 278, 278,
+    556, 556, 556, 556, 556, 556, 556, 584, 611, 556, 556, 556, 556, 500, 556, 500,
+];
+
+/// Helvetica Bold widths for WinAnsi 0x80..=0x9f, then 0xa0..=0xff.
+const HELVETICA_BOLD_HIGH: [u16; 128] = [
+    556, 350, 278, 556, 500, 1000, 556, 556, 333, 1000, 667, 333, 1000, 350, 611, 350, 350, 278,
+    278, 500, 500, 350, 556, 1000, 333, 1000, 556, 333, 944, 350, 500, 667, 278, 333, 556, 556,
+    556, 556, 280, 556, 333, 737, 370, 556, 584, 333, 737, 333, 400, 584, 333, 333, 333, 611, 556,
+    278, 333, 333, 365, 556, 834, 834, 834, 611, 722, 722, 722, 722, 722, 722, 1000, 722, 667, 667,
+    667, 667, 278, 278, 278, 278, 722, 722, 778, 778, 778, 778, 778, 584, 778, 722, 722, 722, 722,
+    667, 667, 611, 556, 556, 556, 556, 556, 556, 889, 556, 556, 556, 556, 556, 278, 278, 278, 278,
+    611, 611, 611, 611, 611, 611, 611, 584, 611, 611, 611, 611, 611, 556, 611, 556,
+];
+
+/// Times Roman widths for WinAnsi 0x80..=0x9f, then 0xa0..=0xff.
+const TIMES_ROMAN_HIGH: [u16; 128] = [
+    500, 350, 333, 500, 444, 1000, 500, 500, 333, 1000, 556, 333, 889, 350, 611, 350, 350, 333,
+    333, 444, 444, 350, 500, 1000, 333, 980, 389, 333, 722, 350, 444, 722, 250, 333, 500, 500, 500,
+    500, 200, 500, 333, 760, 276, 500, 564, 333, 760, 333, 400, 564, 300, 300, 333, 500, 453, 250,
+    333, 300, 310, 500, 750, 750, 750, 444, 722, 722, 722, 722, 722, 722, 889, 667, 611, 611, 611,
+    611, 333, 333, 333, 333, 722, 722, 722, 722, 722, 722, 722, 564, 722, 722, 722, 722, 722, 722,
+    556, 500, 444, 444, 444, 444, 444, 444, 667, 444, 444, 444, 444, 444, 278, 278, 278, 278, 500,
+    500, 500, 500, 500, 500, 500, 564, 500, 500, 500, 500, 500, 500, 500, 500,
+];
+
+/// Times Bold widths for WinAnsi 0x80..=0x9f, then 0xa0..=0xff.
+const TIMES_BOLD_HIGH: [u16; 128] = [
+    500, 350, 333, 500, 500, 1000, 500, 500, 333, 1000, 556, 333, 1000, 350, 667, 350, 350, 333,
+    333, 500, 500, 350, 500, 1000, 333, 1000, 389, 333, 722, 350, 444, 722, 250, 333, 500, 500,
+    500, 500, 220, 500, 333, 747, 300, 500, 570, 333, 747, 333, 400, 570, 300, 300, 333, 556, 540,
+    250, 333, 300, 330, 500, 750, 750, 750, 500, 722, 722, 722, 722, 722, 722, 1000, 722, 667, 667,
+    667, 667, 389, 389, 389, 389, 722, 722, 778, 778, 778, 778, 778, 570, 778, 722, 722, 722, 722,
+    722, 611, 556, 500, 500, 500, 500, 500, 500, 722, 444, 444, 444, 444, 444, 278, 278, 278, 278,
+    500, 556, 500, 500, 500, 500, 500, 570, 500, 556, 556, 556, 556, 500, 556, 500,
+];
+
+/// Times Italic widths for WinAnsi 0x80..=0x9f, then 0xa0..=0xff.
+const TIMES_ITALIC_HIGH: [u16; 128] = [
+    500, 350, 333, 500, 556, 889, 500, 500, 333, 1000, 500, 333, 944, 350, 556, 350, 350, 333, 333,
+    556, 556, 350, 500, 889, 333, 980, 389, 333, 667, 350, 389, 556, 250, 389, 500, 500, 500, 500,
+    275, 500, 333, 760, 276, 500, 675, 333, 760, 333, 400, 675, 300, 300, 333, 500, 523, 250, 333,
+    300, 310, 500, 750, 750, 750, 500, 611, 611, 611, 611, 611, 611, 889, 667, 611, 611, 611, 611,
+    333, 333, 333, 333, 722, 667, 722, 722, 722, 722, 722, 675, 722, 722, 722, 722, 722, 556, 611,
+    500, 500, 500, 500, 500, 500, 500, 667, 444, 444, 444, 444, 444, 278, 278, 278, 278, 500, 500,
+    500, 500, 500, 500, 500, 675, 500, 500, 500, 500, 500, 444, 500, 444,
+];
+
+/// Times Bold Italic widths for WinAnsi 0x80..=0x9f, then 0xa0..=0xff.
+const TIMES_BOLD_ITALIC_HIGH: [u16; 128] = [
+    500, 350, 333, 500, 500, 1000, 500, 500, 333, 1000, 556, 333, 944, 350, 611, 350, 350, 333,
+    333, 500, 500, 350, 500, 1000, 333, 1000, 389, 333, 722, 350, 389, 611, 250, 389, 500, 500,
+    500, 500, 220, 500, 333, 747, 266, 500, 606, 333, 747, 333, 400, 570, 300, 300, 333, 576, 500,
+    250, 333, 300, 300, 500, 750, 750, 750, 500, 667, 667, 667, 667, 667, 667, 944, 667, 667, 667,
+    667, 667, 389, 389, 389, 389, 722, 722, 722, 722, 722, 722, 722, 570, 722, 722, 722, 722, 722,
+    611, 611, 500, 500, 500, 500, 500, 500, 500, 722, 444, 444, 444, 444, 444, 278, 278, 278, 278,
+    500, 556, 500, 500, 500, 500, 500, 570, 500, 556, 556, 556, 556, 444, 500, 444,
+];
 
 #[cfg(test)]
 mod tests {

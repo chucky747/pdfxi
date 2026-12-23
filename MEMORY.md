@@ -58,3 +58,4 @@ This short index points to durable, source-backed project decisions shared by Co
 - [An Assistant session belongs to one service, one rule picks models, and one function opens panels](docs/memory/assistant-session-belongs-to-one-service.md)
 - [A drawer never takes its size from its content, and a nested panel needs the outer clip](docs/memory/drawers-never-measure-or-paint-outside.md)
 - [A status message is a failure only when the operation says so](docs/memory/status-failure-comes-from-the-operation.md)
+- [Redaction is proven by reading the marked place, and no width may measure as zero](docs/memory/redaction-proof-by-place.md)

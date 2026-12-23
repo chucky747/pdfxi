@@ -14,6 +14,15 @@ their unsaved edits untouched. A verification message applies only to a newly
 opened tab whose bytes match the copy. If the viewer cannot confirm the
 contents after saving, it reports the path and does not claim success.
 
+> **PDFXI 0.1.16 and earlier: check files you redacted.** When a PDF used a
+> standard font such as Helvetica, Times or Courier without listing its letter
+> widths, Redact could leave the text in the copy and still report
+> "verification: clean". PDFs that PDFXI makes from plain text are of this kind.
+> Pressing the Redact button could also stretch the selection to the text
+> behind the card, so more lines were marked than you chose. Both are fixed in
+> 0.1.17 (BUG-225). Open an older redacted copy and search for the removed
+> words before you share it.
+
 ## A mark is a rectangle on a page
 
 `pdfxi_edit::redact_document` takes marks, each a page and a rectangle. Removal
@@ -26,7 +35,9 @@ outside a mark is deliberately left alone.
   tracked. Glyphs whose transformed text-space box shares positive area with the
   mark are removed; surviving glyphs keep their encoded bytes inside `TJ`
   adjustments so text does not slide into the redacted area. A partial run splits
-  at glyph boundaries. If a font resource is missing, a size or horizontal scale
+  at glyph boundaries. A font that lists no widths is measured with the standard
+  font of the same name (Arial, Times New Roman and Courier New count as
+  Helvetica, Times and Courier). If a font resource is missing, a size or horizontal scale
   is zero, or an advance is non-finite, the whole operator is neutralised rather
   than leaving part of a secret.
 - **Annotations, links, and form widgets.** An annotation whose `/Rect`

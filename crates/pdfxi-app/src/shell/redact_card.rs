@@ -61,6 +61,62 @@ impl Default for RedactUiState {
     }
 }
 
+/// Refuse a redacted copy that still has text where the words were selected.
+///
+/// The search for the selected words can be fooled by a different line break or
+/// letter code. This check asks about the place instead, with the same PDF
+/// engine that drew the page and found the selection (BUG-225).
+fn check_marked_areas(
+    bytes: &[u8],
+    pages: &[usize],
+    report: &RedactionReport,
+) -> Result<(), String> {
+    for page in pages {
+        if !report.removed_runs.iter().any(|run| run.page == *page) {
+            return Err(format!(
+                "The selected words could not be removed from page {}. No file was written.",
+                page + 1
+            ));
+        }
+    }
+    #[cfg(feature = "pdfium")]
+    {
+        let renderer =
+            pdfxi_render::PdfiumRenderer::from_bytes(bytes.to_vec()).map_err(|error| {
+                format!("The copy could not be checked: {error}. No file was written.")
+            })?;
+        for page in pages {
+            let areas: Vec<[f32; 4]> = report
+                .marks
+                .iter()
+                .filter(|mark| mark.page == *page)
+                .map(|mark| {
+                    [
+                        mark.rect.x0(),
+                        mark.rect.y0(),
+                        mark.rect.x1(),
+                        mark.rect.y1(),
+                    ]
+                })
+                .collect();
+            let left = renderer.text_inside(*page, &areas).map_err(|error| {
+                format!("The copy could not be checked: {error}. No file was written.")
+            })?;
+            if !left.is_empty() {
+                return Err(format!(
+                    "Page {} still has {} character(s) where the words were selected. No file \
+                     was written.",
+                    page + 1,
+                    left.chars().count()
+                ));
+            }
+        }
+    }
+    #[cfg(not(feature = "pdfium"))]
+    let _ = bytes;
+    Ok(())
+}
+
 impl PdfxiApp {
     /// Handle [`AppCommand::Redact`]: explain the missing document or open the
     /// Redact and sanitize window.
@@ -509,11 +565,12 @@ impl PdfxiApp {
             ));
         }
         let bytes = candidate.save().map_err(|error| error.to_string())?;
-        self.publish_verified_copy(path, &bytes)?;
-
         let mut pages: Vec<usize> = report.marks.iter().map(|mark| mark.page).collect();
         pages.sort_unstable();
         pages.dedup();
+        check_marked_areas(&bytes, &pages, &report)?;
+        self.publish_verified_copy(path, &bytes)?;
+
         self.redact.verified = Some(format!(
             "Redacted {} area(s) on {} page(s); verification: clean",
             report.marks.len(),
@@ -725,6 +782,30 @@ mod tests {
             "the secret survived redaction: {secret:?}"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// BUG-225: the check looks at the place, not only for the words.
+    #[test]
+    #[cfg(feature = "pdfium")]
+    fn a_copy_with_text_left_in_the_marked_area_is_refused() {
+        let bytes = cropped_probe_bytes();
+        let mut document = Document::from_bytes(bytes.clone()).expect("the page parses");
+        let words = Rect::new(70.0, 715.0, 600.0, 740.0).expect("a mark");
+        let request = RedactionRequest {
+            marks: vec![RedactionMark::new(0, words)],
+            ..RedactionRequest::default()
+        };
+        let report = apply_redaction(&mut document, &request).expect("redaction runs");
+        let error = check_marked_areas(&bytes, &[0], &report)
+            .expect_err("the untouched page still shows the words");
+        assert!(error.contains("still has 16 character(s)"), "{error}");
+        let clean = document.save().expect("it saves");
+        check_marked_areas(&clean, &[0], &report).expect("the words are gone");
+
+        let mut nothing = report.clone();
+        nothing.removed_runs.clear();
+        let error = check_marked_areas(&clean, &[0], &nothing).expect_err("nothing was removed");
+        assert!(error.contains("could not be removed"), "{error}");
     }
 
     #[test]

@@ -2252,6 +2252,149 @@ fn shell_text_drag_selects_the_marker_and_last_line_in_order() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// BUG-225: a finished selection must not follow a later press on a card. The
+/// Redact card lies over the page; pressing its button used to stretch the
+/// selection to the text behind it, so other lines were marked than the ones
+/// the reader had chosen. The marked words must really be gone from the copy.
+#[test]
+fn pressing_redact_removes_the_selected_line_and_no_other() {
+    let dir = crate::test_scratch::folder("bug225-redact");
+    let path = dir.join("selection-content.pdf");
+    std::fs::write(&path, selection_fixture_bytes()).expect("write the selection fixture");
+
+    let mut app = PdfxiApp::new();
+    let outcome = app.open_document(&path);
+    assert!(matches!(outcome, OpenOutcome::Opened { .. }), "{outcome:?}");
+    // A wide page, so that the card lies over it.
+    app.state
+        .set_zoom(Zoom::custom(1.5))
+        .expect("the tab accepts a zoom");
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1280.0, 800.0))
+        .build_state(
+            |ctx, app: &mut PdfxiApp| {
+                app.shell_ui(ctx);
+                app.redact_card_ui(ctx);
+            },
+            app,
+        );
+    harness.run_steps(2);
+
+    let (_, origin, layout, pad_x) = shell_canvas(&harness);
+    // The reader may split a line into several spans; take the whole line.
+    let spans = harness.state().text_pages[0].spans().to_vec();
+    let last = spans
+        .iter()
+        .find(|span| span.text.contains("03"))
+        .expect("the third line")
+        .clone();
+    let middle = last.y + last.height * 0.5;
+    let left = spans
+        .iter()
+        .filter(|span| span.y < middle && middle < span.y + span.height)
+        .map(|span| span.x)
+        .fold(last.x, f32::min);
+    let state = harness.state();
+    let on_screen = |x: f32| {
+        let mapped = layout
+            .page_rect_to_canvas(0, crate::CanvasRect::new(x, last.y, 1.0, last.height))
+            .expect("the line is on the page");
+        egui::pos2(
+            origin.x + mapped.x - state.scroll_x + pad_x,
+            origin.y + mapped.y + mapped.height * 0.5 - state.scroll_y,
+        )
+    };
+    let (from, to) = (on_screen(left + 0.5), on_screen(last.x + last.width - 1.0));
+    drag_primary(&mut harness, from, to);
+    harness.run_steps(2);
+    let selected = harness.state().selected_text();
+    assert_eq!(selected.trim(), "selection line 03");
+
+    harness.state_mut().redact.open = true;
+    harness.run_steps(3);
+    // A press on the card that is dragged onto the page moves nothing either.
+    let on_card = harness.get_by_label("Redact selection").rect().center();
+    let (canvas, ..) = shell_canvas(&harness);
+    let on_page = canvas.max - egui::vec2(40.0, 40.0);
+    assert!(shell_page_rect(&harness).contains(on_page));
+    drag_primary(&mut harness, on_card, on_page);
+    harness.run_steps(2);
+    assert_eq!(harness.state().selected_text(), selected);
+    let button = harness
+        .get_by_label("Redact current selection")
+        .rect()
+        .center();
+    assert!(
+        shell_page_rect(&harness).contains(button),
+        "the button must lie over the page: {button:?} in {:?}",
+        shell_page_rect(&harness)
+    );
+    click_at(&mut harness, button);
+    harness.run_steps(2);
+
+    let app = harness.state();
+    assert_eq!(app.redact.error, None);
+    let copy = dir.join("selection-content-redacted.pdf");
+    let copy = pdfxi_core::Document::from_bytes(std::fs::read(&copy).expect("the copy exists"))
+        .expect("the copy parses")
+        .page_text(0)
+        .expect("the copy has text");
+    assert!(!copy.contains("selection line 03"), "{copy:?}");
+    for kept in [
+        "B1SELECTIONPROBE alpha",
+        "selection line 02",
+        "selection line 04",
+        "selection line 12",
+    ] {
+        assert!(copy.contains(kept), "{kept} was lost: {copy:?}");
+    }
+}
+
+/// BUG-226: when the window is slow, a shortcut is pressed and released before
+/// the frame is drawn. The frame then sees no key held down; the press itself
+/// still says Ctrl. Ctrl+F must open Find, and must not count as a plain F,
+/// which picks the form tool.
+#[test]
+fn a_shortcut_released_before_the_frame_still_works() {
+    let mut app = PdfxiApp::new();
+    app.open_document(&fixture("../../fixtures/minimal.pdf"));
+    let tool = app.state().active_tool();
+    let ctx = egui::Context::default();
+    let send = |app: &mut PdfxiApp, key: egui::Key, held: egui::Modifiers| {
+        let event = |pressed| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: held,
+        };
+        let input = egui::RawInput {
+            events: vec![event(true), event(false)],
+            modifiers: egui::Modifiers::NONE,
+            ..egui::RawInput::default()
+        };
+        let _ = ctx.run(input, |ctx| app.handle_keyboard(ctx));
+    };
+    let ctrl = egui::Modifiers {
+        ctrl: true,
+        command: true,
+        ..egui::Modifiers::NONE
+    };
+
+    assert!(!app.find_open);
+    send(&mut app, egui::Key::F, ctrl);
+    assert!(app.find_open, "Ctrl+F opens Find");
+    assert_eq!(app.state().active_tool(), tool, "it is not a plain F");
+
+    let rotation = |app: &PdfxiApp| app.state().active_tab().map(|tab| tab.zoom().to_string());
+    let before = rotation(&app);
+    send(&mut app, egui::Key::Equals, ctrl);
+    assert_ne!(rotation(&app), before, "Ctrl+= zooms in");
+
+    send(&mut app, egui::Key::H, egui::Modifiers::NONE);
+    assert_eq!(app.state().active_tool(), Toolset::Hand);
+}
+
 /// T-0453 item 1: a text-selection drag that ends over a shell bar still
 /// finalizes. The press began on the page; requiring the release frame to own
 /// the pointer as well left the head and the status unset, so UI Automation
@@ -2564,6 +2707,39 @@ fn opening_find_focuses_the_query_field() {
         harness.ctx.wants_keyboard_input(),
         "the find query field must take keyboard focus when the bar opens"
     );
+}
+
+/// A click on the toolbar's Find button must leave the query field focused too,
+/// with the Tools panel open as it is by default. That panel looked the focused
+/// field up again in the frame of the click, which made egui drop the focus, and
+/// the typed text was lost (BUG-224).
+#[test]
+fn clicking_the_find_button_focuses_the_query_field() {
+    let mut app = PdfxiApp::new();
+    app.tools_open = true;
+    let mut harness = shell_harness_with_keys(app);
+    harness.run_steps(2);
+    let button = harness
+        .query_all_by_label("Find")
+        .next()
+        .expect("the toolbar shows Find")
+        .rect()
+        .center();
+    harness.hover_at(button);
+    harness.run_steps(1);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: button,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    harness.run_steps(3);
+    assert!(harness.state().is_find_open(), "the button opens the bar");
+    harness.event(egui::Event::Text("line".to_owned()));
+    harness.run_steps(2);
+    assert_eq!(harness.state().find_query, "line");
 }
 
 /// The full product shell with the real keyboard handler in front of it.

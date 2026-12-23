@@ -181,6 +181,25 @@ pub(crate) fn chars_to_spans(chars: &[RawChar]) -> Vec<TextSpan> {
     spans
 }
 
+/// The characters, without white space, whose box middle lies in an area.
+///
+/// Areas are `[left, bottom, right, top]` in page points.
+pub(crate) fn chars_inside(chars: &[RawChar], areas: &[[f32; 4]]) -> String {
+    chars
+        .iter()
+        .filter(|character| {
+            let (left, width) = normalize_extent(character.left, character.right);
+            let (bottom, height) = normalize_extent(character.bottom, character.top);
+            let (x, y) = (left + width * 0.5, bottom + height * 0.5);
+            !character.text.trim().is_empty()
+                && areas
+                    .iter()
+                    .any(|[x0, y0, x1, y1]| (*x0..=*x1).contains(&x) && (*y0..=*y1).contains(&y))
+        })
+        .map(|character| character.text.as_str())
+        .collect()
+}
+
 /// Build a [`TextPage`] from backend characters on `page`.
 pub(crate) fn chars_to_text_page(page: usize, chars: &[RawChar]) -> TextPage {
     TextPage::new(page, chars_to_spans(chars))
@@ -189,6 +208,19 @@ pub(crate) fn chars_to_text_page(page: usize, chars: &[RawChar]) -> TextPage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn characters_are_picked_by_the_middle_of_their_box() {
+        let line = [
+            RawChar::new("a", 0.0, 10.0, 0.0, 10.0, 0.0, 10.0, 0.0),
+            RawChar::new(" ", 10.0, 20.0, 0.0, 10.0, 0.0, 10.0, 0.0),
+            RawChar::new("b", 20.0, 30.0, 0.0, 10.0, 0.0, 10.0, 0.0),
+            RawChar::new("c", 30.0, 40.0, 0.0, 10.0, 0.0, 10.0, 0.0),
+        ];
+        assert_eq!(chars_inside(&line, &[[8.0, 0.0, 31.0, 10.0]]), "b");
+        assert_eq!(chars_inside(&line, &[[8.0, 11.0, 31.0, 20.0]]), "");
+        assert_eq!(chars_inside(&line, &[]), "");
+    }
 
     /// Build a character on one line with a simple 6x10 box.
     fn character(text: &str, left: f32) -> RawChar {

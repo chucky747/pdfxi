@@ -58,6 +58,8 @@ use pdfxi_core::{
     CidFontOptions, Dictionary, Document, EmbeddingDecision, Filter, FlateParams, FontProgram,
     FontProgramFormat, GlyphWidth, Object, ObjectId, ToUnicodeEntry, ToUnicodeMap, decode_stream,
 };
+use pdfxi_text::font::FontEncoding;
+use pdfxi_text::font::standard14::{Standard14Font, code_to_char};
 use thiserror::Error;
 
 use crate::geometry::{GeometryError, Point, Rect};
@@ -3639,8 +3641,13 @@ pub(crate) struct FontInfo {
     cid_widths: BTreeMap<u32, u16>,
     default_width: u16,
     missing_width: u16,
+    /// The standard font readers draw when the file lists no widths.
+    standard: Option<Standard14Font>,
     to_unicode: Option<ToUnicodeMap>,
 }
+
+/// Width used when neither the file nor a standard font gives one.
+const UNKNOWN_WIDTH: f64 = 500.0;
 
 impl FontInfo {
     fn can_encode(&self, paragraph: &str, replacement: &str) -> bool {
@@ -3706,7 +3713,16 @@ impl FontInfo {
         }
     }
 
+    /// Glyph width in thousandths of the font size.
+    ///
+    /// A simple font without `/Widths` and `/MissingWidth` is measured with the
+    /// standard font of the same name, or with half an em when there is none.
+    /// It must never measure as zero: every glyph would then sit at the start
+    /// of its line and redaction would miss them all (BUG-225).
     pub(crate) fn width_of_code(&self, code: u32) -> f64 {
+        if !self.composite && self.widths.is_empty() && self.missing_width == 0 {
+            return self.standard_width(code);
+        }
         let width = if self.composite {
             self.cid_widths
                 .get(&code)
@@ -3717,6 +3733,27 @@ impl FontInfo {
                 .and_then(|index| self.widths.get(index as usize).copied())
                 .unwrap_or(self.missing_width)
         };
+        f64::from(width)
+    }
+
+    fn standard_width(&self, code: u32) -> f64 {
+        let Some(font) = self.standard else {
+            return UNKNOWN_WIDTH;
+        };
+        // Fonts without a WinAnsi or MacRoman encoding use StandardEncoding,
+        // which draws curly quotes at the two ASCII quote codes.
+        let named = self.encoding.as_deref().is_some_and(|name| {
+            name.eq_ignore_ascii_case("WinAnsiEncoding")
+                || name.eq_ignore_ascii_case("MacRomanEncoding")
+        });
+        let character = match code {
+            0x27 if !named => Some('\u{2019}'),
+            0x60 if !named => Some('\u{2018}'),
+            _ => code_to_char(code, &FontEncoding::WinAnsiEncoding),
+        };
+        let width = character
+            .and_then(|character| font.width_for_char(character))
+            .unwrap_or_else(|| font.nominal_width());
         f64::from(width)
     }
 
@@ -3847,6 +3884,7 @@ fn parse_font(document: &Document, dictionary: &Dictionary) -> Result<FontInfo, 
         Some(Object::Stream { dictionary, data }) => parse_to_unicode_stream(dictionary, data),
         _ => None,
     };
+    let standard = Standard14Font::from_font_name(&base_font);
     Ok(FontInfo {
         base_font,
         composite,
@@ -3857,6 +3895,7 @@ fn parse_font(document: &Document, dictionary: &Dictionary) -> Result<FontInfo, 
         cid_widths,
         default_width,
         missing_width,
+        standard,
         to_unicode,
     })
 }
@@ -4454,13 +4493,6 @@ fn advance_over(
     let mut advance = 0.0;
     for (code, _) in font.code_units(bytes) {
         let mut width = font.width_of_code(code) / 1000.0 * state.font_size;
-        if width <= 0.0 && font.widths.is_empty() && font.missing_width == 0 {
-            // Standard-14 fonts often carry no /Widths array. Use the same
-            // half-em fallback as FontInfo::advance_for_char so the run keeps a
-            // usable rectangle for hit testing and reflow. A font that
-            // deliberately reports a zero width keeps it.
-            width = state.font_size * 0.5;
-        }
         width += state.char_spacing;
         if code == 32 {
             width += state.word_spacing;

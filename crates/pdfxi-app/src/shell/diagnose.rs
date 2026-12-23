@@ -1344,9 +1344,10 @@ impl PdfxiApp {
             });
         ui.add_space(6.0);
 
-        if ui.input(|input| input.key_pressed(egui::Key::Tab)) {
-            let backwards = ui.input(|input| input.modifiers.shift);
-            preview.cycle_focus(backwards);
+        if let Some(held) =
+            ui.input(|input| crate::ui::keyboard::presses(input, egui::Key::Tab).next())
+        {
+            preview.cycle_focus(held.shift);
         }
 
         match &preview.phase {

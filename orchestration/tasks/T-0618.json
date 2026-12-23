@@ -49,7 +49,19 @@
     "crates/pdfxi-app/src/shell/empty_state.rs",
     "docs/memory/",
     "MEMORY.md",
-    "docs/TESTING.md"
+    "docs/TESTING.md",
+    "crates/pdfxi-app/src/selection.rs",
+    "crates/pdfxi-app/src/shell/document_view.rs",
+    "crates/pdfxi-app/src/shell/redact_card.rs",
+    "crates/pdfxi-app/src/ui/widget_tests.rs",
+    "crates/pdfxi-app/tests/ui_controls.rs",
+    "crates/pdfxi-edit/",
+    "crates/pdfxi-render/src/text_extract.rs",
+    "crates/pdfxi-text/src/font/standard14.rs",
+    "docs/ARCHITECTURE.md",
+    "docs/book/src/security/redaction.md",
+    "docs/book/src/tools/protect-redact-sanitize.md",
+    "crates/pdfxi-app/src/shell/commands.rs"
   ],
   "acceptance": "The viewer and the command-line tool are built and packaged for macOS and Linux Mint; each package is installed and tested on that system: the viewer opens and draws a real PDF, the CLI works, and limits are stated.",
   "evidence": "docs/evidence/T-0618/review.md"

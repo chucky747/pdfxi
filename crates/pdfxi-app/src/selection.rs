@@ -181,6 +181,7 @@ impl Selection {
 pub struct SelectionModel {
     anchor: Option<TextAnchor>,
     head: Option<TextAnchor>,
+    dragging: bool,
 }
 
 impl SelectionModel {
@@ -189,9 +190,22 @@ impl SelectionModel {
         Self::default()
     }
 
-    /// Whether a drag has started (an anchor exists).
+    /// Whether a selection exists (an anchor is set).
+    ///
+    /// This stays true after the button is released. Use
+    /// [`Self::is_dragging`] to ask whether the pointer still owns it.
     pub fn is_active(&self) -> bool {
         self.anchor.is_some()
+    }
+
+    /// Whether a drag that began on the page is still in progress.
+    pub fn is_dragging(&self) -> bool {
+        self.dragging
+    }
+
+    /// End the drag and keep the selection it made.
+    pub fn end_drag(&mut self) {
+        self.dragging = false;
     }
 
     /// The drag anchor, if any.
@@ -208,6 +222,7 @@ impl SelectionModel {
     pub fn clear(&mut self) {
         self.anchor = None;
         self.head = None;
+        self.dragging = false;
     }
 
     /// Set the anchor directly (the head follows it until moved).
@@ -248,6 +263,7 @@ impl SelectionModel {
         if let Some(anchor) = anchor_at(point, layout, pages) {
             self.anchor = Some(anchor);
             self.head = Some(anchor);
+            self.dragging = true;
         }
     }
 

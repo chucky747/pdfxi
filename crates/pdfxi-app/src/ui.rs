@@ -2708,9 +2708,13 @@ impl PdfxiApp {
             help,
             app_log,
         ) = ctx.input(|input| {
-            // `command` is the Command key on macOS and Ctrl elsewhere.
-            let ctrl = input.modifiers.ctrl || input.modifiers.command;
-            let shift = input.modifiers.shift;
+            // Each key counts with the modifiers of its own press, not with the
+            // ones held when the frame is drawn (BUG-226). `command` is the
+            // Command key on macOS and Ctrl elsewhere.
+            let chord = |key: Key, wanted: fn(bool, bool) -> bool| {
+                keyboard::presses(input, key)
+                    .any(|held| wanted(held.ctrl || held.command, held.shift))
+            };
             // Rotation, fit modes, and zoom are resolved through the shared
             // shortcut map, so the toolbar and keyboard paths cannot drift.
             let view_command = [
@@ -2722,21 +2726,20 @@ impl PdfxiApp {
                 Key::Minus,
             ]
             .into_iter()
-            .find(|key| input.key_pressed(*key))
-            .and_then(native_shortcut_key)
-            .and_then(|key| {
+            .find_map(|key| {
+                let held = keyboard::presses(input, key).next()?;
                 map_shortcut(
-                    key,
+                    native_shortcut_key(key)?,
                     ShortcutModifiers {
-                        ctrl,
-                        shift,
-                        alt: input.modifiers.alt,
+                        ctrl: held.ctrl || held.command,
+                        shift: held.shift,
+                        alt: held.alt,
                     },
                 )
             });
             // Pane commands use Ctrl+Shift and are resolved through the
             // shared map so the toolbar and keyboard paths cannot drift.
-            let tool = if text_focus || ctrl || shift || input.modifiers.alt {
+            let tool = if text_focus {
                 None
             } else {
                 [
@@ -2748,29 +2751,29 @@ impl PdfxiApp {
                     (Key::M, Toolset::Measure),
                 ]
                 .into_iter()
-                .find(|(key, _)| input.key_pressed(*key))
+                .find(|(key, _)| keyboard::presses(input, *key).any(|held| held.is_none()))
                 .map(|(_, tool)| tool)
             };
             (
-                ctrl && (input.key_pressed(Key::N) || input.key_pressed(Key::O)),
+                chord(Key::N, |ctrl, _| ctrl) || chord(Key::O, |ctrl, _| ctrl),
                 tool,
-                ctrl && !shift && input.key_pressed(Key::Tab),
-                ctrl && shift && input.key_pressed(Key::Tab),
-                ctrl && !shift && input.key_pressed(Key::W),
+                chord(Key::Tab, |ctrl, shift| ctrl && !shift),
+                chord(Key::Tab, |ctrl, shift| ctrl && shift),
+                chord(Key::W, |ctrl, shift| ctrl && !shift),
                 view_command,
                 input.key_pressed(Key::Escape),
-                ctrl && input.key_pressed(Key::F),
-                !shift && input.key_pressed(Key::F3),
-                shift && input.key_pressed(Key::F3),
-                copy_requested(&input.events, ctrl && input.key_pressed(Key::C), text_focus),
-                ctrl && !shift && input.key_pressed(Key::S),
-                ctrl && shift && input.key_pressed(Key::S),
-                ctrl && !shift && input.key_pressed(Key::Z),
-                ctrl && (input.key_pressed(Key::Y) || (shift && input.key_pressed(Key::Z))),
-                ctrl && input.key_pressed(Key::P),
-                ctrl && shift && input.key_pressed(Key::A),
-                !ctrl && !shift && input.key_pressed(Key::F1),
-                ctrl && shift && input.key_pressed(Key::L),
+                chord(Key::F, |ctrl, _| ctrl),
+                chord(Key::F3, |_, shift| !shift),
+                chord(Key::F3, |_, shift| shift),
+                copy_requested(&input.events, chord(Key::C, |ctrl, _| ctrl), text_focus),
+                chord(Key::S, |ctrl, shift| ctrl && !shift),
+                chord(Key::S, |ctrl, shift| ctrl && shift),
+                chord(Key::Z, |ctrl, shift| ctrl && !shift),
+                chord(Key::Y, |ctrl, _| ctrl) || chord(Key::Z, |ctrl, shift| ctrl && shift),
+                chord(Key::P, |ctrl, _| ctrl),
+                chord(Key::A, |ctrl, shift| ctrl && shift),
+                chord(Key::F1, |ctrl, shift| !ctrl && !shift),
+                chord(Key::L, |ctrl, shift| ctrl && shift),
             )
         });
 
@@ -3088,8 +3091,10 @@ impl PdfxiApp {
         ];
         ctx.input(|input| {
             KEYS.iter()
-                .filter(|key| input.key_pressed(**key))
-                .filter_map(|key| presentation_command_for(*key, input.modifiers))
+                .filter_map(|key| {
+                    let held = keyboard::presses(input, *key).next()?;
+                    presentation_command_for(*key, held)
+                })
                 .collect()
         })
     }

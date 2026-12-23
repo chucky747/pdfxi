@@ -1,8 +1,6 @@
 {
   "ok": true,
   "failures": [],
-  "decisions": [
-    "windows-x64-release-scope-and-plat-002-waiver"
-  ],
-  "checkLogSha256": "24e9aa63b00415391bf6062812492d890295058e1551142e8ef1afce5cb16a6f"
+  "decisions": ["redaction-proof-by-place"],
+  "checkLogSha256": "ba6fefb1fed0123c8b504ff4b0c74aafb138d924c1d717866bacd91f6bc3771d"
 }

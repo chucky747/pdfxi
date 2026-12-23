@@ -504,7 +504,7 @@ pub fn apply_redaction(
 ///
 /// The document is saved as a full rewrite and the saved bytes are reparsed, so
 /// the checks see exactly what a caller would receive. Every page's extracted
-/// text is searched case-insensitively; every stream's stored bytes and, for
+/// text is searched ignoring case and line breaks; every stream's stored bytes and, for
 /// Flate streams, its decompressed bytes are searched in UTF-8 and UTF-16LE;
 /// and every annotation or form-field rectangle is checked against the marks in
 /// `report`. A Flate stream that cannot be decompressed is reported as a
@@ -522,12 +522,15 @@ pub fn verify_redaction(
     let saved_bytes = document.save().map_err(RedactionError::Core)?;
     let saved = Document::from_bytes(saved_bytes.clone()).map_err(RedactionError::Core)?;
     let mut survivors = Vec::new();
+    // A selection usually ends with a line break the file does not store.
+    let trimmed: Vec<&str> = secrets.iter().map(|secret| secret.trim()).collect();
+    let secrets = trimmed.as_slice();
 
     for page_index in 0..saved.page_count().map_err(RedactionError::Core)? {
         let text = saved.page_text(page_index).map_err(RedactionError::Core)?;
-        let folded = text.to_lowercase();
+        let folded = fold_text(&text);
         for secret in secrets {
-            if !secret.is_empty() && folded.contains(&secret.to_lowercase()) {
+            if !secret.is_empty() && holds_secret(&folded, secret) {
                 survivors.push(Survivor {
                     kind: SurvivorKind::ExtractedText,
                     page: Some(page_index),
@@ -643,7 +646,7 @@ pub fn verify_redaction(
     }
 
     check_surviving_fields(&saved, &page_ids, report, secrets, &mut survivors)?;
-    check_outline_titles(&saved, secrets, &mut survivors);
+    check_outline_titles(&saved, &title_secrets(secrets), &mut survivors);
 
     Ok(RedactionVerification {
         clean: survivors.is_empty(),
@@ -655,6 +658,47 @@ pub fn verify_redaction(
 // ---------------------------------------------------------------------------
 // Effective document and page staging
 // ---------------------------------------------------------------------------
+
+/// Lower-case `text` and turn every run of spaces and line breaks into one space.
+///
+/// Two readers rarely agree on line breaks, so an exact comparison of a
+/// selection longer than one line never matches and proves nothing (BUG-225).
+fn fold_text(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// Whether `folded`, a text from [`fold_text`], still holds `secret`.
+///
+/// A secret longer than one line is also compared without any spaces, because
+/// some readers join two lines without putting a space between them.
+fn holds_secret(folded: &str, secret: &str) -> bool {
+    let wanted = fold_text(secret);
+    folded.contains(&wanted)
+        || (secret.contains(['\n', '\r'])
+            && folded.replace(' ', "").contains(&wanted.replace(' ', "")))
+}
+
+/// The words to look for in bookmark titles: each secret, and each line of a
+/// longer one that has at least two words. A selected heading is often repeated
+/// as a bookmark, while one short word may be there for another reason.
+fn title_secrets<'a>(secrets: &[&'a str]) -> Vec<&'a str> {
+    let mut found = Vec::new();
+    for secret in secrets {
+        found.push(*secret);
+        let lines: Vec<&str> = secret.lines().map(str::trim).collect();
+        if lines.len() > 1 {
+            found.extend(
+                lines
+                    .into_iter()
+                    .filter(|line| line.split_whitespace().count() > 1),
+            );
+        }
+    }
+    found
+}
 
 /// Reparse the staged document so every read sees the caller's pending changes.
 fn effective_document(document: &Document) -> Result<Document, RedactionError> {
@@ -1183,7 +1227,7 @@ fn accumulate_text(
             if !advance.is_finite() {
                 *advance_ok = false;
             }
-            let rect = glyph_rect(cursor, size, advance);
+            let rect = glyph_rect(cursor, size, hit_width(advance, size));
             let is_removed = marks.iter().any(|mark| rect.intersects(mark));
             if is_removed {
                 *removed += 1;
@@ -1388,6 +1432,20 @@ fn glyph_advance(font: &FontInfo, code: u32, state: &State) -> f64 {
         width += state.word_spacing;
     }
     width * state.horizontal_scale
+}
+
+/// Width used to test a glyph against the marks.
+///
+/// A glyph that does not advance (a combining accent, or a font that lists zero
+/// widths) would have an empty box that no mark can overlap, so it would stay
+/// in the file.
+fn hit_width(advance: f64, size: f64) -> f64 {
+    let least = size.abs() * 0.01;
+    if advance.abs() < least {
+        least
+    } else {
+        advance
+    }
 }
 
 /// Compute a glyph's page-space bounding box from its text matrix.
@@ -3724,9 +3782,9 @@ fn scan_outline_titles(
     survivors: &mut Vec<Survivor>,
 ) {
     for bookmark in bookmarks {
-        let title = bookmark.title.to_lowercase();
+        let title = fold_text(&bookmark.title);
         for secret in secrets {
-            if !secret.is_empty() && title.contains(&secret.to_lowercase()) {
+            if !secret.is_empty() && holds_secret(&title, secret) {
                 survivors.push(Survivor {
                     kind: SurvivorKind::ExtractedText,
                     page: None,
@@ -3753,9 +3811,9 @@ fn scan_form_value(
 ) {
     match value {
         Object::String(bytes) => {
-            let text = pdfxi_core::decode_text_string(bytes).to_lowercase();
+            let text = fold_text(&pdfxi_core::decode_text_string(bytes));
             for secret in secrets {
-                if !secret.is_empty() && text.contains(&secret.to_lowercase()) {
+                if !secret.is_empty() && holds_secret(&text, secret) {
                     survivors.push(Survivor {
                         kind: SurvivorKind::FormField,
                         page,

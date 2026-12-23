@@ -2017,6 +2017,9 @@ a cycle, depth/visit overflow, undecodable form stream or unsupported filter.
 names and unsupported non-form XObjects stay fail-closed. Form vector graphics
 are not removed, matching page content. Inline images (BI/ID/EI) remain
 fail-closed (Round B).
+Text in a standard font without a width table is measured with the real font
+widths, and the viewer asks PDFium whether any character is left in the marked
+area before it writes the copy (BUG-225, T-0618).
 Redact and Sanitize preserve earlier copies and check new tab bytes before
 reporting verification. (T-0589)
 """
@@ -2034,6 +2037,10 @@ tests = [
     "redaction_document::form_xobject_opt_out_is_a_survivor",
     "redaction_document::cyclic_form_xobject_fails_closed",
     "redaction_document::unresolvable_xobject_under_a_mark_fails_closed",
+    "redaction_standard_fonts::a_word_in_a_font_without_widths_is_removed_and_nothing_else",
+    "redaction_standard_fonts::words_on_two_lines_that_were_not_removed_are_reported",
+    "ui::shell::redact_card::tests::a_copy_with_text_left_in_the_marked_area_is_refused",
+    "ui::widget_tests::pressing_redact_removes_the_selected_line_and_no_other",
     "ui::shell::redact_card::tests::repeated_verified_copies_preserve_dirty_tabs_and_match_disk",
     "ui::shell::redact_card::tests::unconfirmed_copy_cannot_receive_a_verification_message",
     "ui::shell::redact_card::tests::a_failure_clears_the_earlier_verification",

@@ -690,6 +690,21 @@
       "updated": "2026-12-20",
       "verified": "2026-12-20"
     },
+    "redaction-proof-by-place": {
+      "applied": "2026-12-23T14:40:28+00:00",
+      "note_sha256": "913c6fabc98765ea428c64af9e4eb292ad3f599874263b97033271b59919a3ca",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-23T14:40:28+00:00",
+        "reference": "docs/evidence/T-0618/fixes.md"
+      },
+      "sources": {
+        "docs/evidence/T-0618/fixes.md": "6bd1e67f58ee24c06025e30272344aa48d72625fd633e04a2fb77c4119a03e92"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
     "release-preflight": {
       "applied": "2026-12-20T08:40:18+00:00",
       "note_sha256": "e433ba5895238963847ef819b80d4b0121ab94441cbcf3a77d5e2a84631caa7f",

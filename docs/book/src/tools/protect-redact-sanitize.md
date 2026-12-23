@@ -55,6 +55,10 @@ removal is off unless enabled.
   and no review list before applying.
 - It is a **full rewrite**, never an incremental append, so earlier bytes are
   not left reachable in an unreferenced revision.
+- The highlight shows what will go. Selecting part of a line can highlight, and
+  remove, the whole run of text it belongs to.
+- If the same words also stand somewhere else in the file, the check finds them
+  there and no copy is written. Select a longer passage that occurs only once.
 - The status reports "Redacted N area(s) on M page(s); verification: clean" or
   the survivor details.
 
@@ -69,7 +73,9 @@ being revealed ([T-0257](../../../evidence/hardening/T-0257.md)).
 
 Removal is verified by independently reparsing the saved bytes: page text
 re-extraction, a whole-file and stream byte scan, and surviving annotation and
-field rectangles. `clean` is true only when there are no survivors. Form XObjects
+field rectangles. The viewer then asks the PDF engine whether any character is
+left where the words were selected, and writes no file if one is. `clean` is
+true only when there are no survivors. Form XObjects
 are recursed and inline images are decoded and refilled
 ([T-0268](../../../evidence/hardening/T-0268.md)).
 

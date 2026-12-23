@@ -42,7 +42,9 @@ Dependency rules:
   `image`, `rayon`, and `pdfxi-core`.
 - `pdfxi-text`, `pdfxi-edit`, `pdfxi-forms`, `pdfxi-security`, `pdfxi-convert`,
   `pdfxi-standards`, and `pdfxi-automation` stay dependency-free beyond
-  `thiserror` until a documented need appears.
+  `thiserror` until a documented need appears. One exists: `pdfxi-edit` uses the
+  standard-font widths in `pdfxi-text`, because redaction needs exact letter
+  positions when a PDF lists none (BUG-225).
 - `pdfxi-app` may depend on every feature crate; `eframe`/`egui` are optional
   behind the `ui` feature. Feature crates never depend on `pdfxi-app`.
 - `pdfxi-testkit` is test-only and may depend on all core crates.
