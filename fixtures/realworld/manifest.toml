@@ -41,8 +41,8 @@ sha256 = "127e88f23535ac56bdc5e5d5232b8357ee540163c497e74e11b08a2cf6101878"
 pages = 1
 markers = []
 password = "pdfxi-test"
-expected_error = "UnexpectedToken"
-known_failure = "pdfxi-core has no password or decryption layer, so page_text returns Error::UnexpectedToken for the AES-128 encrypted content stream"
+expected_error = "UnsupportedState"
+known_failure = "pdfxi-core has no password or decryption layer, so page_text returns Error::UnsupportedState for the AES-128 encrypted content stream"
 
 [[fixture]]
 name = "pdfxi-forms-selfmade.pdf"

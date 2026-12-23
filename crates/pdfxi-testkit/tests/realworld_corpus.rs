@@ -12,7 +12,7 @@
 //! `known_failure` entries assert today's failure instead of hiding it. The
 //! suite flips when the parser is fixed, forcing the manifest to be updated.
 //! The encrypted entry additionally asserts the typed error the core currently
-//! returns (`Error::UnexpectedToken`): the core has no password/decryption
+//! returns (`Error::UnsupportedState`): the core has no password/decryption
 //! layer yet, so the encrypted content stream is parsed as plaintext.
 //!
 //! The suite is deterministic, offline, and reads only files in the repository.
@@ -207,16 +207,16 @@ fn extracts_marker_words_or_asserts_the_recorded_limitation() {
 
         if !fixture.expected_error.is_empty() {
             assert_eq!(
-                fixture.expected_error, "UnexpectedToken",
-                "{}: only UnexpectedToken is modelled in this round",
+                fixture.expected_error, "UnsupportedState",
+                "{}: only UnsupportedState is modelled in this round",
                 fixture.name
             );
             let mut checked = 0;
             for index in 0..fixture.pages {
                 match document.page_text(index) {
-                    Err(Error::UnexpectedToken(_)) => checked += 1,
+                    Err(Error::UnsupportedState(_)) => checked += 1,
                     other => panic!(
-                        "{}: page {index} expected Error::UnexpectedToken (no decrypt layer), got {other:?}",
+                        "{}: page {index} expected Error::UnsupportedState (no decrypt layer), got {other:?}",
                         fixture.name
                     ),
                 }

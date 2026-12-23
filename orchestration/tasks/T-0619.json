@@ -1,0 +1,31 @@
+{
+  "id": "T-0619",
+  "lane": "task-149-windows",
+  "title": "TASK-149: Windows release 0.1.18",
+  "priority": "P1",
+  "status": "ready",
+  "depends_on": [],
+  "owns": [
+    "orchestration/tasks/T-0619.json",
+    "docs/evidence/T-0619/",
+    "docs/releases/",
+    "crates/pdfxi-core/src/lib.rs",
+    "crates/pdfxi-cli/tests/cli.rs",
+    "crates/pdfxi-testkit/",
+    "fixtures/realworld/",
+    "Cargo.toml",
+    "Cargo.lock",
+    "README.md",
+    "docs/book/src/install.md",
+    "docs/PLATFORMS.md",
+    "docs/GOAL.md",
+    "docs/features.toml",
+    "docs/FEATURES.md",
+    "docs/TESTING.md",
+    "docs/memory/",
+    "MEMORY.md",
+    "docs/book/src/security/redaction.md"
+  ],
+  "acceptance": "PDFXI 0.1.18 for Windows is qualified as docs/releases/publication.md requires, approved by the owner, published, and downloaded again.",
+  "evidence": "docs/evidence/T-0619/review.md"
+}

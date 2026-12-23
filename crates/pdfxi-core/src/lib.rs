@@ -621,13 +621,29 @@ impl Document {
     ///
     /// # Errors
     ///
-    /// Returns any error from [`Document::page_content`]. A missing or
+    /// Returns any error from [`Document::page_content`]. When the document is
+    /// still encrypted and the page cannot be read or gives no text, the error
+    /// is [`Error::UnsupportedState`]: encrypted streams decode to noise. Text
+    /// that is readable anyway (only attachments encrypted) is returned.
+    /// A missing or
     /// malformed `/ToUnicode` stream is not fatal to extraction: the font falls
     /// back to raw-code decoding.
     pub fn page_text(&self, index: usize) -> Result<String> {
-        let bytes = self.page_content(index)?;
-        let fonts = self.page_font_map(index).unwrap_or_default();
-        extract_text_with_fonts(&bytes, &fonts)
+        let structure = self.structure.as_ref().map_err(Clone::clone)?;
+        if index >= structure.pages.len() {
+            return Err(Error::PageNotFound(index));
+        }
+        let text = self.page_content(index).and_then(|bytes| {
+            let fonts = self.page_font_map(index).unwrap_or_default();
+            extract_text_with_fonts(&bytes, &fonts)
+        });
+        let readable = text.as_ref().is_ok_and(|text| !text.is_empty());
+        if !readable && structure.xref.trailer().contains_key("Encrypt") {
+            return Err(Error::UnsupportedState(
+                "the document is password-protected; remove the password first",
+            ));
+        }
+        text
     }
 
     /// Build the `/ToUnicode` font map for one page's resource dictionary.

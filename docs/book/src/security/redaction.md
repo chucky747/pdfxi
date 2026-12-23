@@ -20,7 +20,7 @@ contents after saving, it reports the path and does not claim success.
 > "verification: clean". PDFs that PDFXI makes from plain text are of this kind.
 > Pressing the Redact button could also stretch the selection to the text
 > behind the card, so more lines were marked than you chose. Both are fixed in
-> 0.1.17 (BUG-225). Open an older redacted copy and search for the removed
+> 0.1.17 for Linux and macOS and in 0.1.18 for Windows (BUG-225). Open an older redacted copy and search for the removed
 > words before you share it.
 
 ## A mark is a rectangle on a page

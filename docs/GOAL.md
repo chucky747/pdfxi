@@ -85,9 +85,9 @@ or stash violation exists in the audit log. The worktree is clean.
 
 ### AC-10 — Packaging and legal
 
-A reproducible Windows x64 installer (`pdfxi-setup-0.1.16-windows-x86_64.exe`)
+A reproducible Windows x64 installer (`pdfxi-setup-0.1.18-windows-x86_64.exe`)
 with its `.sha256` sidecar and sanitized `manifest.json` is produced. The
-approved 0.1.16 distribution is installer-only: no portable archive or ZIP is
+approved Windows distribution is installer-only: no portable archive or ZIP is
 produced, staged or uploaded (owner decision 2026-12-19,
 [ADR 0020](decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md)).
 The installer is published `NotSigned` because no public-trust code-signing

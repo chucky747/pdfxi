@@ -32,7 +32,7 @@ and SHA-256 from `PREPARED` with the installer test results.
 
 `PDFXI_SIGN_THUMBPRINT` requests signing from the current user's certificate
 store; signing or verification failure stops preparation. Without it, expect
-`NotSigned`. **For 0.1.16 the published release is `NotSigned`**: no
+`NotSigned`. **For 0.1.18 the published release is `NotSigned`**: no
 publicly trusted certificate is available, and a locally trusted self-signed
 build is not public trust. Windows SmartScreen may warn; the release notes
 state the actual status. Never disable Windows protection to run a build.

@@ -93,8 +93,8 @@ printed at the end; update this file and `manifest.toml` if they change.
 - **Pages:** 1.
 - **Current limitation:** `pdfxi-core` has no password or decryption layer. It
   opens the file and reports one page, but `Document::page_text(0)` returns
-  `Error::UnexpectedToken`. `manifest.toml` records
-  `expected_error = "UnexpectedToken"`; the smoke test asserts that typed error.
+  `Error::UnsupportedState`. `manifest.toml` records
+  `expected_error = "UnsupportedState"`; the smoke test asserts that typed error.
   The password is recorded here and in the manifest so, once an open-with-
   password API exists, the test can decrypt and assert the marker.
 - **Gap:** an externally produced password-protected PDF (Word or LibreOffice)

@@ -14732,6 +14732,19 @@ fn protect_and_unprotect_round_trip() {
         "the protected file has no /Encrypt entry"
     );
 
+    // Reading commands name the reason instead of a parser error.
+    let path = out.to_str().expect("out");
+    for arguments in [vec!["text", path], vec!["search", path, "round"]] {
+        let refused = run(&arguments);
+        assert!(!refused.status.success(), "{arguments:?}");
+        assert_eq!(stdout(&refused), "", "{arguments:?}");
+        assert!(
+            stderr(&refused).contains("password-protected; remove the password first"),
+            "{arguments:?}: {}",
+            stderr(&refused)
+        );
+    }
+
     let unprotect_out = dir.child("unprotected.pdf");
     // The open password must not strip the owner's permission restrictions.
     let user_only = run(&[

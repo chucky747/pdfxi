@@ -1,0 +1,24 @@
+# Windows release 0.1.18
+
+Card: TASK-149 (`my0ifhyx-rm-kf5k80`). The owner asked for it on 2026-12-23, because Redact in
+Windows 0.1.16 can leave text in the file and still say "clean" (BUG-225). It is 0.1.18 and
+not 0.1.17, because 0.1.17 was already published for Linux and macOS and a published release is
+never changed.
+
+## Changed after 0.1.17
+
+`Document::page_text` in `pdfxi-core` says that a document is password-protected when an
+encrypted page cannot be read or gives no text. Before, `pdfxi text` and `pdfxi search`
+showed a parser error or, now and then, nothing with exit code 0. Text that is readable
+anyway is still returned. Tests: `protect_and_unprotect_round_trip`,
+`extracts_marker_words_or_asserts_the_recorded_limitation` and
+`every_authoring_fixture_parses_through_pdfxi_core`.
+
+## Full check
+
+[verify.log](verify.log): `cargo xtask verify` on Windows before the build commit.
+
+## Qualification
+
+The installer is built from the commit that contains this page, so its results are added
+after publication.

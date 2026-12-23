@@ -54,11 +54,11 @@ What works end to end today:
 Check the `host` and `notes` fields in the matrix before relying on a
 capability. A command-line feature may have no viewer control.
 
-### In 0.1.17 (Linux and macOS), not yet in a Windows release
+### New since 0.1.16
 
-The newest Windows release is 0.1.16.
+[0.1.18](https://github.com/chucky747/pdfxi/releases/tag/v0.1.18) for Windows and
 [0.1.17](https://github.com/chucky747/pdfxi/releases/tag/v0.1.17) for Linux and
-macOS also has a redesigned viewer and fixes for 81 findings from a review of the whole app. The most important ones:
+macOS have a redesigned viewer and fixes for 81 findings from a review of the whole app. The most important ones:
 
 - Convert, Combine, Export, Extract, Split and Remove protection never silently
   replace an existing file.
@@ -69,10 +69,10 @@ macOS also has a redesigned viewer and fixes for 81 findings from a review of th
   could not be saved says so.
 
 The [review summary](docs/evidence/TASK-143/summary.md) lists every fix with its
-commit, evidence and known limits. To use these changes on Windows now, build from source.
+commit, evidence and known limits.
 
 **Redact in Windows 0.1.16 can leave text in the file and still say "clean".** Search the
-redacted copy for the removed words before you share it. The fix is in 0.1.17.
+redacted copy for the removed words before you share it. 0.1.17 and 0.1.18 have the fix.
 
 ## Install on Linux or macOS
 
@@ -96,9 +96,9 @@ To install a published release, download the setup EXE, sidecar and manifest,
 verify the hash, and run the per-user installer:
 
 ```powershell
-Get-FileHash .\pdfxi-setup-0.1.16-windows-x86_64.exe -Algorithm SHA256
-Get-Content .\pdfxi-setup-0.1.16-windows-x86_64.exe.sha256
-.\pdfxi-setup-0.1.16-windows-x86_64.exe
+Get-FileHash .\pdfxi-setup-0.1.18-windows-x86_64.exe -Algorithm SHA256
+Get-Content .\pdfxi-setup-0.1.18-windows-x86_64.exe.sha256
+.\pdfxi-setup-0.1.18-windows-x86_64.exe
 ```
 
 For local development, prepare PDFium and the release binaries with the
@@ -118,11 +118,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release.ps1 -Prepare
 
 The prepared directory contains:
 
-- `pdfxi-setup-0.1.16-windows-x86_64.exe` - per-user installer;
-- `pdfxi-setup-0.1.16-windows-x86_64.exe.sha256` - installer checksum;
+- `pdfxi-setup-0.1.18-windows-x86_64.exe` - per-user installer;
+- `pdfxi-setup-0.1.18-windows-x86_64.exe.sha256` - installer checksum;
 - `manifest.json` - sanitized payload manifest matching `staging\`.
 
-See the [0.1.16 host qualification evidence](docs/evidence/T-0570/review.md)
+See the [0.1.18 qualification evidence](docs/evidence/T-0619/review.md)
 for the current installer test record; this is preparation evidence, not
 publication approval.
 
@@ -139,7 +139,7 @@ The renderer loads PDFium from the executable's directory in release builds
 (developer builds also honour `PDFIUM_PATH` and
 `%LOCALAPPDATA%\pdfxi\pdfium\bin`). Documents larger than 2 GiB are rejected.
 
-PDFXI 0.1.16 is published `NotSigned`: no publicly trusted code-signing
+PDFXI 0.1.18 is published `NotSigned`: no publicly trusted code-signing
 certificate is available, and a locally generated self-signed certificate is
 not a publicly trusted publisher certificate. Windows SmartScreen may warn on
 other machines; verify the downloaded installer against its `.sha256` sidecar

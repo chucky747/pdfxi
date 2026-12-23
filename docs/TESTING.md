@@ -39,7 +39,7 @@ hosted CI, Windows Sandbox or a clean non-administrator guest. `PLAT-002`
 (macOS/Linux desktop builds) stays `deferred` (P3) and is waived as a release
 gate under ADR 0020. [ADR 0021](decisions/0021-macos-and-linux-releases.md) later added
 Linux and macOS packages; [Platform support](PLATFORMS.md) says what is proven.
-For 0.1.16 the installer is `NotSigned` and distribution is installer-only:
+For 0.1.18 the installer is `NotSigned` and distribution is installer-only:
 no portable archive is produced, staged or uploaded.
 
 The nightly tier is opt-in. Register a Windows Task Scheduler job with:

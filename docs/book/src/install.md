@@ -1,9 +1,9 @@
 # Installing PDFXI
 
-PDFXI `0.1.16` is a Windows x64 build. The published delivery form is the
-per-user Inno Setup installer. The 0.1.16 release contains only the installer,
+PDFXI `0.1.18` is a Windows x64 build. The published delivery form is the
+per-user Inno Setup installer. The 0.1.18 release contains only the installer,
 its `.sha256` sidecar and the sanitized `manifest.json`; no portable archive or
-other-OS asset is produced, staged or uploaded. The 0.1.16 release is published
+other-OS asset is produced, staged or uploaded. The 0.1.18 release is published
 `NotSigned` (no publicly trusted certificate is available), so Windows may
 warn; verify the sidecar before running it. Read
 [Signing and trust](#signing-and-trust) and
@@ -62,8 +62,8 @@ clean pinned commit with Inno Setup 6's `ISCC.exe` and the locked toolchain.
 The output directory contains:
 
 ```text
-pdfxi-setup-0.1.16-windows-x86_64.exe
-pdfxi-setup-0.1.16-windows-x86_64.exe.sha256
+pdfxi-setup-0.1.18-windows-x86_64.exe
+pdfxi-setup-0.1.18-windows-x86_64.exe.sha256
 manifest.json
 staging\   (private; never upload or redistribute)
 ```
@@ -71,8 +71,8 @@ staging\   (private; never upload or redistribute)
 Verify a download before running it:
 
 ```powershell
-Get-FileHash .\pdfxi-setup-0.1.16-windows-x86_64.exe -Algorithm SHA256
-Get-Content .\pdfxi-setup-0.1.16-windows-x86_64.exe.sha256
+Get-FileHash .\pdfxi-setup-0.1.18-windows-x86_64.exe -Algorithm SHA256
+Get-Content .\pdfxi-setup-0.1.18-windows-x86_64.exe.sha256
 ```
 
 The two hashes must match, the sidecar must name the installer, and
@@ -122,7 +122,7 @@ The developer command `scripts/package.ps1` can still create a local portable
 zip for development:
 
 ```text
-target/package/pdfxi-portable-0.1.16-windows-x86_64.zip
+target/package/pdfxi-portable-0.1.18-windows-x86_64.zip
 ```
 
 That archive is a development convenience only. **Never upload it or any other
@@ -166,7 +166,7 @@ library.
 ## Signing and trust
 
 A freshly prepared build without a signing certificate is **unsigned**
-(`NotSigned`). **The 0.1.16 release is published `NotSigned`**: no publicly
+(`NotSigned`). **The 0.1.18 release is published `NotSigned`**: no publicly
 trusted code-signing certificate is available. To request signing, set
 `PDFXI_SIGN_THUMBPRINT` to a certificate thumbprint in the current user's
 certificate store before preparation; signing or verification failure stops the

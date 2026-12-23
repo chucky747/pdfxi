@@ -9,21 +9,22 @@ published tag.
 
 ## Approved distribution scope
 
-PDFXI 0.1.16 is a **Windows x64** release. By owner decision 2026-12-19
+PDFXI 0.1.18 is a **Windows x64** release. By owner decision 2026-12-19
 ([ADR 0020](../decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md)),
-Windows x86_64 GNU is the only supported target and external test resources are
+Windows x86_64 GNU is the target of this procedure ([Linux and macOS](unix.md) have
+their own) and external test resources are
 limited to the Windows 11 x64 host and the MOM PC VM. The GitHub release
 contains exactly three named assets from the frozen preparation directory:
 
 ```text
-pdfxi-setup-0.1.16-windows-x86_64.exe
-pdfxi-setup-0.1.16-windows-x86_64.exe.sha256
+pdfxi-setup-0.1.18-windows-x86_64.exe
+pdfxi-setup-0.1.18-windows-x86_64.exe.sha256
 manifest.json
 ```
 
 No portable archive (`*.zip`) and no other operating-system asset is produced,
 staged or uploaded by the approved release process. The installer is per user
-(`PrivilegesRequired=lowest`, HKCU uninstall entry). **The 0.1.16 release is
+(`PrivilegesRequired=lowest`, HKCU uninstall entry). **The 0.1.18 release is
 published `NotSigned`**: no publicly trusted code-signing certificate is
 available, and a locally self-signed development certificate is not public
 trust. Release notes and the approval record state `NotSigned` and disclose the
@@ -111,7 +112,7 @@ Before any tag or draft is created, the final clean commit must have:
   2026-12-19; no test run may exceed one hour. A qualification JSON field is a
   summary, not proof: inspect the original logs before approving.
 - Legal/license inventory check and accepted Windows installer qualification
-  on the exact frozen EXE (`docs/evidence/T-0570/review.md` for the current
+  on the exact frozen EXE (`docs/evidence/T-0570/review.md` for the
   host runbook), including independent Reviewer acceptance. Qualification runs
   on the Windows 11 x64 host; the MOM PC VM is the only external test host and
   no additional host or clean non-administrator guest is required.
@@ -136,7 +137,7 @@ Before any tag or draft is created, the final clean commit must have:
 `scripts/publish.ps1` requires `manifestSha256` and `signing` in addition to
 the commit, installer, verification, fuzz, CI, legal, reproducibility and
 review fields, and verifies `signing` equals the installer's actual Authenticode
-status (`NotSigned` for 0.1.16 without a trusted certificate). Missing, mistyped
+status (`NotSigned` for 0.1.18 without a trusted certificate). Missing, mistyped
 or skipped fuzz records are rejected before any GitHub write. The published
 notes, license inventory and reproducibility result must match the frozen
 candidate; a failed check stops publication rather than being relabelled.
@@ -149,8 +150,8 @@ branch first:
 ```powershell
 git ls-remote origin refs/heads/main
 # Must print the approved commit followed by refs/heads/main.
-git tag -a v0.1.16 -m "PDFXI 0.1.16" <approved-commit>
-git push origin v0.1.16
+git tag -a v0.1.18 -m "PDFXI 0.1.18" <approved-commit>
+git push origin v0.1.18
 ```
 
 Record the local and peeled remote tag SHA; they must equal both the approved
@@ -166,7 +167,7 @@ accepts one explicit mode and the frozen candidate inputs:
 ```powershell
 $candidate = "target/integration/release-$sha-B"
 $qualification = "path/to/reviewed-qualification.json"
-$digest = (Get-Content -Raw "$candidate/pdfxi-setup-0.1.16-windows-x86_64.exe.sha256").Split(' ')[0]
+$digest = (Get-Content -Raw "$candidate/pdfxi-setup-0.1.18-windows-x86_64.exe.sha256").Split(' ')[0]
 
 # Read-only: verifies source, payload, notes, materials, tag, qualification, auth and draft; writes nothing.
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/publish.ps1 -Mode DryRun -Commit $sha -OutputDir $candidate -Qualification $qualification -ApprovedSha256 $digest
