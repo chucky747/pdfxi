@@ -1,0 +1,7 @@
+task = "T-0591"
+lane = "bug-180"
+feature_rows = ["SEC-012"]
+docs = ["docs/book/src/tools/protect-redact-sanitize.md"]
+tests = ["repeated_removal_preserves_the_earlier_copy_and_shows_the_new_one"]
+evidence = "docs/evidence/T-0591/review.md"
+notes = "Remove protection asks for a new destination, never replaces a file and confirms the opened copy before reporting success."

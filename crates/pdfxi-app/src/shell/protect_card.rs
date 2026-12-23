@@ -41,8 +41,12 @@ const PROTECT_CARD_SEPARATOR_HEIGHT: f32 = 6.0;
 /// The measured footer is a lower bound: egui rounds the separator and the
 /// wrapped rows up by a fraction of a point, so the body keeps a small inset
 /// and the last pinned row stays inside the page even at the 800x400 minimum.
-/// The value matches the Sign card's body inset (BUG-028).
-const PROTECT_CARD_BODY_INSET: f32 = 12.0;
+/// It also leaves room for the window's bottom frame, which was cut off by the
+/// page edge at 12 points (BUG-180 visual review).
+const PROTECT_CARD_BODY_INSET: f32 = 20.0;
+
+/// Width kept free for the floating scrollbar so it never covers a field.
+const PROTECT_CARD_SCROLLBAR_GUTTER: f32 = 12.0;
 
 /// Height the pinned action rows consume below the scrolling body (BUG-131).
 ///
@@ -436,6 +440,7 @@ impl PdfxiApp {
                 let body_height =
                     (ui.available_height() - footer_height - PROTECT_CARD_BODY_INSET).max(32.0);
                 super::widgets::card_scroll("protect-card-body", body_height).show(ui, |ui| {
+                    ui.set_max_width(ui.available_width() - PROTECT_CARD_SCROLLBAR_GUTTER);
                     // Tight rows keep the whole card visible without scrolling
                     // in a normal window.
                     ui.spacing_mut().item_spacing.y = 4.0;
@@ -746,16 +751,40 @@ impl PdfxiApp {
         else {
             return;
         };
-        let stem = source.file_stem().map_or_else(
-            || "document".to_owned(),
-            |stem| stem.to_string_lossy().into_owned(),
-        );
-        let output = source.with_file_name(format!("{stem}-unprotected.pdf"));
+        let mut dialog = rfd::FileDialog::new()
+            .set_title("Save the decrypted copy as a new PDF")
+            .add_filter("PDF documents", &["pdf"]);
+        if let Some(parent) = source.parent() {
+            dialog = dialog.set_directory(parent);
+        }
+        if let Some(name) = self
+            .removal_output_suggestion(&source)
+            .as_deref()
+            .and_then(Path::file_name)
+        {
+            dialog = dialog.set_file_name(name.to_string_lossy());
+        }
+        let selected = dialog.save_file();
+        self.finish_removal(&source, selected);
+    }
+
+    /// An unused `<stem>-unprotected.pdf` beside `source`, numbered if needed.
+    fn removal_output_suggestion(&self, source: &Path) -> Option<PathBuf> {
+        let mut name = source.file_stem()?.to_owned();
+        name.push("-unprotected.pdf");
+        self.suggest_new_pdf(&source.with_file_name(name))
+    }
+
+    /// Continue after the save dialog; `None` means it was cancelled, which
+    /// reads and writes nothing and keeps the typed password.
+    fn finish_removal(&mut self, source: &Path, selected: Option<PathBuf>) {
+        let Some(output) = selected else {
+            return;
+        };
         let mut password = self.protect.remove_password.clone();
-        let result = self.remove_protection_from(&source, &password, &output);
+        let _ = self.remove_protection_from(source, &password, &output);
         // Erase this operation's copy of the typed password (BUG-083).
         scrub_secret(&mut password);
-        let _ = result;
     }
 
     /// Remove protection from `source` with its owner password, write a
@@ -770,15 +799,15 @@ impl PdfxiApp {
         password: &str,
         output: &Path,
     ) -> Result<(), String> {
-        let result = self.write_decrypted(source, password, output);
+        let result = self
+            .write_decrypted(source, password, output)
+            .and_then(|bytes| self.open_decrypted_copy(output, &bytes));
         match result {
             Ok(()) => {
                 // Opening the decrypted copy is a document change, which clears
-                // the card's per-document result and passwords. Restore this
+                // the card's per-document result and passwords. Set this
                 // operation's own result afterwards so the card names the new
                 // copy (BUG-059).
-                let _ = self.open_document(output);
-                self.open_protect_card();
                 self.protect.error = None;
                 self.protect.result = Some(format!(
                     "Protection removed; the decrypted copy is at {}",
@@ -800,27 +829,40 @@ impl PdfxiApp {
         }
     }
 
-    /// Read, decrypt and write the copy.
+    /// Open the copy and require a new active tab holding exactly `bytes`.
+    ///
+    /// Focusing a tab that was already open would show older content (BUG-180).
+    fn open_decrypted_copy(&mut self, output: &Path, bytes: &[u8]) -> Result<(), String> {
+        let opened = self.open_document(output);
+        self.open_protect_card();
+        if let crate::OpenOutcome::Opened { id } = opened
+            && self.state.active_tab_id() == Some(id)
+            && self
+                .sessions
+                .get(&id)
+                .is_some_and(|session| session.bytes() == bytes)
+        {
+            return Ok(());
+        }
+        Err(format!(
+            "Copy saved to {}, but the viewer could not confirm its contents.",
+            output.display()
+        ))
+    }
+
+    /// Read and decrypt `source`, then write a new file; never replace one.
     fn write_decrypted(
         &mut self,
         source: &Path,
         password: &str,
         output: &Path,
-    ) -> Result<(), String> {
+    ) -> Result<Vec<u8>, String> {
         let bytes = std::fs::read(source)
             .map_err(|error| format!("Could not read {}: {error}", source.display()))?;
         let decrypted =
             remove_protection(&bytes, password.as_bytes()).map_err(|error| error.to_string())?;
-        if let Some(parent) = output
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-        {
-            std::fs::create_dir_all(parent)
-                .map_err(|error| format!("Could not create {}: {error}", parent.display()))?;
-        }
-        std::fs::write(output, decrypted)
-            .map_err(|error| format!("Could not write {}: {error}", output.display()))?;
-        Ok(())
+        self.write_new_pdf(output, &decrypted)?;
+        Ok(decrypted)
     }
 
     /// File stem of the active document for the protected default name.
@@ -1244,6 +1286,136 @@ mod tests {
         );
         assert!(!wrong.exists(), "a failed removal writes no file");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// BUG-180: repeating the removal keeps the earlier, edited copy, and the
+    /// copy reported as done is the one on screen.
+    #[test]
+    fn repeated_removal_preserves_the_earlier_copy_and_shows_the_new_one() {
+        let dir = temp_dir("repeat-removal");
+        let protected = dir.join("report.pdf");
+        let mut app = app_with_excel();
+        app.protect.owner_password = "owner-secret".to_owned();
+        app.protect.user_password = "open-secret".to_owned();
+        app.protect_to_path(&protected).expect("protect");
+        let source_bytes = std::fs::read(&protected).expect("protected source");
+
+        let first = app.removal_output_suggestion(&protected).expect("free");
+        assert_eq!(first, dir.join("report-unprotected.pdf"));
+        app.protect.remove_password = "owner-secret".to_owned();
+        app.finish_removal(&protected, Some(first.clone()));
+        assert!(app.protect.error.is_none(), "{:?}", app.protect.error);
+        let first_tab = app.state.active_tab_id().expect("first copy");
+        let first_disk = std::fs::read(&first).expect("first copy on disk");
+        assert_eq!(app.sessions[&first_tab].bytes(), first_disk);
+        app.set_active_document_title("Unsaved title")
+            .expect("edit the first copy");
+        let edited = app.sessions[&first_tab].bytes().to_vec();
+
+        let second = app.removal_output_suggestion(&protected).expect("free");
+        assert_eq!(second, dir.join("report-unprotected (2).pdf"));
+
+        // Cancelling writes nothing and keeps the typed password.
+        app.protect.remove_password = "owner-secret".to_owned();
+        app.finish_removal(&protected, None);
+        assert_eq!(app.protect.remove_password, "owner-secret");
+        assert!(!second.exists());
+
+        // The open copy, a closed file and an unwritable place are all refused.
+        let closed = dir.join("closed.pdf");
+        std::fs::write(&closed, b"someone else's file").expect("existing file");
+        for refused in [&first, &closed, &closed.join("child.pdf")] {
+            app.finish_removal(&protected, Some(refused.clone()));
+            assert!(app.protect.error.is_some(), "{}", refused.display());
+            assert!(app.protect.result.is_none() && app.protect.decrypted_path.is_none());
+            assert_eq!(app.state.active_tab_id(), Some(first_tab));
+        }
+        assert_eq!(
+            std::fs::read(&closed).expect("untouched"),
+            b"someone else's file"
+        );
+
+        app.finish_removal(&protected, Some(second.clone()));
+        assert!(app.protect.error.is_none(), "{:?}", app.protect.error);
+        assert_eq!(app.protect.decrypted_path.as_ref(), Some(&second));
+        let second_tab = app.state.active_tab_id().expect("second copy");
+        assert_ne!(second_tab, first_tab);
+        assert_eq!(
+            app.sessions[&second_tab].bytes(),
+            std::fs::read(&second).expect("second copy on disk")
+        );
+        assert_eq!(std::fs::read(&first).expect("first kept"), first_disk);
+        assert_eq!(app.sessions[&first_tab].bytes(), edited);
+        assert!(app.state.tab(first_tab).expect("first tab").is_dirty());
+        assert_eq!(std::fs::read(&protected).expect("source"), source_bytes);
+
+        // Focusing a tab that is already open is not proof of new content.
+        let shown = app.sessions[&second_tab].bytes().to_vec();
+        assert!(app.open_decrypted_copy(&second, &shown).is_err());
+        drop(app);
+        std::fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    /// Offscreen pictures for the BUG-180 visual review.
+    #[test]
+    fn removal_copy_pictures() {
+        use crate::settings::ThemePreference;
+        use crate::ui::shell::shots::{draw_with_scale, write_bmp};
+        let Some(folder) = std::env::var_os("PDFXI_REMOVAL_SHOTS").map(PathBuf::from) else {
+            return;
+        };
+        std::fs::create_dir_all(&folder).expect("pictures");
+        for (theme, label) in [
+            (ThemePreference::Light, "light"),
+            (ThemePreference::Dark, "dark"),
+        ] {
+            for width in [1200, 640] {
+                for state in ["saved", "occupied"] {
+                    let dir = temp_dir("removal-pictures");
+                    let protected = dir.join("report.pdf");
+                    let mut app = app_with_excel();
+                    app.set_theme_for_picture(theme);
+                    app.protect.user_password = "open-secret".to_owned();
+                    app.protect.owner_password = "owner-secret".to_owned();
+                    app.protect_to_path(&protected).expect("protect");
+                    app.handle_protect_command();
+                    let taken = dir.join("report-unprotected.pdf");
+                    std::fs::write(&taken, b"earlier copy").expect("earlier copy");
+                    let output = if state == "saved" {
+                        app.removal_output_suggestion(&protected).expect("free")
+                    } else {
+                        taken
+                    };
+                    app.protect.remove_password = "owner-secret".to_owned();
+                    app.finish_removal(&protected, Some(output));
+                    // Show a synthetic folder instead of the checkout path.
+                    let prefix = dir.display().to_string();
+                    app.status = app.status.replace(&prefix, "Reports");
+                    if let Some(result) = &mut app.protect.result {
+                        *result = result.replace(&prefix, "Reports");
+                    }
+                    if let Some(path) = &mut app.protect.decrypted_path {
+                        *path = Path::new("Reports").join(path.file_name().expect("name"));
+                    }
+                    let frame = draw_with_scale(
+                        &mut app,
+                        egui::vec2(width as f32, 760.0),
+                        Some(egui::pos2(if width == 640 { 484.0 } else { 708.0 }, 230.0)),
+                        1.0,
+                        &mut |app, ctx| {
+                            // Scroll within the card, not the PDF behind it.
+                            if ctx.input(|i| i.pointer.hover_pos().is_some()) {
+                                ctx.input_mut(|i| i.smooth_scroll_delta.y = -900.0);
+                            }
+                            app.frame_ui(ctx);
+                        },
+                    );
+                    write_bmp(&folder.join(format!("{label}-{width}-{state}.bmp")), &frame);
+                    drop(app);
+                    std::fs::remove_dir_all(dir).expect("cleanup");
+                }
+            }
+        }
     }
 
     /// BUG-084: the save must never replace the document that is open.

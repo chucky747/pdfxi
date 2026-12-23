@@ -30,6 +30,13 @@ user (open) password unlocks reading but is refused because it must not strip th
 owner's permission mask. If the owner password was left empty when the file was
 protected, the password that opens the file is also the owner password.
 
+After you pick the protected file, a save dialog suggests
+`<stem>-unprotected.pdf`, or a numbered name if that one is taken. Removal only
+creates new files: a name that already exists or is open is refused, even if the
+Windows dialog offered to replace it. Cancelling writes nothing. Success is
+reported only when the new copy has opened and shows exactly the bytes that were
+saved.
+
 Permissions are advisory: a reader that ignores the `/P` mask can still open the
 file. See [Security](../security.md).
 

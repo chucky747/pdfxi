@@ -3628,6 +3628,8 @@ docs = [
     "crates/pdfxi-security/tests/protect_document.rs",
     "crates/pdfxi-render/tests/pdfium_protected.rs",
     "docs/evidence/hardening/T-0256.md",
+    "docs/book/src/tools/protect-redact-sanitize.md",
+    "docs/evidence/T-0591/review.md",
 ]
 domain = "Security"
 evidence = "docs/evidence/hardening/T-0256.md"
@@ -3648,6 +3650,8 @@ known limits. The Protect PDF card now wires this library path in the app shell
 (T-0263, T-0496, T-0499): it saves through a verified sibling temp file before
 replacing the original, reopens the saved file to confirm the typed passwords
 and permissions, and clears typed passwords when the card closes.
+Remove protection asks for a new destination, never replaces a file and confirms
+the opened copy before reporting success. (T-0591)
 """
 priority = "P1"
 status = "verified"
@@ -3664,6 +3668,7 @@ tests = [
     "standard_handler::tests::perms_reserved_bytes_must_be_all_ones",
     "pdfium_protected::pdfium_opens_with_password_and_fails_without_it",
     "pdfium_protected::pdfium_opens_with_a_non_ascii_password",
+    "ui::shell::protect_card::tests::repeated_removal_preserves_the_earlier_copy_and_shows_the_new_one",
 ]
 title = "Protect PDF: apply and remove password protection"
 

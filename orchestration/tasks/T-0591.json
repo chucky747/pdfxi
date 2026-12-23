@@ -1,0 +1,17 @@
+{
+  "id": "T-0591",
+  "lane": "bug-180",
+  "title": "BUG-180: Remove protection never replaces an earlier decrypted copy",
+  "priority": "P1",
+  "status": "verified",
+  "depends_on": ["T-0586"],
+  "owns": [
+    "orchestration/tasks/T-0591.json",
+    "crates/pdfxi-app/src/shell/protect_card.rs",
+    "docs/book/src/tools/protect-redact-sanitize.md",
+    "orchestration/feature-updates/T-0591.toml",
+    "docs/evidence/T-0591/"
+  ],
+  "acceptance": "mxzlowsx-4p-azs3b6: offer a new destination, make collisions explicit, guard open paths. Cancellation and write errors preserve an existing destination; successful output is the file displayed. The owner-password requirement is unchanged. Integrate after T-0586.",
+  "evidence": "docs/evidence/T-0591/review.md"
+}
