@@ -945,6 +945,7 @@ docs = [
     "docs/book/src/cli.md",
     "docs/evidence/cli/T-0313.md",
     "docs/evidence/review/T-0382.md",
+    "docs/evidence/T-0609/review.md",
 ]
 domain = "Create"
 evidence = "docs/evidence/review/T-0382.md"
@@ -983,6 +984,7 @@ Scope: the Windows engine exposes no per-word confidence, so its words report
 100; the Tesseract installer needs elevation on this host and was blocked.
 One image page per command; Latin-1 invisible text; no deskew, rotation
 detection or language auto-detection.
+The viewer stops an OCR helper that writes more than 8 MB and keeps at most 4 KB of its error text. (T-0609)
 """
 priority = "P1"
 status = "verified"
@@ -1002,6 +1004,7 @@ tests = [
     "ocr_pipeline::tests::malformed_boxes_and_confidences_are_typed_errors",
     "ocr_pipeline::tests::plan_and_report_are_byte_deterministic",
     "ocr_pipeline::tests::image_bounds_constants_are_reused",
+    "ui::shell::ocr::tests::too_much_helper_output_is_a_short_error",
 ]
 title = "OCR scanned pages to searchable PDF"
 
@@ -1554,6 +1557,7 @@ docs = [
     "crates/pdfxi-cli/src/pages.rs",
     "crates/pdfxi-cli/src/main.rs",
     "docs/evidence/cli/T-0276.md",
+    "docs/evidence/T-0609/review.md",
 ]
 domain = "Edit"
 evidence = "`pdfxi pages extract --pages 3,1` on fixtures/realworld/powerpoint-slides.pdf produced a 2-page PDF whose extracted text is Meadow then Lantern; `pages delete --pages 2` produced Lantern, Meadow with Harbor gone; `pages replace --page 2 --source-page 3` put the Meadow page in the middle and kept the original third page; `pages insert --after 1` produced 4 pages from 3 + 1. All outputs reparse with the expected /Count. Eight CLI integration tests pass (`cargo test -p pdfxi-cli --test cli pages`: 8 passed, 0 failed) and ordering is asserted from the produced PDFs' text. Pasted output in docs/evidence/cli/T-0276.md."
@@ -1566,6 +1570,7 @@ selection, so the core guarantees (single flat /Pages tree, correct /Count and
 /Parent, inherited boxes flattened, stream bytes preserved) apply unchanged.
 Selection parsing accepts all, comma lists and inclusive ranges, and rejects
 zero, out-of-range and reversed ranges with errors instead of clipping.
+Deleting a page in the viewer keeps the Organize selection on the pages it named, and a page that is gone is never deleted again. (T-0609)
 """
 priority = "P1"
 status = "verified"
@@ -1581,6 +1586,7 @@ tests = [
     "pages_replace_swaps_one_page",
     "selection_parses_all_lists_and_ranges",
     "selection_rejects_zero_and_out_of_range_pages",
+    "ui::shell::organize_card::tests::a_page_menu_deletion_keeps_the_organize_selection_true",
 ]
 title = "Insert delete extract and replace pages"
 
@@ -2244,6 +2250,7 @@ docs = [
     "docs/evidence/review/T-0374.md",
     "docs/book/src/tools/export.md",
     "docs/evidence/T-0590/review.md",
+    "docs/evidence/T-0609/review.md",
 ]
 domain = "Export"
 evidence = "docs/evidence/review/T-0374.md"
@@ -2260,6 +2267,7 @@ On the Excel fixture page 1 (612x792 pt) the measured output is 612x792 px at
 72 DPI and 1224x1584 px at 144 DPI, and the rendered page is not uniform.
 Check numbered outputs, reserve all paths before writing and clean up on
 failure. (T-0590)
+A numbered page export reports, announces and copies the path of a file that exists: the first page file, with the number of further files. (T-0609)
 """
 priority = "P0"
 status = "verified"
@@ -2271,6 +2279,7 @@ tests = [
     "ui::shell::export_card::tests::every_export_choice_writes_real_bytes",
     "cli::render_writes_a_single_page_tiff_with_the_same_geometry",
     "ui::shell::export_card::tests::numbered_exports_preserve_occupied_pages_and_rollback_write_failures",
+    "ui::shell::export_card::tests::page_images_are_written_beside_the_chosen_path",
 ]
 title = "Export pages to JPEG PNG and TIFF"
 
@@ -2887,6 +2896,7 @@ docs = [
     "docs/evidence/cli/T-0342.md",
     "crates/pdfxi-forms/src/signing.rs",
     "crates/pdfxi-forms/src/signatureplan.rs",
+    "docs/evidence/T-0609/review.md",
 ]
 domain = "Forms"
 evidence = "docs/evidence/cli/T-0342.md"
@@ -2926,6 +2936,7 @@ Scope: field creation, byte-range planning and structure-only verification; no
 cryptography, hashing, key/certificate handling, timestamping, revocation,
 completed-signature byte-range patching or workflow UI. A structure-only result
 is never presented as an authentic signature.
+A signature request accepts one plain address, encodes every part of the mail link and opens it without a command processor. (T-0609)
 """
 priority = "P2"
 status = "verified"
@@ -2947,6 +2958,8 @@ tests = [
     "signing::tests::authenticity_transitions_deterministically_to_cryptographic",
     "signing::tests::byte_range_offsets_beyond_f64_exact_limit_are_exact_integers",
     "serialize::tests::integer_value_serializes_exactly_without_scientific_notation",
+    "ui::shell::sign_request::tests::only_one_plain_address_is_accepted",
+    "ui::shell::signing::tests::a_request_goes_to_exactly_one_address",
 ]
 title = "Electronic signature fields and workflows"
 

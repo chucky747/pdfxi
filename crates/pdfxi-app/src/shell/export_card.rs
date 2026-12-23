@@ -156,6 +156,15 @@ fn short_export_path(path: &Path) -> String {
     short_export_path_with(path, profile_root().as_deref())
 }
 
+/// `file`, followed by how many more files were written beside it (BUG-157).
+fn with_more_files(file: String, more: usize) -> String {
+    match more {
+        0 => file,
+        1 => format!("{file} and 1 more file"),
+        _ => format!("{file} and {more} more files"),
+    }
+}
+
 /// [`short_export_path`] with an explicit profile root, for tests.
 fn short_export_path_with(path: &Path, profile_root: Option<&Path>) -> String {
     let file = display_file_name(path);
@@ -368,8 +377,10 @@ pub(crate) struct ExportUiState {
     pub(crate) jpeg_quality: u8,
     /// Raster resolution for PNG, JPEG and TIFF.
     pub(crate) dpi: u32,
-    /// Path of the last successful export.
+    /// First file of the last successful export.
     pub(crate) last_path: Option<PathBuf>,
+    /// How many files that export wrote beside the first one.
+    pub(crate) last_more: usize,
     /// Typed error from the last export.
     pub(crate) error: Option<String>,
     /// Progress note shown while an export runs.
@@ -393,6 +404,7 @@ impl Default for ExportUiState {
             jpeg_quality: DEFAULT_JPEG_QUALITY,
             dpi: DEFAULT_EXPORT_DPI,
             last_path: None,
+            last_more: 0,
             error: None,
             progress: None,
             reveal: false,
@@ -583,7 +595,7 @@ impl PdfxiApp {
                         egui::Label::new(
                             egui::RichText::new(format!(
                                 "Last export: {}",
-                                short_export_path(path)
+                                with_more_files(short_export_path(path), self.export_ui.last_more)
                             ))
                             .font(TypeRole::MonoCode.font_id_in(ui))
                             .color(palette.text_muted),
@@ -701,11 +713,15 @@ impl PdfxiApp {
     pub(crate) fn export_to_path(&mut self, path: &Path) -> Result<(), String> {
         let result = self.write_export(path);
         match result {
-            Ok(()) => {
+            Ok((first, more)) => {
                 self.export_ui.error = None;
                 self.export_ui.progress = None;
-                self.export_ui.last_path = Some(path.to_path_buf());
-                self.notify_real_event("Export finished", &path.display().to_string());
+                self.notify_real_event(
+                    "Export finished",
+                    &with_more_files(first.display().to_string(), more),
+                );
+                self.export_ui.last_path = Some(first);
+                self.export_ui.last_more = more;
                 Ok(())
             }
             Err(error) => {
@@ -720,7 +736,10 @@ impl PdfxiApp {
     }
 
     /// Write the converter's parts for `path` and set the success status.
-    fn write_export(&mut self, path: &Path) -> Result<(), String> {
+    ///
+    /// Returns the first file written and how many more there are, because
+    /// `path` itself does not exist after a numbered export (BUG-157).
+    fn write_export(&mut self, path: &Path) -> Result<(PathBuf, usize), String> {
         // BUG-100 round 3: return the plain refusal directly instead of letting
         // the converter wrapper turn it into a technical export failure.
         if let Some(message) = self.export_password_refusal() {
@@ -756,6 +775,7 @@ impl PdfxiApp {
             || "document".to_owned(),
             |stem| stem.to_string_lossy().into_owned(),
         );
+        let mut first = path.to_path_buf();
         if exported.parts.len() == 1 {
             std::fs::write(path, &exported.parts[0].bytes).map_err(|error| {
                 export_failure(
@@ -784,11 +804,15 @@ impl PdfxiApp {
                     &format!("Numbered export: {error}"),
                 )
             })?;
+            if let Some((page, _)) = pages.first() {
+                first.clone_from(page);
+            }
         }
+        let more = exported.parts.len().saturating_sub(1);
         let mut status = format!(
             "Exported {} page(s) to {}",
             exported.page_count,
-            path.display()
+            with_more_files(first.display().to_string(), more)
         );
         if !exported.unsupported.is_empty() {
             let finding = &exported.unsupported[0];
@@ -802,7 +826,7 @@ impl PdfxiApp {
             self.export_ui.progress = Some(status.clone());
         }
         self.status = status;
-        Ok(())
+        Ok((first, more))
     }
 
     /// File stem and tab title for the active document.
@@ -1113,6 +1137,23 @@ mod tests {
                     &mut |app, ctx| app.frame_ui(ctx),
                 );
                 write_bmp(&folder.join(format!("{label}-{width}-export.bmp")), &frame);
+                // BUG-157: the finished card names the first page file.
+                let done = export_dir("numbered-done");
+                app.export_to_path(&done.join("doc.png")).expect("export");
+                let frame = draw_with_scale(
+                    &mut app,
+                    egui::vec2(width as f32, 760.0),
+                    Some(egui::pos2(width as f32 - 30.0, 600.0)),
+                    1.0,
+                    &mut |app, ctx| {
+                        // The last export line is at the end of the panel.
+                        if ctx.input(|i| i.pointer.hover_pos().is_some()) {
+                            ctx.input_mut(|i| i.smooth_scroll_delta.y = -2000.0);
+                        }
+                        app.frame_ui(ctx);
+                    },
+                );
+                write_bmp(&folder.join(format!("{label}-{width}-pages.bmp")), &frame);
             }
         }
     }
@@ -1175,6 +1216,40 @@ mod tests {
             !chosen.is_file(),
             "multi-part output does not use the chosen path"
         );
+        // BUG-157: the status, the notice and Copy path name a real file.
+        let first = dir.join("doc-page-1.png");
+        assert_eq!(app.export_ui.last_path.as_deref(), Some(first.as_path()));
+        assert_eq!(app.export_ui.last_more, 1);
+        let shown = format!("{} and 1 more file", first.display());
+        assert!(app.status().contains(&shown), "{}", app.status());
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1200.0, 900.0))
+            .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+        harness.state_mut().handle_export_command();
+        harness.run_steps(6);
+        harness.get_by_label_contains("doc-page-1.png");
+        harness.get_by_label("Copy path").click();
+        harness.step();
+        let copied: Vec<String> = harness
+            .output()
+            .platform_output
+            .commands
+            .iter()
+            .filter_map(|command| match command {
+                egui::OutputCommand::CopyText(text) => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(copied, [first.display().to_string()]);
+
+        // One file keeps the chosen path.
+        let mut app = app_with_excel();
+        app.export_ui.format = ExportChoice::Text;
+        let chosen = dir.join("doc.txt");
+        app.export_to_path(&chosen).expect("one file");
+        assert_eq!(app.export_ui.last_path.as_deref(), Some(chosen.as_path()));
+        assert_eq!(app.export_ui.last_more, 0);
+        assert!(chosen.is_file());
     }
 
     /// The screen rect of a harness built with [`Harness::builder().with_size`].

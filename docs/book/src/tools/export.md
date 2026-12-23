@@ -34,7 +34,9 @@ and reports "Exported N page(s) to `<path>`". Typed failures are shown as
 For a multi-page image export, choosing `doc.png` requests `doc-page-1.png`,
 `doc-page-2.png` and so on. If any page name is taken, choose another stem.
 PDFXI reserves all page names before writing and tries to remove only the new
-files if a write fails.
+files if a write fails. The status line, the notification and the card name the
+first page file and how many more were written; **Copy path** copies the path of
+that first file.
 
 ## Office caveat
 

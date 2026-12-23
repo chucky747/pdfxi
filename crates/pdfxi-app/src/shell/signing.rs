@@ -21,7 +21,8 @@ use pdfxi_security::{
 
 use super::capabilities::Capability;
 use super::sign_request::{
-    ReturnMatch, SentFile, SignRequestStatus, SignRequestTracker, open_mailto, request_mailto_url,
+    MAX_MAILTO_CHARS, ReturnMatch, SentFile, SignRequestStatus, SignRequestTracker, mail_address,
+    open_mailto, request_mailto_url,
 };
 use super::widgets::{explained_field, text_area, text_box};
 use crate::design::typography::TypeRole;
@@ -410,9 +411,11 @@ impl PdfxiApp {
             return Err(self.request_error("Save the document before requesting a signature"));
         };
         let recipient = self.signing.request_recipient.trim().to_owned();
-        if recipient.is_empty() || !recipient.contains('@') {
-            return Err(self.request_error("Type the recipient's email address"));
-        }
+        let Some(address) = mail_address(&recipient) else {
+            return Err(self.request_error(
+                "Type one email address, for example ada@example.com or Ada <ada@example.com>",
+            ));
+        };
         let document_name = document.file_name().map_or_else(
             || document.display().to_string(),
             |name| name.to_string_lossy().into_owned(),
@@ -436,7 +439,12 @@ impl PdfxiApp {
             .map_err(|error| {
                 self.request_error(&format!("Could not read {document_name}: {error}"))
             })?;
-        let url = request_mailto_url(&document_name, &recipient, &subject, &body);
+        let url = request_mailto_url(address, &subject, &body);
+        if url.len() > MAX_MAILTO_CHARS {
+            return Err(self.request_error(
+                "The message is too long for the mail program. Shorten it and try again",
+            ));
+        }
         if let Err(error) = launch(&url) {
             return Err(self.request_error(&format!("Could not open the mail client: {error}")));
         }
@@ -2845,6 +2853,47 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 
+    /// BUG-161: only one plain address reaches the mail program; anything else
+    /// is refused before a program starts and nothing is recorded.
+    #[test]
+    fn a_request_goes_to_exactly_one_address() {
+        let (mut app, _document, path) = app_with_request_tracker("one-address");
+        for recipient in [
+            "ada@example.com,eve@example.com",
+            "ada@example.com?cc=eve",
+            "ada",
+        ] {
+            app.signing.request_recipient = recipient.to_owned();
+            let error = app
+                .send_signature_request_with(|url| panic!("{url} was opened"))
+                .expect_err("refused");
+            assert!(error.starts_with("Type one email address"), "{error}");
+        }
+        app.signing.request_recipient = "Ada <ada@example.com>".to_owned();
+        app.signing.request_message = "x".repeat(MAX_MAILTO_CHARS);
+        let error = app
+            .send_signature_request_with(|url| panic!("{} characters were opened", url.len()))
+            .expect_err("too long");
+        assert!(error.contains("too long"), "{error}");
+        assert!(!path.exists(), "a refused request is not recorded");
+
+        app.signing.request_subject = "Terms & \"more\"".to_owned();
+        app.signing.request_message = "50% off? a=b".to_owned();
+        let mut seen = String::new();
+        app.send_signature_request_with(|url| {
+            seen = url.to_owned();
+            Ok(())
+        })
+        .expect("sent");
+        assert!(
+            seen.starts_with(
+                "mailto:ada@example.com?subject=Terms%20%26%20%22more%22&body=50%25%20off%3F%20a%3Db"
+            ),
+            "{seen}"
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
     #[test]
     fn a_failed_mail_launch_records_nothing_and_reports_an_error() {
         let (mut app, _document, path) = app_with_request_tracker("launch-fail");
@@ -2932,7 +2981,7 @@ mod tests {
             (ThemePreference::Dark, "dark"),
         ] {
             for width in [1200, 640] {
-                for state in ["unclear", "marked"] {
+                for state in ["unclear", "marked", "refused"] {
                     let (mut app, _document, path) = app_with_request_tracker("pictures");
                     app.set_theme_for_picture(theme);
                     for recipient in ["ada@example.com", "grace@example.com"] {
@@ -2946,6 +2995,14 @@ mod tests {
                     if state == "marked" {
                         assert!(app.confirm_signed_request(1));
                     }
+                    if state == "refused" {
+                        app.signing.unclear_returns.clear();
+                        app.signing.request_recipient =
+                            "ada@example.com, eve@example.com".to_owned();
+                        app.send_signature_request_with(|_| Ok(()))
+                            .expect_err("two addresses");
+                    }
+                    let mut hovered = 0;
                     let frame = draw_with_scale(
                         &mut app,
                         egui::vec2(width as f32, 760.0),
@@ -2953,7 +3010,17 @@ mod tests {
                         1.0,
                         &mut |app, ctx| {
                             if ctx.input(|i| i.pointer.hover_pos().is_some()) {
-                                ctx.input_mut(|i| i.smooth_scroll_delta.y = -2000.0);
+                                // The refusal is above the tracked requests.
+                                hovered += 1;
+                                let back = state == "refused" && hovered == 3;
+                                let step = if back { 150.0 } else { -2000.0 };
+                                ctx.input_mut(|i| {
+                                    i.smooth_scroll_delta.y = if hovered > 3 && state == "refused" {
+                                        0.0
+                                    } else {
+                                        step
+                                    };
+                                });
                             }
                             app.frame_ui(ctx);
                         },

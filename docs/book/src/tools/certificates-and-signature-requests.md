@@ -49,9 +49,12 @@ visible label above its editor:
 
 - **Recipient email**, optional **Subject** and **Message**; blank values get a
   default subject and body.
-- **Send request** is enabled once the recipient contains `@`. PDFXI hands a
-  `mailto:` URL to the platform mail client - it sends no SMTP or API request,
-  attaches no file, and never contacts a service.
+- **Send request** is enabled once the recipient contains `@`. It accepts one
+  address, `ada@example.com` or `Ada <ada@example.com>`; a list, extra mail
+  fields or a broken address are refused with a message. A message too long for a
+  mail link (2,048 characters after encoding) is refused as well.
+- PDFXI hands a `mailto:` URL to the platform mail client - it sends no SMTP or
+  API request, attaches no file, and never contacts a service.
 - A pending row is recorded only after the mail client launches successfully.
 
 **Tracked requests** lists each request as `<recipient> - <document> -

@@ -201,6 +201,21 @@
       "updated": "2026-12-13",
       "verified": "2026-12-13"
     },
+    "helpers-through-hidden-command": {
+      "applied": "2026-12-23T07:47:39+00:00",
+      "note_sha256": "cb2cb1fd1dc832ad856ddfb8f421c56f56ed43a0560fbd00afb75f86630c27c8",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-23T07:47:39+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/evidence/T-0609/review.md": "3fd19e1891ffd7d65930820fc88e5c7664e28ed7119bbf0a73aa48bd889a27f5"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
     "host-temp-execution-redirect": {
       "applied": "2026-12-20T01:57:37+00:00",
       "note_sha256": "f415bbda57bb569549f463a5bf92fd7831a05819b3385f4d1083db63b3bb1d31",

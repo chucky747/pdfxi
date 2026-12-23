@@ -7,6 +7,7 @@
 //! mail client is an explicit host boundary in [`open_mailto`].
 
 use std::path::{Path, PathBuf};
+#[cfg(not(windows))]
 use std::process::Command;
 
 use pdfxi_security::crypto::sha::sha256;
@@ -465,22 +466,57 @@ fn parse_requests(text: &str) -> Vec<SignRequest> {
 
 /// Build the `mailto:` URL for a signature request.
 ///
-/// The recipient is inserted as typed so its `@` stays readable. Subject and
-/// body are percent-encoded, including space, `@`, `&`, `=`, `#`, `?` and line
-/// breaks (`%0A`). `document_name` is accepted for the caller's message body;
-/// it is not added to the URL here.
-pub(crate) fn request_mailto_url(
-    document_name: &str,
-    recipient: &str,
-    subject: &str,
-    body: &str,
-) -> String {
-    let _ = document_name;
+/// `address` comes from [`mail_address`]. Its two parts, the subject and the
+/// body are percent-encoded, including space, `&`, `=`, `#`, `?` and line breaks
+/// (`%0A`), so nothing the user types can add a header or a second recipient
+/// (BUG-161).
+pub(crate) fn request_mailto_url(address: &str, subject: &str, body: &str) -> String {
+    let address = match address.split_once('@') {
+        Some((local, domain)) => {
+            format!("{}@{}", percent_encode(local), percent_encode(domain))
+        }
+        None => percent_encode(address),
+    };
     format!(
-        "mailto:{recipient}?subject={}&body={}",
+        "mailto:{address}?subject={}&body={}",
         percent_encode(subject),
         percent_encode(body)
     )
+}
+
+/// The one e-mail address in `ada@example.com` or `Ada Lovelace
+/// <ada@example.com>`, or `None` when it is not reliably one address.
+pub(crate) fn mail_address(recipient: &str) -> Option<&str> {
+    let recipient = recipient.trim();
+    let address = match recipient.split_once('<') {
+        Some((name, rest)) => {
+            let address = rest.strip_suffix('>')?.trim();
+            // `eve@a.example <ada@b.example>` shows one address and writes to
+            // another. Mail programs do write the same address twice.
+            let name = name.trim().trim_matches(['"', '\'']);
+            if name.contains('@') && !name.eq_ignore_ascii_case(address) {
+                return None;
+            }
+            address
+        }
+        None => recipient,
+    };
+    let (local, domain) = address.split_once('@')?;
+    let dotted = |part: &str, extra: &str| {
+        part.split('.').all(|piece| {
+            !piece.is_empty()
+                && piece
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || extra.contains(c))
+        })
+    };
+    let sound = dotted(local, "!#$%&'*+-/=?^_`{|}~")
+        && dotted(domain, "-")
+        && address.len() <= 254
+        && domain
+            .split('.')
+            .all(|label| !label.starts_with('-') && !label.ends_with('-'));
+    sound.then_some(address)
 }
 
 /// Percent-encode everything except unreserved URL characters.
@@ -499,12 +535,11 @@ fn percent_encode(value: &str) -> String {
 /// Hand a `mailto:` URL to the platform's mail client.
 ///
 /// This is the only process launch in the module. It does not wait for the
-/// mail client and it is never called from tests.
+/// mail client and it is never called from tests. Windows opens the link with
+/// its own link handler; no command processor reads it (BUG-161).
 pub(crate) fn open_mailto(url: &str) -> std::io::Result<()> {
     #[cfg(windows)]
-    let status = Command::new("cmd")
-        .args(["/C", "start", "", url])
-        .status()?;
+    let status = mail_link_opener(url).status()?;
     #[cfg(target_os = "macos")]
     let status = Command::new("open").arg(url).status()?;
     #[cfg(all(not(windows), not(target_os = "macos")))]
@@ -518,9 +553,84 @@ pub(crate) fn open_mailto(url: &str) -> std::io::Result<()> {
     }
 }
 
+/// The Windows program that opens a link, with `url` as one plain argument.
+#[cfg(windows)]
+fn mail_link_opener(url: &str) -> std::process::Command {
+    let system = std::env::var_os("SystemRoot")
+        .map_or_else(|| PathBuf::from("C:\\Windows"), PathBuf::from)
+        .join("System32");
+    let mut command = crate::hidden_process::hidden_command(system.join("rundll32.exe"));
+    command.arg("url.dll,FileProtocolHandler").arg(url);
+    command
+}
+
+/// Longest link Windows hands to a mail program; a longer one opens nothing and
+/// reports no error, so it is refused before it is sent.
+pub(crate) const MAX_MAILTO_CHARS: usize = 2_048;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// BUG-161: exactly one address, or a refusal.
+    #[test]
+    fn only_one_plain_address_is_accepted() {
+        for (typed, address) in [
+            ("ada@example.com", "ada@example.com"),
+            ("  ada@example.com ", "ada@example.com"),
+            ("Ada Lovelace <ada@example.com>", "ada@example.com"),
+            (
+                "\"Lovelace, Ada\" <ada+pdf@example.co.uk>",
+                "ada+pdf@example.co.uk",
+            ),
+            ("ada@example.com <ada@example.com>", "ada@example.com"),
+            ("o'neil&co=1?@example.com", "o'neil&co=1?@example.com"),
+            ("j\u{f6}rg@b\u{fc}ro.example", "j\u{f6}rg@b\u{fc}ro.example"),
+        ] {
+            assert_eq!(mail_address(typed), Some(address), "{typed}");
+        }
+        for typed in [
+            "",
+            "@",
+            "ada",
+            "ada@",
+            "@example.com",
+            "ada@@example.com",
+            "ada@example.com,eve@example.com",
+            "ada@example.com;eve@example.com",
+            "ada@example.com eve@example.com",
+            "ada@example.com\neve@example.com",
+            "ada@example.com?cc=eve@example.com",
+            "ada@example.com?cc=eve",
+            "ada@example.com&calc",
+            "ada..b@example.com",
+            "ada@example..com",
+            "ada@-example.com",
+            "\"ada\"@example.com",
+            "eve@example.org <ada@example.com>",
+            "Ada <ada@example.com",
+            "Ada <ada@example.com> <eve@example.com>",
+        ] {
+            assert_eq!(mail_address(typed), None, "{typed:?}");
+        }
+    }
+
+    /// BUG-161: the link reaches Windows' link handler unchanged, as one
+    /// argument, and no command processor is involved.
+    #[cfg(windows)]
+    #[test]
+    fn the_mail_link_is_opened_without_a_command_processor() {
+        let url = request_mailto_url("o'neil&co@example.com", "50% & more", "a^b|c>d\"e");
+        assert_eq!(
+            url,
+            "mailto:o%27neil%26co@example.com?subject=50%25%20%26%20more&body=a%5Eb%7Cc%3Ed%22e"
+        );
+        let command = mail_link_opener(&url);
+        let program = Path::new(command.get_program());
+        assert!(program.ends_with("System32/rundll32.exe"), "{program:?}");
+        let arguments: Vec<_> = command.get_args().collect();
+        assert_eq!(arguments, ["url.dll,FileProtocolHandler", url.as_str()]);
+    }
     use std::sync::atomic::{AtomicU32, Ordering};
 
     /// A unique tracker path under `target/tmp/sign-requests/`.
@@ -535,7 +645,6 @@ mod tests {
     #[test]
     fn mailto_url_encodes_subject_body_and_keeps_recipient_at() {
         let url = request_mailto_url(
-            "contract.pdf",
             "ada@example.com",
             "Please sign & return\nThanks",
             "Line #1 = ready?",

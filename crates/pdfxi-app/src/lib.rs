@@ -125,6 +125,8 @@ pub mod cross_file;
 #[cfg(feature = "ui")]
 pub mod design;
 pub mod find;
+#[cfg(feature = "ui")]
+mod hidden_process;
 pub mod home;
 pub mod layers;
 pub mod links;

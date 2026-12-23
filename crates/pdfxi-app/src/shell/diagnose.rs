@@ -518,8 +518,11 @@ fn scan_session(directory: &Path, session: &str) -> SessionScan {
 /// What the per-process markers say about the previous run.
 #[derive(Debug)]
 enum PreviousRun {
-    /// No marker, or only live/current markers.
+    /// No marker of another run.
     None,
+    /// Only markers of viewers that are still running, or may be. The first of
+    /// them already looked at the runs before it (BUG-204).
+    OnlyLive,
     /// A clean marker was consumed; the log fallback must not run for it.
     Clean,
     /// A dead marker without the clean flag.
@@ -539,6 +542,7 @@ fn detect_previous_run_with(
     current_pid: u32,
     is_alive: &dyn Fn(u32) -> bool,
 ) -> PreviousRun {
+    let mut live = false;
     let mut markers = read_markers(directory);
     markers.sort_by_key(|(_, marker)| std::cmp::Reverse(marker.heartbeat_unix));
     for (path, marker) in markers {
@@ -557,6 +561,7 @@ fn detect_previous_run_with(
         // is still ignored. An unknown query result is passed in as `true`, so a
         // broken tool can never fabricate a crash.
         if is_alive(marker.pid) {
+            live = true;
             continue;
         }
         let scan = scan_session(directory, &marker.session);
@@ -572,7 +577,37 @@ fn detect_previous_run_with(
             event: scan.event,
         });
     }
-    PreviousRun::None
+    if live {
+        PreviousRun::OnlyLive
+    } else {
+        PreviousRun::None
+    }
+}
+
+/// What this start has to report about the run before it.
+///
+/// The markers decide. The log alone is used only when no other run left a
+/// marker, because the open session of a viewer that is still running looks
+/// exactly like a crash there (BUG-204).
+fn crash_at_start(
+    directory: &Path,
+    current_pid: u32,
+    current_session: &str,
+    is_alive: &dyn Fn(u32) -> bool,
+) -> Option<CrashSummary> {
+    match detect_previous_run_with(directory, current_pid, is_alive) {
+        PreviousRun::Crash(summary) => Some(summary),
+        // A consumed clean marker is authoritative: do not let the log
+        // fallback reopen the same clean session.
+        PreviousRun::Clean | PreviousRun::OnlyLive => None,
+        // Migration fallback for a log written before the marker existed: the
+        // reader's start/stop pair still catches it.
+        PreviousRun::None => {
+            let read = AppLogReader::new(directory)
+                .read(&ReadOptions::with_limit(crate::app_log::MAX_READ_LIMIT));
+            detect_unclean_previous_run(&read.records, current_session)
+        }
+    }
 }
 
 /// Whether `pid` is a live process, without adding a dependency.
@@ -592,7 +627,7 @@ fn process_is_alive_with(pid: u32, query: &dyn Fn(u32) -> Option<bool>) -> bool 
 /// Ask the operating system whether `pid` is running.
 #[cfg(windows)]
 fn query_process(pid: u32) -> Option<bool> {
-    let output = std::process::Command::new("tasklist")
+    let output = crate::hidden_process::hidden_command("tasklist")
         .args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"])
         .output()
         .ok()?;
@@ -607,7 +642,7 @@ fn query_process(pid: u32) -> Option<bool> {
 /// Ask the operating system whether `pid` is running.
 #[cfg(unix)]
 fn query_process(pid: u32) -> Option<bool> {
-    let output = std::process::Command::new("ps")
+    let output = crate::hidden_process::hidden_command("ps")
         .args(["-p", &pid.to_string(), "-o", "pid="])
         .output()
         .ok()?;
@@ -988,23 +1023,12 @@ impl PdfxiApp {
             if self.app_log.is_enabled() {
                 let directory = self.app_log_directory();
                 let now = now_unix();
-                state.crash = match detect_previous_run_with(
+                state.crash = crash_at_start(
                     &directory,
                     std::process::id(),
+                    self.app_log.session_id(),
                     &process_is_alive,
-                ) {
-                    PreviousRun::Crash(summary) => Some(summary),
-                    // A consumed clean marker is authoritative: do not let
-                    // the log fallback reopen the same clean session.
-                    PreviousRun::Clean => None,
-                    // Migration fallback for a log written before the marker
-                    // existed: the reader's start/stop pair still catches it.
-                    PreviousRun::None => {
-                        let read = AppLogReader::new(&directory)
-                            .read(&ReadOptions::with_limit(crate::app_log::MAX_READ_LIMIT));
-                        detect_unclean_previous_run(&read.records, self.app_log.session_id())
-                    }
-                };
+                );
                 write_running_marker(
                     &directory,
                     std::process::id(),
@@ -1834,6 +1858,70 @@ mod tests {
         assert!(marker_exists(&dir, 111), "the live marker is left alone");
         assert!(!marker_exists(&dir, 222), "the stale marker is removed");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// BUG-204: a second viewer that is open never looks like a crash, while a
+    /// real crash and a log from before the markers are still reported.
+    #[test]
+    fn a_second_running_viewer_is_not_a_crash() {
+        let start = |tag: &str, marker: Option<u32>, is_alive: &dyn Fn(u32) -> bool| {
+            let dir = temp_dir(tag);
+            if let Some(pid) = marker {
+                write_marker_for_test(&dir, pid, "other", "0.1.15", now_unix());
+            }
+            std::fs::write(
+                dir.join(crate::app_log::LOG_FILE_NAME),
+                log_line("info", "app", "App started", 111, "other"),
+            )
+            .expect("write log");
+            let crash = crash_at_start(&dir, 333, "this-run", is_alive);
+            let _ = std::fs::remove_dir_all(&dir);
+            crash.is_some()
+        };
+        assert!(!start("start-live", Some(111), &|_| true), "live");
+        assert!(
+            !start("start-unknown", Some(111), &|pid| process_is_alive_with(
+                pid,
+                &|_| None
+            )),
+            "unknown"
+        );
+        assert!(start("start-dead", Some(111), &|_| false), "crashed");
+        assert!(start("start-legacy", None, &|_| true), "no marker at all");
+    }
+
+    /// BUG-204 through the real start check: this test process stands in for
+    /// the viewer that is still open.
+    #[cfg(windows)]
+    #[test]
+    fn the_real_start_check_ignores_a_running_process() {
+        let dir = temp_dir("start-real-process");
+        let mut other = crate::hidden_process::hidden_command("waitfor.exe")
+            .args(["/t", "60", &format!("PdfxiDiagnose{}", std::process::id())])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("start a second process");
+        write_marker_for_test(&dir, other.id(), "other", "0.1.15", now_unix());
+        std::fs::write(
+            dir.join(crate::app_log::LOG_FILE_NAME),
+            log_line("info", "app", "App started", other.id(), "other"),
+        )
+        .expect("write log");
+        let mut app = PdfxiApp::new();
+        app.set_app_log_directory(dir.clone());
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1000.0, 760.0))
+            .build_state(|ctx, app: &mut PdfxiApp| app.diagnose_tick(ctx), app);
+        harness.run();
+        let shown = harness
+            .query_by_label_contains("closed unexpectedly during the previous run")
+            .is_some();
+        let _ = other.kill();
+        let _ = other.wait();
+        drop(harness);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!shown, "a running viewer is not a crash");
     }
 
     #[test]

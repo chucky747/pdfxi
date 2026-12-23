@@ -1,0 +1,28 @@
+{
+  "id": "T-0609",
+  "lane": "bug-157-outputs",
+  "title": "BUG-157, 161, 173, 176, 204, 211: Export names, mail links, OCR limits, page selection, crash check and hidden helpers",
+  "priority": "P2",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "orchestration/tasks/T-0609.json",
+    "crates/pdfxi-app/src/lib.rs",
+    "crates/pdfxi-app/src/hidden_process.rs",
+    "crates/pdfxi-app/src/shell/diagnose.rs",
+    "crates/pdfxi-app/src/shell/sign_request.rs",
+    "crates/pdfxi-app/src/shell/signing.rs",
+    "crates/pdfxi-app/src/shell/ocr.rs",
+    "crates/pdfxi-app/src/shell/organize_card.rs",
+    "crates/pdfxi-app/src/shell/export_card.rs",
+    "docs/book/src/tools/export.md",
+    "docs/book/src/tools/certificates-and-signature-requests.md",
+    "docs/book/src/tools/organize-and-combine.md",
+    "docs/book/src/diagnose.md",
+    "orchestration/feature-updates/T-0609.toml",
+    "docs/evidence/T-0609/",
+    "docs/memory/helpers-through-hidden-command.md"
+  ],
+  "acceptance": "Each card's own acceptance check, with a test that fails without the fix.",
+  "evidence": "docs/evidence/T-0609/review.md"
+}

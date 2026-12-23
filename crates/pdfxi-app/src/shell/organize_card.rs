@@ -457,6 +457,13 @@ impl PdfxiApp {
         let keep: Vec<usize> = (0..count).filter(|index| *index != page).collect();
         let plan = PagePlan::extract(&keep).map_err(|error| error.to_string())?;
         let pages = self.apply_page_plan_edit(&plan)?;
+        // The other selected pages stay selected under their new numbers
+        // (BUG-176).
+        self.organize.selection = std::mem::take(&mut self.organize.selection)
+            .into_iter()
+            .filter(|selected| *selected != page)
+            .map(|selected| selected - usize::from(selected > page))
+            .collect();
         let next = page.min(pages.saturating_sub(1));
         if let Some(id) = self.state.active_tab_id()
             && let Some(tab) = self.state.tab_mut(id)
@@ -1099,11 +1106,15 @@ impl PdfxiApp {
     }
 
     /// The selected zero-based pages, or a typed "select a page" message.
+    ///
+    /// A page that no longer exists never counts as selected (BUG-176).
     fn selected_page_indices(&self) -> Result<Vec<usize>, String> {
-        if self.organize.selection.is_empty() {
+        let count = self.active_page_count().unwrap_or(0);
+        let selected: Vec<usize> = self.organize.selection.range(..count).copied().collect();
+        if selected.is_empty() {
             return Err("Select at least one page".to_owned());
         }
-        Ok(self.organize.selection.iter().copied().collect())
+        Ok(selected)
     }
 
     /// The active document cloned for a page mutation, with permission checks.
@@ -1641,6 +1652,38 @@ mod tests {
             assert_eq!(document.page_count().expect("page count"), 1);
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// BUG-176: deleting a page through the Page menu keeps the Organize
+    /// selection on the pages it named, and a page that is gone is not deleted
+    /// a second time.
+    #[test]
+    fn a_page_menu_deletion_keeps_the_organize_selection_true() {
+        let mut app = open_fixture("powerpoint-slides.pdf");
+        app.organize.open = true;
+        app.organize.selection.insert(2);
+        app.delete_active_page(2).expect("delete the last page");
+        assert!(app.organize.selection.is_empty());
+        let id = app.state.active_tab_id().expect("tab");
+        let before = app.sessions[&id].bytes().to_vec();
+        // A stale index from anywhere else is refused as well.
+        app.organize.selection.insert(7);
+        assert_eq!(
+            app.delete_selected_pages(),
+            Err("Select at least one page".to_owned())
+        );
+        assert_eq!(app.active_page_count(), Some(2));
+        assert_eq!(app.sessions[&id].bytes(), before, "no empty revision");
+
+        let mut app = open_fixture("powerpoint-slides.pdf");
+        let id = app.state.active_tab_id().expect("tab");
+        let third = page_text(app.sessions[&id].document(), 2);
+        app.organize.selection.extend([0, 2]);
+        app.delete_active_page(0).expect("delete the first page");
+        assert_eq!(app.organize.selection, BTreeSet::from([1]));
+        assert_eq!(page_text(app.sessions[&id].document(), 1), third);
+        assert_eq!(app.delete_selected_pages(), Ok(1));
+        assert_ne!(page_text(app.sessions[&id].document(), 0), third);
     }
 
     /// BUG-175: Extract and Split generate their own names, so no save dialog

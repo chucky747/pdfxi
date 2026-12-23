@@ -55,7 +55,7 @@ seconds). When the app is panicking it still performs that cleanup but does not
 record a clean quit. A crash after the clean mark is treated as a clean quit. If the
 mark cannot be written, the normal stop record is used instead. If both are
 missing, the banner appears; nothing is reported as a crash merely because a
-log write failed.
+log write failed. Another PDFXI window that is still open is not a crash either.
 
 ## Keyboard and screen readers
 

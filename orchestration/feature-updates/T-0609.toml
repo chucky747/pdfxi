@@ -1,0 +1,7 @@
+task = "T-0609"
+lane = "bug-157-outputs"
+feature_rows = ["EXPORT-006", "EDIT-005", "CREATE-008", "FORMS-010"]
+docs = ["docs/book/src/tools/export.md", "docs/book/src/tools/certificates-and-signature-requests.md", "docs/book/src/tools/organize-and-combine.md", "docs/book/src/diagnose.md"]
+tests = ["page_images_are_written_beside_the_chosen_path", "a_page_menu_deletion_keeps_the_organize_selection_true", "too_much_helper_output_is_a_short_error", "a_request_goes_to_exactly_one_address", "a_second_running_viewer_is_not_a_crash", "background_programs_are_started_without_a_console_window"]
+evidence = "docs/evidence/T-0609/review.md"
+notes = "Exports name real files, mail links are safe, OCR output is bounded, selections stay true, open viewers are not crashes and helpers are hidden."

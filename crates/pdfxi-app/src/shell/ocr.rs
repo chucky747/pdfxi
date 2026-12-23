@@ -39,6 +39,14 @@ pub(crate) const OCR_DPI: f32 = 300.0;
 /// Hard cap for the sidecar's stdout, matching the CLI's sidecar budget.
 #[cfg(feature = "pdfium")]
 const MAX_OCR_STDOUT: usize = 8 * 1024 * 1024;
+
+/// Longest error text kept from the OCR helper (BUG-173).
+#[cfg(feature = "pdfium")]
+const MAX_OCR_STDERR: usize = 4 * 1024;
+
+/// The error for a helper that writes more than the result limit.
+#[cfg(feature = "pdfium")]
+const OCR_OUTPUT_TOO_LARGE: &str = "the OCR engine returned more data than the size limit";
 /// Sidecar wall-clock limit; a hung PowerShell must not hang the viewer.
 #[cfg(feature = "pdfium")]
 const OCR_TIMEOUT: Duration = Duration::from_secs(120);
@@ -646,11 +654,11 @@ fn prepare_ocr_files(bmp: &[u8], work: &OcrWorkDir) -> Result<(File, File), OcrE
 fn sidecar_command(work: &OcrWorkDir) -> Command {
     #[cfg(test)]
     if let Some(spec) = test_support::sidecar_spec() {
-        let mut command = Command::new(&spec.program);
+        let mut command = crate::hidden_process::hidden_command(&spec.program);
         command.args(&spec.args);
         return command;
     }
-    let mut command = Command::new("powershell.exe");
+    let mut command = crate::hidden_process::hidden_command("powershell.exe");
     command
         .args([
             "-NoProfile",
@@ -772,6 +780,12 @@ fn recognize_rgba(
         }
         match child.try_wait() {
             Ok(Some(status)) => break status,
+            // A helper that never stops writing must not fill the disk until
+            // the timeout (BUG-173).
+            Ok(None) if file_exceeds_limit(&work.stdout) || file_exceeds_limit(&work.stderr) => {
+                kill_and_cleanup(&child, &work);
+                return Err(OcrError::Failed(OCR_OUTPUT_TOO_LARGE.to_owned()));
+            }
             // The 50 ms poll stays: cancellation is observed within one tick.
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
             Ok(None) => {
@@ -786,28 +800,51 @@ fn recognize_rgba(
             }
         }
     };
-    let output = std::fs::read(&work.stdout).unwrap_or_default();
-    let errors = std::fs::read_to_string(&work.stderr).unwrap_or_default();
+    let output = read_at_most(&work.stdout, MAX_OCR_STDOUT);
+    let errors = read_at_most(&work.stderr, MAX_OCR_STDERR);
     work.cleanup();
     if cancel.load(Ordering::SeqCst) {
         return Err(OcrError::Cancelled);
     }
     if !status.success() {
-        let message = errors.trim();
+        let (errors, cut) = errors.unwrap_or_default();
+        let mut message = String::from_utf8_lossy(&errors).trim().to_owned();
+        if cut {
+            message.push('\u{2026}');
+        }
         return Err(OcrError::Failed(if message.is_empty() {
             format!("the OCR engine exited with {status}")
         } else {
             format!("the OCR engine failed: {message}")
         }));
     }
-    if output.len() > MAX_OCR_STDOUT {
-        return Err(OcrError::Failed(
-            "the OCR engine returned more data than the size limit".to_owned(),
-        ));
+    let (output, cut) = output
+        .map_err(|error| OcrError::Failed(format!("could not read the OCR result: {error}")))?;
+    if cut {
+        return Err(OcrError::Failed(OCR_OUTPUT_TOO_LARGE.to_owned()));
     }
     let text = String::from_utf8(output)
         .map_err(|_| OcrError::Failed("the OCR output is not UTF-8".to_owned()))?;
     parse_words(&text).map_err(OcrError::Failed)
+}
+
+/// Whether the running helper has already written more than the result limit.
+#[cfg(feature = "pdfium")]
+fn file_exceeds_limit(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|metadata| metadata.len() > MAX_OCR_STDOUT as u64)
+}
+
+/// The first `limit` bytes of a file and whether it holds more (BUG-173).
+#[cfg(feature = "pdfium")]
+fn read_at_most(path: &Path, limit: usize) -> std::io::Result<(Vec<u8>, bool)> {
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    File::open(path)?
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    let cut = bytes.len() > limit;
+    bytes.truncate(limit);
+    Ok((bytes, cut))
 }
 
 /// Replace raw control characters inside JSON strings with a space.
@@ -1235,6 +1272,53 @@ mod tests {
             "the private work directory survived cancellation"
         );
         test_support::clear_sidecar();
+    }
+
+    /// BUG-173: a helper that writes too much, once or without end, gives one
+    /// short error, and its files are gone.
+    #[test]
+    #[cfg(all(windows, feature = "pdfium"))]
+    fn too_much_helper_output_is_a_short_error() {
+        let _guard = test_support::LIVE_SIDECAR_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let folder = crate::test_scratch::folder("ocr-flood");
+        let large = folder.join("large.txt");
+        std::fs::write(&large, vec![b'x'; MAX_OCR_STDOUT + 1]).expect("large output");
+        let errors = folder.join("errors.txt");
+        std::fs::write(&errors, vec![b'e'; 1024 * 1024]).expect("large error text");
+        let (large, errors) = (large.display(), errors.display());
+        for (name, line) in [
+            ("once", format!("type {large}")),
+            ("endless", format!("for /L %i in (0,0,1) do @type {large}")),
+            ("errors", format!("type {errors} 1>&2 & exit 3")),
+        ] {
+            let root = folder.join(name);
+            std::fs::create_dir(&root).expect("work directory");
+            test_support::set_sidecar(test_support::SidecarSpec {
+                program: "cmd.exe".to_owned(),
+                args: vec!["/D".to_owned(), "/C".to_owned(), line],
+                work_dir: Some(root.clone()),
+                spawned: None,
+            });
+            let started = Instant::now();
+            let result = recognize_rgba(2, 2, &[255; 16], &AtomicBool::new(false));
+            test_support::clear_sidecar();
+            let Err(OcrError::Failed(message)) = result else {
+                panic!("{name}: {result:?}");
+            };
+            if name == "errors" {
+                assert!(message.starts_with("the OCR engine failed: eee"));
+                assert!(message.len() < MAX_OCR_STDERR + 100, "{}", message.len());
+            } else {
+                assert_eq!(message, OCR_OUTPUT_TOO_LARGE, "{name}");
+            }
+            assert!(
+                started.elapsed() < OCR_TIMEOUT / 4,
+                "{name} is stopped early"
+            );
+            assert!(!root.exists(), "{name}: the helper's files are removed");
+        }
     }
 
     /// BUG-096: a failed liveness query fails the check the OCR cancel tests

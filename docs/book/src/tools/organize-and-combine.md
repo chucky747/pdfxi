@@ -14,7 +14,7 @@ fills from the nearest selected page. Outside the card the same click navigates.
 | Button | Effect |
 | --- | --- |
 | Rotate left / right | Rotates the selected pages |
-| Delete | Removes the selected pages |
+| Delete | Removes the selected pages. If you delete a page through the Page menu, the other selected pages stay selected |
 | Move up / down | Reorders the selection |
 | Extract selected | Writes the selected pages to a new PDF and opens it |
 | Split each page | Writes one PDF per page |

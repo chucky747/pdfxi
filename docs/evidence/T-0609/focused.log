@@ -1,0 +1,34 @@
+## old behaviour put back: exit 101
+test ui::shell::sign_request::tests::the_mail_link_is_opened_without_a_command_processor ... ok
+test ui::shell::sign_request::tests::only_one_plain_address_is_accepted ... FAILED
+test ui::shell::diagnose::tests::a_second_running_viewer_is_not_a_crash ... FAILED
+test hidden_process::tests::background_programs_are_started_without_a_console_window ... FAILED
+test ui::shell::signing::tests::a_request_goes_to_exactly_one_address ... FAILED
+test ui::shell::organize_card::tests::a_page_menu_deletion_keeps_the_organize_selection_true ... FAILED
+test ui::shell::diagnose::tests::the_real_start_check_ignores_a_running_process ... FAILED
+test ui::shell::export_card::tests::page_images_are_written_beside_the_chosen_path ... FAILED
+test hidden_process::tests::a_hidden_child_has_no_console_window ... ok
+test ui::shell::ocr::tests::too_much_helper_output_is_a_short_error ... FAILED
+thread 'ui::shell::sign_request::tests::only_one_plain_address_is_accepted' (26112) panicked at crates\pdfxi-app\src\shell\sign_request.rs:591:13:
+thread 'ui::shell::diagnose::tests::a_second_running_viewer_is_not_a_crash' (27376) panicked at crates\pdfxi-app\src\shell\diagnose.rs:1881:9:
+thread 'hidden_process::tests::background_programs_are_started_without_a_console_window' (30336) panicked at crates\pdfxi-app\src\hidden_process.rs:68:9:
+thread 'ui::shell::signing::tests::a_request_goes_to_exactly_one_address' (33648) panicked at crates\pdfxi-app\src\shell\signing.rs:2868:52:
+thread 'ui::shell::organize_card::tests::a_page_menu_deletion_keeps_the_organize_selection_true' (11052) panicked at crates\pdfxi-app\src\shell\organize_card.rs:1666:9:
+thread 'ui::shell::diagnose::tests::the_real_start_check_ignores_a_running_process' (27424) panicked at crates\pdfxi-app\src\shell\diagnose.rs:1924:9:
+thread 'ui::shell::export_card::tests::page_images_are_written_beside_the_chosen_path' (28416) panicked at crates\pdfxi-app\src\shell\export_card.rs:1215:9:
+thread 'ui::shell::ocr::tests::too_much_helper_output_is_a_short_error' (7244) panicked at crates\pdfxi-app\src\shell\ocr.rs:1314:17:
+test result: FAILED. 2 passed; 8 failed; 0 ignored; 0 measured; 1588 filtered out; finished in 0.49s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## with the fixes: exit 0
+test ui::shell::sign_request::tests::only_one_plain_address_is_accepted ... ok
+test ui::shell::sign_request::tests::the_mail_link_is_opened_without_a_command_processor ... ok
+test ui::shell::diagnose::tests::a_second_running_viewer_is_not_a_crash ... ok
+test hidden_process::tests::background_programs_are_started_without_a_console_window ... ok
+test ui::shell::signing::tests::a_request_goes_to_exactly_one_address ... ok
+test ui::shell::organize_card::tests::a_page_menu_deletion_keeps_the_organize_selection_true ... ok
+test ui::shell::diagnose::tests::the_real_start_check_ignores_a_running_process ... ok
+test ui::shell::export_card::tests::page_images_are_written_beside_the_chosen_path ... ok
+test hidden_process::tests::a_hidden_child_has_no_console_window ... ok
+test ui::shell::ocr::tests::too_much_helper_output_is_a_short_error ... ok
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 1588 filtered out; finished in 0.86s
