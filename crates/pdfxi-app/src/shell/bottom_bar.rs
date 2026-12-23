@@ -811,6 +811,7 @@ mod tests {
             "200%",
             "Fit page",
             "Fit width",
+            "Actual size",
         ];
         let layouts: Vec<&str> = ViewMode::ALL.iter().map(|mode| mode.label()).collect();
         let splits: Vec<&str> = SplitChoice::ALL
@@ -818,13 +819,13 @@ mod tests {
             .map(|choice| choice.label())
             .collect();
         let more: Vec<&str> = layouts.iter().chain(&splits).copied().collect();
-        for scale in [1.0, 1.5] {
+        for scale in [1.0, 1.5, 2.0] {
             for (menu, size, labels, widest) in [
-                ("Zoom", [1280.0, 800.0], &zoom[..], 120.0),
-                ("Page layout", [1600.0, 800.0], &layouts[..], 190.0),
-                ("Split view", [1600.0, 800.0], &splits[..], 130.0),
-                ("More view options", [800.0, 400.0], &more[..], 190.0),
-                ("More view options", [800.0, 512.0], &more[..], 190.0),
+                ("Zoom", [1280.0, 800.0], &zoom[..], 90.0),
+                ("Page layout", [1600.0, 800.0], &layouts[..], 155.0),
+                ("Split view", [1600.0, 800.0], &splits[..], 105.0),
+                ("More view options", [800.0, 400.0], &more[..], 145.0),
+                ("More view options", [800.0, 512.0], &more[..], 145.0),
             ] {
                 let mut harness = bar_harness(size[0], false);
                 harness.set_pixels_per_point(scale);

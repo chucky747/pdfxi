@@ -498,7 +498,8 @@ Text field, search field, combo box, checkbox, radio, slider.
 
 Floating, 8 pt wide, 6 pt handle, zero allocated width; dormant 45% opacity,
 active 75%, interacted 100%; background opacity 12/28/45%. One style
-everywhere. Wheel over a panel scrolls that panel, never the document behind
+everywhere. A menu (6.9) or a dialog that has to scroll gives this bar a width
+of its own, so it never covers a label or a button. Wheel over a panel scrolls that panel, never the document behind
 it (the observed wheel defect).
 
 ### 6.13 Focus ring

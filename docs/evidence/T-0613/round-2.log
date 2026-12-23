@@ -1,0 +1,14 @@
+## the Zoom menu measured without "Actual size"
+command: cargo test -p pdfxi-app --all-features --lib -- every_bar_menu
+exit 101
+test ui::shell::bottom_bar::tests::every_bar_menu_is_as_wide_as_its_labels ... FAILED
+thread 'ui::shell::bottom_bar::tests::every_bar_menu_is_as_wide_as_its_labels' (30916) panicked at crates\pdfxi-app\src\shell\bottom_bar.rs:860:25:
+  Actual size is cut in Zoom at [1280.0, 800.0] x1
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1621 filtered out; finished in 0.25s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## with the fix
+command: cargo test -p pdfxi-app --all-features --lib -- every_bar_menu
+exit 0
+test ui::shell::bottom_bar::tests::every_bar_menu_is_as_wide_as_its_labels ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1621 filtered out; finished in 7.80s
