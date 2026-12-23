@@ -41,3 +41,4 @@ This short index points to durable, source-backed project decisions shared by Co
 - [SearchMatch offsets are bytes, IndexMatch offsets are characters](docs/memory/search-offset-units.md)
 - [Place OCR words in the displayed page frame, then map back](docs/memory/ocr-displayed-frame.md)
 - [Whole-word search has one rule, shared by search and SearchIndex](docs/memory/whole-word-one-rule.md)
+- [Viewer unit tests take files from test_scratch so nothing is left behind](docs/memory/viewer-test-scratch.md)

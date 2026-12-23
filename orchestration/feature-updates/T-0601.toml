@@ -1,0 +1,7 @@
+task = "T-0601"
+lane = "bug-215"
+feature_rows = []
+docs = []
+tests = ["a_test_folder_is_removed_when_its_test_ends_or_fails"]
+evidence = "docs/evidence/T-0601/review.md"
+notes = "Test code only, so no matrix row or user page changes."

@@ -8,7 +8,6 @@
 
 use std::io;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::design::Palette;
 use crate::design::typography::TypeRole;
@@ -387,7 +386,15 @@ impl PdfxiApp {
 
     /// A path unique to this test app, used by [`Self::new`] so headless runs
     /// never touch the user's real notification file.
+    #[cfg(test)]
     pub(crate) fn default_test_notifications_path() -> PathBuf {
+        crate::test_scratch::file("notifications.tsv")
+    }
+
+    /// As above, for headless viewers made outside this crate's unit tests.
+    #[cfg(not(test))]
+    pub(crate) fn default_test_notifications_path() -> PathBuf {
+        use std::sync::atomic::{AtomicU64, Ordering};
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
         std::env::temp_dir()
@@ -500,14 +507,10 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     (year + i64::from(month <= 2), month as u32, day as u32)
 }
 
-/// A path under `target/tmp/notifications/` for unit tests.
+/// A path in a private folder for unit tests.
 #[cfg(test)]
 fn temp_path(tag: &str) -> PathBuf {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/notifications");
-    std::fs::create_dir_all(&dir).expect("create the temporary directory");
-    dir.join(format!("{}-{tag}-{unique}.tsv", std::process::id()))
+    crate::test_scratch::file(format!("{tag}.tsv"))
 }
 
 #[cfg(test)]

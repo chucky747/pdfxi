@@ -145,6 +145,8 @@ pub mod shared_folder;
 pub mod split;
 mod state;
 mod tabs;
+#[cfg(test)]
+mod test_scratch;
 pub mod thumbs;
 mod toolset;
 mod view;

@@ -2574,12 +2574,9 @@ mod tests {
         b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> /Contents 4 0 R >>\nendobj\n4 0 obj\n<< /Length 0 >>\nstream\nendstream\nendobj\nxref\n0 5\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000219 00000 n \ntrailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n267\n%%EOF\n".to_vec()
     }
 
-    /// Save a synthetic document under `target/tmp` and open it in a fresh app.
+    /// Save a synthetic document in test scratch and open it in a fresh app.
     fn app_from_document(label: &str, document: &Document) -> PdfxiApp {
-        let directory =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/edit-tool");
-        std::fs::create_dir_all(&directory).expect("create the edit-tool temp directory");
-        let path = directory.join(format!("t0400-{label}-{}.pdf", std::process::id()));
+        let path = crate::test_scratch::file(format!("{label}.pdf"));
         let bytes = document.save().expect("save the synthetic document");
         std::fs::write(&path, bytes).expect("write the synthetic document");
         let mut app = PdfxiApp::new();
@@ -2863,10 +2860,7 @@ mod tests {
     /// Save the current session through `save_as` and parse the file again, so
     /// assertions cover the bytes a later reader would see.
     fn save_and_reopen(app: &mut PdfxiApp, label: &str) -> Document {
-        let directory =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/edit-tool");
-        std::fs::create_dir_all(&directory).expect("create the edit-tool temp directory");
-        let path = directory.join(format!("{label}-{}.pdf", std::process::id()));
+        let path = crate::test_scratch::file(format!("{label}.pdf"));
         let id = app.state.active_tab_id().expect("an active tab");
         app.sessions
             .get_mut(&id)
@@ -2874,7 +2868,6 @@ mod tests {
             .save_as(&path)
             .expect("save the edited document");
         let bytes = std::fs::read(&path).expect("read the saved document");
-        let _ = std::fs::remove_file(&path);
         Document::from_bytes(bytes).expect("reopen the saved document")
     }
 
@@ -3394,11 +3387,9 @@ mod tests {
 
     #[test]
     fn load_image_file_identifies_png_and_rejects_other_bytes() {
-        let directory =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/edit-tool");
-        std::fs::create_dir_all(&directory).expect("create the edit-tool temp directory");
-        let png = directory.join(format!("tiny-{}.png", std::process::id()));
-        let bad = directory.join(format!("bad-{}.png", std::process::id()));
+        let directory = crate::test_scratch::folder("images");
+        let png = directory.join("tiny.png");
+        let bad = directory.join("bad.png");
         let bytes = solid_png();
         std::fs::write(&png, &bytes).expect("write the PNG");
 
@@ -3408,8 +3399,6 @@ mod tests {
 
         std::fs::write(&bad, b"not an image").expect("write the bad file");
         assert!(load_image_file(&bad).is_err());
-        let _ = std::fs::remove_file(&png);
-        let _ = std::fs::remove_file(&bad);
     }
 
     // ---- T-0399 / BUG-003: automatic OCR from Edit text -------------------

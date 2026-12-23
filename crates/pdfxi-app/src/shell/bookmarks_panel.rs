@@ -895,12 +895,7 @@ mod tests {
     }
 
     fn temp_path(tag: &str) -> PathBuf {
-        use std::sync::atomic::{AtomicU32, Ordering};
-        static COUNTER: AtomicU32 = AtomicU32::new(0);
-        let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/bookmarks");
-        std::fs::create_dir_all(&dir).expect("create the temporary directory");
-        dir.join(format!("{tag}-{}-{unique}.pdf", std::process::id()))
+        crate::test_scratch::file(format!("{tag}.pdf"))
     }
 
     fn open_fixture(name: &str) -> PdfxiApp {
@@ -965,12 +960,6 @@ mod tests {
             .expect("session")
             .save_as(&saved)
             .expect("save");
-        let artifact = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target/tmp/bookmarks/evidence-powerpoint-outline.pdf");
-        if let Some(parent) = artifact.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        std::fs::copy(&saved, &artifact).expect("copy the evidence artifact");
         let reopened = read_saved(&saved);
         assert_eq!(reopened.roots.len(), count + 1);
         assert_eq!(reopened.roots[count - 1].title, "Renamed bookmark");

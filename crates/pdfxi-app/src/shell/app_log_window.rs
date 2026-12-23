@@ -899,18 +899,8 @@ mod tests {
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicU32, Ordering};
 
-    fn temp_dir(tag: &str) -> PathBuf {
-        static COUNTER: AtomicU32 = AtomicU32::new(0);
-        let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target/tmp/app-log-window")
-            .join(format!("{}-{tag}-{unique}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("create the log directory");
-        dir
-    }
+    use crate::test_scratch::folder as temp_dir;
 
     fn with_two_records() -> PdfxiApp {
         let dir = temp_dir("window");
@@ -1130,7 +1120,6 @@ mod tests {
         );
 
         drop(app);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1165,7 +1154,6 @@ mod tests {
         );
         assert_eq!(repeated, 1, "one fixed suppression notice is written");
         drop(app);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1200,7 +1188,6 @@ mod tests {
                 "{tag} must not also log a success event"
             );
             drop(app);
-            let _ = std::fs::remove_dir_all(&dir);
         }
 
         one_dispatch(
@@ -1273,7 +1260,6 @@ mod tests {
         assert_eq!(edit, 1, "the edit identity is logged once");
         assert_eq!(ocr, 1, "the changed OCR identity is logged once");
         drop(app);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1309,7 +1295,6 @@ mod tests {
             "the disabled/stalled writer still saw the failure record"
         );
         drop(app);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1488,7 +1473,6 @@ mod tests {
                 .contains_key(&crate::app_log::FailureEvent::AppFailed),
             "the failure is a fixed App action failed event"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1540,7 +1524,6 @@ mod tests {
         assert!(app.app_log_ui.notice.is_none());
         assert_eq!(app.status(), "App log cleared");
         drop(app);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1584,7 +1567,6 @@ mod tests {
             "the give-up is a fixed App action failed event"
         );
         drop(app);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1618,7 +1600,6 @@ mod tests {
         assert!(app.app_log_ui.notice.is_none());
         assert_eq!(app.status(), "App log cleared");
         drop(app);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1659,7 +1640,6 @@ mod tests {
         );
         assert_eq!(app.status(), "The app log could not be cleared");
         drop(app);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1706,7 +1686,6 @@ mod tests {
                 "a cause sentence must not blame another reader: {notice}"
             );
         }
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -1739,7 +1718,6 @@ mod tests {
             "the remaining row is re-read after the synchronous failure"
         );
         drop(app);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1777,7 +1755,6 @@ mod tests {
         assert_eq!(app.app_log_row_count(), 1, "the old row is still on disk");
         assert!(app.app_log_ui.notice.is_none());
         drop(app);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1822,7 +1799,6 @@ mod tests {
             "the kept row is the new record"
         );
         drop(app);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1861,7 +1837,6 @@ mod tests {
         assert_eq!(app.status(), "The app log could not be cleared");
         assert_eq!(app.app_log_row_count(), 1, "the remaining row is shown");
         drop(app);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1898,7 +1873,6 @@ mod tests {
             "Showing the newest {DEFAULT_READ_LIMIT} of {total} matches"
         ));
         drop(harness);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1935,6 +1909,5 @@ mod tests {
             "the later generic edit error keeps the Edit identity"
         );
         drop(app);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

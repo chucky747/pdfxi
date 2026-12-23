@@ -1,0 +1,22 @@
+{
+  "id": "T-0601",
+  "lane": "bug-215",
+  "title": "BUG-215 and BUG-216: Viewer tests remove the files they generate",
+  "priority": "P3",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "orchestration/tasks/T-0601.json",
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "crates/pdfxi-app/src/shell/app_log_window.rs",
+    "crates/pdfxi-app/src/shell/notifications.rs",
+    "crates/pdfxi-app/src/shell/bookmarks_panel.rs",
+    "crates/pdfxi-app/src/test_scratch.rs",
+    "crates/pdfxi-app/src/lib.rs",
+    "orchestration/feature-updates/T-0601.toml",
+    "docs/evidence/T-0601/",
+    "docs/memory/viewer-test-scratch.md"
+  ],
+  "acceptance": "mxzm9apd-6r-qjyrsk: the edit-tool suite leaves no file of its own process and does not touch other runs. mxzm9f3z-6t-nsp3lj: the App log tests leave no new folder or marker.",
+  "evidence": "docs/evidence/T-0601/review.md"
+}
