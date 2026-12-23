@@ -1,0 +1,27 @@
+{
+  "id": "T-0608",
+  "lane": "bug-206-print-find",
+  "title": "BUG-206, 208, 209: Print range can be changed, Find shows progress and reads each page once",
+  "priority": "P2",
+  "status": "verified",
+  "depends_on": [
+    "T-0606"
+  ],
+  "owns": [
+    "orchestration/tasks/T-0608.json",
+    "crates/pdfxi-app/src/shell/print_dialog.rs",
+    "crates/pdfxi-app/src/find.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/shell/find_bar.rs",
+    "crates/pdfxi-app/src/shell/find_bar/progress_tests.rs",
+    "docs/book/src/search.md",
+    "docs/book/src/open-save-print.md",
+    "orchestration/feature-updates/T-0608.toml",
+    "docs/evidence/T-0608/",
+    "docs/memory/background-work-needs-progress-and-frames.md",
+    "crates/pdfxi-app/tests/ui_controls.rs",
+    "crates/pdfxi-app/src/shell/shared_files.rs"
+  ],
+  "acceptance": "Each card's own acceptance check, with a test that fails without the fix.",
+  "evidence": "docs/evidence/T-0608/review.md"
+}

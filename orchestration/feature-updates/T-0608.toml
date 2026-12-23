@@ -1,0 +1,7 @@
+task = "T-0608"
+lane = "bug-206-print-find"
+feature_rows = ["VIEW-001", "VIEW-017"]
+docs = ["docs/book/src/search.md", "docs/book/src/open-save-print.md"]
+tests = ["every_print_range_can_be_left_for_every_other", "find_says_searching_until_every_page_was_read", "reading_a_long_document_visits_every_page_once", "the_find_bar_fits_every_window_width"]
+evidence = "docs/evidence/T-0608/review.md"
+notes = "The print range can always be changed; Find shows its progress, fits narrow windows and searches every page once."

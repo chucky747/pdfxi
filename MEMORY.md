@@ -51,3 +51,4 @@ This short index points to durable, source-backed project decisions shared by Co
 - [Every word from a document is filtered before it is printed to a terminal](docs/memory/filter-document-text-for-terminal.md)
 - [Start background helpers through hidden_command and give links to no command processor](docs/memory/helpers-through-hidden-command.md)
 - [A signature result belongs to one document revision and to the field with its byte range](docs/memory/signature-readout-per-document.md)
+- [Background reading must ask for frames, add only new pages and never look finished early](docs/memory/background-work-needs-progress-and-frames.md)

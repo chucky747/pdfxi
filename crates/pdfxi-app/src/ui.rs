@@ -2238,15 +2238,20 @@ impl PdfxiApp {
                 // document is fully searchable immediately, a large one fills
                 // its text a couple of pages per frame.
                 let eager = count.min(EAGER_TEXT_PAGES);
+                let mut unreadable = 0;
                 for page in 0..eager {
-                    if let Some(text) = self.extract_text_page(page) {
-                        self.text_pages.push(text);
+                    match self.extract_text_page(page) {
+                        Some(text) => self.text_pages.push(text),
+                        None => unreadable += 1,
                     }
                 }
                 for page in eager..count {
                     self.pending_text_pages.push_back(page);
                 }
-                self.sync_find_pages();
+                let pages = self.find_pages_from(0);
+                self.find.set_pages_keeping_current(pages);
+                self.find
+                    .set_progress(self.pending_text_pages.len(), unreadable);
                 self.thumbs.reset(count);
                 self.selection.clear();
                 self.thumb_textures.clear();
@@ -3214,6 +3219,11 @@ impl PdfxiApp {
         // so its page-relative bounds are known (BUG-071).
         self.sync_diagnose_to_temp(ctx);
         self.pump_text_extraction();
+        if !self.pending_text_pages.is_empty() {
+            // Keep reading while the user is idle, or the search stops with
+            // pages left (BUG-208).
+            ctx.request_repaint();
+        }
         self.poll_assistant_connection(ctx);
         self.poll_assistant_chat(ctx);
 
@@ -3396,22 +3406,20 @@ impl PdfxiApp {
         Some(OwnedTextPage::new(page, spans))
     }
 
-    /// Push the extracted pages into the find model.
+    /// The extracted pages from position `first` on, as Find reads them.
     ///
     /// Only the PDFium text extractor produces pages, so the non-pdfium build
-    /// has nothing to push and does not compile this helper. The current match
-    /// is kept when the same text is simply re-extracted (BUG-054).
+    /// has nothing to search and does not compile this helper.
     #[cfg(feature = "pdfium")]
-    fn sync_find_pages(&mut self) {
-        let pages: Vec<(usize, String)> = self
-            .text_pages
+    fn find_pages_from(&self, first: usize) -> Vec<(usize, String)> {
+        self.text_pages
             .iter()
+            .skip(first)
             .map(|page| {
                 let text: String = page.spans().iter().map(|span| span.text.as_str()).collect();
                 (page.page_number(), text)
             })
-            .collect();
-        self.find.set_pages_keeping_current(pages);
+            .collect()
     }
 
     /// Extract at most two pending pages for this frame.
@@ -3420,15 +3428,27 @@ impl PdfxiApp {
         if self.pending_text_pages.is_empty() {
             return;
         }
+        let known = self.text_pages.len();
+        let mut unreadable = self.find.unreadable();
         for _ in 0..2 {
             let Some(page) = self.pending_text_pages.pop_front() else {
                 break;
             };
-            if let Some(text) = self.extract_text_page(page) {
-                self.text_pages.push(text);
+            match self.extract_text_page(page) {
+                Some(text) => self.text_pages.push(text),
+                None => unreadable += 1,
             }
         }
-        self.sync_find_pages();
+        // Next and Previous copy the summary to the status line; keep that
+        // copy current so it does not say "searching" for ever (BUG-208).
+        let shown = self.status == self.find.match_summary();
+        let pages = self.find_pages_from(known);
+        self.find.append_pages(pages);
+        self.find
+            .set_progress(self.pending_text_pages.len(), unreadable);
+        if shown {
+            self.status = self.find.match_summary();
+        }
     }
 
     /// Text extraction is a no-op without a native renderer.

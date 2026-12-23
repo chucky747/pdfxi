@@ -85,7 +85,9 @@ being dirty, and it does not change the file.
 
 The print path is:
 
-1. A print pre-panel confirms the job before the system dialog opens.
+1. A print pre-panel confirms the job before the system dialog opens. Choose
+   **All**, **Current** or **Pages** there; a page list you typed is kept while
+   you look at another choice.
 2. The Windows `PrintDlgW` dialog runs on a worker thread, so the window stays
    responsive while the system dialog is up.
 3. Pages are rasterized and sent to the printer through GDI.

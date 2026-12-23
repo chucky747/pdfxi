@@ -136,6 +136,13 @@ pub struct FindState {
     /// contains it restores it exactly once (BUG-054). A new document or a new
     /// query clears it, so a match can never carry over to another file.
     carry: Option<(usize, usize, usize)>,
+    /// Pages whose text has not been read yet (BUG-208).
+    pending: usize,
+    /// Pages whose text could not be read (BUG-208).
+    unreadable: usize,
+    /// Pages installed or searched so far, to prove the work stays linear.
+    #[cfg(test)]
+    pub(crate) work: usize,
 }
 
 impl Default for FindState {
@@ -164,6 +171,10 @@ impl FindState {
             truncated: false,
             cap,
             carry: None,
+            pending: 0,
+            unreadable: 0,
+            #[cfg(test)]
+            work: 0,
         }
     }
 
@@ -178,8 +189,60 @@ impl FindState {
         self.carry = None;
         let mut pages: Vec<(usize, String)> = pages.into_iter().collect();
         pages.sort_by_key(|(page, _)| *page);
+        #[cfg(test)]
+        {
+            self.work += pages.len();
+        }
         self.pages = pages;
+        self.pending = 0;
+        self.unreadable = 0;
         self.recompute();
+    }
+
+    /// Add pages read after the ones already installed (BUG-209).
+    ///
+    /// Only the new pages are searched, so reading a long document costs one
+    /// visit per page. Earlier matches and the current one stay as they are; a
+    /// match waiting for its page is selected when that page arrives. Pages
+    /// that do not follow the installed ones cause one full search instead.
+    pub fn append_pages(&mut self, pages: impl IntoIterator<Item = (usize, String)>) {
+        let mut pages: Vec<(usize, String)> = pages.into_iter().collect();
+        pages.sort_by_key(|(page, _)| *page);
+        let Some(first_new) = pages.first().map(|(page, _)| *page) else {
+            return;
+        };
+        #[cfg(test)]
+        {
+            self.work += pages.len();
+        }
+        let in_order = self.pages.last().is_none_or(|(last, _)| *last < first_new);
+        let known = self.pages.len();
+        self.pages.append(&mut pages);
+        if in_order {
+            self.search_from(known);
+        } else {
+            let previous = self.carry.or_else(|| self.current_identity());
+            self.pages.sort_by_key(|(page, _)| *page);
+            self.recompute();
+            self.carry = previous;
+        }
+        if self.carry.is_some() && self.restore_current(self.carry) {
+            self.carry = None;
+        }
+    }
+
+    /// Say how many pages are still unread and how many could not be read.
+    ///
+    /// [`Self::match_summary`] uses both, so a result is never called final
+    /// before the whole document was searched (BUG-208).
+    pub fn set_progress(&mut self, pending: usize, unreadable: usize) {
+        self.pending = pending;
+        self.unreadable = unreadable;
+    }
+
+    /// Pages whose text could not be read.
+    pub fn unreadable(&self) -> usize {
+        self.unreadable
     }
 
     /// Install a snapshot of page text, keeping the current match if it exists.
@@ -287,16 +350,29 @@ impl FindState {
     /// - no query: `"No search"`
     /// - query with no results: `"No matches"`
     /// - results: `"{n} of {m}"`, with a trailing `+` on `m` when the cap
-    ///   truncated the result set.
+    ///   truncated the result set
+    /// - pages still to read: `"Searching…"` or `"{n} of {m}, searching…"`
+    /// - pages that could not be read: `", {k} unreadable pages"` at the end.
     pub fn match_summary(&self) -> String {
         if self.query.is_empty() {
             return "No search".to_string();
         }
+        let tail = match (self.pending, self.unreadable) {
+            (0, 0) => String::new(),
+            (0, 1) => ", 1 unreadable page".to_owned(),
+            (0, count) => format!(", {count} unreadable pages"),
+            _ if self.matches.is_empty() => return "Searching\u{2026}".to_owned(),
+            _ => ", searching\u{2026}".to_owned(),
+        };
         if self.matches.is_empty() {
-            return "No matches".to_string();
+            return format!("No matches{tail}");
         }
         let suffix = if self.truncated { "+" } else { "" };
-        format!("{} of {}{}", self.current + 1, self.matches.len(), suffix)
+        format!(
+            "{} of {}{suffix}{tail}",
+            self.current + 1,
+            self.matches.len()
+        )
     }
 
     /// The active query string.
@@ -343,8 +419,12 @@ impl FindState {
         self.current = 0;
         self.truncated = false;
         self.matches.clear();
+        self.search_from(0);
+    }
 
-        if self.query.is_empty() {
+    /// Add the matches of the installed pages from position `first` on.
+    fn search_from(&mut self, first: usize) {
+        if self.query.is_empty() || self.truncated {
             return;
         }
         let needle: Vec<char> = self
@@ -356,7 +436,11 @@ impl FindState {
             return;
         }
 
-        'pages: for (page_number, text) in &self.pages {
+        'pages: for (page_number, text) in self.pages.iter().skip(first) {
+            #[cfg(test)]
+            {
+                self.work += 1;
+            }
             let chars: Vec<char> = text.chars().collect();
             let mut at = 0usize;
             while at.saturating_add(needle.len()) <= chars.len() {
@@ -420,6 +504,64 @@ fn match_at(chars: &[char], needle: &[char], at: usize, options: &FindOptions) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// BUG-209: adding pages gives the same result as one full search, keeps
+    /// the current match and restores one that was waiting for its page.
+    #[test]
+    fn appended_pages_match_a_full_search() {
+        let all: Vec<(usize, String)> = (0..12).map(|page| (page, "a cat a".to_owned())).collect();
+        for cap in [5, 100] {
+            let mut full = FindState::with_cap(cap);
+            full.set_query("a");
+            full.set_pages(all.clone());
+            let mut grown = FindState::with_cap(cap);
+            grown.set_query("a");
+            grown.set_pages(all[..2].to_vec());
+            grown.next_match();
+            for batch in all[2..].chunks(3) {
+                grown.append_pages(batch.to_vec());
+            }
+            assert_eq!(grown.matches(), full.matches(), "cap {cap}");
+            assert_eq!(grown.is_truncated(), full.is_truncated());
+            assert_eq!(grown.current_index(), Some(1), "the current match stays");
+        }
+        let mut state = FindState::new();
+        state.set_query("cat");
+        state.remember_for_reload(Some((9, 2, 5)));
+        state.set_pages_keeping_current(all[..8].to_vec());
+        state.append_pages(all[8..].to_vec());
+        assert_eq!(state.current_identity(), Some((9, 2, 5)));
+        // A page that arrives late still ends up in page order.
+        let mut state = FindState::new();
+        state.set_query("cat");
+        state.set_pages(vec![all[0].clone(), all[2].clone()]);
+        state.append_pages(vec![all[1].clone()]);
+        let order: Vec<usize> = state.matches().iter().map(FindMatch::page).collect();
+        assert_eq!(order, [0, 1, 2]);
+    }
+
+    /// BUG-208: pages that could not be read are not reported as searched.
+    #[test]
+    fn unreadable_pages_are_named_in_the_summary() {
+        let mut state = FindState::new();
+        state.set_pages(pages());
+        state.set_query("zebra");
+        state.set_progress(3, 1);
+        assert_eq!(state.match_summary(), "Searching\u{2026}");
+        state.set_progress(0, 1);
+        assert_eq!(state.match_summary(), "No matches, 1 unreadable page");
+        state.set_query("banana");
+        state.set_progress(0, 2);
+        assert_eq!(state.match_summary(), "1 of 1, 2 unreadable pages");
+        state.set_progress(1, 2);
+        assert_eq!(state.match_summary(), "1 of 1, searching\u{2026}");
+        state.set_pages(pages());
+        assert_eq!(
+            state.match_summary(),
+            "1 of 1",
+            "a new document starts clean"
+        );
+    }
 
     fn pages() -> Vec<(usize, String)> {
         vec![

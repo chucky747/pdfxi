@@ -10,6 +10,7 @@ docs = [
     "docs/evidence/ui/T-0223.md",
     "docs/book/src/open-save-print.md",
     "docs/evidence/T-0588/review.md",
+    "docs/evidence/T-0608/review.md",
 ]
 domain = "View & Navigate"
 evidence = "docs/evidence/ui/T-0223.md"
@@ -25,6 +26,7 @@ honestly; booklet/N-up stays out of scope. Physical real-printer printing is
 checked manually at release (T-0262).
 The system dialog operates on the selected print job rather than the inclusive
 bounds of the document selection. (T-0588)
+T-0608: every print range can be left for every other one.
 """
 priority = "P0"
 status = "verified"
@@ -37,6 +39,7 @@ tests = [
     "ui::shell::print_dialog::selected_pages::tests::native_confirmation_cannot_restore_omitted_pages",
     "ui::shell::print_dialog::tests::native_job_size_rejects_overflow_before_printing",
     "ui::shell::print_dialog::selected_pages::tests::copies_are_left_to_the_native_dialog",
+    "ui::shell::print_dialog::tests::every_print_range_can_be_left_for_every_other",
 ]
 title = "Open and print PDF documents"
 
@@ -6917,6 +6920,7 @@ docs = [
     "crates/pdfxi-render/src/text_extract.rs",
     "crates/pdfxi-render/tests/pdfium_text.rs",
     "crates/pdfxi-text/src/lib.rs",
+    "docs/evidence/T-0608/review.md",
 ]
 domain = "View & Navigate"
 evidence = '''
@@ -6938,10 +6942,15 @@ cargo check -p pdfxi-cli: EXIT=0 (downstream TextSpan constructor unchanged).
 '''
 host = "gui"
 id = "VIEW-017"
-notes = "Find and selection read real PDFium text; highlight boxes use per-span geometry."
+notes = "Find and selection read real PDFium text; highlight boxes use per-span geometry. T-0608: Find says when pages are still unread, fits narrow windows and searches every page once."
 priority = "P1"
 status = "verified"
-tests = ["ui::tests::real_document_uses_real_page_geometry_and_text"]
+tests = [
+    "ui::tests::real_document_uses_real_page_geometry_and_text",
+    "ui::shell::find_bar::progress_tests::find_says_searching_until_every_page_was_read",
+    "ui::shell::find_bar::progress_tests::reading_a_long_document_visits_every_page_once",
+    "ui::shell::find_bar::progress_tests::the_find_bar_fits_every_window_width",
+]
 title = "Find text in a document and select copy text"
 
 [[feature]]

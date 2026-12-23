@@ -2421,6 +2421,8 @@ const CONTROL_PATTERNS: &[&str] = &[
     "shell_tool_button(",
     "shell_icon_button(",
     "title_icon_button(",
+    "bar_button(",
+    "option_box(",
     "traffic_light(",
     "text_edit_singleline(",
     "text_edit_multiline(",
@@ -2561,6 +2563,14 @@ const FUNCTION_ALLOWLIST: &[(&str, &str)] = &[
     (
         "title_icon_button",
         "control factory: returns egui::Response; the caller dispatches the action",
+    ),
+    (
+        "bar_button",
+        "control factory: a Find bar button with text or an icon; returns egui::Response and find_ui dispatches the action",
+    ),
+    (
+        "option_box",
+        "control factory: a Find bar checkbox with a full or short label; returns egui::Response and find_ui dispatches SetFindOptions",
     ),
     (
         "traffic_light",

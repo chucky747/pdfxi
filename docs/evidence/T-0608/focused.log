@@ -1,0 +1,26 @@
+## old behaviour put back: exit 101
+test find::tests::unreadable_pages_are_named_in_the_summary ... FAILED
+test ui::shell::find_bar::progress_tests::the_find_bar_fits_every_window_width ... FAILED
+test ui::shell::print_dialog::tests::every_print_range_can_be_left_for_every_other ... FAILED
+test ui::shell::find_bar::progress_tests::find_says_searching_until_every_page_was_read ... FAILED
+test ui::shell::find_bar::progress_tests::reading_a_long_document_visits_every_page_once ... FAILED
+thread 'find::tests::unreadable_pages_are_named_in_the_summary' (6968) panicked at crates\pdfxi-app\src\find.rs:550:9:
+thread 'ui::shell::find_bar::progress_tests::the_find_bar_fits_every_window_width' (28440) panicked at crates\pdfxi-app\src\shell\find_bar\progress_tests.rs:107:9:
+thread 'ui::shell::print_dialog::tests::every_print_range_can_be_left_for_every_other' (31364) panicked at crates\pdfxi-app\src\shell\print_dialog.rs:705:21:
+thread 'ui::shell::find_bar::progress_tests::find_says_searching_until_every_page_was_read' (33052) panicked at crates\pdfxi-app\src\shell\find_bar\progress_tests.rs:80:17:
+thread 'ui::shell::find_bar::progress_tests::reading_a_long_document_visits_every_page_once' (10896) panicked at crates\pdfxi-app\src\shell\find_bar\progress_tests.rs:159:9:
+test result: FAILED. 14 passed; 5 failed; 0 ignored; 0 measured; 1588 filtered out; finished in 2.24s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## with the fixes: exit 0
+test ui::shell::find_bar::progress_tests::the_find_bar_fits_every_window_width ... ok
+test ui::shell::print_dialog::tests::every_print_range_can_be_left_for_every_other ... ok
+test ui::shell::find_bar::progress_tests::reading_a_long_document_visits_every_page_once ... ok
+test ui::shell::find_bar::progress_tests::find_says_searching_until_every_page_was_read ... ok
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 1588 filtered out; finished in 54.15s
+
+## only the old one-size Find bar put back: exit 101
+test ui::shell::find_bar::progress_tests::the_find_bar_fits_every_window_width ... FAILED
+thread 'ui::shell::find_bar::progress_tests::the_find_bar_fits_every_window_width' (23780) panicked at crates\pdfxi-app\src\shell\find_bar\progress_tests.rs:129:9:
+Close ends at 728.78125 of 533
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1606 filtered out; finished in 0.25s

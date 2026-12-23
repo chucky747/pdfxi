@@ -367,6 +367,13 @@ mod tests {
         for _ in 0..50 {
             assert!(frame(&ctx, &mut files, &request("slow"), 1.0).is_empty());
         }
+        // On a busy machine the slow worker may not have started yet; dropping
+        // its job now would leave its scan out of the count.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while scans.load(Ordering::SeqCst) == 0 {
+            assert!(std::time::Instant::now() < deadline, "the worker starts");
+            std::thread::yield_now();
+        }
         // Another folder does not wait for the slow one, and never shows it.
         until_shown(&ctx, &mut files, &request("other"));
         assert_eq!(scans.load(Ordering::SeqCst), 2);

@@ -28,9 +28,14 @@ Text extraction is progressive for large files:
 - the first 8 pages are indexed when the document opens;
 - two more pages are indexed per frame after that.
 
-A match on a page that has not been indexed yet is found once that page is
-reached. Fully searching a very large document therefore takes time as indexing
-catches up. This is the current behaviour, not a setting.
+The remaining pages are read without any input from you. Until the last one is
+read, Find shows **Searching…**, or for example **1 of 3, searching…** when it
+already has matches. **No matches** appears only after every page was read. If
+the text of some pages could not be read, their number is shown, for example
+**No matches, 2 unreadable pages**.
+
+In a narrow window the Find bar shows icons and the short labels **Case** and
+**Word**; hover over them for the full name.
 
 Extraction is text only. A scanned page with no text layer produces no matches;
 OCR is not part of the viewer's search path in this build.

@@ -22,6 +22,28 @@ use crate::print::{self, PrintModel, PrintPageRange};
 use crate::ui::shell::widgets::shell_button;
 use crate::ui::{AppCommand, ErrorKind, PdfxiApp};
 
+/// The one selected entry of the panel's Pages row (BUG-206).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RangeChoice {
+    /// Every page.
+    All,
+    /// The page showing in the viewer.
+    Current,
+    /// The page list typed below the row.
+    Pages,
+}
+
+impl RangeChoice {
+    /// The entry that shows `range`.
+    fn of(range: &PrintPageRange) -> Self {
+        match range {
+            PrintPageRange::Current => Self::Current,
+            PrintPageRange::Custom(_) => Self::Pages,
+            PrintPageRange::All | PrintPageRange::Selection => Self::All,
+        }
+    }
+}
+
 /// One progress or completion message from the print worker.
 enum PrintEvent {
     /// `done` of `total` page images have reached the driver.
@@ -291,22 +313,24 @@ impl PdfxiApp {
                 ui.label("PDFXI then opens the Windows print dialog for printer, paper and final copies.");
                 ui.separator();
                 let pages_label = ui.label("Pages");
-                let mut all = matches!(self.print_ui.model.range, PrintPageRange::All);
-                let mut current = matches!(self.print_ui.model.range, PrintPageRange::Current);
-                let mut pages = matches!(self.print_ui.model.range, PrintPageRange::Custom(_));
+                // BUG-206: one value, so choosing a range always leaves the
+                // previous one. The typed page list lives in `range_text` and
+                // survives a visit to All or Current.
+                let mut choice = RangeChoice::of(&self.print_ui.model.range);
                 ui.horizontal_wrapped(|ui| {
-                    let all_radio = ui.radio_value(&mut all, true, "All");
+                    let all_radio = ui.radio_value(&mut choice, RangeChoice::All, "All");
                     focus_ids.push(all_radio.id);
-                    let current_radio = ui.radio_value(&mut current, true, "Current");
+                    let current_radio =
+                        ui.radio_value(&mut choice, RangeChoice::Current, "Current");
                     focus_ids.push(current_radio.id);
-                    let pages_radio = ui.radio_value(&mut pages, true, "Pages");
+                    let pages_radio = ui.radio_value(&mut choice, RangeChoice::Pages, "Pages");
                     focus_ids.push(pages_radio.id);
-                    if focus_requested && !pages && !focus_done {
+                    if focus_requested && choice != RangeChoice::Pages && !focus_done {
                         all_radio.request_focus();
                         focus_done = true;
                     }
                 });
-                if pages {
+                if choice == RangeChoice::Pages {
                     let range = ui.add(
                         crate::ui::shell::widgets::text_box(&mut self.print_ui.range_text)
                             .hint_text("e.g. 1-3,5")
@@ -318,13 +342,12 @@ impl PdfxiApp {
                         range.request_focus();
                         focus_done = true;
                     }
-                    self.print_ui.model.range =
-                        PrintPageRange::Custom(self.print_ui.range_text.clone());
-                } else if current {
-                    self.print_ui.model.range = PrintPageRange::Current;
-                } else {
-                    self.print_ui.model.range = PrintPageRange::All;
                 }
+                self.print_ui.model.range = match choice {
+                    RangeChoice::All => PrintPageRange::All,
+                    RangeChoice::Current => PrintPageRange::Current,
+                    RangeChoice::Pages => PrintPageRange::Custom(self.print_ui.range_text.clone()),
+                };
                 let copies = ui.add(
                     egui::DragValue::new(&mut self.print_ui.model.copies)
                         .range(1..=999)
@@ -625,6 +648,57 @@ mod tests {
                         &mut |app, ctx| app.frame_ui(ctx),
                     );
                     write_bmp(&folder.join(format!("{label}-{width}-{state}.bmp")), &frame);
+                }
+            }
+        }
+    }
+
+    /// BUG-206: every range can be left for every other one, by pointer and by
+    /// keyboard, and the job that would be sent follows the choice.
+    #[test]
+    fn every_print_range_can_be_left_for_every_other() {
+        const NAMES: [&str; 3] = ["All", "Current", "Pages"];
+        for keyboard in [false, true] {
+            for from in NAMES {
+                for to in NAMES.into_iter().filter(|name| *name != from) {
+                    let mut app = PdfxiApp::new();
+                    app.open_document(&fixture("../../fixtures/multipage-10.pdf"));
+                    app.state
+                        .active_tab_mut()
+                        .expect("open tab")
+                        .set_current_page(6);
+                    app.open_print_panel();
+                    app.print_ui.range_text = "2,4".to_owned();
+                    let mut harness = Harness::builder()
+                        .with_size(egui::vec2(1000.0, 700.0))
+                        .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+                    harness.run_steps(4);
+                    for name in [from, to] {
+                        let radio = harness.get_by_role_and_label(Role::RadioButton, name);
+                        if keyboard {
+                            radio.focus();
+                            harness.run_steps(2);
+                            harness.key_press(egui::Key::Space);
+                        } else {
+                            radio.click();
+                        }
+                        harness.run_steps(3);
+                    }
+                    let app = harness.state();
+                    let context = print::PrintContext::new(10, 6, &[]);
+                    let pages = app
+                        .print_ui
+                        .model
+                        .build_plan(&context)
+                        .expect("a valid range")
+                        .pages;
+                    let expected = match to {
+                        "All" => (0..10).collect(),
+                        "Current" => vec![6],
+                        _ => vec![1, 3],
+                    };
+                    assert_eq!(pages, expected, "{from} to {to}, keyboard {keyboard}");
+                    assert_eq!(app.print_ui.range_text, "2,4", "the typed list is kept");
                 }
             }
         }

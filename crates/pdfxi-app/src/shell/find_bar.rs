@@ -1,9 +1,64 @@
 //! The in-document find bar.
 
-use crate::design::{ButtonKind, Palette};
+use crate::design::{ButtonKind, Icon, Palette, metrics};
 use crate::ui::{AppCommand, PdfxiApp};
 
-use super::widgets::{shell_button, shell_button_named, shell_checkbox};
+use super::widgets::{
+    shell_button, shell_button_named, shell_checkbox, shell_icon_button, shell_tooltip,
+};
+
+/// Bar width from which every control keeps its written label, in points.
+const FULL_LABELS_WIDTH: f32 = 900.0;
+/// Width of the search box, in points: with room, and at least.
+const QUERY_WIDTH: egui::Rangef = egui::Rangef {
+    min: 90.0,
+    max: 240.0,
+};
+/// What the other controls and a result like "1 of 26, searching" need in a
+/// narrow bar, in points.
+const NARROW_CONTROLS_WIDTH: f32 = 500.0;
+
+/// An option of the bar. A narrow bar shows `short`; the tooltip and the
+/// accessible name always say `name`.
+fn option_box(
+    ui: &mut egui::Ui,
+    palette: Palette,
+    narrow: bool,
+    checked: bool,
+    name: &str,
+    short: &str,
+) -> egui::Response {
+    if !narrow {
+        return shell_checkbox(ui, palette, checked, name);
+    }
+    let response = shell_checkbox(ui, palette, checked, short);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), checked, name)
+    });
+    shell_tooltip(response, ui, name)
+}
+
+/// A button of the bar: `text`, or `icon` in a narrow bar.
+fn bar_button(
+    ui: &mut egui::Ui,
+    palette: Palette,
+    narrow: bool,
+    text: &str,
+    name: &str,
+    icon: Icon,
+) -> egui::Response {
+    if narrow {
+        shell_tooltip(
+            shell_icon_button(ui, palette, icon, metrics::CONTROL, name),
+            ui,
+            name,
+        )
+    } else if text == name {
+        shell_button(ui, palette, text, ButtonKind::Normal)
+    } else {
+        shell_button_named(ui, palette, text, name, ButtonKind::Normal)
+    }
+}
 
 /// Select all of `text` in the text edit behind `response`.
 ///
@@ -35,6 +90,9 @@ impl PdfxiApp {
     /// The query field mirrors into [`crate::FindState`] on change; the two
     /// toggles rebuild the search with new options; Next/Previous navigate with
     /// wrap-around and request a scroll to the current match.
+    ///
+    /// A narrow window gets a shorter box, short option labels and icons, so
+    /// the result and Close stay in view (BUG-208).
     pub(crate) fn find_ui(&mut self, ui: &mut egui::Ui) {
         #[cfg(test)]
         {
@@ -42,10 +100,17 @@ impl PdfxiApp {
         }
         let palette = Palette::for_mode(self.theme);
         ui.horizontal_centered(|ui| {
+            let room = ui.available_width();
+            let narrow = room < FULL_LABELS_WIDTH;
+            let query_width = if narrow {
+                QUERY_WIDTH.clamp(room - NARROW_CONTROLS_WIDTH)
+            } else {
+                QUERY_WIDTH.max
+            };
             // `scripts/ui-smoke.ps1` waits for this exact text.
             ui.label("Find:");
             let response =
-                ui.add(super::widgets::text_box(&mut self.find_query).desired_width(240.0));
+                ui.add(super::widgets::text_box(&mut self.find_query).desired_width(query_width));
             response.widget_info(|| {
                 egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Find text")
             });
@@ -87,7 +152,7 @@ impl PdfxiApp {
                     response.request_focus();
                 }
             }
-            if shell_checkbox(ui, palette, self.find_case, "Match case").clicked() {
+            if option_box(ui, palette, narrow, self.find_case, "Match case", "Case").clicked() {
                 self.find_case = !self.find_case;
                 self.dispatch(
                     AppCommand::SetFindOptions {
@@ -97,7 +162,7 @@ impl PdfxiApp {
                     Some(ui.ctx()),
                 );
             }
-            if shell_checkbox(ui, palette, self.find_word, "Whole word").clicked() {
+            if option_box(ui, palette, narrow, self.find_word, "Whole word", "Word").clicked() {
                 self.find_word = !self.find_word;
                 self.dispatch(
                     AppCommand::SetFindOptions {
@@ -107,22 +172,33 @@ impl PdfxiApp {
                     Some(ui.ctx()),
                 );
             }
-            if shell_button(ui, palette, "Previous", ButtonKind::Normal).clicked() {
+            let previous = Icon::ChevronLeft;
+            if bar_button(ui, palette, narrow, "Previous", "Previous", previous).clicked() {
                 self.dispatch(AppCommand::FindPrevious, Some(ui.ctx()));
             }
-            if shell_button(ui, palette, "Next", ButtonKind::Normal).clicked() {
+            if bar_button(ui, palette, narrow, "Next", "Next", Icon::ChevronRight).clicked() {
                 self.dispatch(AppCommand::FindNext, Some(ui.ctx()));
             }
-            ui.label(self.find.match_summary());
+            // The result gives way to Close; a cut one has its full text in a
+            // tooltip.
+            let summary = self.find.match_summary();
+            ui.scope(|ui| {
+                let close = if narrow { metrics::CONTROL } else { 80.0 };
+                let rest = ui.available_width() - close - ui.spacing().item_spacing.x;
+                ui.set_max_width(rest.max(0.0));
+                ui.add(egui::Label::new(summary).truncate());
+            });
             // Several windows and the tab strip also offer a "Close", so the
             // find bar's one names itself for assistive technology.
-            if shell_button_named(ui, palette, "Close", "Close find", ButtonKind::Normal).clicked()
-            {
+            if bar_button(ui, palette, narrow, "Close", "Close find", Icon::Close).clicked() {
                 self.dispatch(AppCommand::CloseFind, Some(ui.ctx()));
             }
         });
     }
 }
+
+#[cfg(all(test, feature = "pdfium"))]
+mod progress_tests;
 
 #[cfg(all(test, feature = "pdfium"))]
 mod tests {
