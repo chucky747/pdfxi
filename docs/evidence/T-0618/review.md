@@ -129,7 +129,7 @@ agents that made this VM had recorded, which the owner asked for; it is not writ
 
 | Case | Result |
 |---|---|
-| Downloaded copy: open the `.dmg`, drag to Applications, first start | macOS blocks it; Privacy & Security > Open Anyway, the account password, then Open starts it |
+| Downloaded copy: open the `.dmg`, drag to Applications, first start (pictures g1, g2, j1, k1 to k5, kl-app) | macOS blocks it; Privacy & Security > Open Anyway, the account password, then Open starts it |
 | Open a two-page PDF; Command+O for a second file; drop a file from Finder | drawn; own tab; "Opened 1 dropped file(s)" |
 | Edit text, Command+S | page 1 of the saved file holds only the new text; the 41 lines of page 2 are still there |
 | Redact line 3; then lines 5 to 7 | exactly those lines are gone from the extracted text |
@@ -149,8 +149,9 @@ Seen, not a fault of a case: the Dock shows the blue document icon of the packag
 runs, then the red icon the viewer sets for its window. The command line says "unexpected token
 while parsing" for `pdfxi text` on a password-protected file instead of naming the password.
 
-Not tested: the arm64 file cannot be started on the Intel VM; a real Apple Silicon Mac, a
-real paper printer, and double-clicking a PDF in Finder (it does not open in PDFXI).
+Not tested: macOS 13, which is only the oldest version the files declare (the VM has 14.8.9);
+the arm64 file, which cannot be started on the Intel VM; a real Apple Silicon Mac; a
+real paper printer; and double-clicking a PDF in Finder (it does not open in PDFXI).
 
 ## GitHub failures
 

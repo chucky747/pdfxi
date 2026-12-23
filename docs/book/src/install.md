@@ -33,7 +33,8 @@ above, which is what the first command does.
 
 **macOS 13 or newer**
 
-Use the `x86_64` file on an Intel Mac and the `arm64` file on Apple Silicon.
+Use the `x86_64` file on an Intel Mac and the `arm64` file on Apple Silicon. Only the
+Intel file was tested, on macOS 14.
 
 ```bash
 shasum -a 256 -c PDFXI-0.1.17-macos-x86_64.dmg.sha256

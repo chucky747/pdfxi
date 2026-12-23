@@ -17,7 +17,7 @@ checkouts can run cargo without a Windows-only override.
 | Windows x86_64 GNU | yes | yes | canonical development host; supported release target |
 | Windows x86_64 MSVC | developer probe | not run | not a release target; no GitHub CI |
 | Linux x86_64 | `.deb` package | workspace and viewer tests, installed package on Linux Mint 22.2 | needs glibc 2.39 (Mint 22, Ubuntu 24.04 or newer); see [0.1.17 evidence](evidence/T-0618/review.md) |
-| macOS x86_64 and arm64 | `.dmg` package for each | x86_64 on macOS 14.8.9: workspace and viewer tests, installed app used with mouse and keyboard | macOS 13 or newer; ad hoc signed, not notarized; arm64 was built but never started; see [0.1.17 evidence](evidence/T-0618/review.md) |
+| macOS x86_64 and arm64 | `.dmg` package for each | x86_64 on macOS 14.8.9: workspace and viewer tests, installed app used with mouse and keyboard | declares macOS 13 or newer, tested on 14.8.9 only; ad hoc signed, not notarized; arm64 was built but never started; see [0.1.17 evidence](evidence/T-0618/review.md) |
 
 Earlier Linux check on the MOM PC host (2026-12-16): Linux Mint 22.2,
 x86_64, rustc/cargo 1.100.1, no `RUSTUP_TOOLCHAIN` override. The Windows-only

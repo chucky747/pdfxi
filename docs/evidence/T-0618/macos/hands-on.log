@@ -692,7 +692,46 @@ byte-range: [0, 13765, 30151, 719]  appended: false
 > s j1-privacy-bottom
 END
 
-===== first start of the downloaded copy
+===== signature check on the VM's host (Linux Mint, poppler), file signed.pdf from run i
+$ pdfsig -nocert signed.pdf
+Signature #1:
+  - Signature Field Name: Signature-1
+  - Signer Certificate Common Name: PDFXI Test Signing Identity
+  - Signer full Distinguished Name: CN=PDFXI Test Signing Identity,O=PDFXI
+  - Signing Time: Dec 23 2026 13:42:19
+  - Signing Hash Algorithm: SHA-256
+  - Signature Type: adbe.pkcs7.detached
+  - Signed Ranges: [0 - 13765], [30151 - 30870]
+  - Total document signed
+  - Signature Validation: Signature is Valid.
+
+===== first start of the downloaded copy, after run j ($SECRET stands for the account password; pictures k1-asked to kl-app)
+screen 1920x1080
+> c 1237 629 3
+> s k1-asked
+END
+
+screen 1920x1080
+> t $SECRET
+> s k2-typed
+END
+
+screen 1920x1080
+> k return 4
+> s k3-after
+END
+
+screen 1920x1080
+> c 1237 629 3
+> s k4-open
+END
+
+screen 1920x1080
+> c 960 447 2
+> w 12
+> s k5-opened
+END
+
 screen 1920x1080
 > s kl-app
 > ! pgrep -lf /Applications/PDFXI.app; xattr -p com.apple.quarantine /Applications/PDFXI.app
