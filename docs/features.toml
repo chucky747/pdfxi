@@ -6011,8 +6011,9 @@ release gate and stays `deferred`; `cargo xtask goal-verify --all` accepts this
 P3 row because its notes cite ADR 0020.
 Owner decision (2026-12-23, ADR 0021, T-0618): PDFXI also gets Linux and
 macOS packages. The Linux .deb was built, installed and used on Linux Mint 22.2: it opens and
-draws a PDF, prints the chosen page, saves, opens Help and closes. The macOS build is
-in progress, so this row stays `deferred`.
+draws a PDF, prints the chosen page, saves, opens Help and closes. Both macOS
+packages are built and all tests pass on the Intel VM, but the viewer window is not tested by
+hand yet and the arm64 file was never started, so this row stays `deferred`.
 """
 priority = "P3"
 status = "deferred"

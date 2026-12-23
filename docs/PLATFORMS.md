@@ -1,7 +1,8 @@
 # Platform support
 
 Owner decision 2026-12-23 ([ADR 0021](decisions/0021-macos-and-linux-releases.md)): PDFXI
-also gets Linux and macOS packages, built with `scripts/package-unix.sh`. The table says
+also gets Linux and macOS packages, built with `scripts/package-unix.sh` and published as
+described in [Publishing the Linux and macOS files](releases/unix.md). The table says
 what is ready. These parts
 use Windows components and are not available there: text recognition in the viewer, reading
 aloud and the virtual PDF printer. Print uses the CUPS `lp` command and the default printer.
@@ -16,7 +17,7 @@ checkouts can run cargo without a Windows-only override.
 | Windows x86_64 GNU | yes | yes | canonical development host; supported release target |
 | Windows x86_64 MSVC | developer probe | not run | not a release target; no GitHub CI |
 | Linux x86_64 | `.deb` package | workspace and viewer tests, installed package on Linux Mint 22.2 | needs glibc 2.39 (Mint 22, Ubuntu 24.04 or newer); see [0.1.17 evidence](evidence/T-0618/review.md) |
-| macOS x86_64 and arm64 | both compile in the macOS 14.8.9 VM on MOM PC; no package yet | earlier source check, x86_64 only | Xcode CLT 15.3, Rust 1.100.1; `cargo check --workspace --all-targets` exit 0; targeted session/CLI tests and `pages_` 20 passed; viewer and package not tested yet, so no macOS support is claimed |
+| macOS x86_64 and arm64 | `.dmg` package for each | x86_64 only, on macOS 14.8.9: workspace and viewer tests, command line, viewer starts | macOS 13 or newer; ad hoc signed, not notarized; the viewer window is not tested by hand yet and arm64 was never started, so support is not claimed; see [0.1.17 evidence](evidence/T-0618/review.md) |
 
 Earlier Linux check on the MOM PC host (2026-12-16): Linux Mint 22.2,
 x86_64, rustc/cargo 1.100.1, no `RUSTUP_TOOLCHAIN` override. The Windows-only

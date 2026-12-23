@@ -36,25 +36,49 @@ real Mint desktop with mouse and keyboard events. An agent did this, not a perso
 and the reopened file. The saved bookmark was also found in the file itself. [linux/tests.log](linux/tests.log) has the test results on Mint.
 A 3D export test that had been limited to Windows was turned on afterwards; it also passes on Mint.
 
-**File from `3f775ac`, superseded by the fix for BUG-227:** `pdfxi_0.1.17_amd64.deb`, 14,386,474 bytes, SHA-256
-`38e10b2adf7ade3e55d86345480e18dd9f9e18cf50b658e10e8a2cf52b740020`, built from public commit
-`3f775ac` (the fixes for BUG-224, BUG-225 and BUG-226). It was installed with `apt`, has 0 missing
-libraries, and reports `pdfxi 0.1.17`. All automated tests on it: `cargo test --workspace` and the
-viewer suite, **5,945 passed, 0 failed, 15 ignored**. With this file:
-Redact removed exactly line 3 of a sample, and exactly lines 5 to 7 in a second run, checked by
-comparing the extracted text before and after (BUG-225); Ctrl+S saved 10 of 10 times under heavy
-load, against 0 of 10 before the fix (BUG-226); the Find button's field received the typed word and
-highlighted it (BUG-224); Print sent all pages, and "Pages: 2" sent only page 2 (one page, starting
-at line 50); Convert made `note.pdf` from Markdown; Combine made a 3-page file; Protect saved
-`sample-protected.pdf`, AES-256, which opens with its password and not without it; a certificate
-signature was checked by `pdfsig`; Split each page made two one-page files, Extract made one page
-starting at line 50, Delete left one page, and star, shared folder and the menu entry worked.
-(Split, extract and shared folder were first listed here from the `fa7606f` run only; they were
-repeated on this file afterwards.) A print with copies 3 and landscape reached the print system with
-both settings (`ipptool` on the job: `copies = 3`, `orientation-requested = landscape`); the CUPS-PDF
-printer does not show them in its output file. **Edit text failed on this file**: see BUG-227 in
-[fixes.md](fixes.md).
-The earlier `fa7606f` package below is superseded.
+### Final file
+
+`pdfxi_0.1.17_amd64.deb`, 14,385,686 bytes, SHA-256
+`b7beea7585c4ecb70731b65d371831971c33cbf5f852630dba0a2f3d611bb861`, built from public commit
+`3fce5ab` (fixes for BUG-224 to BUG-227). Installed with `apt`; 0 missing libraries; the
+installed viewer equals the one in the package. Automated tests on Mint from the same commit:
+**5,948 passed, 0 failed, 15 ignored** ([linux/tests.log](linux/tests.log)). Every row below was
+done on this file with mouse and keyboard events, then all of them were repeated with every step and
+output saved in [linux/hands-on.log](linux/hands-on.log) and the 39 screenshots in
+[linux/hands-on.png](linux/hands-on.png):
+
+| Case | Result |
+|---|---|
+| Edit text, Apply, Ctrl+S (BUG-227) | page 1 of the saved file holds only the new text; the text of page 2 is identical ([linux/edit-text.png](linux/edit-text.png)) |
+| Redact line 3; then lines 5 to 7 (BUG-225) | exactly those lines are gone from the extracted text |
+| Ctrl+S under heavy load, 10 inserted pages (BUG-226) | 10 of 10 saved |
+| Find button, type "quick" (BUG-224) | typed in the field, 1 of 90 |
+| Print all; print page 2 with 3 copies, landscape | 2 pages; 1 page from line 50. The job in the print system has `copies = 3`, `orientation-requested = landscape` |
+| Convert Markdown; Combine two files | text correct; 3 pages |
+| Export text | 90 lines |
+| Split; Extract page 2; Delete page 2 | two one-page files; one page from line 50; 1 page left |
+| Protect | AES-256; refused without the password, opens with it |
+| Certificate signature | `pdfsig`: Signature is Valid |
+| Highlight; comment | both shown and saved in the file |
+| Bookmark, save, reopen | the bookmark is there |
+| Close with unsaved changes | Save writes the page, Discard does not, Cancel keeps the window |
+| Close the window, start again | the process ends; no crash notice |
+| Star, shared folder, start through the menu entry | work |
+| Form: change the text field, save | the new value is in the saved file |
+| Typed signature placed on the page, save | shown on the page |
+| Help panel; user guide | the guide from the package opens in Firefox |
+| Dark mode; smallest window | readable; the window stops at 800 x 480 |
+| Open a second file | opens in its own tab |
+
+In the log, "note in file: 0" means only that a plain text search does not find the words: the
+comment itself is in the file and is drawn after saving. One screenshot shows "closed
+unexpectedly" because the script had just killed the viewer on purpose.
+
+The test VM froze once in the first run, while Firefox was starting beside the viewer, and
+once before the first build. The cause was not found. The repeated run finished without a freeze.
+
+The file from `3f775ac` was accepted first and then withdrawn, because Edit text could not be
+applied on it.
 
 Not tested: a real paper printer, Wayland, other Linux systems, and dropping a file
 onto the window (drag and drop).
@@ -67,10 +91,10 @@ did this, not a person.
 
 | File | Size | SHA-256 |
 |---|---|---|
-| `PDFXI-0.1.17-macos-x86_64.dmg` | 17,455,357 | `87e67e315ae896735d76f23603c5fede8b48157da53c036d12a60b21afadde31` |
-| `PDFXI-0.1.17-macos-arm64.dmg` | 15,788,054 | `a4bd705adea2df0af59f923562b54cefdf689a842c870c57ced3749de27bd28f` |
+| `PDFXI-0.1.17-macos-x86_64.dmg` | 17,455,549 | `b9171a2759bb3caf11d2779879fe833bacfc271aa6b42e334b1be4c3c4772cbb` |
+| `PDFXI-0.1.17-macos-arm64.dmg` | 15,789,201 | `7d1b85003d625f6633cfdeb06262b97c035b284760075c562a2b52a79a4ab16e` |
 
-Both were built from commit `3f775ac` with `scripts/package-unix.sh`, one per target. On the
+Both were built from commit `3fce5ab` with `scripts/package-unix.sh`, one per target. On the
 VM: `hdiutil verify` says VALID; mounted read-only, `codesign --verify --deep --strict` says
 valid (the signature is ad hoc, not from Apple) and `lipo -archs` says `x86_64` or `arm64`
 for the viewer, the command-line tool and `libpdfium.dylib`; `LSMinimumSystemVersion` is
@@ -83,15 +107,16 @@ The pinned PDFium libraries set the oldest macOS version. Read from the library 
 | `pdfium-mac-x64.tgz` | LC_BUILD_VERSION minos 13.0 |
 | `pdfium-mac-arm64.tgz` | LC_BUILD_VERSION minos 13.0 |
 
-The automated tests on the Intel VM (macOS 14.8.9, commit `3f775ac`): `cargo test --workspace`
-4,060 passed, 0 failed, 9 ignored; the viewer suite 1,885 passed, 0 failed, 6 ignored; the
-PFX signing test 2 passed. **5,947 passed, 0 failed, 15 ignored.** An earlier run had 5
+The automated tests on the Intel VM (macOS 14.8.9, commit `3fce5ab`): `cargo test --workspace`
+4,060 passed, 0 failed, 9 ignored; the viewer suite 1,888 passed, 0 failed, 6 ignored; the
+PFX signing test 2 passed. **5,950 passed, 0 failed, 15 ignored** ([macos/tests.log](macos/tests.log)). An earlier run had 5
 failures: four were evidence documents missing from a partly copied source folder (the whole
 archive is copied now), and one test expected the window buttons to change to the Mac style,
-which is already the default on a Mac. Without the screen (Intel file): all 30 files of
-the installed app equal those in the `.dmg`; `--version`, `create text`, `info` and `text` give the
+which is already the default on a Mac. Without the screen (Intel file from
+`3fce5ab`): `--version`, `create text`, `info` and `text` give the
 right output; the viewer starts, still runs after 20 seconds, leaves no crash report and ends when
-asked. That shows only that it starts. Print jobs sent with the viewer's exact `lp` arguments: 3
+asked. That shows only that it starts. Checked with the earlier build from `3f775ac`: all 30 files
+of the installed app equal those in the `.dmg`; print jobs sent with the viewer's exact `lp` arguments: 3
 copies reach the test printer; landscape and fit to paper reach the macOS print system, which handles
 them itself. The viewer's window: PENDING (a 17-case run with
 the mouse and keyboard in the VM, including printing to the test printer `pdfxi_test`, the

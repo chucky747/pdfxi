@@ -1,0 +1,190 @@
+Hands-on run on Linux Mint 22.2, package pdfxi_0.1.17_amd64.deb built from 3fce5ab.
+c = click x y, k = key, t = type, s = screenshot (see hands-on.png). An agent ran it with xdotool.
+
+===== f1: steps
+D=/work/src/target/package/pdfxi_0.1.17_amd64.deb; sha256sum $D; sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall --allow-downgrades $D < /dev/null 2>&1 | tail -1; ldd /usr/bin/pdfxi-ui | grep -c 'not found'; pdfxi --version
+echo "viewer installed $(sha256sum /usr/lib/pdfxi/pdfxi-ui | cut -c1-16) package $(dpkg-deb --fsys-tarfile $D | tar -xO ./usr/lib/pdfxi/pdfxi-ui | sha256sum | cut -c1-16)"
+fresh() { stop; rm -rf ~/.config/PDFXI ~/.local/state/PDFXI; cp $1 work.pdf; start /work/test/work.pdf; sleep 6; }
+pages() { pdfinfo $1 < /dev/null | awk '/^Pages/{print $2}'; }
+drag() { xdotool mousemove $1 $2 sleep 0.3 mousedown 1 sleep 0.3 mousemove $(( ($1+$3)/2 )) $4 sleep 0.3 mousemove $3 $4 sleep 0.3 mouseup 1; sleep 1; }
+made() { find . -newer mark -name '*.pdf' -not -name work.pdf | sort | while read f; do echo "  $f pages $(pages $f) starts $(pdftotext $f - </dev/null | head -c 12)"; done; }
+mkdir -p old; mv work-* old/ 2>/dev/null; rm -rf out; mkdir out; cp sample.pdf out/shared.pdf; pdftotext -layout sample.pdf a.txt
+fresh sample.pdf; drag 455 247 868 247; c 1070 499 2; c 423 512 4; pdftotext -layout work-redacted.pdf b.txt; echo "redact one:"; diff a.txt b.txt
+rm -f work-redacted.pdf; fresh sample.pdf; drag 455 274 868 300; c 1070 499 2; c 423 512 4; pdftotext -layout work-redacted.pdf b.txt; echo "redact three:"; diff a.txt b.txt; s k3-redacted
+fresh sample.pdf; c 1186 74 1; t "quick"; s k4-find
+fresh sample.pdf; touch mark; c 1070 320 2; c 398 400 4; echo "split:"; made
+fresh sample.pdf; touch mark; c 1070 320 2; c 180 370 2; c 411 360 4; echo "extract:"; made
+fresh sample.pdf; c 1070 320 2; c 180 370 1; c 375 453 2; k ctrl+s 3; echo "delete: pages $(pages work.pdf)"
+fresh sample.pdf; c 985 23 2; c 1032 462 3; t "/work/test/out"; k Return 3; s k5-shared
+fresh sample.pdf; c 36 330 2; c 247 156 1; c 36 397 2; s k6-starred
+for i in 1 2 3; do (timeout 150 yes > /dev/null &) ; done
+fresh sample.pdf; c 1070 320 3; q=0
+for i in 1 2 3 4 5 6 7 8 9 10; do n=$(pages work.pdf); c 411 321 3; xdotool key ctrl+s; sleep 3; [ "$(pages work.pdf)" -gt "$n" ] && q=$((q+1)); done; echo "under load Ctrl+S saved $q of 10"; pkill yes
+stop
+
+===== f1: output (runner exit 0)
+b7beea7585c4ecb70731b65d371831971c33cbf5f852630dba0a2f3d611bb861  /work/src/target/package/pdfxi_0.1.17_amd64.deb
+Processing triggers for mailcap (3.70+nmu1ubuntu1) ...
+0
+pdfxi 0.1.17
+viewer installed 6896e39b1008ab88 package 6896e39b1008ab88
+redact one:
+3c3
+< Line 3 of the PDFXI test on Linux Mint. The quick brown fox jumps over the lazy dog.
+---
+> 
+redact three:
+5,7c5,7
+< Line 5 of the PDFXI test on Linux Mint. The quick brown fox jumps over the lazy dog.
+< Line 6 of the PDFXI test on Linux Mint. The quick brown fox jumps over the lazy dog.
+< Line 7 of the PDFXI test on Linux Mint. The quick brown fox jumps over the lazy dog.
+---
+> 
+> 
+> 
+split:
+  ./work-page-1.pdf pages 1 starts Line 1 of th
+  ./work-page-2.pdf pages 1 starts Line 50 of t
+extract:
+  ./work-extract.pdf pages 1 starts Line 50 of t
+delete: pages 1
+under load Ctrl+S saved 10 of 10
+
+
+===== f2: steps
+fresh() { stop; rm -rf ~/.config/PDFXI ~/.local/state/PDFXI; cp $1 work.pdf; start /work/test/work.pdf; sleep 5; }
+pages() { pdfinfo $1 < /dev/null | awk '/^Pages/{print $2}'; }
+pr() { sleep 4; for f in ~/PDF/*.pdf; do echo "$1: pages $(pages $f) starts $(pdftotext $f - </dev/null | head -c 12)"; done; rm -f ~/PDF/*; }
+rm -f ~/PDF/* note.pdf combined.pdf sample-protected.pdf work-protected.pdf; ls leaf-aes256.pfx
+fresh sample.pdf; c 440 74 3; c 508 391 2; c 600 494 3; s l0-open; c 560 430 1; s l1-box; k ctrl+a; t "Edited on Mint"; c 385 421 2; s l2-applied; k ctrl+s 4; echo "edit: $(pdftotext -l 1 work.pdf - < /dev/null | head -2 | tr '\n' '|') pages $(pages work.pdf)"
+fresh sample.pdf; c 95 74 2; c 372 540 3; pr "print all"
+fresh sample.pdf; c 95 74 2; c 487 366 1; c 429 386 1; t "2"; c 379 428 1; k ctrl+a; t "3"; c 517 506 1; s l3-print; c 372 561 3; pr "print page 2, 3 copies, landscape"
+cat > /tmp/j.test <<'E'
+{
+ OPERATION Get-Jobs
+ GROUP operation-attributes-tag
+ ATTR charset attributes-charset utf-8
+ ATTR language attributes-natural-language en
+ ATTR uri printer-uri $uri
+ ATTR keyword which-jobs all
+ ATTR keyword requested-attributes all
+}
+E
+ipptool -tv ipp://localhost/printers/PDF /tmp/j.test < /dev/null | grep -E '^ +(job-id|copies|orientation-requested|page-ranges|print-scaling) ' | tail -10
+fresh sample.pdf; printf '# Title on Mint\n\nHello from Markdown.\n' > note.md; c 1070 392 2; c 383 241 3; t "/work/test/note.md"; k Return 3; c 373 477 4; s l4-convert; echo "convert: $(pdftotext note.pdf - < /dev/null | head -3 | tr '\n' '|')"
+fresh sample.pdf; c 1070 428 2; c 378 228 3; t "/work/test/sample.pdf"; k Return 3; c 378 228 3; t "/work/test/form.pdf"; k Return 3; c 380 437 4; s l5-combine; echo "combine: pages $(pages combined.pdf)"
+fresh sample.pdf; c 1070 464 2; s l6-protect
+fresh sample.pdf; c 1070 284 2; xdotool mousemove 600 300; for i in 1 2 3 4 5 6 7 8; do xdotool click 4; done; sleep 1; c 510 370 3; t "/work/test/leaf-aes256.pfx"; k Return 3; c 674 434 1; t "pdfxi-test-pfx"; c 510 501 3; c 485 540 4; s l7-signed; k ctrl+s 5; echo "sign:"; pdfsig -nocert work.pdf < /dev/null 2>&1 | grep -E 'Common Name|Validation|Hash'
+fresh sample.pdf; c 141 569 2; k ctrl+s 3; s l8-bookmark; echo "bookmark in file: $(grep -a -c '/Outlines' work.pdf)"
+fresh sample.pdf; c 1070 320 2; c 411 321 2; k ctrl+w 2; s l9-question
+stop; rm -rf ~/.config/PDFXI ~/.local/state/PDFXI; (setsid gio launch /usr/share/applications/*pdfxi*.desktop /work/test/sample.pdf > /dev/null 2>&1 < /dev/null &); sleep 11; s m0-menu
+stop
+
+===== f2: output (runner exit 0)
+leaf-aes256.pfx
+edit: Edited on Mint|| pages 2
+print all: pages 2 starts Line 1 of th
+print page 2, 3 copies, landscape: pages 1 starts Line 50 of t
+        copies (integer) = 1
+        orientation-requested (enum) = portrait
+        page-ranges (rangeOfInteger) = 1-2
+        print-scaling (keyword) = none
+        job-id (integer) = 1
+        copies (integer) = 3
+        orientation-requested (enum) = landscape
+        page-ranges (rangeOfInteger) = 2-2
+        print-scaling (keyword) = none
+        job-id (integer) = 2
+convert: Title on Mint|Hello from Markdown.||
+combine: pages 3
+sign:
+  - Signer Certificate Common Name: PDFXI Test Signing Identity
+  - Signing Hash Algorithm: SHA-256
+  - Signature Validation: Signature is Valid.
+bookmark in file: 2
+
+
+===== f3: steps
+fresh() { stop; rm -rf ~/.config/PDFXI ~/.local/state/PDFXI; cp $1 work.pdf; start /work/test/work.pdf; sleep 5; }
+pages() { pdfinfo $1 < /dev/null | awk '/^Pages/{print $2}'; }
+drag() { xdotool mousemove $1 $2 sleep 0.3 mousedown 1 sleep 0.3 mousemove $(( ($1+$3)/2 )) $4 sleep 0.3 mousemove $3 $4 sleep 0.3 mouseup 1; sleep 1; }
+rm -f *protected*.pdf
+fresh sample.pdf; touch mark; c 1070 464 2; c 529 221 1; t "Pass123!Pass"; c 529 305 1; t "Pass123!Pass"; c 414 589 3; k Return 4; s n1-protected; for f in $(find . -newer mark -name '*protected*.pdf'); do echo "protect $f: without password: $(pdfinfo $f < /dev/null 2>&1 | head -1) | with: $(pdfinfo -upw 'Pass123!Pass' $f < /dev/null | grep -E '^(Pages|Encrypted)' | tr -s ' ' | tr '\n' ' ')"; done
+fresh sample.pdf; c 141 569 2; k ctrl+s 3; stop; start /work/test/work.pdf; sleep 4; s n2-bookmark-reopened
+fresh sample.pdf; drag 455 247 868 247; c 585 74 2; k ctrl+s 3; s n3-highlight; echo "highlight in file: $(grep -a -c '/Highlight' work.pdf)"
+fresh sample.pdf; c 505 74 2; c 700 600 2; t "Note from Mint"; s n4-note
+fresh sample.pdf; c 1070 320 2; c 411 321 2; k ctrl+w 2; c 671 435 2; echo "discard: pages in file $(pages work.pdf)"; s n5-discarded
+fresh sample.pdf; c 1070 320 2; c 411 321 2; k ctrl+w 2; c 605 435 3; echo "save: pages in file $(pages work.pdf)"; s n6-saved
+fresh sample.pdf; c 1070 320 2; c 411 321 2; k ctrl+w 2; c 742 435 2; echo "cancel: pages in file $(pages work.pdf), process $(pgrep -c pdfxi-ui)"; s n7-cancelled
+fresh sample.pdf; c 1070 356 2; s n8-export
+fresh sample.pdf; c 1257 23 3; echo "closed: process count $(pgrep -c pdfxi-ui)"; start /work/test/work.pdf; sleep 3; s n9-restart
+stop
+
+===== f3: output (runner exit 0)
+protect ./work-protected.pdf: without password: Command Line Error: Incorrect password | with: Pages: 2 Encrypted: yes (print:yes copy:yes change:yes addNotes:yes algorithm:AES-256) 
+highlight in file: 1
+discard: pages in file 2
+save: pages in file 3
+cancel: pages in file 2, process 1
+closed: process count 0
+
+
+===== f4: steps
+rm -f ~/work*.txt
+fresh() { stop; rm -rf ~/.config/PDFXI ~/.local/state/PDFXI; cp $1 work.pdf; start /work/test/work.pdf; sleep 5; }
+rm -f work*.txt
+fresh sample.pdf; c 505 74 2; c 700 600 2; t "Note from Mint"; c 551 484 2; k ctrl+s 3; s o1-note; echo "note in file: $(grep -a -c 'Note from Mint' work.pdf) annotation: $(grep -a -c '/Subtype */Text' work.pdf)"
+fresh sample.pdf; touch mark; c 1070 356 2; c 1098 713 3; s o2-export-dialog; k Return 3; s o3-exported; find . ~ -maxdepth 1 -newer mark -name '*.txt' | while read f; do echo "export $f: $(grep -c '^Line' $f) lines"; done
+stop
+fresh sample.pdf; c 1053 23 2; s q1-help
+fresh sample.pdf; c 1019 23 2; s q2-dark
+fresh form.pdf; s q3-form
+fresh sample.pdf; c 1070 248 2; s q4-place
+fresh sample.pdf; w=$(xdotool search --onlyvisible --name PDFXI | tail -1); wmctrl -r PDFXI -b remove,maximized_vert,maximized_horz 2>/dev/null; xdotool windowstate --remove MAXIMIZED_VERT --remove MAXIMIZED_HORZ $w 2>/dev/null; xdotool windowsize $w 640 480; sleep 2; s q5-small; xdotool getwindowgeometry $w
+stop
+fresh form.pdf; c 540 227 2; k ctrl+a; t "Final file"; k Tab; k ctrl+s 3; s r1-form; echo "form: $(pdftotext work.pdf - < /dev/null | tr '\n' '|') field: $(grep -a -c 'Final file' work.pdf)"
+fresh sample.pdf; c 1070 248 2; c 417 331 2; c 600 500 2; k ctrl+s 3; s r2-signature
+stop
+
+===== f4: output (runner exit 0)
+note in file: 0 annotation: 1
+export /home/mint/work.txt: 90 lines
+Window 37748739
+  Position: 0,0 (screen: 0)
+  Geometry: 800x480
+form: Form page|Final file||✓|one|two|three|| field: 1
+
+
+===== f5: steps
+fresh() { stop; rm -rf ~/.config/PDFXI ~/.local/state/PDFXI; cp $1 work.pdf; start /work/test/work.pdf; sleep 8; }
+echo "installed viewer: $(sha256sum /usr/lib/pdfxi/pdfxi-ui | cut -c1-64)"; dpkg-deb --fsys-tarfile /work/src/target/package/pdfxi_0.1.17_amd64.deb | tar -xO ./usr/lib/pdfxi/pdfxi-ui | sha256sum
+fresh sample.pdf; c 440 74 3; c 508 391 2; c 600 494 3; c 560 430 1; k ctrl+a; t "Edited on Mint"; s t1-typed; c 385 421 2; s t2-applied; k ctrl+s 4; s t3-saved
+echo "page 1:"; pdftotext -f 1 -l 1 work.pdf - < /dev/null | tr -d '\f' | grep -v '^$'
+echo "page 1 before: $(pdftotext -f 1 -l 1 sample.pdf - < /dev/null | grep -c '^Line') lines"
+pdftotext -f 2 -l 2 sample.pdf /tmp/a; pdftotext -f 2 -l 2 work.pdf /tmp/b; cmp /tmp/a /tmp/b && echo "page 2 identical, $(grep -c '^Line' /tmp/b) lines"
+stop
+
+===== f5: output (runner exit 0)
+installed viewer: 6896e39b1008ab8822b69b4ca8a90982e583aafecf9c9473cd8b59236bf04d6e
+6896e39b1008ab8822b69b4ca8a90982e583aafecf9c9473cd8b59236bf04d6e  -
+page 1:
+Edited on Mint
+page 1 before: 49 lines
+page 2 identical, 41 lines
+
+
+===== f6: steps
+D=/work/src/target/package/pdfxi_0.1.17_amd64.deb; sha256sum $D | cut -c1-16; which xdotool import
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y $D xdotool imagemagick < /dev/null 2>&1 | tail -1
+fresh() { stop; rm -rf ~/.config/PDFXI ~/.local/state/PDFXI; cp $1 work.pdf; start /work/test/work.pdf; sleep 8; }
+fresh sample.pdf; stop
+fresh sample.pdf; k ctrl+o 4; t "/work/test/form.pdf"; k Return 4; s s1-tabs
+fresh sample.pdf; c 1053 23 2; c 401 553 30; s s2-guide
+pkill firefox; stop
+
+===== f6: output (runner exit 0)
+b7beea7585c4ecb7
+/usr/bin/xdotool
+/usr/bin/import
+0 upgraded, 0 newly installed, 0 to remove and 671 not upgraded.
+

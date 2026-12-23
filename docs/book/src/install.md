@@ -46,7 +46,7 @@ Security** and choose **Open Anyway**. The command-line tool is
 
 Not available on these systems yet: text recognition in the viewer, reading aloud and the virtual
 PDF printer. Print sends the pages to the default printer. On macOS, open files from
-inside PDFXI or by dragging them onto the window; double-clicking in Finder does not
+inside PDFXI; double-clicking in Finder does not
 work yet.
 
 To build a package yourself, run `bash scripts/package-unix.sh` on that system. On
