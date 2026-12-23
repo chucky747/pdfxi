@@ -79,7 +79,12 @@ The pinned PDFium libraries set the oldest macOS version. Read from the library 
 | `pdfium-mac-x64.tgz` | LC_BUILD_VERSION minos 13.0 |
 | `pdfium-mac-arm64.tgz` | LC_BUILD_VERSION minos 13.0 |
 
-The automated tests on the Intel VM: PENDING. The viewer itself: PENDING (a 17-case run with
+The automated tests on the Intel VM (macOS 14.8.9, commit `3f775ac`): `cargo test --workspace`
+4,060 passed, 0 failed, 9 ignored; the viewer suite 1,885 passed, 0 failed, 6 ignored; the
+PFX signing test 2 passed. **5,947 passed, 0 failed, 15 ignored.** An earlier run had 5
+failures: four were evidence documents missing from a partly copied source folder (the whole
+archive is copied now), and one test expected the window buttons to change to the Mac style,
+which is already the default on a Mac. The viewer itself: PENDING (a 17-case run with
 the mouse and keyboard in the VM, including printing to the test printer `pdfxi_test`, the
 Command key shortcuts, Redact, signing and the first start of a quarantined copy).
 
