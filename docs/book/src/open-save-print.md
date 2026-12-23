@@ -92,6 +92,14 @@ The print path is:
 4. Cancellation is honoured **between pages**: pressing Cancel stops the job
    before the next page starts. A page already being rasterized finishes first.
 
+The Windows dialog sees only the pages selected in PDFXI. For example,
+`1-3,5` creates a four-page job. **All** in Windows prints original pages
+1, 2, 3 and 5. Page 4 of that job is original page 5. If the current
+document page was excluded, **Current** refers to the first selected page.
+The Windows dialog starts with the number of copies you chose and repeats the
+whole selection that many times. Its page numbers stop at 65,535. Split larger selections
+into smaller jobs; PDFXI will not silently drop pages to fit the limit.
+
 `pdfxi-ui.exe --print <path>` drives the same path for a document passed on the
 command line.
 

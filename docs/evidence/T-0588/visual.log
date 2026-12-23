@@ -1,0 +1,60 @@
+cargo test --offline --locked -p pdfxi-app --features ui,pdfium --lib -- export_card:: redact_card:: print_dialog:: exit 0
+    Blocking waiting for file lock on build directory
+   Compiling ring v0.17.14
+   Compiling rustls v0.23.46
+   Compiling rustls-webpki v0.103.17
+   Compiling ureq v3.5.2
+   Compiling tungstenite v0.30.0
+   Compiling pdfxi-assistant v0.1.16 (.\crates\pdfxi-assistant)
+   Compiling pdfxi-app v0.1.16 (.\crates\pdfxi-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 48.51s
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-app/798770e6c031f4ce\out\pdfxi_app-798770e6c031f4ce.exe)
+
+running 44 tests
+test ui::shell::export_card::tests::normalized_path_compares_ascii_case_but_not_non_ascii_case ... ok
+test ui::shell::export_card::tests::a_folder_named_users_or_home_is_shown_and_not_treated_as_a_home_container ... ok
+test ui::shell::export_card::tests::a_mixed_separator_verbatim_path_does_not_show_the_full_path ... ok
+test ui::shell::export_card::tests::a_failed_folder_label_names_the_folder_or_neutralises_a_home ... ok
+test ui::shell::export_card::tests::pictures::export_polish_review_pictures ... ok
+test ui::shell::export_card::tests::pictures::popup_open_review_pictures ... ok
+test ui::shell::export_card::tests::export_dir_names_are_unique_per_call ... ok
+test ui::shell::export_card::tests::export_dir_does_not_reuse_a_stale_pid_folder ... ok
+test ui::shell::export_card::tests::the_last_export_line_hides_a_profile_root_folder_only ... ok
+test ui::shell::print_dialog::selected_pages::tests::native_confirmation_cannot_restore_omitted_pages ... ok
+test ui::shell::export_card::tests::export_without_a_document_reports_it_and_does_not_open_the_card ... ok
+test ui::shell::export_card::tests::a_create_folder_failure_names_only_the_chosen_folder ... ok
+test ui::shell::export_card::tests::a_failed_export_explains_itself_without_paths_or_codes ... ok
+test ui::shell::export_card::tests::a_missing_parent_directory_is_created ... ok
+test ui::shell::export_card::tests::export_while_presenting_does_not_leave_a_reveal_for_a_later_panel_open ... ok
+test ui::shell::export_card::tests::opening_export_does_not_change_the_saved_tools_panel_preference ... ok
+test ui::shell::print_dialog::tests::a_document_change_closes_the_print_panel_and_resets_the_page_range ... ok
+test ui::shell::export_card::tests::pictures::failed_export_path_stays_alive_while_its_guard_does ... ok
+test ui::shell::print_dialog::tests::print_panel_keeps_its_text_entry_while_it_owns_the_keyboard ... ok
+test ui::shell::redact_card::tests::unconfirmed_copy_cannot_receive_a_verification_message ... ok
+test ui::shell::redact_card::tests::a_failed_verification_writes_no_file ... ok
+test ui::shell::redact_card::tests::cropped_page_selection_redacts_the_drawn_words_not_a_raw_rectangle ... ok
+test ui::shell::redact_card::tests::empty_selection_is_typed_and_writes_nothing ... ok
+test ui::shell::redact_card::tests::redacting_the_whole_page_removes_the_secret_text ... ok
+test ui::shell::redact_card::tests::sanitizing_removes_info_metadata_and_keeps_the_pages ... ok
+test ui::shell::export_card::tests::escape_closes_the_format_popup_without_changing_it ... ok
+test ui::shell::export_card::tests::the_last_export_line_hides_the_full_path_but_copies_it ... ok
+test ui::shell::redact_card::tests::repeated_verified_copies_preserve_dirty_tabs_and_match_disk ... ok
+test ui::shell::export_card::tests::the_jpeg_quality_box_accepts_typed_keyboard_entry ... ok
+test ui::shell::export_card::tests::opening_export_shows_its_format_options_with_the_tools_panel_closed ... ok
+test ui::shell::export_card::tests::arrows_and_enter_leave_the_format_and_search_text_alone ... ok
+test ui::shell::export_card::tests::the_picker_uses_egui_keyboard_selection_without_double_moving ... ok
+test ui::shell::export_card::tests::opening_export_reveals_the_card_inside_the_scroll_viewport ... ok
+test ui::shell::export_card::tests::opening_export_reveals_the_export_button_inside_the_viewport ... ok
+test ui::shell::export_card::tests::page_images_are_written_beside_the_chosen_path ... ok
+test ui::shell::export_card::tests::numbered_exports_preserve_occupied_pages_and_rollback_write_failures ... ok
+test ui::shell::export_card::tests::the_export_reveal_is_one_shot_and_does_not_fight_the_wheel ... ok
+test ui::shell::export_card::tests::every_export_choice_writes_real_bytes ... ok
+test ui::shell::export_card::tests::the_format_picker_keeps_the_panel_side_margins ... ok
+test ui::shell::export_card::tests::the_jpeg_quality_row_fits_the_panel_content_box ... ok
+test ui::shell::export_card::tests::the_format_popup_stays_inside_the_screen_and_reaches_every_choice ... ok
+test ui::shell::export_card::tests::numbered_collision_pictures ... ok
+test ui::shell::print_dialog::tests::native_job_size_rejects_overflow_before_printing ... ok
+test ui::shell::redact_card::tests::verified_copy_pictures ... ok
+
+test result: ok. 44 passed; 0 failed; 0 ignored; 0 measured; 1495 filtered out; finished in 31.89s
+

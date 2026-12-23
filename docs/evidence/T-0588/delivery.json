@@ -1,0 +1,1 @@
+{"ok": true, "failures": [], "check": "cargo xtask verify", "checkStatus": 0, "decisions": [{"id": "print-job-selection", "state": "active"}], "checkLogSha256": "a01c810618a5ddc34292ee5e865f53e18faf306043f627524dac0f6ad179fd58"}

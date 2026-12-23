@@ -6,6 +6,9 @@
 //! the real `PrintDlgW`, and the chosen job runs on a named worker thread so the
 //! window keeps painting. Cancel is checked between pages.
 
+#[cfg(any(feature = "pdfium", test))]
+mod selected_pages;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -459,10 +462,22 @@ impl PdfxiApp {
             return;
         }
         let context = print::PrintContext::new(page_count, current_page, &[]);
-        if let Err(error) = self.print_ui.model.build_plan(&context) {
-            self.print_ui.set_error(error.to_string());
-            return;
-        }
+        let pages = match self.print_ui.model.build_plan(&context) {
+            Ok(plan) => selected_pages::once_each(plan.pages),
+            Err(error) => {
+                self.print_ui.set_error(error.to_string());
+                return;
+            }
+        };
+        let copies = self.print_ui.model.copies as usize;
+        let total = pages.len().saturating_mul(copies);
+        let last = match native_job_size(pages.len()) {
+            Ok(last) => last,
+            Err(message) => {
+                self.print_ui.set_error(message.to_owned());
+                return;
+            }
+        };
         let Some(session) = self.sessions.get(&id) else {
             self.print_ui
                 .set_error("The document has no open session".to_owned());
@@ -478,7 +493,8 @@ impl PdfxiApp {
             .spawn(move || {
                 run_print_worker(
                     bytes,
-                    page_count,
+                    pages,
+                    last,
                     current_page,
                     model,
                     worker_cancel,
@@ -491,7 +507,7 @@ impl PdfxiApp {
                     events: receiver,
                     cancel,
                     done: 0,
-                    total: page_count,
+                    total,
                 });
                 self.print_ui.panel_open = false;
                 self.status = "Printing...".to_owned();
@@ -504,10 +520,15 @@ impl PdfxiApp {
     }
 }
 
+fn native_job_size(total: usize) -> Result<u16, &'static str> {
+    u16::try_from(total).map_err(|_| "Select at most 65,535 pages per print job.")
+}
+
 /// Render and print on the worker thread.
 fn run_print_worker(
     bytes: Vec<u8>,
-    page_count: usize,
+    pages: Vec<usize>,
+    last: u16,
     current_page: usize,
     model: PrintModel,
     cancel: Arc<AtomicBool>,
@@ -524,31 +545,16 @@ fn run_print_worker(
                 return;
             }
         };
-        let last_page = u16::try_from(page_count).unwrap_or(u16::MAX);
-        let (seed_from, seed_to) = match &model.range {
-            PrintPageRange::Current => {
-                let page = u16::try_from(current_page.saturating_add(1)).unwrap_or(u16::MAX);
-                (page, page)
-            }
-            PrintPageRange::Custom(expression) => {
-                let resolved =
-                    pdfxi_render::parse_page_ranges(expression, page_count).unwrap_or_default();
-                match (resolved.first(), resolved.last()) {
-                    (Some(first), Some(last)) => (
-                        u16::try_from(first.saturating_add(1)).unwrap_or(u16::MAX),
-                        u16::try_from(last.saturating_add(1)).unwrap_or(u16::MAX),
-                    ),
-                    _ => (1, last_page),
-                }
-            }
-            PrintPageRange::All | PrintPageRange::Selection => (1, last_page),
+        let selection = selected_pages::SelectedPages {
+            source: &renderer,
+            pages: &pages,
         };
         let result = print::print_with_dialog(
-            &renderer,
-            page_count,
-            current_page,
-            seed_from,
-            seed_to,
+            &selection,
+            pages.len(),
+            selection.current(current_page),
+            1,
+            last,
             model.copies.min(u32::from(u16::MAX)) as u16,
             model.scale,
             model.orientation,
@@ -565,7 +571,7 @@ fn run_print_worker(
     }
     #[cfg(not(feature = "pdfium"))]
     {
-        let _ = (bytes, page_count, current_page, model, cancel);
+        let _ = (bytes, pages, last, current_page, model, cancel);
         let _ = events.send(PrintEvent::Done(Err(
             "Printing requires the pdfium feature".to_owned(),
         )));
@@ -582,6 +588,46 @@ mod tests {
 
     fn fixture(relative: &str) -> std::path::PathBuf {
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(relative)
+    }
+
+    #[test]
+    fn native_job_size_rejects_overflow_before_printing() {
+        assert_eq!(super::native_job_size(65535), Ok(u16::MAX));
+        let message = super::native_job_size(65536).expect_err("must not wrap");
+        use crate::settings::ThemePreference;
+        use crate::ui::shell::shots::{draw_with_scale, write_bmp};
+        let Some(folder) = std::env::var_os("PDFXI_PRINT_SHOTS").map(std::path::PathBuf::from)
+        else {
+            return;
+        };
+        std::fs::create_dir_all(&folder).expect("pictures");
+        for (theme, label) in [
+            (ThemePreference::Light, "light"),
+            (ThemePreference::Dark, "dark"),
+        ] {
+            for width in [1200, 640] {
+                for state in ["range", "limit"] {
+                    let mut app = PdfxiApp::new();
+                    app.set_theme_for_picture(theme);
+                    app.open_document(&fixture("../../fixtures/minimal.pdf"));
+                    app.open_print_panel();
+                    if state == "range" {
+                        app.print_ui.model.range = PrintPageRange::Custom("1-3,5".into());
+                        app.print_ui.range_text = "1-3,5".into();
+                    } else {
+                        app.print_ui.set_error(message.to_owned());
+                    }
+                    let frame = draw_with_scale(
+                        &mut app,
+                        egui::vec2(width as f32, 760.0),
+                        None,
+                        1.0,
+                        &mut |app, ctx| app.frame_ui(ctx),
+                    );
+                    write_bmp(&folder.join(format!("{label}-{width}-{state}.bmp")), &frame);
+                }
+            }
+        }
     }
 
     /// BUG-059 review: a custom page range and the panel belong to the file

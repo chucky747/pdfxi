@@ -1,0 +1,51 @@
+cargo test --offline --locked -p pdfxi-app --features ui,pdfium --lib -- print_dialog:: print:: exit 0
+cargo :     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.79s
+At line:101 char:4
++ $o=cargo test --offline --locked -p pdfxi-app --features ui,pdfium -- ...
++    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `t...get(s) in 0.79s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+     Running unittests src\lib.rs 
+(target\integration\debug\build\pdfxi-app/798770e6c031f4ce\out\pdfxi_app-798770e6c031f4ce.exe)
+
+running 36 tests
+test print::impose_tests::bleed_bounds_expand_trim_and_validate_inputs ... ok
+test print::impose_tests::duplex_and_paper_source_inputs_are_validated ... ok
+test print::impose_tests::duplex_plan_maps_pages_to_sheets_and_sides ... ok
+test print::impose_tests::poster_rejects_bad_overlap_scale_geometry_and_huge_grids ... ok
+test print::impose_tests::booklet_spread_order_includes_blank_padding ... ok
+test print::impose_tests::fit_math_is_deterministic_for_actual_fit_and_custom ... ok
+test print::impose_tests::fit_rejects_invalid_geometry_and_scale ... ok
+test print::impose_tests::geometry_helpers_sanitize_negative_and_non_finite_inputs ... ok
+test print::impose_tests::n_up_rejects_invalid_grids_and_counts ... ok
+test print::impose_tests::marks_placement_is_deterministic_and_bounded ... ok
+test print::impose_tests::n_up_row_and_column_orders_are_both_deterministic ... ok
+test print::impose_tests::booklet_rejects_empty_and_oversized_page_counts ... ok
+test print::impose_tests::output_intent_reports_missing_single_and_multiple_intents ... ok
+test print::impose_tests::separations_plan_is_order_independent_and_validated ... ok
+test print::tests::current_and_selection_out_of_range_are_typed_errors ... ok
+test print::tests::copies_duplex_and_scale_are_recorded_in_plan ... ok
+test print::tests::empty_selection_is_a_typed_error ... ok
+test print::tests::invalid_copies_and_scale_are_rejected ... ok
+test print::tests::paper_size_maps_to_render_paper ... ok
+test print::tests::plan_is_deterministic ... ok
+test print::tests::print_dialog_state_submits_without_a_printer ... ok
+test print::impose_tests::poster_tile_grid_and_overlap_are_deterministic ... ok
+test print::impose_tests::production_plan_combines_every_print_production_option ... ok
+test print::tests::print_handoff_from_opened_document_resolves_plan_and_report ... ok
+test print::tests::print_handoff_rejects_missing_empty_and_invalid_inputs ... ok
+test print::tests::print_handoff_report_is_deterministic_and_honors_current_and_selection ... ok
+test print::tests::range_all_resolves_every_page ... ok
+test print::tests::range_current_uses_current_page ... ok
+test print::tests::range_custom_parses_and_rejects_invalid ... ok
+test print::tests::range_selection_uses_selected_pages ... ok
+test ui::shell::print_dialog::selected_pages::tests::copies_are_left_to_the_native_dialog ... ok
+test ui::shell::print_dialog::selected_pages::tests::native_confirmation_cannot_restore_omitted_pages ... ok
+test ui::shell::print_dialog::tests::native_job_size_rejects_overflow_before_printing ... ok
+test ui::shell::print_dialog::tests::a_document_change_closes_the_print_panel_and_resets_the_page_range ... ok
+test ui::shell::print_dialog::tests::print_panel_keeps_its_text_entry_while_it_owns_the_keyboard ... ok
+test print::backend_tests::prints_first_page_through_microsoft_print_to_pdf ... ok
+
+test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 1513 filtered out; finished in 3.16s
+

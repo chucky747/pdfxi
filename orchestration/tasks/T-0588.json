@@ -1,0 +1,21 @@
+{
+  "id": "T-0588",
+  "lane": "bug-205",
+  "title": "BUG-205: Print keeps a noncontiguous page selection exact",
+  "priority": "P1",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "orchestration/tasks/T-0588.json",
+    "crates/pdfxi-app/src/shell/print_dialog.rs",
+    "crates/pdfxi-app/src/shell/print_dialog/selected_pages.rs",
+    "crates/pdfxi-render/src/win_print.rs",
+    "docs/evidence/T-0588/",
+    "docs/memory/print-job-selection.md",
+    "docs/book/src/open-save-print.md",
+    "orchestration/feature-updates/T-0588.toml",
+    "docs/plans/operations/T-0588/"
+  ],
+  "acceptance": "Card mxzm4f7d-67-qltzbe under epic mxzl0y6e-0-g70w69 (VIEW-001, pre-existing). In crates/pdfxi-app/src/shell/print_dialog.rs:305-319 the Pages field advertises 1-3,5 but the worker at 528-552 passes only first and last page, and the renderer expands that pair, printing excluded page 4: a potential unwanted disclosure. Carry the exact page list through confirmation or reject unsupported expressions before proceeding; never silently broaden the selection. Tests use a mock driver for 1-3,5 and 1,5 and assert the exact pages sent. No printer or native dialog is used. Evidence under docs/evidence/T-0588/.",
+  "evidence": "docs/evidence/T-0588/review.md"
+}

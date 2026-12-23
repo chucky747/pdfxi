@@ -33,3 +33,4 @@ This short index points to durable, source-backed project decisions shared by Co
 - [Convert suggestions do not authorize overwrites](docs/memory/output-create-only.md)
 - [Reserve every numbered image export before writing pages](docs/memory/numbered-export-reservations.md)
 - [Combine must preserve a source named combined.pdf](docs/memory/combine-source-preservation.md)
+- [Carry the selected page list into the native print job](docs/memory/print-job-selection.md)

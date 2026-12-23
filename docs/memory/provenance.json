@@ -423,6 +423,21 @@
       "updated": "2026-12-13",
       "verified": "2026-12-13"
     },
+    "print-job-selection": {
+      "applied": "2026-12-23T05:47:57+00:00",
+      "note_sha256": "0cb481f606ba830829555fbd65e22ef20d9ea6c2e01e658dff89e9655098b0f5",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-23T05:47:57+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/evidence/T-0588/review.md": "aac4c155ba6b37c62da2edbb895b9bd7de7efd1e5d1c9d05c5e332c6d48d1057"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
     "publication-safeguards": {
       "applied": "2026-12-20T08:40:18+00:00",
       "note_sha256": "13883486549cbbd57f06d21c52d93df38a7666051ec98fecd779db5a4de62d00",

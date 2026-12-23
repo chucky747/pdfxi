@@ -1,0 +1,7 @@
+task = "T-0588"
+lane = "bug-205"
+feature_rows = ["VIEW-001"]
+docs = ["docs/book/src/open-save-print.md"]
+tests = ["native_confirmation_cannot_restore_omitted_pages", "native_job_size_rejects_overflow_before_printing", "copies_are_left_to_the_native_dialog"]
+evidence = "docs/evidence/T-0588/review.md"
+notes = "The system dialog operates on the selected print job rather than the inclusive bounds of the document selection."

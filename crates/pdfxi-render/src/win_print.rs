@@ -289,11 +289,9 @@ pub fn print_with_dialog(
     }
     let mut dialog: win::PrintDlgW = unsafe { std::mem::zeroed() };
     dialog.lStructSize = std::mem::size_of::<win::PrintDlgW>() as u32;
-    dialog.Flags = win::PD_ALL_PAGES
-        | win::PD_PAGE_NUMBERS
-        | win::PD_CURRENT_PAGE
-        | win::PD_NO_SELECTION
-        | win::PD_RETURN_DC;
+    // Current and Pages are mutually exclusive; starting with both set can
+    // reduce a confirmed multi-page job to just its current page.
+    dialog.Flags = win::PD_PAGE_NUMBERS | win::PD_NO_SELECTION | win::PD_RETURN_DC;
     dialog.nMinPage = 1;
     dialog.nMaxPage = u16::try_from(page_count).unwrap_or(u16::MAX);
     dialog.nFromPage = seed_from.clamp(1, dialog.nMaxPage);
@@ -705,7 +703,6 @@ mod win {
     pub const HORZRES: i32 = 8;
     pub const VERTRES: i32 = 10;
 
-    pub const PD_ALL_PAGES: u32 = 0x0000_0000;
     pub const PD_PAGE_NUMBERS: u32 = 0x0000_0002;
     pub const PD_NO_SELECTION: u32 = 0x0000_0004;
     pub const PD_RETURN_DC: u32 = 0x0000_0100;
