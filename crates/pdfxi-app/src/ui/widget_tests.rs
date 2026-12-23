@@ -4941,3 +4941,57 @@ fn a_document_change_resets_the_other_document_scoped_cards() {
         "the old property rows are dropped"
     );
 }
+
+/// BUG-228: the layers behind a drawer and behind a question took clicks but had
+/// no name, so a screen reader offered a large unnamed control.
+#[test]
+fn no_large_clickable_layer_is_without_a_name() {
+    let unnamed = |harness: &Harness<'_, PdfxiApp>| {
+        harness
+            .query_all_by(|node| {
+                let large = node
+                    .raw_bounds()
+                    .is_some_and(|bounds| bounds.width() > 24.0 && bounds.height() > 24.0);
+                // egui's own title bar strip in a named window (see ui-smoke.ps1).
+                let title_bar =
+                    std::iter::successors(node.parent(), |node| node.parent()).any(|parent| {
+                        parent.role() == egui::accesskit::Role::Window && parent.label().is_some()
+                    });
+                large
+                    && !title_bar
+                    && node.label().is_none_or(|label| label.trim().is_empty())
+                    && node.data().supports_action(egui::accesskit::Action::Click)
+            })
+            .map(|node| format!("{:?} {:?}", node.accesskit_node().role(), node.rect()))
+            .collect::<Vec<_>>()
+    };
+    for size in [egui::vec2(1067.0, 667.0), egui::vec2(533.0, 400.0)] {
+        let mut app = PdfxiApp::new();
+        app.open_document(&fixture("../../fixtures/minimal.pdf"));
+        app.active_rail = RailItem::Pages;
+        app.tools_open = true;
+        let mut harness = Harness::builder()
+            .with_size(size)
+            .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+        harness.run_steps(4);
+        harness.get_by_label("Search tools");
+        assert_eq!(
+            unnamed(&harness),
+            Vec::<String>::new(),
+            "drawer at {size:?}"
+        );
+
+        let id = harness.state().state().active_tab_id().expect("a tab");
+        harness.state_mut().pending_close = Some(PendingClose {
+            id,
+            title: "minimal.pdf".to_owned(),
+        });
+        harness.run_steps(4);
+        harness.get_by_label("Unsaved changes");
+        assert_eq!(
+            unnamed(&harness),
+            Vec::<String>::new(),
+            "question at {size:?}"
+        );
+    }
+}

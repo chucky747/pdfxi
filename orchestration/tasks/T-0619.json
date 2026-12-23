@@ -24,7 +24,10 @@
     "docs/TESTING.md",
     "docs/memory/",
     "MEMORY.md",
-    "docs/book/src/security/redaction.md"
+    "docs/book/src/security/redaction.md",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/shell/widgets.rs",
+    "crates/pdfxi-app/src/ui/widget_tests.rs"
   ],
   "acceptance": "PDFXI 0.1.18 for Windows is qualified as docs/releases/publication.md requires, approved by the owner, published, and downloaded again.",
   "evidence": "docs/evidence/T-0619/review.md"

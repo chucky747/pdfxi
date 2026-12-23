@@ -14,6 +14,12 @@ anyway is still returned. Tests: `protect_and_unprotect_round_trip`,
 `extracts_marker_words_or_asserts_the_recorded_limitation` and
 `every_authoring_fixture_parses_through_pdfxi_core`.
 
+BUG-228 (`my0kd6lq-0-4ou0fi`): the release check on `59c45a9` stopped with "document shell has 1
+unnamed invokable control(s)". The invisible area around a drawer took clicks and had no name;
+the dimmed layer behind a question was built the same way. The area is no longer a control, and
+the layers inside have names. `no_large_clickable_layer_is_without_a_name` fails without either
+part of the fix. The published 0.1.17 for Linux and macOS has this fault too.
+
 ## Full check
 
 [verify.log](verify.log): `cargo xtask verify` on Windows before the build commit.

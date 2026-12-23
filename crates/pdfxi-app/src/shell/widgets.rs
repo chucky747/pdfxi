@@ -196,11 +196,15 @@ pub(crate) fn question_scrim(ctx: &egui::Context, dark: bool, reveal: f32, inter
         .order(egui::Order::Middle)
         .fixed_pos(rect.min)
         .interactable(interactive)
+        // Only the named layer inside is a control (BUG-228).
+        .sense(egui::Sense::hover())
         .show(ctx, |ui| {
             let (rect, response) =
                 ui.allocate_exact_size(rect.size(), egui::Sense::click_and_drag());
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::Other, true, "Behind the open question")
+            });
             ui.painter().rect_filled(rect, 0.0, color);
-            response
         });
 }
 

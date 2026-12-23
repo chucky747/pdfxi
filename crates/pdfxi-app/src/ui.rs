@@ -3878,6 +3878,9 @@ impl PdfxiApp {
             // egui would move an area that is too tall up over the toolbars.
             .constrain(false)
             .interactable(true)
+            // The named background below takes the clicks. The area's own
+            // response has no name and must not be a control (BUG-228).
+            .sense(egui::Sense::hover())
             .show(ctx, |ui| {
                 ui.set_min_size(rect.size());
                 ui.set_max_size(rect.size());
