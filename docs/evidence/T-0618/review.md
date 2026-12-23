@@ -49,6 +49,22 @@ The pinned PDFium libraries set the oldest macOS version. Read from the library 
 | `pdfium-mac-x64.tgz` | LC_BUILD_VERSION minos 13.0 |
 | `pdfium-mac-arm64.tgz` | LC_BUILD_VERSION minos 13.0 |
 
+**Final file:** `pdfxi_0.1.17_amd64.deb`, 14,386,474 bytes, SHA-256
+`38e10b2adf7ade3e55d86345480e18dd9f9e18cf50b658e10e8a2cf52b740020`, built from public commit
+`3f775ac` (the fixes for BUG-224, BUG-225 and BUG-226). It was installed with `apt`, has 0 missing
+libraries, and reports `pdfxi 0.1.17`. All automated tests on it: `cargo test --workspace` and the
+viewer suite, **5,945 passed, 0 failed, 15 ignored**. With this file:
+Redact removed exactly line 3 of a sample, and exactly lines 5 to 7 in a second run, checked by
+comparing the extracted text before and after (BUG-225); Ctrl+S saved 10 of 10 times under heavy
+load, against 0 of 10 before the fix (BUG-226); the Find button's field received the typed word and
+highlighted it (BUG-224); Print sent all pages, and "Pages: 2" sent only page 2 (one page, starting
+at line 50); Convert made `note.pdf` from Markdown; Combine made a 3-page file; Protect saved
+`sample-protected.pdf`, AES-256, which opens with its password and not without it; a certificate
+signature was checked by `pdfsig`; Split each page, extract, star, shared folder and the menu entry
+worked. A print with copies 3 and landscape arrived as one portrait file: the CUPS-PDF printer does
+not carry those two settings into its output, and only the unit test proves the command gets them.
+The earlier `fa7606f` package below is superseded.
+
 Not tested: a real paper printer, Wayland, other Linux systems.
 
 ## GitHub failures
