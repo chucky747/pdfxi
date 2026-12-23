@@ -178,6 +178,9 @@ public static class RvW {
 $script:RvDir = $PSScriptRoot
 $script:RvUi  = Join-Path $env:LOCALAPPDATA 'Programs\PDFXI\pdfxi-ui.exe'
 $script:RvCli = Join-Path $env:LOCALAPPDATA 'Programs\PDFXI\pdfxi.exe'
+# When set, Start-Ui gives the viewer this folder instead of the user's own
+# settings, recent files and notifications (BUG-229).
+$script:RvProfileDir = ''
 
 function Get-UiProc {
     @(Get-Process pdfxi-ui -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $script:RvUi })
@@ -215,10 +218,20 @@ function Start-Ui {
     $NoResize = ($Width -le 0 -or $Height -le 0)
     $errFile = Join-Path $script:RvDir 'ui-stderr.txt'
     $outFile = Join-Path $script:RvDir 'ui-stdout.txt'
-    if ($ArgList.Count) {
-        $p = Start-Process -FilePath $script:RvUi -ArgumentList $ArgList -PassThru -RedirectStandardError $errFile -RedirectStandardOutput $outFile
-    } else {
-        $p = Start-Process -FilePath $script:RvUi -PassThru -RedirectStandardError $errFile -RedirectStandardOutput $outFile
+    $roamingWas = $env:APPDATA; $localWas = $env:LOCALAPPDATA
+    try {
+        if ($script:RvProfileDir) {
+            $env:APPDATA = Join-Path $script:RvProfileDir 'AppData'
+            $env:LOCALAPPDATA = Join-Path $script:RvProfileDir 'LocalAppData'
+            New-Item -ItemType Directory -Force -Path $env:APPDATA, $env:LOCALAPPDATA | Out-Null
+        }
+        if ($ArgList.Count) {
+            $p = Start-Process -FilePath $script:RvUi -ArgumentList $ArgList -PassThru -RedirectStandardError $errFile -RedirectStandardOutput $outFile
+        } else {
+            $p = Start-Process -FilePath $script:RvUi -PassThru -RedirectStandardError $errFile -RedirectStandardOutput $outFile
+        }
+    } finally {
+        $env:APPDATA = $roamingWas; $env:LOCALAPPDATA = $localWas
     }
     $deadline = (Get-Date).AddMilliseconds($WaitMs + 15000)
     $window = [IntPtr]::Zero

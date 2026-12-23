@@ -17,8 +17,14 @@ anyway is still returned. Tests: `protect_and_unprotect_round_trip`,
 BUG-228 (`my0kd6lq-0-4ou0fi`): the release check on `59c45a9` stopped with "document shell has 1
 unnamed invokable control(s)". The invisible area around a drawer took clicks and had no name;
 the dimmed layer behind a question was built the same way. The area is no longer a control, and
-the layers inside have names. `no_large_clickable_layer_is_without_a_name` fails without either
+the layers inside have names, also the one that covers a closing drawer for 0.2 s. `no_large_clickable_layer_is_without_a_name` fails without any
 part of the fix. The published 0.1.17 for Linux and macOS has this fault too.
+
+BUG-229 (`my0lfs2f-d-5z0vnm`): `scripts/ui-smoke.ps1`, `test-installer.ps1`,
+`screen-reader-smoke.ps1` and `capture-ui.ps1` started the viewer with the user's own settings
+folder, so test files filled the recent list and pushed out older notifications. They now
+use a private folder, and the smoke test checks that the user's folder is unchanged. The
+owner's two changed files were restored from the backup made before the test run.
 
 ## Full check
 

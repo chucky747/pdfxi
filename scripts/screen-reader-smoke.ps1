@@ -111,6 +111,7 @@ Start-Sleep -Milliseconds 500
 . (Join-Path $PSScriptRoot 'ui-harness.ps1')
 $script:RvUi = $Exe
 $script:RvDir = $OutDir
+$script:RvProfileDir = Join-Path $OutDir 'profile'
 $script:PdfiumDll = $pdfiumDll
 
 # The harness finds and closes the viewer by its path. An open window would be

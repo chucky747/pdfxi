@@ -4953,8 +4953,10 @@ fn no_large_clickable_layer_is_without_a_name() {
                     .raw_bounds()
                     .is_some_and(|bounds| bounds.width() > 24.0 && bounds.height() > 24.0);
                 // egui's own title bar strip in a named window (see ui-smoke.ps1).
-                let title_bar =
-                    std::iter::successors(node.parent(), |node| node.parent()).any(|parent| {
+                let title_bar = node
+                    .raw_bounds()
+                    .is_some_and(|bounds| bounds.height() < 60.0)
+                    && std::iter::successors(node.parent(), |node| node.parent()).any(|parent| {
                         parent.role() == egui::accesskit::Role::Window && parent.label().is_some()
                     });
                 large
@@ -4972,13 +4974,23 @@ fn no_large_clickable_layer_is_without_a_name() {
         app.tools_open = true;
         let mut harness = Harness::builder()
             .with_size(size)
+            .with_step_dt(1.0 / 60.0)
             .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
-        harness.run_steps(4);
+        harness.run_steps(30);
         harness.get_by_label("Search tools");
         assert_eq!(
             unnamed(&harness),
             Vec::<String>::new(),
             "drawer at {size:?}"
+        );
+
+        harness.state_mut().tools_open = false;
+        harness.run_steps(2);
+        harness.get_by_label("Closing panel");
+        assert_eq!(
+            unnamed(&harness),
+            Vec::<String>::new(),
+            "closing drawer at {size:?}"
         );
 
         let id = harness.state().state().active_tab_id().expect("a tab");

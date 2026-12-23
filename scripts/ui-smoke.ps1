@@ -828,6 +828,18 @@ $Cli = (Resolve-Path -LiteralPath $Cli).Path
 . (Join-Path $PSScriptRoot 'ui-harness.ps1')
 $script:RvUi = $Exe
 $script:RvDir = $OutDir
+# BUG-229: a private profile, and proof at the end that the user's own folder
+# was left alone.
+$script:RvProfileDir = Join-Path $OutDir 'profile'
+if (Test-Path -LiteralPath $script:RvProfileDir) { Remove-Item -LiteralPath $script:RvProfileDir -Recurse -Force }
+function Get-UserProfileState {
+    $folder = Join-Path $env:APPDATA 'PDFXI'
+    if (-not (Test-Path -LiteralPath $folder)) { return 'none' }
+    @(Get-ChildItem -LiteralPath $folder -Recurse -File | Sort-Object FullName | ForEach-Object {
+        '{0} {1}' -f $_.FullName, (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+    }) -join "`n"
+}
+$userProfileBefore = Get-UserProfileState
 
 # pdfium-check.ps1 preserves a caller-supplied path and loads it on first use.
 $script:PdfiumDll = $PdfiumPath
@@ -1368,6 +1380,14 @@ try {
     Write-SmokeFail "selection session: $($_.Exception.Message)"
     @(Get-UiProc) | Stop-Process -Force -ErrorAction SilentlyContinue
 }
+# --- the user's own settings ------------------------------------------------
+$privateLibrary = Join-Path $script:RvProfileDir 'AppData\PDFXI\library.toml'
+if ((Get-UserProfileState) -ceq $userProfileBefore -and (Test-Path -LiteralPath $privateLibrary)) {
+    Write-SmokePass 'the viewer used a private profile; the user settings folder is unchanged'
+} else {
+    Write-SmokeFail 'the user settings folder changed, or the private profile was not used'
+}
+
 # --- summary ---------------------------------------------------------------
 # Distinct PASS / SKIPPED / FAILED summaries with exit codes 0 / 2 / 1.
 Complete-Smoke

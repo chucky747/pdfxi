@@ -3939,7 +3939,10 @@ impl PdfxiApp {
                         rect,
                         egui::Id::new((id, "closing")),
                         egui::Sense::click_and_drag(),
-                    );
+                    )
+                    .widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::WidgetType::Other, true, "Closing panel")
+                    });
                 }
                 ui.painter().rect_stroke(
                     rect,

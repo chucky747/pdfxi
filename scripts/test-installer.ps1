@@ -383,7 +383,16 @@ if (Test-Path -LiteralPath $smokeShortcut -PathType Leaf) {
 if (Test-Path -LiteralPath $installedViewer -PathType Leaf) {
     # Stop before the first viewer window when its folder lacks PDFium.
     $PdfiumPath = Assert-InstalledViewerPdfium -Viewer $installedViewer -PdfiumPath $PdfiumPath
-    $viewerProcess = Start-Process -FilePath $installedViewer -ArgumentList @("`"$fixture`"") -WorkingDirectory $installDir -PassThru
+    # BUG-229: the viewer must not write to the user's own settings.
+    $roamingWas = $env:APPDATA; $localWas = $env:LOCALAPPDATA
+    try {
+        $env:APPDATA = Join-Path $work 'profile\AppData'
+        $env:LOCALAPPDATA = Join-Path $work 'profile\LocalAppData'
+        New-Item -ItemType Directory -Force -Path $env:APPDATA, $env:LOCALAPPDATA | Out-Null
+        $viewerProcess = Start-Process -FilePath $installedViewer -ArgumentList @("`"$fixture`"") -WorkingDirectory $installDir -PassThru
+    } finally {
+        $env:APPDATA = $roamingWas; $env:LOCALAPPDATA = $localWas
+    }
     Start-Sleep -Seconds $ViewerSeconds
     $viewerProcess.Refresh()
     if ($viewerProcess.HasExited) {

@@ -95,10 +95,20 @@ public static class Win32Capture {
 $startArgs = @()
 if ($Arguments) { $startArgs = $Arguments.Split(' ', [System.StringSplitOptions]::RemoveEmptyEntries) }
 [void][Win32Capture]::SetProcessDpiAwarenessContext([IntPtr]-4)
-if ($startArgs.Count -gt 0) {
-    $process = Start-Process -FilePath $Exe -ArgumentList $startArgs -PassThru
-} else {
-    $process = Start-Process -FilePath $Exe -PassThru
+# BUG-229: a private profile, so a capture never writes to the user's settings.
+$roamingWas = $env:APPDATA; $localWas = $env:LOCALAPPDATA
+$profileDir = Join-Path $root 'target\tmp\capture-profile'
+try {
+    $env:APPDATA = Join-Path $profileDir 'AppData'
+    $env:LOCALAPPDATA = Join-Path $profileDir 'LocalAppData'
+    New-Item -ItemType Directory -Force -Path $env:APPDATA, $env:LOCALAPPDATA | Out-Null
+    if ($startArgs.Count -gt 0) {
+        $process = Start-Process -FilePath $Exe -ArgumentList $startArgs -PassThru
+    } else {
+        $process = Start-Process -FilePath $Exe -PassThru
+    }
+} finally {
+    $env:APPDATA = $roamingWas; $env:LOCALAPPDATA = $localWas
 }
 try {
     $deadline = (Get-Date).AddMilliseconds($WaitMs + 12000)
