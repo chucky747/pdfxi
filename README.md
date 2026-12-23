@@ -13,7 +13,8 @@ access.
 ## Status
 
 The [feature matrix](docs/features.toml) records **146 rows: 142 verified,
-3 replaced and 1 deferred**. Under
+3 replaced and 1 deferred**. Of the verified rows, 40 are viewer features and
+102 are command-line features. Under
 [ADR 0009](docs/decisions/0009-feature-status-honesty.md), `verified` means the
 capability runs on real document bytes and an end user can reach it through the
 viewer or the CLI. `library` means a tested byte-level implementation with no
@@ -37,6 +38,10 @@ What works end to end today:
   macOS window controls persisted to `%APPDATA%\PDFXI\settings.toml`; and a
   dismissible error banner. The viewer can open password-protected PDFs
   but cannot save an encrypted session.
+- **Viewer tools**: Edit, Organize, Combine, Export, Convert to PDF, Protect,
+  Redact, Sanitize, Print, text recognition, forms, comments, certificate
+  signing and an optional AI Assistant that uses your own OpenCode service.
+  Comments can be shared through a file in a folder you choose.
 - **CLI**: examples include `info`, `text`, `pages rotate`, `pages crop`,
   `create text`, `create image`, `repair`, `export tagged`, `preflight`, and
   `marks`.
@@ -47,6 +52,22 @@ What works end to end today:
 
 Check the `host` and `notes` fields in the matrix before relying on a
 capability. A command-line feature may have no viewer control.
+
+### On `main`, not in a release yet
+
+The published release is 0.1.16. `main` also has a redesigned viewer and fixes
+for 81 findings from a review of the whole app. The most important ones:
+
+- Convert, Combine, Export, Extract, Split and Remove protection never silently
+  replace an existing file.
+- Print sends only the selected pages. Recognized text lands on the scan on
+  cropped and rotated pages. A returned signature closes only its own request.
+- Shared reviews merge comments instead of overwriting another reviewer's.
+- Panels and menus stay inside small windows, and an action that failed or
+  could not be saved says so.
+
+The [review summary](docs/evidence/TASK-143/summary.md) lists every fix with its
+commit, evidence and known limits. To use these changes now, build from source.
 
 ## Install and run (Windows, user scope)
 
