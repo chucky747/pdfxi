@@ -816,17 +816,19 @@ impl crate::ui::PdfxiApp {
             AppCommand::ToggleNotifications => self.toggle_notifications(),
             AppCommand::SetDisplayName(name) => self.set_display_name(name),
             AppCommand::ToggleStar(path) => {
-                self.status = match self.library.toggle_star(&path) {
-                    Ok(true) => format!("Starred {}", path.display()),
-                    Ok(false) => format!("Unstarred {}", path.display()),
-                    Err(error) => format!("The star was not changed: {error}"),
+                let result = match self.library.toggle_star(&path) {
+                    Ok(true) => Ok(format!("Starred {}", path.display())),
+                    Ok(false) => Ok(format!("Unstarred {}", path.display())),
+                    Err(error) => Err(format!("The star was not changed: {error}")),
                 };
+                self.report(result);
             }
             AppCommand::RemoveRecent(path) => {
-                self.status = match self.library.remove_recent(&path) {
-                    Ok(()) => format!("Removed {} from recent files", path.display()),
-                    Err(error) => format!("The recent file was not removed: {error}"),
+                let result = match self.library.remove_recent(&path) {
+                    Ok(()) => Ok(format!("Removed {} from recent files", path.display())),
+                    Err(error) => Err(format!("The recent file was not removed: {error}")),
                 };
+                self.report(result);
             }
             AppCommand::OpenStorageFolder => self.open_storage_folder(),
             AppCommand::RevealInExplorer(path) => {
@@ -840,36 +842,47 @@ impl crate::ui::PdfxiApp {
                     // Conflict errors already opened the dialog; other errors
                     // already set the banner.
                     if !crate::ui::save_conflict_offers_save_as(&error) {
-                        self.status = error.to_string();
+                        self.fail(error.to_string());
                     }
+                } else {
+                    self.failed_if(self.active_is_read_only());
                 }
             }
             AppCommand::SaveAs => self.save_as_dialog(),
             AppCommand::Undo => {
                 if let Err(error) = self.undo_document() {
                     self.note_failure(crate::app_log::FailureEvent::EditFailed);
-                    self.status = error.to_string();
+                    self.fail(error.to_string());
+                } else {
+                    self.failed_if(self.active_is_read_only());
                 }
             }
             AppCommand::Redo => {
                 if let Err(error) = self.redo_document() {
                     self.note_failure(crate::app_log::FailureEvent::EditFailed);
-                    self.status = error.to_string();
+                    self.fail(error.to_string());
+                } else {
+                    self.failed_if(self.active_is_read_only());
                 }
             }
             AppCommand::SetDocumentTitle(title) => {
                 if let Err(error) = self.set_active_document_title(&title) {
                     self.note_failure(crate::app_log::FailureEvent::EditFailed);
-                    self.status = error.to_string();
+                    self.fail(error.to_string());
+                } else {
+                    self.failed_if(self.active_is_read_only());
                 }
             }
-            AppCommand::SubmitPassword(password) => self.submit_password(password),
+            AppCommand::SubmitPassword(password) => {
+                self.submit_password(password);
+                self.failed_if(self.password_prompt_error().is_some());
+            }
             AppCommand::CancelPasswordPrompt => self.cancel_password_prompt(),
             AppCommand::ResolveClose(choice) => self.resolve_close(choice),
             AppCommand::OverwriteDocument => {
                 if let Err(error) = self.save_forced_active() {
                     self.note_failure(crate::app_log::FailureEvent::SaveFailed);
-                    self.status = error.to_string();
+                    self.fail(error.to_string());
                 }
             }
             AppCommand::DismissSaveConflict => self.cancel_save_conflict(),

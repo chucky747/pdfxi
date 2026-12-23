@@ -729,7 +729,7 @@ impl PdfxiApp {
                 self.export_ui.progress = None;
                 // The failure already starts with "Export failed: " and has no
                 // raw code or full path (BUG-090).
-                self.status = error.clone();
+                self.fail(error.clone());
                 Err(error)
             }
         }

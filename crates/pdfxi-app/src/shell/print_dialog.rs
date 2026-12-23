@@ -189,7 +189,7 @@ impl PdfxiApp {
         // cannot hide a password field; an unreadable form is refused.
         if let Some(message) = self.raster_password_refusal() {
             self.print_ui.set_error(message.to_owned());
-            self.status = message.to_owned();
+            self.fail(message.to_owned());
             return;
         }
         if self.print_ui.is_running() {
@@ -266,7 +266,7 @@ impl PdfxiApp {
                     self.notify_real_event("Print finished", &message);
                 }
                 Err(message) => {
-                    self.status = message.clone();
+                    self.fail(message.clone());
                     self.print_ui.set_error(message);
                 }
             }

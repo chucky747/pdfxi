@@ -862,11 +862,11 @@ impl PdfxiApp {
             .sync_document(self.state.active_tab_id());
         self.assistant_chat.sync_service(self.assistant.endpoint());
         if self.assistant_chat.poll() {
-            self.status = if self.assistant_chat.error().is_some() {
-                "The assistant turn failed".to_owned()
+            if self.assistant_chat.error().is_some() {
+                self.fail("The assistant turn failed");
             } else {
-                "Assistant answered".to_owned()
-            };
+                self.status = "Assistant answered".to_owned();
+            }
         }
         if self.assistant_chat.is_thinking() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
@@ -884,7 +884,7 @@ impl PdfxiApp {
                 super::assistant_connect::ConnectionState::Unreachable { .. }
                     | super::assistant_connect::ConnectionState::Incompatible { .. }
             ) {
-                self.status = "The assistant question was not sent: no usable service".to_owned();
+                self.fail("The assistant question was not sent: no usable service".to_owned());
             } else {
                 // The explicit connect action is still running.
                 self.pending_assistant_question = Some((origin, question));

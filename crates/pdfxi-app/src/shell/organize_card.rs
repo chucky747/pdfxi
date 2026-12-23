@@ -199,7 +199,7 @@ impl PdfxiApp {
             }
             Err(error) => {
                 self.page_menu.error = Some(error.clone());
-                self.status = error;
+                self.fail(error);
             }
         }
     }
@@ -372,7 +372,7 @@ impl PdfxiApp {
             }
             Err(error) => {
                 self.page_menu.error = Some(error.clone());
-                self.status = error;
+                self.fail(error);
             }
         }
     }
@@ -742,7 +742,7 @@ impl PdfxiApp {
                 Ok(()) => {}
                 Err(error) => {
                     self.organize.error = Some(error.clone());
-                    self.status = error;
+                    self.fail(error);
                 }
             }
         }
@@ -751,7 +751,7 @@ impl PdfxiApp {
                 Ok(()) => {}
                 Err(error) => {
                     self.organize.error = Some(error.clone());
-                    self.status = error;
+                    self.fail(error);
                 }
             }
         }
@@ -776,7 +776,7 @@ impl PdfxiApp {
                 self.organize_extract(&path);
             } else {
                 self.organize.error = Some(NO_FREE_NAME.to_owned());
-                self.status = NO_FREE_NAME.to_owned();
+                self.fail(NO_FREE_NAME.to_owned());
             }
         }
         if split {
@@ -790,7 +790,7 @@ impl PdfxiApp {
                 }
                 Err(error) => {
                     self.organize.error = Some(error.clone());
-                    self.status = error;
+                    self.fail(error);
                 }
             }
         }
@@ -801,7 +801,7 @@ impl PdfxiApp {
                 }
                 Err(error) => {
                     self.organize.error = Some(error.clone());
-                    self.status = error;
+                    self.fail(error);
                 }
             }
         }
@@ -839,7 +839,7 @@ impl PdfxiApp {
             }
             Err(error) => {
                 self.organize.error = Some(error.clone());
-                self.status = error;
+                self.fail(error);
             }
         }
     }
@@ -860,7 +860,7 @@ impl PdfxiApp {
             }
             Err(error) => {
                 self.organize.error = Some(error.clone());
-                self.status = error;
+                self.fail(error);
             }
         }
     }
@@ -876,7 +876,7 @@ impl PdfxiApp {
             }
             Err(error) => {
                 self.organize.error = Some(error.clone());
-                self.status = error;
+                self.fail(error);
             }
         }
     }
@@ -901,7 +901,7 @@ impl PdfxiApp {
             }
             Err(error) => {
                 self.organize.error = Some(error.clone());
-                self.status = error;
+                self.fail(error);
             }
         }
     }
@@ -933,7 +933,7 @@ impl PdfxiApp {
             }
             Err(error) => {
                 self.combine.error = Some(error.clone());
-                self.status = format!("Combine failed: {error}");
+                self.fail(format!("Combine failed: {error}"));
                 Err(error)
             }
         }

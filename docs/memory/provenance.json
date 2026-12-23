@@ -817,6 +817,21 @@
       "updated": "2026-12-23",
       "verified": "2026-12-23"
     },
+    "status-failure-comes-from-the-operation": {
+      "applied": "2026-12-23T10:16:15+00:00",
+      "note_sha256": "90ee8b46feae290ec531b7fd7f5858be090fd35f453be0d728dd212165666c60",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-23T10:16:15+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/evidence/T-0615/review.md": "3cd69d472390d95ffcd14735a4a82be7f97612a4995fc22118faae1dae254ad7"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
     "test-reliability-lessons": {
       "applied": "2026-12-13T20:20:56+00:00",
       "note_sha256": "71b489996718a7abe6124de2ee15798a1c8cf319cebf79d952e23554b12d00da",

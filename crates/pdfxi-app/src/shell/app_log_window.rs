@@ -150,22 +150,23 @@ impl PdfxiApp {
         self.app_log_ui.open = true;
         self.app_log_ui.clear_pending = false;
         self.refresh_app_log();
-        self.status = match abandoned {
+        let shown = match abandoned {
             Some(progress) if self.app_log.clear_failures() > progress.baseline_failures => {
                 self.app_log_ui.notice = Some(CLEAR_WORKER_FAILED_NOTICE.to_owned());
                 self.record_failure(crate::app_log::FailureEvent::AppFailed);
-                "The app log could not be cleared".to_owned()
+                Err("The app log could not be cleared".to_owned())
             }
             Some(progress) if progress.cleared_at.only_new_rows(&self.app_log_ui.loaded) => {
                 self.app_log_ui.notice = None;
-                "App log cleared".to_owned()
+                Ok("App log cleared".to_owned())
             }
             Some(progress) => {
                 self.app_log_ui.clear = Some(progress);
-                "App log clear requested".to_owned()
+                Ok("App log clear requested".to_owned())
             }
-            None => "App log".to_owned(),
+            None => Ok("App log".to_owned()),
         };
+        self.report(shown);
     }
 
     /// Close the App log window.
@@ -260,14 +261,14 @@ impl PdfxiApp {
             return;
         }
         if std::fs::create_dir_all(&directory).is_err() {
-            self.status = "Could not open the app log folder".to_owned();
+            self.fail("Could not open the app log folder".to_owned());
             self.note_failure(crate::app_log::FailureEvent::AppFailed);
             return;
         }
         if self.reveal_path(&directory) {
             self.status = "Opened the app log folder".to_owned();
         } else {
-            self.status = "Could not open the app log folder".to_owned();
+            self.fail("Could not open the app log folder".to_owned());
             self.note_failure(crate::app_log::FailureEvent::AppFailed);
         }
     }
@@ -354,7 +355,7 @@ impl PdfxiApp {
         // them before showing the failure so the list is not left empty.
         self.refresh_app_log();
         self.app_log_ui.notice = Some(notice.to_owned());
-        self.status = "The app log could not be cleared".to_owned();
+        self.fail("The app log could not be cleared".to_owned());
         self.record_failure(crate::app_log::FailureEvent::AppFailed);
     }
 

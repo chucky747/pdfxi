@@ -1,0 +1,42 @@
+{
+  "id": "T-0615",
+  "lane": "bug-193-status-severity",
+  "title": "BUG-193: the operation says whether its message is a failure",
+  "priority": "P2",
+  "status": "verified",
+  "depends_on": [
+    "T-0616"
+  ],
+  "owns": [
+    "orchestration/tasks/T-0615.json",
+    "crates/pdfxi-app/src/shell/app_log_window.rs",
+    "crates/pdfxi-app/src/shell/assistant_chat.rs",
+    "crates/pdfxi-app/src/shell/bookmarks_panel.rs",
+    "crates/pdfxi-app/src/shell/bottom_bar.rs",
+    "crates/pdfxi-app/src/shell/commands.rs",
+    "crates/pdfxi-app/src/shell/comments.rs",
+    "crates/pdfxi-app/src/shell/convert_card.rs",
+    "crates/pdfxi-app/src/shell/document_view.rs",
+    "crates/pdfxi-app/src/shell/edit_tool.rs",
+    "crates/pdfxi-app/src/shell/error_banner.rs",
+    "crates/pdfxi-app/src/shell/export_card.rs",
+    "crates/pdfxi-app/src/shell/forms.rs",
+    "crates/pdfxi-app/src/shell/organize_card.rs",
+    "crates/pdfxi-app/src/shell/print_dialog.rs",
+    "crates/pdfxi-app/src/shell/protect_card.rs",
+    "crates/pdfxi-app/src/shell/redact_card.rs",
+    "crates/pdfxi-app/src/shell/saving_tests.rs",
+    "crates/pdfxi-app/src/shell/shared_review.rs",
+    "crates/pdfxi-app/src/shell/side_panel.rs",
+    "crates/pdfxi-app/src/shell/signature_place.rs",
+    "crates/pdfxi-app/src/shell/signing.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "docs/design/DESIGN.md",
+    "docs/book/src/gui.md",
+    "orchestration/feature-updates/T-0615.toml",
+    "docs/evidence/T-0615/",
+    "docs/memory/status-failure-comes-from-the-operation.md"
+  ],
+  "acceptance": "Success stays neutral for all file names; real failures use the error colour; a test fails without the fix.",
+  "evidence": "docs/evidence/T-0615/review.md"
+}

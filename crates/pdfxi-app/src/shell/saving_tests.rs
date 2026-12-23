@@ -2,10 +2,15 @@
 
 use std::path::{Path, PathBuf};
 
-use super::bottom_bar::status_is_error;
 use super::notifications::NotificationStore;
+#[cfg(feature = "pdfium")]
+use super::session::SecretText;
+#[cfg(feature = "pdfium")]
+use crate::ui::OpenOutcome;
 use crate::ui::library::Library;
 use crate::ui::{AppCommand, PdfxiApp, settings};
+#[cfg(feature = "pdfium")]
+use pdfxi_document::SessionError;
 
 /// A path that cannot be written, because its folder is a file.
 fn unusable(name: &str) -> PathBuf {
@@ -21,7 +26,7 @@ fn assert_not_saved(app: &PdfxiApp, done: &str) {
         status.contains(&format!("{done} until PDFXI closes")),
         "{status}"
     );
-    assert!(status_is_error(status), "it has the error colour: {status}");
+    assert!(app.status_failed(), "it has the error colour: {status}");
 }
 
 /// BUG-174: "Reduced motion on" replaced the failed save.
@@ -100,7 +105,7 @@ fn stars_and_removals_need_a_saved_library() {
         app.status()
             .starts_with("The star was not changed: could not")
     );
-    assert!(status_is_error(app.status()));
+    assert!(app.status_failed());
     assert!(!app.library.is_starred(&file));
     app.dispatch(remove(), None);
     assert!(
@@ -296,6 +301,135 @@ fn saving_pictures() {
                     &mut |app, ctx| app.frame_ui(ctx),
                 );
                 write_bmp(&out.join(format!("{label}-{width}-{state}.bmp")), &frame);
+            }
+        }
+    }
+}
+
+#[cfg(feature = "pdfium")]
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures")
+        .join(name)
+}
+
+/// BUG-193: file names and words such as "unlocked" never make a success
+/// red, and real failures are red without any special word.
+#[cfg(feature = "pdfium")]
+#[test]
+fn only_a_failed_operation_has_the_error_colour() {
+    let dir = crate::test_scratch::folder("status-colour");
+    let source = fixture("realworld/pdfxi-encrypted-selfmade.pdf");
+    let mut app = PdfxiApp::new();
+    let submit = |text: &str| AppCommand::SubmitPassword(SecretText::new(text));
+    let _ = app.open_document(&source);
+    assert_eq!(app.status(), "Password required");
+    assert!(!app.status_failed(), "a question is not a failure");
+    app.dispatch(submit("not-it"), None);
+    assert_eq!(app.status(), SessionError::WrongPassword.to_string());
+    assert!(app.status_failed());
+    app.dispatch(submit("pdfxi-test"), None);
+    assert_eq!(app.status(), "Document unlocked");
+    assert!(!app.status_failed());
+
+    let opened = |outcome: &OpenOutcome| matches!(outcome, OpenOutcome::Opened { .. });
+    let plain = fixture("minimal.pdf");
+    for name in [
+        "invalid.pdf",
+        "locked.pdf",
+        "could not, cannot, failed.pdf",
+        "error- unsupported encrypted.pdf",
+        "notes.pdf",
+    ] {
+        let mut app = PdfxiApp::new();
+        assert!(opened(&app.open_document(&plain)), "{}", app.status());
+        app.save_active_as(&dir.join(name)).expect("saved");
+        assert_eq!(app.status(), format!("Saved {name}"));
+        assert!(!app.status_failed(), "{name}");
+        let mut app = PdfxiApp::new();
+        assert!(opened(&app.open_document(&dir.join(name))));
+        assert_eq!(app.status(), format!("Opened {name}"));
+        assert!(!app.status_failed(), "{name}");
+    }
+
+    let broken = dir.join("notes 2.pdf");
+    std::fs::write(&broken, b"not a pdf").expect("file");
+    let mut app = PdfxiApp::new();
+    assert!(!opened(&app.open_document(&broken)));
+    assert!(app.status_failed(), "{}", app.status());
+    app.dispatch(AppCommand::AiAssistant, None);
+    assert!(!app.status_failed(), "the next message is neutral again");
+}
+
+/// BUG-193: a command that a read-only document refuses, or that has no tab to
+/// act on, has the error colour too.
+#[cfg(feature = "pdfium")]
+#[test]
+fn a_refused_command_has_the_error_colour() {
+    let mut app = PdfxiApp::new();
+    app.dispatch(AppCommand::CloseActiveTab, None);
+    assert_eq!(app.status(), "No tab to close");
+    assert!(app.status_failed());
+    let _ = app.open_document(&fixture("minimal.pdf"));
+    assert!(!app.status_failed(), "{}", app.status());
+    let title = || AppCommand::SetDocumentTitle("Failed, locked".to_owned());
+    for (command, done) in [
+        (title(), "Document title changed"),
+        (AppCommand::Undo, "Undo"),
+        (AppCommand::Redo, "Redo"),
+    ] {
+        app.dispatch(command, None);
+        assert_eq!(app.status(), done);
+        assert!(!app.status_failed(), "{done}");
+    }
+    let id = app.state.active_tab_id().expect("a tab");
+    app.read_only_tabs.insert(id);
+    for command in [
+        title(),
+        AppCommand::Undo,
+        AppCommand::Redo,
+        AppCommand::Save,
+    ] {
+        app.status = "Zoom: 100%".to_owned();
+        assert!(!app.status_failed());
+        app.dispatch(command.clone(), None);
+        assert!(app.status().contains("do not allow"), "{command:?}");
+        assert!(app.status_failed(), "{command:?}");
+    }
+}
+
+/// Pictures for the review; set `PDFXI_STATUS_SHOTS` to a folder.
+#[cfg(feature = "pdfium")]
+#[test]
+fn status_colour_pictures() {
+    use super::shots::{draw_with_scale, write_bmp};
+    use crate::settings::ThemePreference;
+    let Some(folder) = std::env::var_os("PDFXI_STATUS_SHOTS").map(PathBuf::from) else {
+        return;
+    };
+    std::fs::create_dir_all(&folder).expect("pictures");
+    let dir = crate::test_scratch::folder("status-pictures");
+    for (theme, label) in [
+        (ThemePreference::Light, "light"),
+        (ThemePreference::Dark, "dark"),
+    ] {
+        for width in [640, 1200] {
+            for state in ["saved", "refused"] {
+                let mut app = PdfxiApp::new();
+                app.set_theme_for_picture(theme);
+                let _ = app.open_document(&fixture("minimal.pdf"));
+                app.pages_drawer_closed = true;
+                app.save_active_as(&dir.join("invalid.pdf")).expect("saved");
+                if state == "refused" {
+                    let id = app.state.active_tab_id().expect("a tab");
+                    app.read_only_tabs.insert(id);
+                    app.dispatch(AppCommand::Undo, None);
+                }
+                let size = egui::vec2(width as f32, 400.0);
+                let frame = draw_with_scale(&mut app, size, None, 1.0, &mut |app, ctx| {
+                    app.frame_ui(ctx);
+                });
+                write_bmp(&folder.join(format!("{label}-{width}-{state}.bmp")), &frame);
             }
         }
     }

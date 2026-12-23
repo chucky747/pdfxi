@@ -410,7 +410,7 @@ impl PdfxiApp {
                 self.redact.error = Some(error.clone());
                 self.redact.result = None;
                 self.redact.verified = None;
-                self.status = format!("Redaction failed: {error}");
+                self.fail(format!("Redaction failed: {error}"));
                 Err(error)
             }
         }
@@ -549,7 +549,7 @@ impl PdfxiApp {
                 self.redact.error = Some(error.clone());
                 self.redact.result = None;
                 self.redact.verified = None;
-                self.status = format!("Sanitize failed: {error}");
+                self.fail(format!("Sanitize failed: {error}"));
                 Err(error)
             }
         }

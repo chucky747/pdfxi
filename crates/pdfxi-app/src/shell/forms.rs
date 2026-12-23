@@ -870,7 +870,7 @@ impl PdfxiApp {
         match self.form_edit_blocker() {
             Some(blocker) => {
                 self.forms.hint = Some(blocker.to_owned());
-                self.status = blocker.to_owned();
+                self.fail(blocker.to_owned());
                 self.note_form_failure();
                 return;
             }
@@ -965,7 +965,7 @@ impl PdfxiApp {
     /// value; the user can correct it and try again.
     fn reject_form_draft(&mut self, message: String) {
         self.forms.hint = Some(message.clone());
-        self.status = message;
+        self.fail(message);
         self.note_form_failure();
     }
 
@@ -978,7 +978,7 @@ impl PdfxiApp {
     pub(crate) fn toggle_form_checkbox(&mut self, name: &str) {
         if let Some(blocker) = self.form_edit_blocker() {
             self.forms.hint = Some(blocker.to_owned());
-            self.status = blocker.to_owned();
+            self.fail(blocker.to_owned());
             self.note_form_failure();
             return;
         }
@@ -1000,7 +1000,7 @@ impl PdfxiApp {
         let mut candidate = session.document().clone();
         if let Err(error) = set_checkbox(&mut candidate, name, next) {
             self.forms.hint = Some(error.to_string());
-            self.status = error.to_string();
+            self.fail(error.to_string());
             self.note_form_failure();
             return;
         }
@@ -1023,7 +1023,7 @@ impl PdfxiApp {
             }
             Err(error) => {
                 self.forms.hint = Some(error.to_string());
-                self.status = error.to_string();
+                self.fail(error.to_string());
                 self.note_form_failure();
             }
         }
@@ -1042,7 +1042,7 @@ impl PdfxiApp {
             .cloned()
         else {
             self.forms.hint = Some(format!("{name} is not a field of this document."));
-            self.status = format!("{name} is not a field of this document");
+            self.fail(format!("{name} is not a field of this document"));
             self.note_form_failure();
             return false;
         };
@@ -1057,7 +1057,7 @@ impl PdfxiApp {
         }
         if field.read_only {
             self.forms.hint = Some(format!("{name} is read-only."));
-            self.status = format!("{name} is read-only");
+            self.fail(format!("{name} is read-only"));
             self.note_form_failure();
             return false;
         }
@@ -1145,7 +1145,7 @@ impl PdfxiApp {
             }
             Err(error) => {
                 self.forms.hint = Some(error.to_string());
-                self.status = error.to_string();
+                self.fail(error.to_string());
                 self.note_form_failure();
                 false
             }
@@ -1195,7 +1195,7 @@ impl PdfxiApp {
     fn write_form_choices(&mut self, name: &str, values: &[String], keep_open: bool) {
         if let Some(blocker) = self.form_edit_blocker() {
             self.forms.hint = Some(blocker.to_owned());
-            self.status = blocker.to_owned();
+            self.fail(blocker.to_owned());
             self.note_form_failure();
             return;
         }
@@ -1217,7 +1217,7 @@ impl PdfxiApp {
         if !allowed {
             let message = format!("{name} only accepts its listed options.");
             self.forms.hint = Some(message.clone());
-            self.status = message;
+            self.fail(message);
             self.note_form_failure();
             return;
         }
@@ -1250,7 +1250,7 @@ impl PdfxiApp {
         let mut candidate = session.document().clone();
         if let Err(error) = set_choices(&mut candidate, name, values) {
             self.forms.hint = Some(error.to_string());
-            self.status = error.to_string();
+            self.fail(error.to_string());
             self.note_form_failure();
             return;
         }
@@ -1278,7 +1278,7 @@ impl PdfxiApp {
     pub(crate) fn set_form_radio(&mut self, name: &str, on_state: &str) {
         if let Some(blocker) = self.form_edit_blocker() {
             self.forms.hint = Some(blocker.to_owned());
-            self.status = blocker.to_owned();
+            self.fail(blocker.to_owned());
             self.note_form_failure();
             return;
         }
@@ -1299,7 +1299,7 @@ impl PdfxiApp {
         if !allowed {
             let message = format!("{on_state} is not an on-state of {name}.");
             self.forms.hint = Some(message.clone());
-            self.status = message;
+            self.fail(message);
             self.note_form_failure();
             return;
         }
@@ -1312,7 +1312,7 @@ impl PdfxiApp {
         let mut candidate = session.document().clone();
         if let Err(error) = set_radio(&mut candidate, name, on_state) {
             self.forms.hint = Some(error.to_string());
-            self.status = error.to_string();
+            self.fail(error.to_string());
             self.note_form_failure();
             return;
         }
@@ -1367,7 +1367,7 @@ impl PdfxiApp {
     pub(crate) fn reset_form_fields(&mut self) {
         if let Some(blocker) = self.form_edit_blocker() {
             self.forms.hint = Some(blocker.to_owned());
-            self.status = blocker.to_owned();
+            self.fail(blocker.to_owned());
             self.note_form_failure();
             return;
         }
@@ -1436,7 +1436,7 @@ impl PdfxiApp {
         if applied == 0 {
             let message = "No field could be reset; see the panel for details.".to_owned();
             self.forms.io_status = Some(message.clone());
-            self.status = message;
+            self.fail(message);
             self.note_form_failure();
             return;
         }
@@ -1486,13 +1486,13 @@ impl PdfxiApp {
     pub(crate) fn flatten_form(&mut self) {
         if let Some(blocker) = self.form_edit_blocker() {
             self.forms.hint = Some(blocker.to_owned());
-            self.status = blocker.to_owned();
+            self.fail(blocker.to_owned());
             self.note_form_failure();
             return;
         }
         if let Some(blocker) = flatten_blocker(false, self.has_acroform()) {
             self.forms.hint = Some(blocker.to_owned());
-            self.status = blocker.to_owned();
+            self.fail(blocker.to_owned());
             self.note_form_failure();
             return;
         }
@@ -1501,7 +1501,7 @@ impl PdfxiApp {
         // value; the panel sentence tells the user how to proceed.
         if let Some(message) = self.flatten_password_refusal() {
             self.forms.hint = Some(message.to_owned());
-            self.status = message.to_owned();
+            self.fail(message.to_owned());
             self.note_form_failure();
             return;
         }
@@ -1516,7 +1516,7 @@ impl PdfxiApp {
             Ok(report) => report,
             Err(error) => {
                 self.forms.hint = Some(error.to_string());
-                self.status = error.to_string();
+                self.fail(error.to_string());
                 self.note_form_failure();
                 return;
             }
@@ -1556,7 +1556,7 @@ impl PdfxiApp {
         // BUG-101: a read-only field never opens an editor or a choice popup.
         if field.read_only {
             self.forms.hint = Some(format!("{name} is read-only."));
-            self.status = format!("{name} is read-only");
+            self.fail(format!("{name} is read-only"));
             self.note_form_failure();
             return;
         }
@@ -1580,7 +1580,7 @@ impl PdfxiApp {
                 let message = format!("{label}: {error}");
                 self.forms.io_status = Some(message.clone());
                 self.forms.hint = Some(message.clone());
-                self.status = message;
+                self.fail(message);
             }
         }
     }
@@ -2048,6 +2048,8 @@ impl PdfxiApp {
         if self.forms.choice_text != display_value(&field.value) {
             let name = field.name.clone();
             let typed = std::mem::take(&mut self.forms.choice_text);
+            // Closed first: a save that fails is not tried again with no text.
+            self.forms.choice_popup = None;
             self.set_form_choice(&name, Some(&typed));
         }
     }

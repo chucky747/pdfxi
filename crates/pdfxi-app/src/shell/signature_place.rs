@@ -328,7 +328,7 @@ impl PdfxiApp {
             return;
         };
         if self.read_only_tabs.contains(&id) {
-            self.status = "The document permissions do not allow changes".to_owned();
+            self.fail("The document permissions do not allow changes".to_owned());
             return;
         }
         self.signature_place.open = true;

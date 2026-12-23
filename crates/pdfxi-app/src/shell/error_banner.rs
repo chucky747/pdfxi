@@ -129,7 +129,7 @@ impl PdfxiApp {
     /// (see `session.rs`, which guards its "Opened" line).
     pub(crate) fn show_error(&mut self, kind: ErrorKind, raw: impl AsRef<str>) {
         let error = UserError::from_raw(kind, raw.as_ref());
-        self.status = error.summary().to_owned();
+        self.fail(error.summary().to_owned());
         self.open_error_banner = Some(ErrorBannerState::new(error));
     }
 

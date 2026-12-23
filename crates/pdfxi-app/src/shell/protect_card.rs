@@ -701,7 +701,7 @@ impl PdfxiApp {
             Err(error) => {
                 self.protect.error = Some(error.clone());
                 self.protect.result = None;
-                self.status = format!("Protect failed: {error}");
+                self.fail(format!("Protect failed: {error}"));
                 Err(error)
             }
         }
@@ -867,7 +867,7 @@ impl PdfxiApp {
                 self.protect.error = Some(error.clone());
                 self.protect.result = None;
                 self.protect.decrypted_path = None;
-                self.status = format!("Remove protection failed: {error}");
+                self.fail(format!("Remove protection failed: {error}"));
                 Err(error)
             }
         }

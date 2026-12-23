@@ -756,7 +756,7 @@ impl PdfxiApp {
                         Ok(0) => break,
                         Ok(_) => {}
                         Err(error) => {
-                            self.status = format!("Thumbnail error: {error}");
+                            self.fail(format!("Thumbnail error: {error}"));
                             break;
                         }
                     }

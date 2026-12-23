@@ -710,6 +710,11 @@ impl SplitView {
 pub struct PdfxiApp {
     state: AppState,
     status: String,
+    /// The status text of the last operation that failed (BUG-193).
+    ///
+    /// The status line uses the error colour while it still shows this text, so
+    /// any later message is neutral again without clearing this.
+    failure: Option<String>,
     /// Unsaved-change policy consulted by every tab-close action.
     close_policy: UiClosePolicy,
     /// Typed errors surfaced by recent document-open attempts.
@@ -1319,7 +1324,9 @@ impl PdfxiApp {
             return;
         };
         if let Err(error) = self.set_active_document_title(title) {
-            self.status = error.to_string();
+            self.fail(error.to_string());
+        } else {
+            self.failed_if(self.active_is_read_only());
         }
     }
 
@@ -1452,9 +1459,11 @@ impl PdfxiApp {
             (Ok(()), Some(done)) => done.clone_into(&mut self.status),
             (Ok(()), None) => {}
             (Err(error), Some(done)) => {
-                self.status = format!("Could not save {what}. {done} until PDFXI closes: {error}");
+                self.fail(format!(
+                    "Could not save {what}. {done} until PDFXI closes: {error}"
+                ));
             }
-            (Err(error), None) => self.status = format!("Could not save {what}: {error}"),
+            (Err(error), None) => self.fail(format!("Could not save {what}: {error}")),
         }
     }
 
@@ -1466,6 +1475,34 @@ impl PdfxiApp {
     /// The most recent user-facing status message, or an empty string.
     pub fn status(&self) -> &str {
         &self.status
+    }
+
+    /// Show `message` as the reason an operation failed.
+    pub(crate) fn fail(&mut self, message: impl Into<String>) {
+        let message = message.into();
+        self.failure = Some(message.clone());
+        self.status = message;
+    }
+
+    /// Show the result of an operation: its success text, or why it failed.
+    pub(crate) fn report(&mut self, result: Result<String, String>) {
+        match result {
+            Ok(done) => self.status = done,
+            Err(error) => self.fail(error),
+        }
+    }
+
+    /// Mark the message shown now as a failure when the operation was refused.
+    pub(crate) fn failed_if(&mut self, refused: bool) {
+        if refused {
+            self.failure = Some(self.status.clone());
+        }
+    }
+
+    /// Whether the status line shows a failure. Only the operation decides
+    /// that; the words of a message or a file name never do.
+    pub(crate) fn status_failed(&self) -> bool {
+        self.failure.as_deref() == Some(self.status.as_str()) && !self.status.is_empty()
     }
 
     /// Whether a platform close request is pending (test accessor).
@@ -1599,7 +1636,7 @@ impl PdfxiApp {
         if self.state.active_tab_id().is_some() {
             self.request_close_active_tab();
         } else {
-            self.status = "No tab to close".to_string();
+            self.fail("No tab to close".to_string());
         }
     }
 
@@ -1619,7 +1656,7 @@ impl PdfxiApp {
         {
             Ok(outcome) => outcome,
             Err(error) => {
-                self.status = error.to_string();
+                self.fail(error.to_string());
                 return false;
             }
         };
@@ -1772,7 +1809,7 @@ impl PdfxiApp {
                 true
             }
             Err(error) => {
-                self.status = error.to_string();
+                self.fail(error.to_string());
                 false
             }
         }
@@ -1840,7 +1877,7 @@ impl PdfxiApp {
             }
             Err(error) => {
                 self.restore_scroll_from_active();
-                self.status = error.to_string();
+                self.fail(error.to_string());
             }
         }
     }
@@ -1858,7 +1895,7 @@ impl PdfxiApp {
             }
             Err(error) => {
                 self.restore_scroll_from_active();
-                self.status = error.to_string();
+                self.fail(error.to_string());
                 false
             }
         }
@@ -1877,7 +1914,7 @@ impl PdfxiApp {
             }
             Err(error) => {
                 self.restore_scroll_from_active();
-                self.status = error.to_string();
+                self.fail(error.to_string());
                 false
             }
         }
@@ -2054,7 +2091,7 @@ impl PdfxiApp {
                 true
             }
             Err(error) => {
-                self.status = error.to_string();
+                self.fail(error.to_string());
                 false
             }
         }
@@ -2365,7 +2402,7 @@ impl PdfxiApp {
     pub fn rotate_clockwise(&mut self) {
         match self.state.rotate_clockwise() {
             Ok(rotation) => self.status = format!("Rotated to {} degrees", rotation.degrees()),
-            Err(error) => self.status = error.to_string(),
+            Err(error) => self.fail(error.to_string()),
         }
     }
 
@@ -2373,7 +2410,7 @@ impl PdfxiApp {
     pub fn rotate_counterclockwise(&mut self) {
         match self.state.rotate_counterclockwise() {
             Ok(rotation) => self.status = format!("Rotated to {} degrees", rotation.degrees()),
-            Err(error) => self.status = error.to_string(),
+            Err(error) => self.fail(error.to_string()),
         }
     }
 
@@ -2383,7 +2420,7 @@ impl PdfxiApp {
             Ok(rotation) => {
                 self.status = format!("Rotation reset to {} degrees", rotation.degrees())
             }
-            Err(error) => self.status = error.to_string(),
+            Err(error) => self.fail(error.to_string()),
         }
     }
 
@@ -2391,7 +2428,7 @@ impl PdfxiApp {
     pub fn fit_page(&mut self) {
         match self.state.fit_page() {
             Ok(()) => self.status = format!("Page display: {}", Zoom::FitPage),
-            Err(error) => self.status = error.to_string(),
+            Err(error) => self.fail(error.to_string()),
         }
     }
 
@@ -2399,7 +2436,7 @@ impl PdfxiApp {
     pub fn fit_width(&mut self) {
         match self.state.fit_width() {
             Ok(()) => self.status = format!("Page display: {}", Zoom::FitWidth),
-            Err(error) => self.status = error.to_string(),
+            Err(error) => self.fail(error.to_string()),
         }
     }
 
@@ -2407,7 +2444,7 @@ impl PdfxiApp {
     pub fn actual_size(&mut self) {
         match self.state.actual_size() {
             Ok(()) => self.status = format!("Page display: {}", Zoom::custom(DEFAULT_ZOOM)),
-            Err(error) => self.status = error.to_string(),
+            Err(error) => self.fail(error.to_string()),
         }
     }
 
@@ -2535,7 +2572,7 @@ impl PdfxiApp {
     pub fn set_view_mode(&mut self, mode: ViewMode) {
         match self.state.set_view_mode(mode) {
             Ok(()) => self.status = format!("View mode: {}", mode.label()),
-            Err(error) => self.status = error.to_string(),
+            Err(error) => self.fail(error.to_string()),
         }
     }
 
@@ -2627,13 +2664,13 @@ impl PdfxiApp {
                 Zoom::custom(current + delta)
             }
             None => {
-                self.status = "No active tab to zoom".to_string();
+                self.fail("No active tab to zoom".to_string());
                 return;
             }
         };
         match self.state.set_zoom(new_zoom) {
             Ok(()) => self.status = format!("{action}: {new_zoom}"),
-            Err(error) => self.status = error.to_string(),
+            Err(error) => self.fail(error.to_string()),
         }
     }
 
@@ -3979,7 +4016,7 @@ impl PdfxiApp {
         let zoom = Zoom::custom(percent as f32 / 100.0);
         match self.state.set_zoom(zoom) {
             Ok(()) => self.status = format!("Zoom: {zoom}"),
-            Err(error) => self.status = error.to_string(),
+            Err(error) => self.fail(error.to_string()),
         }
     }
 
@@ -4052,7 +4089,7 @@ impl PdfxiApp {
     fn set_display_name(&mut self, name: String) {
         let trimmed = name.trim();
         if trimmed.is_empty() {
-            self.status = "Enter a display name".to_owned();
+            self.fail("Enter a display name".to_owned());
             return;
         }
         self.settings.display_name = trimmed.to_owned();
@@ -4133,7 +4170,7 @@ impl PdfxiApp {
         match std::process::Command::new(command).arg(path).spawn() {
             Ok(_) => true,
             Err(error) => {
-                self.status = format!("Could not open {}: {error}", path.display());
+                self.fail(format!("Could not open {}: {error}", path.display()));
                 false
             }
         }
@@ -4160,7 +4197,7 @@ impl PdfxiApp {
             _ => {
                 self.page_box = (current + 1).to_string();
                 if count > 0 {
-                    self.status = format!("Enter a page between 1 and {count}");
+                    self.fail(format!("Enter a page between 1 and {count}"));
                 }
                 false
             }

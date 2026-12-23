@@ -1,0 +1,7 @@
+task = "T-0615"
+lane = "bug-193-status-severity"
+feature_rows = []
+docs = ["docs/book/src/gui.md", "docs/design/DESIGN.md"]
+tests = ["only_a_failed_operation_has_the_error_colour", "a_refused_command_has_the_error_colour", "the_status_line_paints_info_muted_and_failure_danger"]
+evidence = "docs/evidence/T-0615/review.md"
+notes = "The operation, not the wording, decides whether a status message has the error colour. No feature row owns the status line."

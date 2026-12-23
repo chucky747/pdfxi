@@ -577,7 +577,7 @@ impl PdfxiApp {
                 self.bookmarks.error = Some(error.clone());
                 // "error:" keeps the status-line classifier (bottom_bar)
                 // able to paint registry failures as danger.
-                self.status = format!("Bookmark error: {error}");
+                self.fail(format!("Bookmark error: {error}"));
                 Err(error)
             }
         }

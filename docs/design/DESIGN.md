@@ -479,6 +479,8 @@ Text field, search field, combo box, checkbox, radio, slider.
   bridge.
 - Info/success: neutral surface with `text`; no green confetti.
 - The status line: one line, 24 pt, `text_muted`; errors there are `danger`.
+  The operation that failed says so (`PdfxiApp::fail`); the text is never
+  searched for words, because a file can be called `invalid.pdf`.
 
 ### 6.11 Loading, empty and error states
 

@@ -154,7 +154,7 @@ impl PdfxiApp {
             &mut |_| {},
         ) {
             Ok(_) => {}
-            Err(error) => self.status = format!("Render error: {error}"),
+            Err(error) => self.fail(format!("Render error: {error}")),
         }
     }
 
@@ -177,7 +177,7 @@ impl PdfxiApp {
         let token = self.raster_cancel.clone();
         match renderer.render_page(PageIndex::new(page), scale, &token, &mut |_| {}) {
             Ok(rendered) => self.raster_cache.put(key, rendered),
-            Err(error) => self.status = format!("Render error: {error}"),
+            Err(error) => self.fail(format!("Render error: {error}")),
         }
     }
 

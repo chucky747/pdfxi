@@ -21,66 +21,6 @@ const ROOM_FOR_COUNT: f32 = 280.0;
 /// Space kept free above the More menu, including its own frame.
 const MENU_MARGIN: f32 = space::S40;
 
-/// Lower-case markers of the failure vocabulary the shell's status producers
-/// use.
-///
-/// The shell keeps the status as plain text (there is no typed severity), so
-/// this is a deliberate vocabulary match, not a proof: a message that matches
-/// is painted `danger`, and anything else stays `text_muted`. Each marker is
-/// backed by at least one real producer and a test in `bottom_bar`'s test
-/// module; an unrecognised plain-language failure stays muted by design, and a
-/// new producer with unusual wording adds a marker and a test rather than a
-/// broad guess. Warnings, prompts and guidance ("Unsaved changes…", "The
-/// window is too small…", "Open a document to…") stay muted because the
-/// contract has no warning token.
-const ERROR_MARKERS: &[&str] = &[
-    "could not",
-    "cannot ",
-    "can't ",
-    " failed",
-    "failure",
-    "error:",
-    "invalid",
-    "unsupported",
-    "not supported",
-    "too many",
-    "duplicate",
-    "exceeds",
-    "outside the",
-    "out of range",
-    "no open tab",
-    "no tab is",
-    "no active tab",
-    "no tab to",
-    "no pages",
-    "no opened document",
-    "no file path",
-    "no revision",
-    "encrypted",
-    "password protected",
-    "wrong password",
-    "password does not",
-    "do not allow",
-    "does not match",
-    "does not support",
-    "does not open",
-    "changed on disk",
-    "not sent",
-    "rejected",
-    "denied",
-    "locked",
-    "must be at least",
-    "must be finite",
-    "enter a ",
-];
-
-/// Whether a status message reports a failure, so it paints danger.
-#[must_use]
-pub(crate) fn status_is_error(message: &str) -> bool {
-    let lower = message.to_ascii_lowercase();
-    ERROR_MARKERS.iter().any(|marker| lower.contains(marker))
-}
-
 /// Icons the bottom bar paints, shared with the chrome icon-uniqueness test so
 /// a duplicate cannot hide behind a literal.
 pub(crate) const ICON_PREVIOUS_PAGE: Icon = Icon::ChevronLeft;
@@ -96,8 +36,8 @@ impl PdfxiApp {
     /// DESIGN.md 9.2: a status message slides 8 pt and fades over m-slow. The
     /// row is a fixed 24 pt allocation; the slide is a paint offset of the text
     /// inside it, never a layout change, so nothing below moves per frame. The
-    /// text is the muted secondary colour, and a recognised failure is danger
-    /// (DESIGN.md 6.10).
+    /// text is the muted secondary colour, and a failure reported with
+    /// [`Self::fail`] is danger (DESIGN.md 6.10).
     pub(crate) fn status_line_ui(&mut self, ui: &mut egui::Ui, palette: Palette) {
         let ctx = ui.ctx().clone();
         let id = egui::Id::new("pdfxi.shell.status_reveal");
@@ -120,7 +60,7 @@ impl PdfxiApp {
         // a screen reader still reads the status line.
         response
             .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &self.status));
-        let color = if status_is_error(&self.status) {
+        let color = if self.status_failed() {
             palette.danger
         } else {
             palette.text_muted
@@ -478,7 +418,6 @@ impl PdfxiApp {
 
 #[cfg(test)]
 mod tests {
-    use super::status_is_error;
     use crate::ViewMode;
     use crate::design::metrics;
     use crate::ui::{AppCommand, PdfxiApp, SplitChoice};
@@ -974,11 +913,19 @@ mod tests {
             .expect("the status line records its paint")
     }
 
+    fn show(app: &mut PdfxiApp, message: &str, failed: bool) {
+        app.report(if failed {
+            Err(message.to_owned())
+        } else {
+            Ok(message.to_owned())
+        });
+    }
+
     /// A harness drawing only the status line, at a real 60 fps step so the
     /// m-slow reveal is observable across frames.
-    fn status_harness(message: &str, reduced: bool) -> Harness<'static, PdfxiApp> {
+    fn status_harness(message: &str, failed: bool, reduced: bool) -> Harness<'static, PdfxiApp> {
         let mut app = PdfxiApp::new();
-        app.status = message.to_owned();
+        show(&mut app, message, failed);
         app.shell_prefs.reduce_motion = reduced;
         Harness::builder()
             .with_size(egui::vec2(480.0, 120.0))
@@ -1001,7 +948,7 @@ mod tests {
     /// moved the label (and so the row) every frame.
     #[test]
     fn the_status_line_row_stays_fixed_while_the_text_slides() {
-        let mut harness = status_harness("Saved edited.pdf", false);
+        let mut harness = status_harness("Saved edited.pdf", false, false);
         harness.step();
         let (early_rect, early_pos, _) = status_record(&harness.ctx);
         harness.run_steps(20);
@@ -1029,7 +976,7 @@ mod tests {
         );
     }
 
-    /// D-04 review: the rendered status colour follows the classifier -
+    /// D-04 review: the rendered status colour follows the operation -
     /// `text_muted` for an ordinary result, `danger` for a failure.
     #[test]
     fn the_status_line_paints_info_muted_and_failure_danger() {
@@ -1037,11 +984,16 @@ mod tests {
         for (message, expected) in [
             ("Opened report.pdf", palette.text_muted),
             (
+                "Saved invalid, locked, failed error.pdf",
+                palette.text_muted,
+            ),
+            (
                 "Could not save report.pdf: permission denied",
                 palette.danger,
             ),
+            ("Report 7 went away", palette.danger),
         ] {
-            let mut harness = status_harness(message, false);
+            let mut harness = status_harness(message, expected == palette.danger, false);
             harness.run_steps(20);
             assert_eq!(
                 status_record(&harness.ctx).2,
@@ -1075,7 +1027,7 @@ mod tests {
             ),
         ] {
             let mut app = PdfxiApp::new();
-            app.status = message.to_owned();
+            show(&mut app, message, expected == palette.danger);
             let mut draw = |ui: &mut egui::Ui, _target: &std::cell::Cell<Option<egui::Rect>>| {
                 app.status_line_ui(ui, palette);
             };
@@ -1108,87 +1060,6 @@ mod tests {
             assert!(
                 distance(strongest, expected) < distance(strongest, other),
                 "{message:?}: the strongest glyph pixel {strongest:?} is not nearer {expected:?}"
-            );
-        }
-    }
-
-    /// D-04 review: the classifier against error strings the app really
-    /// produces, including the typed errors assigned to the status line.
-    #[test]
-    fn status_is_error_flags_real_failure_wording() {
-        use crate::open::OpenError;
-        use crate::print::PrintModelError;
-        use crate::state::AppError;
-        use crate::tabs::TabId;
-
-        let failures = [
-            AppError::NoActiveTab.to_string(),
-            AppError::TabNotFound(TabId::from_u64(7)).to_string(),
-            AppError::InvalidTabIndex { index: 3, len: 2 }.to_string(),
-            OpenError::Io("os error 5".to_owned()).to_string(),
-            OpenError::UnsupportedFormat.to_string(),
-            OpenError::Encrypted.to_string(),
-            OpenError::EmptyDocument.to_string(),
-            OpenError::UnsupportedRenderer.to_string(),
-            OpenError::Backend("pdfium load failed".to_owned()).to_string(),
-            PrintModelError::InvalidRange("2-".to_owned()).to_string(),
-            PrintModelError::EmptySelection.to_string(),
-            PrintModelError::InvalidCopies(0).to_string(),
-            PrintModelError::InvalidPaper.to_string(),
-            pdfxi_document::SessionError::WrongPassword.to_string(),
-            pdfxi_document::SessionError::NoPath.to_string(),
-            pdfxi_document::SessionError::ExternallyModified {
-                path: std::path::PathBuf::from("report.pdf"),
-            }
-            .to_string(),
-            // Producer sentences that are not error-type Display output.
-            "Could not save settings: the file is read-only".to_owned(),
-            "Render error: page 2 raster failed".to_owned(),
-            "The document permissions do not allow modification".to_owned(),
-            "The assistant question was not sent: no usable service".to_owned(),
-            "Convert failed: the source is not a PDF".to_owned(),
-            "Bookmarks: bookmark 'x' has an invalid title".to_owned(),
-        ];
-        for message in failures {
-            assert!(
-                status_is_error(&message),
-                "{message:?} is a failure and must paint danger"
-            );
-        }
-    }
-
-    /// D-04 review: ordinary results, guidance and warnings stay muted, so the
-    /// classifier does not turn the status line red all the time.
-    #[test]
-    fn status_is_error_keeps_ordinary_results_muted() {
-        for message in [
-            "Opened report.pdf",
-            "Saved",
-            "Closed tab 7",
-            "Activated tab 7",
-            "Zoom: 125%",
-            "Find",
-            "Selection cleared",
-            "Tool: Select",
-            "Page 2 of 12",
-            "Document properties",
-            "App log cleared",
-            "Comment added",
-            "Bookmark added on page 2",
-            "Display name updated",
-            "Reduced motion on",
-            "No document open",
-            "Open a document to search",
-            "Unsaved changes in report.pdf; save or discard before closing",
-            "The window is too small for two panes",
-            "Dropped files are not PDFs",
-            "There is no error to diagnose",
-            "Copied error details",
-            "Connect to OpenCode before asking",
-        ] {
-            assert!(
-                !status_is_error(message),
-                "{message:?} is not a failure and must stay muted"
             );
         }
     }

@@ -1228,7 +1228,7 @@ impl PdfxiApp {
         let root = self.thread_root_object(page, object);
         if self.comment_target_locked(page, object) {
             self.comments.error = Some(LOCKED_COMMENT_HINT.to_owned());
-            self.status = LOCKED_COMMENT_STATUS.to_owned();
+            self.fail(LOCKED_COMMENT_STATUS.to_owned());
             return;
         }
         match self.reply_to_object(page, root, contents) {
@@ -1258,7 +1258,7 @@ impl PdfxiApp {
         };
         if self.comment_target_locked(page, object) {
             self.comments.error = Some(LOCKED_COMMENT_HINT.to_owned());
-            self.status = LOCKED_COMMENT_STATUS.to_owned();
+            self.fail(LOCKED_COMMENT_STATUS.to_owned());
             return;
         }
         let result = (|| -> Result<(), String> {
@@ -1287,7 +1287,7 @@ impl PdfxiApp {
         };
         if self.comment_target_locked(page, object) {
             self.comments.error = Some(LOCKED_COMMENT_HINT.to_owned());
-            self.status = LOCKED_COMMENT_STATUS.to_owned();
+            self.fail(LOCKED_COMMENT_STATUS.to_owned());
             return;
         }
         let root = self.thread_root_object(page, object);
@@ -1321,7 +1321,7 @@ impl PdfxiApp {
         };
         if self.comment_target_locked(page, object) {
             self.comments.error = Some("This comment is locked and cannot be deleted.".to_owned());
-            self.status = "Locked comments cannot be deleted".to_owned();
+            self.fail("Locked comments cannot be deleted".to_owned());
             return;
         }
         let result = self.delete_comment_object(page, object);
@@ -1334,7 +1334,7 @@ impl PdfxiApp {
                 self.status = "Comment deleted".to_owned();
             }
             Err(error) => {
-                self.status = "Comment could not be deleted".to_owned();
+                self.fail("Comment could not be deleted".to_owned());
                 self.comments.error = Some(error);
             }
         }
@@ -1640,7 +1640,7 @@ impl PdfxiApp {
         if Self::entry_is_locked(entry) {
             self.comments.selected = Some((drag.page, drag.object));
             self.comments.error = Some("This comment is locked and cannot be moved.".to_owned());
-            self.status = "Locked comments cannot be moved".to_owned();
+            self.fail("Locked comments cannot be moved".to_owned());
             return false;
         }
         let rect = entry.view.rect;
@@ -1655,7 +1655,7 @@ impl PdfxiApp {
             Err(error) => {
                 self.comments.selected = Some((drag.page, drag.object));
                 self.comments.error = Some(error);
-                self.status = "Comment could not be moved".to_owned();
+                self.fail("Comment could not be moved".to_owned());
                 false
             }
         }
@@ -1734,7 +1734,7 @@ impl PdfxiApp {
         }
         if self.comment_target_locked(page, object) {
             self.comments.error = Some("This comment is locked and cannot be deleted.".to_owned());
-            self.status = "Locked comments cannot be deleted".to_owned();
+            self.fail("Locked comments cannot be deleted".to_owned());
             return true;
         }
         let root = self.thread_root_object(page, object);
@@ -1747,7 +1747,7 @@ impl PdfxiApp {
                 self.status = "Comment deleted".to_owned();
             }
             Err(error) => {
-                self.status = "Comment could not be deleted".to_owned();
+                self.fail("Comment could not be deleted".to_owned());
                 self.comments.error = Some(error);
             }
         }

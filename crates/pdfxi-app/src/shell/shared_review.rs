@@ -193,7 +193,7 @@ impl PdfxiApp {
         let (tab, sidecar) = match self.shared_review_target() {
             Ok((tab, _, sidecar)) => (tab, sidecar),
             Err(error) => {
-                self.status = format!("Could not use the shared review: {error}");
+                self.fail(format!("Could not use the shared review: {error}"));
                 return;
             }
         };
@@ -344,7 +344,7 @@ impl PdfxiApp {
     }
 
     fn review_failed(&mut self, tab: TabId, text: String, offer: Offer) {
-        self.status.clone_from(&text);
+        self.fail(text.clone());
         self.shared_review.notice = Some(ReviewNotice { tab, text, offer });
     }
 }
@@ -849,7 +849,6 @@ mod tests {
         let refused = ann.sync_review_to_shared_folder().expect_err("too large");
         assert_eq!(refused, TOO_LARGE);
         assert_eq!(read(&dir), good, "the good file stays");
-        assert!(super::super::bottom_bar::status_is_error(&refused));
 
         assert!(importable(&"<annot />".repeat(MAX_XFDF_COMMENTS)));
         assert!(!importable(&"<annot />".repeat(MAX_XFDF_COMMENTS + 1)));
@@ -895,7 +894,7 @@ mod tests {
             });
             assert_eq!(shown.count(), 2, "in the panel and the status line");
             let app = harness.state();
-            assert!(super::super::bottom_bar::status_is_error(&app.status));
+            assert!(app.status_failed());
             assert!(!app.status.contains("review.xfdf"), "no paths");
             assert_eq!(texts(app), ["Mine"]);
         }

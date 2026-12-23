@@ -277,7 +277,7 @@ impl PdfxiApp {
             Err(error) => {
                 self.convert.error = Some(error.clone());
                 self.convert.progress = None;
-                self.status = format!("Convert failed: {error}");
+                self.fail(format!("Convert failed: {error}"));
                 Err(error)
             }
         }

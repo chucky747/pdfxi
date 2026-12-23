@@ -280,7 +280,7 @@ impl PdfxiApp {
             return;
         };
         if self.read_only_tabs.contains(&id) {
-            self.status = "The document permissions do not allow changes".to_owned();
+            self.fail("The document permissions do not allow changes".to_owned());
             return;
         }
         self.signing.open = true;
@@ -699,7 +699,7 @@ impl PdfxiApp {
                 self.signing.subject = None;
                 self.signing.chain_len = 0;
                 self.signing.identity_error = Some(error.to_string());
-                self.status = "Sign: the identity could not be loaded".to_owned();
+                self.fail("Sign: the identity could not be loaded".to_owned());
             }
         }
     }
@@ -1039,7 +1039,7 @@ impl PdfxiApp {
                         revision: self.document_revision(id),
                     }),
                 );
-                self.status = "Sign: the signature was written but did not verify".to_owned();
+                self.fail("Sign: the signature was written but did not verify".to_owned());
             }
             Err(failure) => {
                 // The appearance may already be one committed revision even
@@ -1047,7 +1047,7 @@ impl PdfxiApp {
                 self.after_session_edit(id);
                 self.signing.progress = None;
                 self.signing.error = Some(failure.message());
-                self.status = "Sign: the signature was not written".to_owned();
+                self.fail("Sign: the signature was not written".to_owned());
             }
         }
     }

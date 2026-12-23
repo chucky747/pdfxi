@@ -115,6 +115,9 @@ target contract in `docs/design/DESIGN.md` section 5.2: a 46 pt title bar, a
 Spacing uses the 4/8 scale of section 5.1 - panel padding 12, section gap 16,
 card padding 16, dialog padding 20, control padding 8x4, row inset 8.
 
+The status line shows the last result in a neutral colour. Only an action that
+failed or was refused uses the error colour, whatever a file is called.
+
 The side panels respond to the window width (section 8.1):
 
 - **800-991 pt (Minimum):** the rail and canvas only. Pages and Tools open as

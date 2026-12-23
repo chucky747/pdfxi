@@ -555,7 +555,7 @@ impl PdfxiApp {
                     return true;
                 }
                 AutoOcrGate::HasReplaceableContent => {
-                    self.status = AUTO_OCR_REFUSED_STATUS.to_owned();
+                    self.fail(AUTO_OCR_REFUSED_STATUS.to_owned());
                     return true;
                 }
                 AutoOcrGate::HasText => {}
@@ -661,7 +661,7 @@ impl PdfxiApp {
                         return;
                     }
                     AutoOcrGate::HasReplaceableContent => {
-                        self.status = AUTO_OCR_REFUSED_STATUS.to_owned();
+                        self.fail(AUTO_OCR_REFUSED_STATUS.to_owned());
                         return;
                     }
                     AutoOcrGate::HasText => {}
@@ -689,7 +689,7 @@ impl PdfxiApp {
                     return;
                 }
                 AutoOcrGate::HasReplaceableContent => {
-                    self.status = AUTO_OCR_REFUSED_STATUS.to_owned();
+                    self.fail(AUTO_OCR_REFUSED_STATUS.to_owned());
                     return;
                 }
                 AutoOcrGate::HasText => {}
@@ -712,7 +712,7 @@ impl PdfxiApp {
             });
         if form_xobject_text_only {
             self.edit.edit_text_armed = false;
-            self.status = FORM_XOBJECT_TEXT_STATUS.to_owned();
+            self.fail(FORM_XOBJECT_TEXT_STATUS.to_owned());
             return;
         }
         self.edit.edit_text_armed = true;
@@ -1482,7 +1482,7 @@ impl PdfxiApp {
                     self.edit.ocr_failed = true;
                     self.edit.ocr_status =
                         Some("OCR failed: the document is not editable".to_owned());
-                    self.status = self.edit.ocr_status.clone().unwrap_or_default();
+                    self.fail(self.edit.ocr_status.clone().unwrap_or_default());
                     return;
                 };
                 let words = match super::ocr::apply_words(
@@ -1496,7 +1496,7 @@ impl PdfxiApp {
                         self.edit.error = None;
                         self.edit.ocr_failed = true;
                         self.edit.ocr_status = Some(format!("OCR failed: {error}"));
-                        self.status = self.edit.ocr_status.clone().unwrap_or_default();
+                        self.fail(self.edit.ocr_status.clone().unwrap_or_default());
                         return;
                     }
                 };
@@ -1504,7 +1504,7 @@ impl PdfxiApp {
                     self.edit.error = None;
                     self.edit.ocr_failed = true;
                     self.edit.ocr_status = Some(format!("OCR failed: {error}"));
-                    self.status = self.edit.ocr_status.clone().unwrap_or_default();
+                    self.fail(self.edit.ocr_status.clone().unwrap_or_default());
                     return;
                 }
                 self.edit.selection = None;
@@ -1538,14 +1538,14 @@ impl PdfxiApp {
                 self.edit.ocr_failed = true;
                 self.edit.ocr_status =
                     Some("OCR timed out after 120 seconds; try Recognize text again".to_owned());
-                self.status = self.edit.ocr_status.clone().unwrap_or_default();
+                self.fail(self.edit.ocr_status.clone().unwrap_or_default());
             }
             Ok(Err(OcrError::Failed(message))) => {
                 job.cancel();
                 self.edit.error = None;
                 self.edit.ocr_failed = true;
                 self.edit.ocr_status = Some(format!("OCR failed: {message}"));
-                self.status = self.edit.ocr_status.clone().unwrap_or_default();
+                self.fail(self.edit.ocr_status.clone().unwrap_or_default());
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {
                 self.edit.ocr_status = Some(format!(
@@ -1565,7 +1565,7 @@ impl PdfxiApp {
                 self.edit.ocr_failed = true;
                 self.edit.ocr_status =
                     Some("OCR failed: the worker stopped unexpectedly".to_owned());
-                self.status = self.edit.ocr_status.clone().unwrap_or_default();
+                self.fail(self.edit.ocr_status.clone().unwrap_or_default());
             }
         }
     }
