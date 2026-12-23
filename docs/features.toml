@@ -5419,6 +5419,7 @@ docs = [
     "docs/book/src/authoring.md",
     "docs/evidence/cli/T-0329.md",
     "docs/evidence/T-0606/review.md",
+    "docs/evidence/T-0611/review.md",
 ]
 domain = "Document Management"
 evidence = "docs/evidence/cli/T-0329.md"
@@ -5454,6 +5455,7 @@ metadata beyond the path. Model caps are 50 recents, 200 favorites, 64
 collections and 500 members.
 The Files, Recent and Starred lists scroll to their last row, and Recent never waits for
 a disk or network path (T-0606).
+Stars and removals only count when they were saved, and Home shows the page that was reached (BUG-177, BUG-178).
 """
 priority = "P2"
 status = "verified"
@@ -5470,6 +5472,8 @@ tests = [
     "home::tests::deserialize_coalesces_duplicate_identities",
     "crates/pdfxi-app/src/shell/side_panel/list_tests.rs::the_last_row_of_every_list_can_be_reached_and_used",
     "crates/pdfxi-app/src/shell/side_panel/list_tests.rs::the_recent_list_is_drawn_while_a_file_check_hangs",
+    "ui::shell::saving_tests::stars_and_removals_need_a_saved_library",
+    "ui::shell::saving_tests::the_reached_page_is_kept_when_a_document_or_the_window_closes",
 ]
 title = "Home recents favorites and collections"
 

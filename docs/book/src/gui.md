@@ -383,7 +383,8 @@ with motion on.
 A missing, unreadable, or corrupt file falls back to the defaults (Follow
 system, and the platform's control style). Unknown keys are ignored. Writes are
 atomic: the new text goes to a temporary file in the same directory and is
-renamed over the old one.
+renamed over the old one. If a file cannot be written, the change still works until
+PDFXI closes, and the status line says that it was not saved.
 
 These launch flags override the saved settings for one run and are **not**
 written back:

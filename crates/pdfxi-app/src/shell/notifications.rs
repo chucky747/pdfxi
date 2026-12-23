@@ -3,9 +3,11 @@
 //! Every entry is written by an action that actually happened (open, save,
 //! export, signature request, returned signed copy, print completion). The
 //! list is a tab-separated file under the PDFXI configuration directory; a
-//! missing or corrupt file loads empty. Notification failures are swallowed so
-//! they can never break the action that raised them.
+//! missing or corrupt file loads empty. A failed write never breaks the action
+//! that raised the event: the event stays in memory, the window says so, and the
+//! next write tries again.
 
+use std::collections::BTreeSet;
 use std::io;
 use std::path::PathBuf;
 
@@ -48,6 +50,10 @@ pub(crate) struct NotificationStore {
     path: PathBuf,
     /// Notifications in insertion order.
     notifications: Vec<Notification>,
+    /// Ids of entries that are not in the file yet.
+    unsaved: BTreeSet<u64>,
+    /// Whether entries were marked read and the file does not know it yet.
+    unsaved_read: bool,
 }
 
 impl NotificationStore {
@@ -57,20 +63,62 @@ impl NotificationStore {
     /// convenience list and never fails an app action. Files holding more than
     /// [`MAX_NOTIFICATIONS`] entries are truncated to the newest ones.
     pub(crate) fn load(path: PathBuf) -> Self {
-        let mut notifications = std::fs::read_to_string(&path)
-            .map(|text| parse_notifications(&text))
+        let mut notifications = std::fs::read(&path)
+            .map(|bytes| parse_notifications(&String::from_utf8_lossy(&bytes)))
             .unwrap_or_default();
-        if notifications.len() > MAX_NOTIFICATIONS {
-            notifications.drain(..notifications.len() - MAX_NOTIFICATIONS);
-        }
+        keep_newest(&mut notifications);
         Self {
             path,
             notifications,
+            unsaved: BTreeSet::new(),
+            unsaved_read: false,
         }
     }
 
+    /// Whether the store holds anything the file does not.
+    #[must_use]
+    pub(crate) fn has_unsaved(&self) -> bool {
+        self.unsaved_read || !self.unsaved.is_empty()
+    }
+
+    /// The list to write: what is in the file now, another viewer may have
+    /// added to it, plus what only this store knows.
+    fn merged(&self) -> io::Result<Vec<Notification>> {
+        let mut merged = match std::fs::read(&self.path) {
+            Ok(bytes) => parse_notifications(&String::from_utf8_lossy(&bytes)),
+            // Without a file this store is all there is.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Ok(self.notifications.clone());
+            }
+            Err(error) => return Err(error),
+        };
+        for own in &self.notifications {
+            if self.unsaved.contains(&own.id) {
+                let newest = merged.iter().map(|entry| entry.id).max().unwrap_or(0);
+                merged.push(Notification {
+                    id: own.id.max(newest.saturating_add(1)),
+                    ..own.clone()
+                });
+            } else if own.read
+                && let Some(entry) = merged.iter_mut().find(|entry| {
+                    (entry.id, entry.unix_time, &entry.title) == (own.id, own.unix_time, &own.title)
+                })
+            {
+                entry.read = true;
+            }
+        }
+        keep_newest(&mut merged);
+        Ok(merged)
+    }
+
     /// Write the store, creating the parent directory when needed.
-    pub(crate) fn save(&self) -> io::Result<()> {
+    ///
+    /// # Errors
+    ///
+    /// Returns why the file could not be read or written. The entries stay
+    /// unsaved, so the next call tries them again.
+    pub(crate) fn save(&mut self) -> io::Result<()> {
+        let merged = self.merged()?;
         if let Some(parent) = self
             .path
             .parent()
@@ -79,7 +127,7 @@ impl NotificationStore {
             std::fs::create_dir_all(parent)?;
         }
         let mut text = String::new();
-        for notification in &self.notifications {
+        for notification in &merged {
             text.push_str(&notification.id.to_string());
             text.push('\t');
             text.push_str(&escape_field(&notification.title));
@@ -91,7 +139,18 @@ impl NotificationStore {
             text.push_str(if notification.read { "read" } else { "unread" });
             text.push('\n');
         }
-        std::fs::write(&self.path, text)
+        let mut temporary = self.path.clone().into_os_string();
+        temporary.push(format!(".{}.tmp", std::process::id()));
+        let written =
+            std::fs::write(&temporary, text).and_then(|()| std::fs::rename(&temporary, &self.path));
+        if let Err(error) = written {
+            let _ = std::fs::remove_file(&temporary);
+            return Err(error);
+        }
+        self.notifications = merged;
+        self.unsaved.clear();
+        self.unsaved_read = false;
+        Ok(())
     }
 
     /// Record one unread notification and return its id.
@@ -112,16 +171,15 @@ impl NotificationStore {
             unix_time: unix_now(),
             read: false,
         });
-        if self.notifications.len() > MAX_NOTIFICATIONS {
-            let excess = self.notifications.len() - MAX_NOTIFICATIONS;
-            self.notifications.drain(..excess);
-        }
+        self.unsaved.insert(id);
+        keep_newest(&mut self.notifications);
         id
     }
 
     /// Mark every entry read.
     pub(crate) fn mark_all_read(&mut self) {
         for notification in &mut self.notifications {
+            self.unsaved_read |= !notification.read;
             notification.read = true;
         }
     }
@@ -203,8 +261,33 @@ impl PdfxiApp {
         self.notifications.error = None;
     }
 
+    /// Write the store and keep the reason when that fails (BUG-201).
+    fn save_notifications(&mut self) {
+        let saved = match self.notifications.store.as_mut() {
+            Some(store) if store.has_unsaved() => store.save(),
+            _ => Ok(()),
+        };
+        self.notifications.error = saved.err().map(|error| {
+            format!(
+                "Could not save notifications: {error}. They stay here until PDFXI closes. \
+                 Mark all read tries again."
+            )
+        });
+    }
+
     /// Load the store from the active path (platform path when none is set).
+    ///
+    /// Events that are not in the file yet are saved first, never dropped.
     pub(crate) fn load_notifications(&mut self) {
+        if self
+            .notifications
+            .store
+            .as_ref()
+            .is_some_and(NotificationStore::has_unsaved)
+        {
+            self.save_notifications();
+            return;
+        }
         let path = self
             .notifications
             .path
@@ -269,18 +352,16 @@ impl PdfxiApp {
         self.unread_notification_count()
     }
 
-    /// Record a real event and persist it. Failures are deliberately ignored.
+    /// Record a real event and persist it. A failure never breaks the action
+    /// that raised the event; the Notifications window shows it.
     pub(crate) fn notify_real_event(&mut self, title: &str, detail: &str) {
         if self.notifications.store.is_none() {
             self.load_notifications();
         }
         if let Some(store) = self.notifications.store.as_mut() {
             store.record(title, detail);
-            if store.save().is_err() {
-                // A notification must never break the action that raised it.
-                self.notifications.error = Some("Could not save notifications".to_owned());
-            }
         }
+        self.save_notifications();
     }
 
     /// Draw the Notifications window.
@@ -296,7 +377,7 @@ impl PdfxiApp {
             && store.unread_count() > 0
         {
             store.mark_all_read();
-            let _ = store.save();
+            self.save_notifications();
         }
         let mut open = true;
         // BUG-071: bound the window to the page and scroll the list.
@@ -372,7 +453,7 @@ impl PdfxiApp {
                         && let Some(store) = self.notifications.store.as_mut()
                     {
                         store.mark_all_read();
-                        let _ = store.save();
+                        self.save_notifications();
                     }
                 });
             });
@@ -402,6 +483,12 @@ impl PdfxiApp {
             .join("notifications-tests")
             .join(format!("{}-{unique}.tsv", std::process::id()))
     }
+}
+
+/// Drop the oldest entries over [`MAX_NOTIFICATIONS`].
+fn keep_newest(notifications: &mut Vec<Notification>) {
+    let excess = notifications.len().saturating_sub(MAX_NOTIFICATIONS);
+    notifications.drain(..excess);
 }
 
 /// Escape backslashes, tabs and line breaks so one field stays on one row.

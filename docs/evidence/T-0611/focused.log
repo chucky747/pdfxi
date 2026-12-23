@@ -1,0 +1,84 @@
+## old behaviour put back - BUG-174 and BUG-200: the success text replaces the failed save
+command: cargo test -p pdfxi-app --all-features --lib -- was_not_saved were_not_saved
+exit 101
+test ui::shell::saving_tests::reduced_motion_says_when_it_was_not_saved ... FAILED
+test ui::shell::saving_tests::settings_changes_say_when_they_were_not_saved ... FAILED
+thread 'ui::shell::saving_tests::reduced_motion_says_when_it_was_not_saved' (28180) panicked at crates\pdfxi-app\src\shell\saving_tests.rs:19:5:
+  Reduced motion on
+thread 'ui::shell::saving_tests::settings_changes_say_when_they_were_not_saved' (24612) panicked at crates\pdfxi-app\src\shell\saving_tests.rs:19:5:
+  Display name updated
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 1616 filtered out; finished in 0.00s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## old behaviour put back - BUG-177: the page is not kept on close
+command: cargo test -p pdfxi-app --all-features --lib -- the_reached_page_is_kept
+exit 101
+test ui::shell::saving_tests::the_reached_page_is_kept_when_a_document_or_the_window_closes ... FAILED
+thread 'ui::shell::saving_tests::the_reached_page_is_kept_when_a_document_or_the_window_closes' (31996) panicked at crates\pdfxi-app\src\shell\saving_tests.rs:159:5:
+  assertion `left == right` failed
+    left: 0
+   right: 4
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1617 filtered out; finished in 0.03s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## old behaviour put back - BUG-178: the change stays although it was not saved
+command: cargo test -p pdfxi-app --all-features --lib -- stars_and_removals
+exit 101
+test ui::shell::saving_tests::stars_and_removals_need_a_saved_library ... FAILED
+thread 'ui::shell::saving_tests::stars_and_removals_need_a_saved_library' (25520) panicked at crates\pdfxi-app\src\shell\saving_tests.rs:99:5:
+  assertion failed: app.status().starts_with("The star was not changed: could not")
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1617 filtered out; finished in 0.00s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## old behaviour put back - BUG-201: opening the list reads the file again
+command: cargo test -p pdfxi-app --all-features --lib -- an_unsaved_notification
+exit 101
+test ui::shell::saving_tests::an_unsaved_notification_stays_until_it_is_saved ... FAILED
+thread 'ui::shell::saving_tests::an_unsaved_notification_stays_until_it_is_saved' (30064) panicked at crates\pdfxi-app\src\shell\saving_tests.rs:200:9:
+  assertion `left == right` failed: opening keeps the event
+    left: 0
+   right: 1
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1617 filtered out; finished in 0.00s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## old behaviour put back - BUG-201: the file is overwritten instead of merged
+command: cargo test -p pdfxi-app --all-features --lib -- two_viewers
+exit 101
+test ui::shell::saving_tests::two_viewers_keep_each_others_notifications ... FAILED
+test ui::shell::shared_review::tests::two_viewers_keep_importing_each_others_updates ... ok
+thread 'ui::shell::saving_tests::two_viewers_keep_each_others_notifications' (33272) panicked at crates\pdfxi-app\src\shell\saving_tests.rs:250:5:
+  assertion `left == right` failed
+    left: [(1, "a", false), (2, "b", false), (3, "d", false)]
+   right: [(1, "a", true), (2, "b", false), (3, "c", true), (4, "d", false)]
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1616 filtered out; finished in 0.10s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## with the fix
+command: cargo test -p pdfxi-app --all-features --lib -- saving_tests library:: notifications
+exit 0
+test ui::library::tests::rfc3339_timestamp_is_well_formed ... ok
+test ui::library::tests::missing_recent_entry_is_marked ... ok
+test ui::library::tests::storage_scan_reports_nothing_when_cancelled ... ok
+test ui::shell::saving_tests::saving_pictures ... ok
+test ui::library::tests::recents_dedupe_move_to_front_and_cap ... ok
+test ui::library::tests::storage_job_cancels_and_notifies_when_dropped ... ok
+test ui::library::tests::corrupt_library_falls_back_to_empty ... ok
+test ui::library::tests::a_folder_named_like_a_pdf_is_not_listed ... ok
+test ui::library::tests::storage_and_listing_accept_an_uppercase_pdf_extension ... ok
+test ui::shell::notifications::tests::a_corrupt_file_loads_empty ... ok
+test ui::library::tests::storage_sum_counts_only_pdf_files ... ok
+test ui::shell::notifications::tests::escaping_round_trips_tabs_newlines_and_backslashes ... ok
+test ui::shell::notifications::tests::mark_all_read_persists ... ok
+test ui::shell::notifications::tests::record_save_load_round_trip_keeps_unread_count ... ok
+test ui::shell::notifications::tests::the_cap_drops_the_oldest_entries ... ok
+test ui::library::tests::storage_walk_is_bounded_by_its_entry_budget_and_depth ... ok
+test ui::library::tests::stars_round_trip_through_the_file ... ok
+test ui::shell::saving_tests::two_viewers_keep_each_others_notifications ... ok
+test ui::library::tests::storage_does_not_follow_a_link_or_junction_out_of_the_library ... ok
+test ui::shell::saving_tests::reduced_motion_says_when_it_was_not_saved ... ok
+test ui::shell::saving_tests::stars_and_removals_need_a_saved_library ... ok
+test ui::shell::saving_tests::settings_changes_say_when_they_were_not_saved ... ok
+test ui::shell::saving_tests::an_unsaved_notification_stays_until_it_is_saved ... ok
+test ui::shell::notifications::tests::opening_a_real_fixture_records_document_opened ... ok
+test ui::shell::saving_tests::the_reached_page_is_kept_when_a_document_or_the_window_closes ... ok
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 1593 filtered out; finished in 0.11s

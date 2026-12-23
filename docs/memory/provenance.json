@@ -682,6 +682,21 @@
       "updated": "2026-12-23",
       "verified": "2026-12-23"
     },
+    "saves-report-failure-and-roll-back": {
+      "applied": "2026-12-23T08:54:31+00:00",
+      "note_sha256": "6f602ac731afce22d99c8d20ec844532fe5269e290d1f86b17a1d64a2ea26599",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-23T08:54:31+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/evidence/T-0611/review.md": "7c6082042f06e4e9c9908b795709356958f5ec372c3ae315d86379043f6ec41a"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
     "search-offset-units": {
       "applied": "2026-12-23T06:08:20+00:00",
       "note_sha256": "fe9785c3386eb7369e00b47e9e7d2a82612949992ff23402b43148ca098d05d0",

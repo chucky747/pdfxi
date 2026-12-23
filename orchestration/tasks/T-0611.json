@@ -1,0 +1,30 @@
+{
+  "id": "T-0611",
+  "lane": "bug-174-honest-saves",
+  "title": "BUG-174, 177, 178, 200, 201: Say when the viewer's own files were not saved, and keep what was not",
+  "priority": "P2",
+  "status": "verified",
+  "depends_on": [
+    "T-0608"
+  ],
+  "owns": [
+    "orchestration/tasks/T-0611.json",
+    "crates/pdfxi-app/src/library.rs",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/shell/commands.rs",
+    "crates/pdfxi-app/src/shell/assistant_connect.rs",
+    "crates/pdfxi-app/src/shell/notifications.rs",
+    "crates/pdfxi-app/src/shell/shots.rs",
+    "crates/pdfxi-app/src/shell/side_panel/list_tests.rs",
+    "crates/pdfxi-app/src/shell/mod.rs",
+    "crates/pdfxi-app/src/shell/saving_tests.rs",
+    "docs/book/src/gui.md",
+    "docs/book/src/library.md",
+    "docs/book/src/tools/shared-and-notifications.md",
+    "orchestration/feature-updates/T-0611.toml",
+    "docs/evidence/T-0611/",
+    "docs/memory/saves-report-failure-and-roll-back.md"
+  ],
+  "acceptance": "Each card's own acceptance check, with a test that fails without the fix.",
+  "evidence": "docs/evidence/T-0611/review.md"
+}

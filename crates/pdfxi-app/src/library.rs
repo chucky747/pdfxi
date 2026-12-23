@@ -32,7 +32,8 @@ pub struct RecentEntry {
     pub title: String,
     /// RFC 3339 timestamp of the last open.
     pub last_opened: String,
-    /// Page that was current when the document was last used.
+    /// Page, counted from one, that was showing when the document was closed;
+    /// zero when that is not known.
     pub last_page: usize,
 }
 
@@ -137,8 +138,14 @@ impl Library {
     }
 
     /// Record a document open, moving it to the front and capping the list.
+    ///
+    /// `page` zero keeps the page that is already stored for the document.
     pub fn record_open(&mut self, path: &Path, title: &str, page: usize) {
         let key = normalize_key(path);
+        let page = match self.data.recent.iter().find(|entry| entry.path == key) {
+            Some(entry) if page == 0 => entry.last_page,
+            _ => page,
+        };
         self.data.recent.retain(|entry| entry.path != key);
         self.data.recent.insert(
             0,
@@ -154,31 +161,52 @@ impl Library {
     }
 
     /// Toggle a star and return the new state.
-    pub fn toggle_star(&mut self, path: &Path) -> bool {
+    ///
+    /// # Errors
+    ///
+    /// Returns why the library could not be saved; the star is then unchanged.
+    pub fn toggle_star(&mut self, path: &Path) -> Result<bool, LibraryError> {
         let key = normalize_key(path);
-        let starred = if self.data.starred.remove(&key) {
-            false
-        } else {
-            self.data.starred.insert(key);
-            true
-        };
-        let _ = self.save();
-        starred
+        self.change(|data| {
+            let starred = !data.starred.remove(&key);
+            if starred {
+                data.starred.insert(key);
+            }
+            starred
+        })
     }
 
     /// Remove a recent entry by path.
-    pub fn remove_recent(&mut self, path: &Path) {
+    ///
+    /// # Errors
+    ///
+    /// Returns why the library could not be saved; the entry then stays.
+    pub fn remove_recent(&mut self, path: &Path) -> Result<(), LibraryError> {
         let key = normalize_key(path);
-        self.data.recent.retain(|entry| entry.path != key);
-        let _ = self.save();
+        self.change(|data| data.recent.retain(|entry| entry.path != key))
     }
 
-    /// Update the stored page for an already recent document.
+    /// Make one change that only counts when it could be saved (BUG-178).
+    fn change<T>(&mut self, edit: impl FnOnce(&mut LibraryData) -> T) -> Result<T, LibraryError> {
+        let before = self.data.clone();
+        let outcome = edit(&mut self.data);
+        if let Err(error) = self.save() {
+            self.data = before;
+            return Err(error);
+        }
+        Ok(outcome)
+    }
+
+    /// Store the page, counted from one, of an already recent document.
+    ///
+    /// The file is written only when the page changed. A failed write is not
+    /// reported: the page is a hint, and closing a document must not fail.
     pub fn set_last_page(&mut self, path: &Path, page: usize) {
         let key = normalize_key(path);
-        if let Some(entry) = self.data.recent.iter_mut().find(|entry| entry.path == key) {
+        if let Some(entry) = self.data.recent.iter_mut().find(|entry| entry.path == key)
+            && entry.last_page != page
+        {
             entry.last_page = page;
-            entry.last_opened = now_rfc3339();
             let _ = self.save();
         }
     }
@@ -589,13 +617,13 @@ mod tests {
         fs::write(&document, b"pdf").expect("write a placeholder document");
 
         let mut library = Library::new(Some(path.clone()));
-        assert!(library.toggle_star(&document));
+        assert!(library.toggle_star(&document).expect("saved"));
         assert!(library.is_starred(&document));
         let loaded = Library::new(Some(path.clone()));
         assert!(loaded.is_starred(&document), "stars persist");
 
         let mut loaded = loaded;
-        assert!(!loaded.toggle_star(&document));
+        assert!(!loaded.toggle_star(&document).expect("saved"));
         let reloaded = Library::new(Some(path));
         assert!(!reloaded.is_starred(&document), "unstar persists");
 

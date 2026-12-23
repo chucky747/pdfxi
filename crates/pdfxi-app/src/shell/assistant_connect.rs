@@ -578,7 +578,7 @@ impl PdfxiApp {
         if let Some(persist) = self.assistant.take_persist() {
             self.settings.assistant_model = persist.model;
             self.settings.assistant_endpoint = Some(persist.endpoint);
-            self.persist_settings();
+            self.persist_settings(None);
         }
         self.capabilities = if self.assistant.is_usable() {
             self.capabilities.with(Capability::AiAssistant)
@@ -594,8 +594,7 @@ impl PdfxiApp {
     pub(crate) fn select_assistant_model(&mut self, label: String) {
         if self.assistant.select_model(&label) {
             self.settings.assistant_model = label.clone();
-            self.persist_settings();
-            self.status = format!("Assistant model: {label}");
+            self.persist_settings(Some(&format!("Assistant model: {label}")));
         }
     }
 

@@ -47,7 +47,8 @@ on the window; it simply is not part of the library listing.
 
 On the Home screen the recents are drawn as a compact, responsive list rather
 than large tiles. Each row shows the document title, its containing folder, and
-the date it was last opened (plus the last page when it was past page one). The
+the date it was last opened (plus the page you had reached, such as `p4`, when it
+was past page one). That page is stored when you close the document or PDFXI. The
 grid uses one, two, or three columns depending on the window width; rows are at
 most 48 points tall. All 20 entries are rendered, and a vertical scroll area
 reaches the rest when they do not fit in the window. The **Open another PDF**
@@ -63,6 +64,9 @@ config directory) and are local to this user.
 **Starred** lists the paths you have starred. A star is a local bookmark: it
 records the path, does not copy the file, and does not follow the file if it is
 moved. Removing a star leaves the file untouched.
+
+If `library.toml` cannot be written, for example because it is read-only, starring
+a file or removing a recent entry changes nothing, and the status line says why.
 
 ## Storage meter
 

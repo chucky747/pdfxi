@@ -545,7 +545,8 @@ fn seed_library(app: &mut PdfxiApp) {
         app.library.record_open(&design_fixture(file), title, page);
     }
     app.library
-        .toggle_star(&design_fixture("powerpoint-slides.pdf"));
+        .toggle_star(&design_fixture("powerpoint-slides.pdf"))
+        .expect("starred");
 }
 
 /// A Home screen whose recent list is empty, even when the host has a library.

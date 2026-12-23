@@ -123,7 +123,7 @@ fn the_last_row_of_every_list_can_be_reached_and_used() {
 
         let mut app = library_app(&[]);
         for path in &files {
-            app.library.toggle_star(path);
+            app.library.toggle_star(path).expect("starred");
         }
         let mut harness = window(app, RailItem::Starred, size);
         let first = harness.get_by_label("doc-00.pdf").rect().center();
@@ -356,7 +356,7 @@ fn list_pictures() {
                 app.library
                     .record_open(&files[20], "Quarterly planning and budget review", 1);
                 for path in &files {
-                    app.library.toggle_star(path);
+                    app.library.toggle_star(path).expect("starred");
                 }
                 if app.active_rail == RailItem::Shared {
                     app.set_shared_folder(Some(long.clone()));

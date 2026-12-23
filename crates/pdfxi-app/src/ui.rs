@@ -1423,23 +1423,38 @@ impl PdfxiApp {
     pub fn set_theme_preference(&mut self, preference: ThemePreference) {
         self.theme_preference = preference;
         self.settings.theme = preference;
-        self.persist_settings();
+        self.persist_settings(None);
     }
 
     /// Select a window control style and persist it when possible.
     pub fn set_window_controls(&mut self, style: WindowControlStyle) {
         self.window_controls = style;
         self.settings.window_controls = style;
-        self.persist_settings();
+        self.persist_settings(None);
     }
 
-    /// Save the persisted settings; a failure is reported in the status line.
-    fn persist_settings(&mut self) {
-        let Some(path) = self.settings_path.clone() else {
-            return;
-        };
-        if let Err(error) = settings::save(&path, &self.settings) {
-            self.status = format!("Could not save settings: {error}");
+    /// Save the persisted settings and say in the status line how it went.
+    ///
+    /// `done` is the sentence for a change the user should read about.
+    fn persist_settings(&mut self, done: Option<&str>) {
+        let saved = self
+            .settings_path
+            .as_deref()
+            .map_or(Ok(()), |path| settings::save(path, &self.settings))
+            .map_err(|error| error.to_string());
+        self.report_saved("settings", done, saved);
+    }
+
+    /// Never call a change done when it is lost at the next start (BUG-174,
+    /// BUG-200): it applies now, but it was not saved.
+    fn report_saved(&mut self, what: &str, done: Option<&str>, saved: Result<(), String>) {
+        match (saved, done) {
+            (Ok(()), Some(done)) => done.clone_into(&mut self.status),
+            (Ok(()), None) => {}
+            (Err(error), Some(done)) => {
+                self.status = format!("Could not save {what}. {done} until PDFXI closes: {error}");
+            }
+            (Err(error), None) => self.status = format!("Could not save {what}: {error}"),
         }
     }
 
@@ -1597,6 +1612,7 @@ impl PdfxiApp {
         let policy = self.close_policy;
         let title = self.state.tab_title(id).unwrap_or_default();
         let was_active = self.state.active_tab_id() == Some(id);
+        let place = self.reading_place(id);
         let outcome = match self
             .state
             .close_tab_with_policy(id, |tab| policy.decide(tab))
@@ -1609,6 +1625,7 @@ impl PdfxiApp {
         };
         match outcome {
             crate::CloseOutcome::Closed { .. } => {
+                self.remember_reading_place(place);
                 self.forget_tab_state(id);
                 self.status = format!("Closed tab {id}");
                 self.restore_scroll_from_active();
@@ -1677,6 +1694,7 @@ impl PdfxiApp {
         // if both the marker and the `App stopped` record are lost the next
         // start reports a crash.
         self.finish_clean_window_close_after(|app| {
+            app.remember_all_reading_places();
             let _joined = app.cancel_ocr_and_wait(Duration::from_secs(2));
             // A clean platform close is accepted in the same frame and exits
             // before `Drop` runs, so erase the typed secrets here too (BUG-097).
@@ -1737,8 +1755,10 @@ impl PdfxiApp {
     /// actually closes.
     pub(crate) fn force_close_tab(&mut self, id: TabId) -> bool {
         let was_active = self.state.active_tab_id() == Some(id);
+        let place = self.reading_place(id);
         match self.state.close_tab(id) {
             Ok(_) => {
+                self.remember_reading_place(place);
                 self.forget_tab_state(id);
                 self.status = format!("Closed tab {id}");
                 self.restore_scroll_from_active();
@@ -1755,6 +1775,30 @@ impl PdfxiApp {
                 self.status = error.to_string();
                 false
             }
+        }
+    }
+
+    /// The file of a tab and the page, counted from one, it shows.
+    fn reading_place(&self, id: TabId) -> Option<(PathBuf, usize)> {
+        let tab = self.state.tab(id)?;
+        Some((tab.path()?.to_owned(), tab.current_page().saturating_add(1)))
+    }
+
+    /// Keep the page for the recent list on Home (BUG-177).
+    ///
+    /// Called when a document or the window closes, not while reading, so
+    /// scrolling never writes to the disk.
+    fn remember_reading_place(&mut self, place: Option<(PathBuf, usize)>) {
+        if let Some((path, page)) = place {
+            self.library.set_last_page(&path, page);
+        }
+    }
+
+    /// [`Self::remember_reading_place`] for every open document.
+    fn remember_all_reading_places(&mut self) {
+        let ids: Vec<TabId> = self.state.tabs().map(|tab| tab.id()).collect();
+        for id in ids {
+            self.remember_reading_place(self.reading_place(id));
         }
     }
 
@@ -3126,6 +3170,7 @@ impl PdfxiApp {
         }
         if self.request_platform_close {
             self.request_platform_close = false;
+            self.remember_all_reading_places();
             // Both the caption Close and the post-prompt close converge here;
             // `request_platform_close` then calls `process::exit`, which runs no
             // destructor. Erase the typed Protect and Sign secrets first
@@ -3877,18 +3922,21 @@ impl PdfxiApp {
         if !self.tools_open {
             self.export_ui.reveal = false;
         }
-        self.persist_shell_preferences();
+        self.persist_shell_preferences(None);
     }
 
-    /// Write the tools-panel state to the shell preferences file when present.
-    fn persist_shell_preferences(&mut self) {
+    /// Write the shell preferences file when present. See
+    /// [`Self::persist_settings`].
+    fn persist_shell_preferences(&mut self, done: Option<&str>) {
         self.shell_prefs.tools_open = self.tools_open;
-        let Some(path) = self.shell_prefs_path.clone() else {
-            return;
-        };
-        if let Err(error) = shell_preferences::save(&path, &self.shell_prefs) {
-            self.status = format!("Could not save shell preferences: {error}");
-        }
+        let saved = self
+            .shell_prefs_path
+            .as_deref()
+            .map_or(Ok(()), |path| {
+                shell_preferences::save(path, &self.shell_prefs)
+            })
+            .map_err(|error| error.to_string());
+        self.report_saved("preferences", done, saved);
     }
 
     /// Turn the in-app Reduce motion preference on or off and persist it.
@@ -3898,12 +3946,11 @@ impl PdfxiApp {
     /// applied on the next frame by [`Self::frame_ui`].
     fn set_reduce_motion(&mut self, reduced: bool) {
         self.shell_prefs.reduce_motion = reduced;
-        self.persist_shell_preferences();
-        self.status = if reduced {
-            "Reduced motion on".to_owned()
+        self.persist_shell_preferences(Some(if reduced {
+            "Reduced motion on"
         } else {
-            "Reduced motion off".to_owned()
-        };
+            "Reduced motion off"
+        }));
     }
 
     /// Apply a custom zoom percentage from the bottom bar.
@@ -3989,8 +4036,7 @@ impl PdfxiApp {
         }
         self.settings.display_name = trimmed.to_owned();
         self.identity_name = trimmed.to_owned();
-        self.persist_settings();
-        self.status = "Display name updated".to_owned();
+        self.persist_settings(Some("Display name updated"));
     }
 
     /// Set, replace or clear the shared folder and persist it.
@@ -4005,12 +4051,11 @@ impl PdfxiApp {
         } else {
             Capabilities::available()
         };
-        self.persist_settings();
-        self.status = if self.settings.shared_folder.is_some() {
-            "Shared folder updated".to_owned()
+        self.persist_settings(Some(if self.settings.shared_folder.is_some() {
+            "Shared folder updated"
         } else {
-            "Shared folder cleared".to_owned()
-        };
+            "Shared folder cleared"
+        }));
     }
 
     /// Show the native folder picker and persist the chosen shared folder.

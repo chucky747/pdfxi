@@ -49,7 +49,10 @@ The bell in the title bar shows the unread count and opens a local list with
 all read**. Entries are recorded for real events only: document opened, document
 saved, export finished, signature requested, signed copy returned, and print
 finished. The store is a tab-separated file in the platform config directory,
-capped at 100 entries with the oldest dropped; a corrupt file loads empty.
+capped at 100 entries with the oldest dropped; a corrupt file loads empty. If it
+cannot be written, the entries stay in the list until PDFXI closes, the window says
+why, and PDFXI tries again at the next event, when you open the list, and when you
+press **Mark all read**.
 
 ## Limits
 

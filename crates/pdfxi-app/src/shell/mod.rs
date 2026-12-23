@@ -40,6 +40,8 @@ pub mod print_dialog;
 pub(crate) mod protect_card;
 pub mod rail;
 pub(crate) mod redact_card;
+#[cfg(test)]
+mod saving_tests;
 pub mod session;
 pub(crate) mod shared_files;
 pub(crate) mod shared_review;

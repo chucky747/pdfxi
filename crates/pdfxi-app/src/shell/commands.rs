@@ -816,16 +816,17 @@ impl crate::ui::PdfxiApp {
             AppCommand::ToggleNotifications => self.toggle_notifications(),
             AppCommand::SetDisplayName(name) => self.set_display_name(name),
             AppCommand::ToggleStar(path) => {
-                let starred = self.library.toggle_star(&path);
-                self.status = if starred {
-                    format!("Starred {}", path.display())
-                } else {
-                    format!("Unstarred {}", path.display())
+                self.status = match self.library.toggle_star(&path) {
+                    Ok(true) => format!("Starred {}", path.display()),
+                    Ok(false) => format!("Unstarred {}", path.display()),
+                    Err(error) => format!("The star was not changed: {error}"),
                 };
             }
             AppCommand::RemoveRecent(path) => {
-                self.library.remove_recent(&path);
-                self.status = format!("Removed {} from recent files", path.display());
+                self.status = match self.library.remove_recent(&path) {
+                    Ok(()) => format!("Removed {} from recent files", path.display()),
+                    Err(error) => format!("The recent file was not removed: {error}"),
+                };
             }
             AppCommand::OpenStorageFolder => self.open_storage_folder(),
             AppCommand::RevealInExplorer(path) => {

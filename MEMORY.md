@@ -53,3 +53,4 @@ This short index points to durable, source-backed project decisions shared by Co
 - [A signature result belongs to one document revision and to the field with its byte range](docs/memory/signature-readout-per-document.md)
 - [Background reading must ask for frames, add only new pages and never look finished early](docs/memory/background-work-needs-progress-and-frames.md)
 - [Popup menus take the width of their longest label and scroll inside the window](docs/memory/popup-menus-fit-labels-and-window.md)
+- [A setting that was not saved says so; a star or removal that was not saved does not happen](docs/memory/saves-report-failure-and-roll-back.md)
