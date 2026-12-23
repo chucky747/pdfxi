@@ -1,0 +1,43 @@
+{
+  "ok": true,
+  "range": "32de74e369325492eac1c2acee38c8e0790f9afb..35712aed078c222908727b2fbe889af86bf5e4ab",
+  "check": "cargo xtask verify",
+  "checkStatus": 0,
+  "failures": [],
+  "decisions": [
+    {
+      "id": "status-failure-comes-from-the-operation",
+      "state": "active"
+    },
+    {
+      "id": "drawers-never-measure-or-paint-outside",
+      "state": "active"
+    },
+    {
+      "id": "assistant-session-belongs-to-one-service",
+      "state": "active"
+    },
+    {
+      "id": "control-helpers-are-registered-and-share-one-path",
+      "state": "active"
+    },
+    {
+      "id": "saves-report-failure-and-roll-back",
+      "state": "active"
+    },
+    {
+      "id": "popup-menus-fit-labels-and-window",
+      "state": "active"
+    },
+    {
+      "id": "background-work-needs-progress-and-frames",
+      "state": "active"
+    },
+    {
+      "id": "signature-readout-per-document",
+      "state": "active"
+    }
+  ],
+  "checkLog": "docs/evidence/TASK-143/verify.log",
+  "checkLogSha256": "8a276b174af2cc38ab77c3d4e337e22679399a1f07f5757cd180a379a6d8d628"
+}
