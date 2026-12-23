@@ -1216,13 +1216,69 @@ fn choice_row_impl(
     response
 }
 
+/// Give a menu the width of its widest row: the label plus both insets.
+///
+/// Without this a row takes all the space the menu could have, which is most
+/// of the window in a popup, or only the width of a combo box (BUG-191,
+/// BUG-192). `least` is the width the rows have to fill, such as the inside of
+/// a menu that is as wide as its combo box.
+pub(crate) fn fit_menu_width<'a>(
+    ui: &mut egui::Ui,
+    least: f32,
+    labels: impl IntoIterator<Item = &'a str>,
+) {
+    let font = TypeRole::Body.font_id_in(ui);
+    let widest = labels
+        .into_iter()
+        .map(|label| {
+            ui.painter()
+                .layout_no_wrap(label.to_owned(), font.clone(), egui::Color32::PLACEHOLDER)
+                .size()
+                .x
+        })
+        .fold(0.0_f32, f32::max);
+    let row = widest.ceil() + 2.0 * crate::design::components::MENU_ITEM_INSET;
+    ui.set_width(row.max(least));
+}
+
+/// The body of a popup menu: as wide as its rows, never taller than `tallest`,
+/// and scrolling when it does not fit.
+pub(crate) fn shell_menu_body<'a>(
+    ui: &mut egui::Ui,
+    tallest: f32,
+    labels: impl IntoIterator<Item = &'a str>,
+    add_rows: impl FnOnce(&mut egui::Ui),
+) {
+    let tallest = tallest.max(80.0);
+    // When the menu scrolls, its bar gets room of its own beside the rows.
+    let bar = &mut ui.spacing_mut().scroll;
+    bar.floating_allocated_width = bar.bar_width + bar.bar_outer_margin + 2.0;
+    egui::ScrollArea::vertical()
+        .max_height(tallest)
+        // Without this the menu shrinks and hides its lower items.
+        .min_scrolled_height(tallest)
+        .show(ui, |ui| {
+            fit_menu_width(ui, 0.0, labels);
+            #[cfg(test)]
+            let inside = ui.clip_rect();
+            #[cfg(test)]
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(egui::Id::new("pdfxi.menu-inside"), inside));
+            ui.spacing_mut().interact_size.y = space::S24;
+            ui.spacing_mut().item_spacing.y = space::S2;
+            add_rows(ui);
+        });
+}
+
 /// One menu row on the shared menu language (DESIGN.md 6.9).
 ///
 /// The row is 28 pt high with an 8 pt inset and a 12 pt label, fills the menu
 /// width, and gives hover and keyboard focus the same `surface_hover`
 /// highlight (never two different ones). `selected` paints the shared
-/// selection style for a menu that lists the current choice. The caller keeps
-/// its click handling and closes the menu.
+/// selection style for a menu that lists the current choice. A label wider
+/// than the row ends in an ellipsis; its accessible name stays whole. A row
+/// that gets the keyboard focus scrolls into view. The caller keeps its click
+/// handling and closes the menu.
 pub(crate) fn shell_menu_item(
     ui: &mut egui::Ui,
     palette: Palette,
@@ -1238,6 +1294,9 @@ pub(crate) fn shell_menu_item(
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::Button, enabled, selected, label)
     });
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
     let selection = palette.selection();
     let highlighted = response.hovered() || response.has_focus();
     let fill = if !enabled {
@@ -1263,20 +1322,29 @@ pub(crate) fn shell_menu_item(
             egui::StrokeKind::Inside,
         );
     }
-    ui.painter().text(
-        egui::pos2(
-            rect.left() + crate::design::components::MENU_ITEM_INSET,
-            rect.center().y,
-        ),
-        egui::Align2::LEFT_CENTER,
-        label,
+    let inset = crate::design::components::MENU_ITEM_INSET;
+    let color = if enabled {
+        palette.text
+    } else {
+        palette.disabled_text()
+    };
+    let mut job = egui::text::LayoutJob::simple_singleline(
+        label.to_owned(),
         TypeRole::Body.font_id_in(ui),
-        if enabled {
-            palette.text
-        } else {
-            palette.disabled_text()
-        },
+        color,
     );
+    job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 2.0 * inset);
+    let galley = ui.painter().layout_job(job);
+    let at = egui::pos2(rect.left() + inset, rect.center().y - galley.size().y * 0.5);
+    #[cfg(test)]
+    ui.ctx().data_mut(|data| {
+        let text = egui::Rect::from_min_size(at, galley.size());
+        data.insert_temp(
+            egui::Id::new(("pdfxi.menu-row", label)),
+            (rect, text, galley.elided),
+        );
+    });
+    ui.painter().galley(at, galley, color);
     if enabled && response.has_focus() {
         crate::design::components::paint_focus_ring(ui.painter(), rect, radii::R2, palette.text);
     }

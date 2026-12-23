@@ -170,80 +170,69 @@ impl PdfxiApp {
             .align(egui::RectAlign::TOP_START)
             .align_alternatives(&[]);
         above.show(|ui| {
-            // Wide enough for the longest layout name on one line.
-            ui.set_min_width(170.0);
-            let tallest = (button.rect.top() - MENU_MARGIN).max(80.0);
-            egui::ScrollArea::vertical()
-                .max_height(tallest)
-                // Without this the menu shrinks and hides its lower items.
-                .min_scrolled_height(tallest)
-                .show(ui, |ui| {
-                    ui.spacing_mut().interact_size.y = space::S24;
-                    ui.spacing_mut().button_padding.y = space::S2;
-                    ui.spacing_mut().item_spacing.y = space::S2;
-                    for fact in facts {
-                        ui.weak(fact);
-                    }
-                    if room < ROOM_FOR_ZOOM {
-                        for (label, command) in [
-                            ("Fit page", AppCommand::FitPage),
-                            ("Fit width", AppCommand::FitWidth),
-                            ("Actual size", AppCommand::ActualSize),
-                        ] {
-                            if super::widgets::shell_menu_item(ui, palette, label, false).clicked()
-                            {
-                                chosen = Some(command);
-                            }
+            let labels = facts
+                .iter()
+                .map(String::as_str)
+                .chain(ViewMode::ALL.iter().map(|mode| mode.label()))
+                .chain(SplitChoice::ALL.iter().map(|choice| choice.label()))
+                .chain(["Exit full screen", "Actual size"]);
+            super::widgets::shell_menu_body(ui, button.rect.top() - MENU_MARGIN, labels, |ui| {
+                for fact in facts {
+                    ui.weak(fact);
+                }
+                if room < ROOM_FOR_ZOOM {
+                    for (label, command) in [
+                        ("Fit page", AppCommand::FitPage),
+                        ("Fit width", AppCommand::FitWidth),
+                        ("Actual size", AppCommand::ActualSize),
+                    ] {
+                        if super::widgets::shell_menu_item(ui, palette, label, false).clicked() {
+                            chosen = Some(command);
                         }
                     }
-                    if room < ROOM_FOR_ICONS {
-                        let full = if fullscreen {
-                            "Exit full screen"
-                        } else {
-                            "Full screen"
-                        };
-                        for (label, command) in [
-                            ("Zoom out", AppCommand::ZoomOut),
-                            ("Zoom in", AppCommand::ZoomIn),
-                            (full, AppCommand::ToggleFullscreen),
-                            ("Present", AppCommand::StartPresentation),
-                        ] {
-                            if super::widgets::shell_menu_item(ui, palette, label, false).clicked()
-                            {
-                                chosen = Some(command);
-                            }
-                        }
-                        ui.separator();
-                    }
-                    ui.weak("Page layout");
-                    for &mode in ViewMode::ALL {
-                        if super::widgets::shell_menu_item(
-                            ui,
-                            palette,
-                            mode.label(),
-                            mode == current_mode,
-                        )
-                        .clicked()
-                        {
-                            chosen = Some(AppCommand::SetViewMode(mode));
+                }
+                if room < ROOM_FOR_ICONS {
+                    let full = if fullscreen {
+                        "Exit full screen"
+                    } else {
+                        "Full screen"
+                    };
+                    for (label, command) in [
+                        ("Zoom out", AppCommand::ZoomOut),
+                        ("Zoom in", AppCommand::ZoomIn),
+                        (full, AppCommand::ToggleFullscreen),
+                        ("Present", AppCommand::StartPresentation),
+                    ] {
+                        if super::widgets::shell_menu_item(ui, palette, label, false).clicked() {
+                            chosen = Some(command);
                         }
                     }
                     ui.separator();
-                    ui.weak("Split view");
-                    let split = self.split_choice();
-                    for &choice in SplitChoice::ALL {
-                        if super::widgets::shell_menu_item(
-                            ui,
-                            palette,
-                            choice.label(),
-                            choice == split,
-                        )
-                        .clicked()
-                        {
-                            chosen = Some(AppCommand::SetSplit(choice));
-                        }
+                }
+                ui.weak("Page layout");
+                for &mode in ViewMode::ALL {
+                    if super::widgets::shell_menu_item(
+                        ui,
+                        palette,
+                        mode.label(),
+                        mode == current_mode,
+                    )
+                    .clicked()
+                    {
+                        chosen = Some(AppCommand::SetViewMode(mode));
                     }
-                });
+                }
+                ui.separator();
+                ui.weak("Split view");
+                let split = self.split_choice();
+                for &choice in SplitChoice::ALL {
+                    if super::widgets::shell_menu_item(ui, palette, choice.label(), choice == split)
+                        .clicked()
+                    {
+                        chosen = Some(AppCommand::SetSplit(choice));
+                    }
+                }
+            });
             if chosen.is_some() {
                 ui.close();
             }
@@ -330,6 +319,11 @@ impl PdfxiApp {
                     )
                     .width(78.0)
                     .show_ui(ui, |ui| {
+                        super::widgets::fit_menu_width(
+                            ui,
+                            ui.available_width(),
+                            ["200%", "Fit page", "Fit width", "Actual size"],
+                        );
                         for percent in [50_u32, 75, 100, 125, 150, 200] {
                             if super::widgets::shell_menu_item(
                                 ui,
@@ -411,6 +405,11 @@ impl PdfxiApp {
                     )
                     .width(112.0)
                     .show_ui(ui, |ui| {
+                        super::widgets::fit_menu_width(
+                            ui,
+                            ui.available_width(),
+                            ViewMode::ALL.iter().map(|mode| mode.label()),
+                        );
                         for &mode in ViewMode::ALL {
                             if super::widgets::shell_menu_item(
                                 ui,
@@ -438,6 +437,11 @@ impl PdfxiApp {
                     )
                     .width(104.0)
                     .show_ui(ui, |ui| {
+                        super::widgets::fit_menu_width(
+                            ui,
+                            ui.available_width(),
+                            SplitChoice::ALL.iter().map(|choice| choice.label()),
+                        );
                         for &choice in SplitChoice::ALL {
                             if super::widgets::shell_menu_item(
                                 ui,
@@ -720,13 +724,26 @@ mod tests {
             assert_eq!(harness.state().split_choice(), choice);
         }
         // At the real minimum the zoom group and full-screen controls are on
-        // the bar itself, so More does not hide them. `Zoom out`/`Zoom in`
-        // also appear in the command bar, hence the count check.
+        // the bar itself, so More does not hide them. The toolbar has its own
+        // `Zoom out`/`Zoom in`, so only the lower half counts (BUG-197).
         for label in ["Zoom", "Zoom out", "Zoom in", "Full screen", "Present"] {
-            assert!(
-                harness.query_all_by_label(label).count() >= 1,
-                "{label} must be on the bar at the real minimum"
+            assert_eq!(
+                in_half(&harness, label, true).len(),
+                1,
+                "{label} must be on the bottom bar at the real minimum"
             );
+        }
+        for bottom in [true, false] {
+            for (label, expected) in [("Zoom in", 1.25), ("Zoom out", 1.0)] {
+                if label == "Zoom in" {
+                    harness.state_mut().dispatch(AppCommand::ActualSize, None);
+                    harness.run_steps(2);
+                }
+                let at = in_half(&harness, label, bottom)[0].center();
+                press_at(&mut harness, at);
+                harness.run_steps(2);
+                assert_eq!(tab(&harness).0.scale(), Some(expected), "{label} {bottom}");
+            }
         }
 
         // Degenerate width: everything that no longer fits moves into More.
@@ -748,6 +765,158 @@ mod tests {
         choose(&mut narrow, "Full screen");
         choose(&mut narrow, "Present");
         assert!(narrow.state().is_presenting());
+    }
+
+    /// Where `label` is drawn in the lower or the upper half of the window.
+    fn in_half(harness: &Harness<'_, PdfxiApp>, label: &str, lower: bool) -> Vec<egui::Rect> {
+        let middle = harness.ctx.content_rect().center().y;
+        harness
+            .query_all_by_label(label)
+            .map(|node| node.rect())
+            .filter(|rect| (rect.center().y > middle) == lower)
+            .collect()
+    }
+
+    fn press_at(harness: &mut Harness<'_, PdfxiApp>, pos: egui::Pos2) {
+        harness.hover_at(pos);
+        for pressed in [true, false] {
+            harness.event(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.step();
+        }
+    }
+
+    /// Row, text and whether the text was cut, as last drawn.
+    fn menu_row(harness: &Harness<'_, PdfxiApp>, label: &str) -> (egui::Rect, egui::Rect, bool) {
+        harness
+            .ctx
+            .data(|data| data.get_temp(egui::Id::new(("pdfxi.menu-row", label))))
+            .unwrap_or_else(|| panic!("{label} is drawn"))
+    }
+
+    /// BUG-192: a label ran out of its row, so its end could not be clicked.
+    /// BUG-191: the More menu took most of the window.
+    #[test]
+    fn every_bar_menu_is_as_wide_as_its_labels() {
+        let zoom = [
+            "50%",
+            "75%",
+            "100%",
+            "125%",
+            "150%",
+            "200%",
+            "Fit page",
+            "Fit width",
+        ];
+        let layouts: Vec<&str> = ViewMode::ALL.iter().map(|mode| mode.label()).collect();
+        let splits: Vec<&str> = SplitChoice::ALL
+            .iter()
+            .map(|choice| choice.label())
+            .collect();
+        let more: Vec<&str> = layouts.iter().chain(&splits).copied().collect();
+        for scale in [1.0, 1.5] {
+            for (menu, size, labels, widest) in [
+                ("Zoom", [1280.0, 800.0], &zoom[..], 120.0),
+                ("Page layout", [1600.0, 800.0], &layouts[..], 190.0),
+                ("Split view", [1600.0, 800.0], &splits[..], 130.0),
+                ("More view options", [800.0, 400.0], &more[..], 190.0),
+                ("More view options", [800.0, 512.0], &more[..], 190.0),
+            ] {
+                let mut harness = bar_harness(size[0], false);
+                harness.set_pixels_per_point(scale);
+                harness.run_steps(2);
+                harness.set_size(size.into());
+                harness.run_steps(3);
+                assert_eq!(harness.ctx.content_rect().size(), size.into());
+                // A box as narrow as it gets, then one wider than its labels.
+                let layout = if scale == 1.0 {
+                    ViewMode::SinglePage
+                } else {
+                    ViewMode::TwoPageContinuous
+                };
+                harness
+                    .state_mut()
+                    .dispatch(AppCommand::SetViewMode(layout), None);
+                harness.run_steps(2);
+                // The test harness gives this position in pixels.
+                let button = harness.get_by_label(menu).rect() / scale;
+                press_at(&mut harness, button.center());
+                harness.run_steps(4);
+                let at = format!("{menu} at {size:?} x{scale}");
+                let first = menu_row(&harness, labels[0]).0;
+                if !menu.starts_with("More") {
+                    // The rows reach both edges of a menu as wide as its box.
+                    assert!(first.width() >= button.width() - 20.0, "{first:?} in {at}");
+                }
+                harness.hover_at(first.center());
+                for turn in 0..12 {
+                    for label in labels {
+                        let (row, text, cut) = menu_row(&harness, label);
+                        assert!(!cut, "{label} is cut in {at}");
+                        assert!(
+                            row.contains_rect(text),
+                            "{label} {text:?} leaves {row:?}, {at}"
+                        );
+                        assert_eq!(row.width(), first.width(), "{label} in {at}");
+                        assert!(row.width() <= widest, "{label} {row:?} in {at}");
+                        assert!(row.right() <= size[0], "{label} {row:?} in {at}");
+                    }
+                    if turn == 11 {
+                        let last = menu_row(&harness, labels[labels.len() - 1]).0;
+                        assert!(
+                            last.top() >= 0.0 && last.bottom() <= size[1],
+                            "{last:?} {at}"
+                        );
+                    }
+                    harness.event(egui::Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: egui::vec2(0.0, -120.0),
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                    harness.run_steps(3);
+                }
+            }
+        }
+    }
+
+    /// Pictures for the review; set `PDFXI_MENU_SHOTS` to a folder.
+    #[test]
+    fn bar_menu_pictures() {
+        use crate::settings::ThemePreference;
+        use crate::ui::shell::shots::{draw_with_scale, write_bmp};
+        let Some(folder) = std::env::var_os("PDFXI_MENU_SHOTS").map(std::path::PathBuf::from)
+        else {
+            return;
+        };
+        std::fs::create_dir_all(&folder).expect("pictures");
+        let states = [
+            ("more", "More view options", [800.0, 512.0]),
+            ("layout", "Page layout", [1600.0, 512.0]),
+            ("actions", "More toolbar actions", [533.0, 267.0]),
+        ];
+        for (theme, name) in [
+            (ThemePreference::Light, "light"),
+            (ThemePreference::Dark, "dark"),
+        ] {
+            for (state, button, size) in states {
+                let size = egui::Vec2::from(size);
+                let mut harness = bar_harness(size.x, false);
+                harness.state_mut().tools_open = false;
+                harness.set_size(size);
+                harness.run_steps(6);
+                let at = harness.get_by_label(button).rect().center();
+                let mut app = std::mem::take(harness.state_mut());
+                app.set_theme_for_picture(theme);
+                let frame = draw_with_scale(&mut app, size, Some(at), 1.5, &mut |app, ctx| {
+                    app.frame_ui(ctx);
+                });
+                write_bmp(&folder.join(format!("{name}-{state}.bmp")), &frame);
+            }
+        }
     }
 
     /// BUG-069: the hidden page count and zoom are still readable in More.

@@ -1,0 +1,7 @@
+task = "T-0613"
+lane = "bug-191-bar-menus"
+feature_rows = ["VIEW-002", "VIEW-006"]
+docs = ["docs/design/DESIGN.md"]
+tests = ["every_bar_menu_is_as_wide_as_its_labels", "the_overflow_menu_scrolls_to_its_last_action_in_the_smallest_window", "overflow_page_actions_are_disabled_without_a_document", "the_minimum_widths_keep_twelve_active_and_five_background_characters"]
+evidence = "docs/evidence/T-0613/review.md"
+notes = "Bar menus fit their labels and the window; tab, Settings and zoom tests measure the real control."

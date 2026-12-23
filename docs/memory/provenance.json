@@ -526,6 +526,21 @@
       "updated": "2026-12-13",
       "verified": "2026-12-13"
     },
+    "popup-menus-fit-labels-and-window": {
+      "applied": "2026-12-23T08:44:38+00:00",
+      "note_sha256": "3823012795b82d4e09c1502730f73ff1b0af58227209d893b8e08cdd0bda7271",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-23T08:44:38+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/evidence/T-0613/review.md": "a1b930184737c4d971a072adb993188ce299372704f7e9522480b153213d64c9"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
     "powershell-encoding-and-exit-codes": {
       "applied": "2026-12-13T20:20:10+00:00",
       "note_sha256": "ab4f159cfe49284cde231b3180baee788d586bab77efe1885fefe6cbd3232ebe",

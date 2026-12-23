@@ -22,14 +22,14 @@ const TAB_MAX_WIDTH: f32 = 232.0;
 /// eight characters, still above the five-character floor. The width carries
 /// the DESIGN.md Title role (13 pt SemiBold) at 5 wide characters plus both
 /// insets.
-const TAB_INACTIVE_MIN_WIDTH: f32 = 110.0;
+const TAB_INACTIVE_MIN_WIDTH: f32 = 124.0;
 /// Narrowest the active tab shrinks to.
 ///
 /// The active tab always shows its close x and still has room for a readable
 /// name: about eighteen characters at the tab font, well past the twelve-
 /// character acceptance floor (BUG-057), now set in the DESIGN.md Title role
 /// (13 pt SemiBold).
-const TAB_ACTIVE_MIN_WIDTH: f32 = 188.0;
+const TAB_ACTIVE_MIN_WIDTH: f32 = 206.0;
 /// Width a tab takes when there is room to spare.
 const TAB_COMFORT_WIDTH: f32 = 132.0;
 /// Horizontal gap between adjacent tabs.
@@ -42,6 +42,8 @@ const TAB_LABEL_RIGHT: f32 = 26.0;
 const TAB_LABEL_RIGHT_HIDDEN: f32 = 10.0;
 /// Longest title prefix a tab shows before adding an ellipsis.
 const TAB_LABEL_CHARS: usize = 28;
+/// Width of the Settings popup's content, in points.
+const SETTINGS_WIDTH: f32 = 220.0;
 /// Side of the square icon buttons on the title bar, in points.
 const TITLE_BUTTON: f32 = 26.0;
 /// Side of the New tab button, in points.
@@ -567,15 +569,15 @@ impl PdfxiApp {
                     let mut reduce_motion_choice = None;
                     let mut choose_shared = false;
                     let mut clear_shared = false;
-                    egui::Popup::from_toggle_button_response(&gear)
+                    let popup = egui::Popup::from_toggle_button_response(&gear)
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                         .show(|ui| {
                             // Bound the auto-sized popup: an unbounded choice
                             // row stretched it to ~600 pt. 220 keeps the
                             // original ~210 pt look and fits the 800x400
                             // minimum height by scrolling its body.
-                            ui.set_min_width(220.0);
-                            ui.set_max_width(220.0);
+                            ui.set_min_width(SETTINGS_WIDTH);
+                            ui.set_max_width(SETTINGS_WIDTH);
                             let max_height =
                                 (ui.ctx().content_rect().bottom() - gear_rect.bottom() - 8.0)
                                     .max(80.0);
@@ -687,6 +689,15 @@ impl PdfxiApp {
                                     .show(ui, content);
                             }
                         });
+                    #[cfg(test)]
+                    if let Some(popup) = &popup {
+                        let frame = popup.response.rect;
+                        ui.ctx().data_mut(|data| {
+                            data.insert_temp(egui::Id::new("pdfxi.settings-frame"), frame);
+                        });
+                    }
+                    #[cfg(not(test))]
+                    let _ = popup;
                     if let Some(preference) = theme_choice {
                         self.dispatch(AppCommand::SetThemePreference(preference), Some(ui.ctx()));
                     }
@@ -1288,9 +1299,19 @@ mod tests {
                 "{size:?}: the settings row must stay bounded, got {:?}",
                 row.width()
             );
+            // The popup itself, not a row in it that has its own limit
+            // (BUG-195).
+            let frame: Rect = harness
+                .ctx
+                .data(|data| data.get_temp(egui::Id::new("pdfxi.settings-frame")))
+                .expect("the popup is drawn");
             assert!(
-                row.right() <= size.x,
-                "{size:?}: the popover must stay inside the window: {row:?}"
+                frame.width() >= SETTINGS_WIDTH && frame.width() <= SETTINGS_WIDTH + 20.0,
+                "{size:?}: the popup is as wide as planned, got {frame:?}"
+            );
+            assert!(
+                frame.right() <= size.x && frame.left() >= 0.0,
+                "{size:?}: the popover must stay inside the window: {frame:?}"
             );
             assert!(
                 harness_screen_contains(&harness, "Clear", size),
@@ -2006,11 +2027,14 @@ mod tests {
     /// where the x is shown.
     #[test]
     fn the_minimum_widths_keep_twelve_active_and_five_background_characters() {
-        fn sample_width(text: &str) -> f32 {
+        fn sample_width(text: &str, scale: f32) -> f32 {
             let mut harness = Harness::builder()
                 .with_size(Vec2::new(400.0, 100.0))
+                .with_pixels_per_point(scale)
                 .build_ui_state(
                     |ui, out: &mut Option<f32>| {
+                        // The viewer's own fonts, not egui's (BUG-194).
+                        crate::design::apply(ui.ctx(), ThemeMode::Light);
                         *out = Some(
                             ui.painter()
                                 .layout_no_wrap(text.to_owned(), tab_font(ui), egui::Color32::WHITE)
@@ -2024,23 +2048,25 @@ mod tests {
             harness.state().expect("the width was measured")
         }
 
-        let twelve = sample_width("mmmmmmmmmmmm");
-        let five = sample_width("mmmmm");
-        let active_label = TAB_ACTIVE_MIN_WIDTH - TAB_LABEL_LEFT - TAB_LABEL_RIGHT;
-        assert!(
-            active_label >= twelve,
-            "the active tab keeps twelve wide characters: {active_label} pt vs {twelve} pt"
-        );
-        let background_label = TAB_INACTIVE_MIN_WIDTH - TAB_LABEL_LEFT - TAB_LABEL_RIGHT_HIDDEN;
-        assert!(
-            background_label >= five,
-            "a background tab keeps five characters: {background_label} pt vs {five} pt"
-        );
-        let hovered_label = TAB_INACTIVE_MIN_WIDTH - TAB_LABEL_LEFT - TAB_LABEL_RIGHT;
-        assert!(
-            hovered_label >= five,
-            "a hovered tab still keeps five characters beside its x: {hovered_label} pt vs {five} pt"
-        );
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let twelve = sample_width("mmmmmmmmmmmm\u{2026}", scale);
+            let five = sample_width("mmmmm\u{2026}", scale);
+            let active_label = TAB_ACTIVE_MIN_WIDTH - TAB_LABEL_LEFT - TAB_LABEL_RIGHT;
+            assert!(
+                active_label >= twelve,
+                "the active tab keeps twelve wide characters: {active_label} pt vs {twelve} pt"
+            );
+            let background_label = TAB_INACTIVE_MIN_WIDTH - TAB_LABEL_LEFT - TAB_LABEL_RIGHT_HIDDEN;
+            assert!(
+                background_label >= five,
+                "a background tab keeps five characters: {background_label} pt vs {five} pt"
+            );
+            let hovered_label = TAB_INACTIVE_MIN_WIDTH - TAB_LABEL_LEFT - TAB_LABEL_RIGHT;
+            assert!(
+                hovered_label >= five,
+                "a hovered tab still keeps five characters beside its x: {hovered_label} pt vs {five} pt"
+            );
+        }
     }
 
     /// BUG-057: the active tab has a wider floor than a background tab.
@@ -2057,12 +2083,19 @@ mod tests {
     /// BUG-057: the labels actually painted in a crowded strip stay readable.
     #[test]
     fn painted_labels_stay_readable_with_twelve_and_thirty_tabs() {
-        for count in [12_usize, 30] {
-            let mut harness = title_harness(
-                app_with_tabs(count, WindowControlStyle::Windows),
-                WINDOW_SIZES[0],
-            );
-            harness.run();
+        for (count, scale) in [(12_usize, 1.0), (30, 1.0), (12, 1.5), (30, 1.5)] {
+            // The widest letters, so the promised count is really the least.
+            let mut app = PdfxiApp::new();
+            app.set_window_controls(WindowControlStyle::Windows);
+            for index in 0..count {
+                let letter = char::from(b'A' + u8::try_from(index).expect("few") % 26);
+                app.state
+                    .open_tab(format!("mmmmmmmmmmmm{letter}{index} long title.pdf"));
+            }
+            let mut harness = title_harness(app, WINDOW_SIZES[0]);
+            harness.set_pixels_per_point(scale);
+            crate::design::apply(&harness.ctx, ThemeMode::Light);
+            harness.run_steps(4);
             let tabs = harness.state().tab_strip_snapshot();
             let active_title = tabs
                 .iter()
@@ -2104,13 +2137,14 @@ mod tests {
                 characters >= 12 || visible == active_title,
                 "{count} tabs: the active label {active_label:?} shows {characters} characters"
             );
-            let background_readable = labels.iter().any(|text| {
-                let visible = text.trim_end_matches('\u{2026}');
-                !active_title.starts_with(visible) && visible.chars().count() >= 5
-            });
+            let background: Vec<usize> = labels
+                .iter()
+                .filter(|text| !std::ptr::eq(**text, *active_label))
+                .map(|text| text.trim_end_matches('\u{2026}').chars().count())
+                .collect();
             assert!(
-                background_readable,
-                "{count} tabs: no background tab shows five characters: {labels:?}"
+                !background.is_empty() && background.iter().all(|shown| *shown >= 5),
+                "{count} tabs: a background tab shows under five characters: {labels:?}"
             );
         }
     }
@@ -2131,40 +2165,45 @@ mod tests {
     /// the strip (New tab, Settings), so only the tab set is asserted.
     #[test]
     fn a_scrolled_out_tabs_close_button_cannot_be_clicked() {
-        let size = WINDOW_SIZES[0];
-        let screen = screen_rect(size);
-        let mut app = app_with_tabs(30, WindowControlStyle::Windows);
-        let first = app
-            .tab_strip_snapshot()
-            .first()
-            .map(|(id, ..)| *id)
-            .expect("30 tabs");
-        app.activate_tab(first);
-        let mut harness = title_harness(app, size);
-        harness.run();
-        let strip = harness.get_by_label("Tab strip").rect();
-        let caption: Vec<Rect> = ["Minimize", "Maximize", "Close"]
-            .iter()
-            .map(|label| harness.get_by_label(label).rect())
-            .collect();
-        let tabs = harness.state().tab_strip_snapshot();
-        let (hidden_title, close_center) = tabs
-            .iter()
-            .rev()
-            .filter(|(_, _, active)| !active)
-            .find_map(|(_, title, _)| {
-                let rect = harness.get_by_label(title).rect();
-                let close = egui::pos2(rect.right() - 13.0, rect.center().y);
-                // A tab wholly past the strip's right edge, whose would-be
-                // close button lands on screen but outside the caption
-                // buttons that would close the window.
-                (rect.left() > strip.right()
-                    && screen.contains(close)
-                    && !caption.iter().any(|button| button.contains(close)))
-                .then(|| (title.clone(), close))
-            })
-            .expect("a scrolled-out tab with an on-screen close position");
-        let count_before = tabs.len();
+        // Which tab ends beside the caption buttons depends on the tab widths,
+        // so the window grows in steps until one does.
+        let found = (0..14_u8).find_map(|step| {
+            let size = WINDOW_SIZES[0] + Vec2::new(10.0 * f32::from(step), 0.0);
+            let screen = screen_rect(size);
+            let mut app = app_with_tabs(30, WindowControlStyle::Windows);
+            let first = app
+                .tab_strip_snapshot()
+                .first()
+                .map(|(id, ..)| *id)
+                .expect("30 tabs");
+            app.activate_tab(first);
+            let mut harness = title_harness(app, size);
+            harness.run();
+            let strip = harness.get_by_label("Tab strip").rect();
+            let caption: Vec<Rect> = ["Minimize", "Maximize", "Close"]
+                .iter()
+                .map(|label| harness.get_by_label(label).rect())
+                .collect();
+            let tabs = harness.state().tab_strip_snapshot();
+            let hidden =
+                tabs.iter()
+                    .rev()
+                    .filter(|(_, _, active)| !active)
+                    .find_map(|(_, title, _)| {
+                        let rect = harness.get_by_label(title).rect();
+                        let close = egui::pos2(rect.right() - 13.0, rect.center().y);
+                        // A tab wholly past the strip's right edge, whose would-be
+                        // close button lands on screen but outside the caption
+                        // buttons that would close the window.
+                        (rect.left() > strip.right()
+                            && screen.contains(close)
+                            && !caption.iter().any(|button| button.contains(close)))
+                        .then(|| (title.clone(), close))
+                    });
+            hidden.map(|(title, close)| (harness, title, close, tabs.len()))
+        });
+        let (mut harness, hidden_title, close_center, count_before) =
+            found.expect("a scrolled-out tab with an on-screen close position");
 
         harness.event(egui::Event::PointerMoved(close_center));
         harness.run();

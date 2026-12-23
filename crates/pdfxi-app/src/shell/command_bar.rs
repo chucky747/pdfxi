@@ -17,6 +17,8 @@ const GROUP_GAP: f32 = 8.0;
 /// T-0515: 24 points, the same minimum target as every other chrome icon. The
 /// labelled bar still fits at 1280 points (`every_toolbar_tool_has_a_label_at_1280`).
 const ZOOM_ICON: f32 = 24.0;
+/// Space kept between the overflow menu and the window's lower edge.
+const OVERFLOW_MENU_MARGIN: f32 = 16.0;
 /// Size of the icon-only tool buttons in compact mode (test expectation).
 #[cfg(test)]
 const COMPACT_ICON: f32 = 32.0;
@@ -457,30 +459,48 @@ impl PdfxiApp {
                         false,
                     )
                     .on_hover_text(tooltip_text(ui, "More toolbar actions"));
-                    egui::Popup::menu(&trigger).show(|ui| {
-                        ui.set_min_width(180.0);
-                        for item in &overflow {
-                            let BarItem::Tool {
-                                label,
-                                hover_text,
-                                command,
-                                ..
-                            } = item
-                            else {
-                                continue;
-                            };
-                            let enabled = has_document || item.group() != BarGroup::Page;
-                            let button = ui.add_enabled(enabled, egui::Button::new(*label));
-                            // Same fallback as the compact bar: the existing
-                            // hint when there is one, else the full label, so
-                            // every moved control keeps a tooltip.
-                            let button =
-                                button.on_hover_text(tooltip_text(ui, hover_text.unwrap_or(label)));
-                            if button.clicked() {
-                                overflow_choice = Some(command.clone());
-                                ui.close();
+                    // The menu only opens downward, so it may use the space
+                    // below its button and scrolls the rest (BUG-198).
+                    let below = egui::Popup::menu(&trigger)
+                        .align(egui::RectAlign::BOTTOM_START)
+                        .align_alternatives(&[]);
+                    below.show(|ui| {
+                        let labels = overflow.iter().filter_map(|item| match item {
+                            BarItem::Tool { label, .. } => Some(*label),
+                            _ => None,
+                        });
+                        let tallest = ui.ctx().content_rect().bottom()
+                            - trigger.rect.bottom()
+                            - OVERFLOW_MENU_MARGIN;
+                        super::widgets::shell_menu_body(ui, tallest, labels, |ui| {
+                            for item in &overflow {
+                                let BarItem::Tool {
+                                    label,
+                                    hover_text,
+                                    command,
+                                    ..
+                                } = item
+                                else {
+                                    continue;
+                                };
+                                let enabled = has_document || item.group() != BarGroup::Page;
+                                let row = ui
+                                    .add_enabled_ui(enabled, |ui| {
+                                        super::widgets::shell_menu_item(ui, palette, label, false)
+                                    })
+                                    .inner;
+                                // Same fallback as the compact bar: the
+                                // existing hint when there is one, else the
+                                // full label, so every moved control keeps a
+                                // tooltip.
+                                let row = row
+                                    .on_hover_text(tooltip_text(ui, hover_text.unwrap_or(label)));
+                                if row.clicked() {
+                                    overflow_choice = Some(command.clone());
+                                    ui.close();
+                                }
                             }
-                        }
+                        });
                     });
                 }
             });
@@ -1494,5 +1514,128 @@ mod tests {
             harness.query_all_by_label("Edit").count() > before,
             "the overflow Edit item must carry the label as its tooltip"
         );
+    }
+
+    /// The full app in the smallest window section 8.2 of DESIGN.md checks.
+    fn smallest_shell(document: bool) -> Harness<'static, PdfxiApp> {
+        let mut app = if document {
+            app_with_zoom(1.0)
+        } else {
+            PdfxiApp::new()
+        };
+        app.shell_prefs.reduce_motion = true;
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(533.0, 267.0))
+            .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+        harness.run_steps(4);
+        harness
+    }
+
+    fn overflow_row(
+        harness: &Harness<'_, PdfxiApp>,
+        label: &str,
+    ) -> (egui::Rect, egui::Rect, bool) {
+        harness
+            .ctx
+            .data(|data| data.get_temp(egui::Id::new(("pdfxi.menu-row", label))))
+            .unwrap_or_else(|| panic!("{label} is drawn as a menu row"))
+    }
+
+    /// BUG-198: the last actions were below the window and nothing scrolled.
+    /// BUG-196: the rows did not follow the shared menu style.
+    #[test]
+    fn the_overflow_menu_scrolls_to_its_last_action_in_the_smallest_window() {
+        for keyboard in [false, true] {
+            let mut harness = smallest_shell(true);
+            harness.get_by_label("More toolbar actions").click();
+            harness.run_steps(4);
+            let (row, text, cut) = overflow_row(&harness, "Fit");
+            assert_eq!(row.height(), crate::design::components::MENU_ITEM_HEIGHT);
+            let inset = text.left() - row.left();
+            assert_eq!(inset, crate::design::components::MENU_ITEM_INSET);
+            assert!(!cut && row.width() <= 200.0, "{row:?}");
+            let inside: egui::Rect = harness
+                .ctx
+                .data(|data| data.get_temp(egui::Id::new("pdfxi.menu-inside")))
+                .expect("the menu is drawn");
+            let bar = harness.ctx.style().spacing.scroll.bar_width;
+            assert!(
+                inside.right() - row.right() >= bar,
+                "the scrollbar is beside {row:?}, not on it: {inside:?}"
+            );
+            let last = "AI Assistant";
+            if keyboard {
+                let mut presses = 0;
+                while !harness
+                    .query_all_by_label(last)
+                    .any(|node| node.is_focused())
+                {
+                    harness.key_press(egui::Key::Tab);
+                    harness.run_steps(3);
+                    presses += 1;
+                    assert!(presses < 60, "Tab reaches the last action");
+                }
+                harness.run_steps(6);
+            } else {
+                harness.hover_at(row.center());
+                for _ in 0..8 {
+                    harness.event(egui::Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: egui::vec2(0.0, -120.0),
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                    harness.run_steps(4);
+                }
+            }
+            // The pointer is on this row, or it has the keyboard focus.
+            let (row, text, _) = overflow_row(&harness, last);
+            assert_eq!(row.height(), crate::design::components::MENU_ITEM_HEIGHT);
+            assert_eq!(text.left() - row.left(), inset);
+            assert!(
+                row.top() >= 0.0 && row.bottom() <= 267.0,
+                "{last} {row:?} is in the window, keyboard {keyboard}"
+            );
+            if keyboard {
+                harness.key_press(egui::Key::Enter);
+            } else {
+                harness.hover_at(row.center());
+                for pressed in [true, false] {
+                    harness.event(egui::Event::PointerButton {
+                        pos: row.center(),
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                    harness.step();
+                }
+            }
+            harness.run_steps(4);
+            assert_eq!(
+                harness.state().active_rail(),
+                crate::ui::RailItem::AiAssistant,
+                "the last action works, keyboard {keyboard}"
+            );
+        }
+    }
+
+    /// BUG-196: without a document the page actions stay disabled in the menu.
+    #[test]
+    fn overflow_page_actions_are_disabled_without_a_document() {
+        let mut harness = smallest_shell(false);
+        harness.get_by_label("More toolbar actions").click();
+        harness.run_steps(4);
+        let disabled = |label: &str| {
+            harness
+                .query_all_by_label(label)
+                .any(|node| node.accesskit_node().is_disabled())
+        };
+        assert!(disabled("Fit") && disabled("Rotate clockwise"));
+        assert!(!disabled("Export"));
+        for label in ["Fit", "Export"] {
+            let (row, text, _) = overflow_row(&harness, label);
+            assert_eq!(row.height(), crate::design::components::MENU_ITEM_HEIGHT);
+            let inset = text.left() - row.left();
+            assert_eq!(inset, crate::design::components::MENU_ITEM_INSET);
+        }
     }
 }

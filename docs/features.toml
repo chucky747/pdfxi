@@ -51,6 +51,7 @@ docs = [
     "crates/pdfxi-app/src/shell/bottom_bar.rs",
     "crates/pdfxi-app/src/ui.rs",
     "docs/evidence/review/T-0378.md",
+    "docs/evidence/T-0613/review.md",
 ]
 domain = "View & Navigate"
 evidence = "docs/evidence/review/T-0378.md"
@@ -63,6 +64,7 @@ picker lists Single Page, Continuous, Two Page and Two Page Continuous and
 dispatches `AppCommand::SetViewMode`. A widget test renders the real bottom bar,
 opens the real combo by its AccessKit label and chooses Two Page, which changes
 the active tab's mode and the status line.
+Menus of the bottom bar and the compact toolbar are as wide as their labels, stay in the window and scroll to every item (BUG-191, BUG-192, BUG-196, BUG-198).
 """
 priority = "P0"
 status = "verified"
@@ -71,6 +73,8 @@ tests = [
     "canvas::tests::hit_test_transform_is_correct_at_every_rotation",
     "ui::tests::real_document_uses_real_page_geometry_and_text",
     "ui::widget_tests::bottom_bar_page_layout_switches_the_view_mode",
+    "ui::shell::bottom_bar::tests::every_bar_menu_is_as_wide_as_its_labels",
+    "ui::shell::command_bar::tests::the_overflow_menu_scrolls_to_its_last_action_in_the_smallest_window",
 ]
 title = "Single page continuous and two-page layouts"
 
@@ -176,6 +180,7 @@ docs = [
     "docs/book/src/gui.md",
     "docs/evidence/app/T-0126.md",
     "docs/evidence/review/T-0381.md",
+    "docs/evidence/T-0613/review.md",
 ]
 domain = "View & Navigate"
 evidence = "docs/evidence/review/T-0381.md"
@@ -188,6 +193,7 @@ the bottom bar's Split view picker offers Single pane, Side by side and Stacked.
 The canvas wrapper resolves `SplitLayout::geometry`, paints the active tab twice
 with one saved scroll offset per pane, and fills the real divider. A widget test
 drives the picker and asserts the split is created and cleared.
+The Split view menu's rows cover their whole labels (BUG-192).
 """
 priority = "P2"
 status = "verified"
@@ -196,6 +202,7 @@ tests = [
     "split::tests::per_pane_scroll_and_zoom_are_isolated",
     "split::tests::tab_close_removes_all_its_panes_deterministically",
     "ui::widget_tests::bottom_bar_split_picker_creates_and_clears_two_panes",
+    "ui::shell::bottom_bar::tests::every_bar_menu_is_as_wide_as_its_labels",
 ]
 title = "Split and tile document windows"
 

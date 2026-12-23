@@ -1,0 +1,88 @@
+## BUG-191: the More menu takes the space it is offered: exit 101
+test ui::shell::bottom_bar::tests::every_bar_menu_is_as_wide_as_its_labels ... FAILED
+thread 'ui::shell::bottom_bar::tests::every_bar_menu_is_as_wide_as_its_labels' (12832) panicked at crates\pdfxi-app\src\shell\bottom_bar.rs:865:25:
+  Single Page [[209.0 95.0] - [791.0 123.0]] in More view options at [800.0, 400.0] x1
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1610 filtered out; finished in 1.06s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## BUG-192: rows only as wide as the box: exit 101
+test ui::shell::bottom_bar::tests::every_bar_menu_is_as_wide_as_its_labels ... FAILED
+thread 'ui::shell::bottom_bar::tests::every_bar_menu_is_as_wide_as_its_labels' (23792) panicked at crates\pdfxi-app\src\shell\bottom_bar.rs:859:25:
+  Fit page is cut in Zoom at [1280.0, 800.0] x1
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1610 filtered out; finished in 0.16s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## BUG-194: the old smallest widths (110 and 188): exit 101
+test ui::shell::title_bar::tests::the_minimum_widths_keep_twelve_active_and_five_background_characters ... FAILED
+test ui::shell::title_bar::tests::painted_labels_stay_readable_with_twelve_and_thirty_tabs ... FAILED
+thread 'ui::shell::title_bar::tests::the_minimum_widths_keep_twelve_active_and_five_background_characters' (35656) panicked at crates\pdfxi-app\src\shell\title_bar.rs:2055:13:
+  the active tab keeps twelve wide characters: 136 pt vs 147.5 pt
+thread 'ui::shell::title_bar::tests::painted_labels_stay_readable_with_twelve_and_thirty_tabs' (34452) panicked at crates\pdfxi-app\src\shell\title_bar.rs:2136:13:
+  12 tabs: the active label "mmmmmmmmmmm…" shows 11 characters
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 1609 filtered out; finished in 0.02s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## BUG-195: Settings made 300 wide on purpose: exit 101
+test ui::shell::title_bar::tests::settings_popover_stays_bounded_and_scrolls_at_the_minimum ... FAILED
+thread 'ui::shell::title_bar::tests::settings_popover_stays_bounded_and_scrolls_at_the_minimum' (30864) panicked at crates\pdfxi-app\src\shell\title_bar.rs:1308:13:
+  [1280.0 800.0]: the popup is as wide as planned, got [[684.0 36.0] - [998.0 366.0]]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1610 filtered out; finished in 0.01s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## BUG-196: a taller row with another inset, as egui's plain button has: exit 101
+test ui::shell::print_dialog::tests::native_job_size_rejects_overflow_before_printing ... ok
+test ui::shell::command_bar::tests::overflow_page_actions_are_disabled_without_a_document ... FAILED
+test ui::shell::command_bar::tests::compact_overflow_keeps_every_action_reachable ... ok
+test ui::shell::command_bar::tests::the_overflow_menu_scrolls_to_its_last_action_in_the_smallest_window ... FAILED
+thread 'ui::shell::command_bar::tests::overflow_page_actions_are_disabled_without_a_document' (21732) panicked at crates\pdfxi-app\src\shell\command_bar.rs:1636:13:
+  assertion `left == right` failed
+thread 'ui::shell::command_bar::tests::the_overflow_menu_scrolls_to_its_last_action_in_the_smallest_window' (14932) panicked at crates\pdfxi-app\src\shell\command_bar.rs:1553:13:
+  assertion `left == right` failed
+test result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 1607 filtered out; finished in 0.03s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## BUG-197: only the bottom bar loses Zoom in: exit 101
+test ui::shell::bottom_bar::tests::every_more_item_works_in_the_narrowest_window ... FAILED
+thread 'ui::shell::bottom_bar::tests::every_more_item_works_in_the_narrowest_window' (14544) panicked at crates\pdfxi-app\src\shell\bottom_bar.rs:730:13:
+  assertion `left == right` failed: Zoom in must be on the bottom bar at the real minimum
+    left: 0
+   right: 1
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1610 filtered out; finished in 0.30s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## BUG-198: the toolbar menu does not scroll: exit 101
+test ui::shell::command_bar::tests::the_overflow_menu_scrolls_to_its_last_action_in_the_smallest_window ... FAILED
+thread 'ui::shell::command_bar::tests::the_overflow_menu_scrolls_to_its_last_action_in_the_smallest_window' (23924) panicked at crates\pdfxi-app\src\shell\command_bar.rs:1594:13:
+  AI Assistant [[363.0 309.0] - [524.0 337.0]] is in the window, keyboard false
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1610 filtered out; finished in 0.08s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+## the fix: exit 0
+test design::tests::drawer_width_keeps_the_canvas_minimum ... ok
+test split::tests::extreme_ratios_clamp_to_the_minimum_pane_size ... ok
+test split::tests::tile_grid_minimum_size_and_viewport_error ... ok
+test ui::shell::title_bar::tests::the_active_tab_has_a_wider_minimum_than_a_background_tab ... ok
+test ui::shell::print_dialog::tests::native_job_size_rejects_overflow_before_printing ... ok
+test ui::shell::title_bar::tests::tab_strip_layout_scrolls_below_the_minimum ... ok
+test ui::shell::bottom_bar::tests::the_window_has_a_minimum_size ... ok
+test ui::shell::tools_panel::tests::pictures::tools_panel_800x400_minimum_review_pictures ... ok
+test ui::shell::command_bar::tests::minimum_class_forces_the_icon_only_bar ... ok
+test ui::shell::title_bar::tests::the_minimum_widths_keep_twelve_active_and_five_background_characters ... ok
+test ui::shell::title_bar::tests::settings_popover_stays_bounded_and_scrolls_at_the_minimum ... ok
+test ui::shell::command_bar::tests::overflow_page_actions_are_disabled_without_a_document ... ok
+test ui::shell::empty_state::tests::empty_home_guidance_fits_the_minimum_window ... ok
+test ui::shell::command_bar::tests::compact_overflow_keeps_every_action_reachable ... ok
+test ui::shell::title_bar::tests::a_minimum_width_tab_is_activated_by_its_remaining_area ... ok
+test ui::tests::the_pages_rail_entry_toggles_its_drawer_at_minimum ... ok
+test ui::shell::title_bar::tests::painted_labels_stay_readable_with_twelve_and_thirty_tabs ... ok
+test ui::shell::rail::tests::rail_scrolls_to_the_bottom_entries_at_short_and_minimum_heights ... ok
+test ui::shell::side_panel::tests::a_long_bookmark_list_keeps_the_220_default_and_scrolls_at_the_minimum ... ok
+test ui::shell::side_panel::tests::a_drag_at_the_minimum_does_not_pin_the_dock_height ... ok
+test ui::shell::command_bar::tests::the_overflow_menu_scrolls_to_its_last_action_in_the_smallest_window ... ok
+test ui::shell::side_panel::tests::pages_dock_stays_visible_with_find_or_banner_at_the_minimum_window ... ok
+test ui::shell::bottom_bar::tests::every_bar_menu_is_as_wide_as_its_labels ... ok
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 1588 filtered out; finished in 3.64s
+
+## BUG-197 with the fix: exit 0
+test ui::shell::bottom_bar::tests::every_more_item_works_in_the_narrowest_window ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1610 filtered out; finished in 0.69s

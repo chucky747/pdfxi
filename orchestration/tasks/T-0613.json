@@ -1,0 +1,23 @@
+{
+  "id": "T-0613",
+  "lane": "bug-191-bar-menus",
+  "title": "BUG-191, 192, 194-198: Bar menus fit their labels and the window, and their tests measure the real thing",
+  "priority": "P2",
+  "status": "verified",
+  "depends_on": [
+    "T-0609"
+  ],
+  "owns": [
+    "orchestration/tasks/T-0613.json",
+    "crates/pdfxi-app/src/shell/widgets.rs",
+    "crates/pdfxi-app/src/shell/bottom_bar.rs",
+    "crates/pdfxi-app/src/shell/command_bar.rs",
+    "crates/pdfxi-app/src/shell/title_bar.rs",
+    "docs/design/DESIGN.md",
+    "orchestration/feature-updates/T-0613.toml",
+    "docs/evidence/T-0613/",
+    "docs/memory/popup-menus-fit-labels-and-window.md"
+  ],
+  "acceptance": "Each card's own acceptance check, with a test that fails without the fix.",
+  "evidence": "docs/evidence/T-0613/review.md"
+}

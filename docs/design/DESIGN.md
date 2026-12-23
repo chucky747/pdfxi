@@ -462,6 +462,10 @@ Text field, search field, combo box, checkbox, radio, slider.
 - `panel` fill, `r-3`, e2 shadow, 1 pt border, 4 pt vertical padding.
 - Item height 28, 8 pt horizontal inset, label 12 pt, optional mono shortcut
   right-aligned muted.
+- A menu is as wide as its widest label plus both insets, and at least as wide
+  as the box it hangs on. Every row fills that width, so a label never leaves
+  its row. When the window is too short the menu scrolls, with the bar beside
+  the rows.
 - Hover `surface_hover`; keyboard-highlighted uses the same style; disabled
   items use disabled tokens.
 - Submenus open to the side with the same style; no more than one nested
