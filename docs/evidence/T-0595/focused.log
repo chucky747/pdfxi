@@ -1,0 +1,120 @@
+Each fix taken out in turn (the file was restored afterwards):
+
+== BUG-187 fix removed: exit 101
+panicked at ~\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\egui-0.33.3\src\widget_rect.rs:164:17:
+Widget 69DC changed layer_id during the frame from LayerId { Background 5A3E } to LayerId { Middle A159 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::tests::a_panel_is_never_docked_and_a_drawer_in_the_same_frame
+
+test result: FAILED. 0 passed; 1 failed; 0 igno
+Widget 69DC changed layer_id during the frame from LayerId { Background 5A3E } to LayerId { Middle A159 }
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1558 filtered out; finished in 0.16s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+== BUG-188 question block removed: exit 101
+panicked at crates\pdfxi-app\src\shell\keyboard.rs:1794:13:
+assertion `left == right` failed: 800: no page was added
+  left: 3
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::keyboard::tests::accesskit_cannot_use_a_side_panel_behind_a_question_or_while_it_closes
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1558 filtered out; finished in 0
+ right: 2
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1558 filtered out; finished in 0.28s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+== BUG-188 closing block removed: exit 101
+panicked at crates\pdfxi-app\src\shell\keyboard.rs:1813:17:
+assertion `left == right` failed: a closing drawer is inert
+  left: 3
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::keyboard::tests::accesskit_cannot_use_a_side_panel_behind_a_question_or_while_it_closes
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1558 filtered out; finished i
+ right: 2
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1558 filtered out; finished in 0.33s
+error: test failed, to rerun pass `-p pdfxi-app --lib`
+
+With both fixes: cargo test --offline --locked -p pdfxi-app --features ui,pdfium --lib -- a_panel_is_never accesskit_cannot_use drawer keyboard:: exit 0
+   Compiling pdfxi-app v0.1.16 (.\crates\pdfxi-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.39s
+     Running unittests src\lib.rs (target\integration\debug\build\pdfxi-app/798770e6c031f4ce\out\pdfxi_app-798770e6c031f4ce.exe)
+
+running 63 tests
+test design::tests::drawer_width_keeps_the_canvas_minimum ... ok
+test ui::keyboard::tests::closing_the_sign_card_clears_the_container_password ... ok
+test ui::keyboard::tests::drag_and_drop_is_ignored_while_a_question_is_open ... ok
+test ui::keyboard::tests::app_log_clear_owns_every_shortcut ... ok
+test ui::keyboard::tests::diagnose_preview_escape_cancels_and_sends_nothing ... ok
+test ui::keyboard::tests::diagnose_preview_owns_every_shortcut ... ok
+test ui::keyboard::tests::enter_on_a_focused_discard_button_discards ... ok
+test ui::keyboard::tests::diagnose_preview_offline_tab_reaches_connect_and_copy ... ok
+test ui::keyboard::tests::a_second_close_request_keeps_an_open_prompt ... ok
+test ui::keyboard::tests::enter_saves_the_unsaved_changes_prompt ... ok
+test ui::keyboard::tests::delete_does_not_remove_a_comment_behind_a_question ... ok
+test ui::keyboard::tests::an_open_question_blocks_accesskit_clicks_on_the_shell ... ok
+test ui::keyboard::tests::a_flatten_confirmation_blocks_page_presses_and_wheel ... ok
+test ui::keyboard::tests::an_open_question_blocks_clicks_on_the_shell_behind_it ... ok
+test ui::keyboard::tests::an_open_question_blocks_accesskit_on_the_error_banner ... ok
+test ui::keyboard::tests::diagnose_preview_tab_cycles_and_buttons_activate ... ok
+test ui::keyboard::tests::closing_the_forms_panel_disarms_the_flatten_confirmation ... ok
+test ui::keyboard::tests::a_question_scrim_layers_above_cards_and_below_the_question ... ok
+test ui::keyboard::tests::an_open_question_closes_the_shell_menu_that_was_showing ... ok
+test ui::keyboard::tests::focusing_an_already_open_tab_keeps_the_banner_summary ... ok
+test ui::keyboard::tests::file_changed_dialog_owns_every_shortcut ... ok
+test ui::keyboard::tests::escape_cancels_the_unsaved_changes_prompt ... ok
+test ui::keyboard::tests::non_text_questions_strip_text_ime_cut_copy_and_paste ... ok
+test ui::keyboard::tests::flatten_confirmation_owns_every_shortcut ... ok
+test ui::keyboard::tests::escape_cancels_the_flatten_confirmation ... ok
+test ui::keyboard::tests::escape_cancels_the_idle_print_panel ... ok
+test ui::keyboard::tests::escape_cancels_the_password_prompt_only ... ok
+test ui::keyboard::tests::escape_dismisses_the_file_changed_dialog ... ok
+test ui::keyboard::tests::save_conflict_wins_escape_over_the_unsaved_changes_prompt ... ok
+test ui::keyboard::tests::escape_requests_cancellation_of_a_running_print ... ok
+test ui::keyboard::tests::escape_keeps_the_app_log ... ok
+test ui::keyboard::tests::app_log_clear_strips_typing_from_a_focused_form_editor ... ok
+test ui::keyboard::tests::password_prompt_owns_every_shortcut ... ok
+test ui::keyboard::tests::print_progress_owns_every_shortcut ... ok
+test ui::keyboard::tests::print_panel_owns_every_shortcut ... ok
+test ui::shell::shots::drawer_pictures ... ok
+test ui::keyboard::tests::diagnose_preview_opens_inside_the_page ... ok
+test ui::keyboard::tests::every_question_field_is_listed_in_modal_open ... ok
+test ui::keyboard::tests::file_changed_buttons_cycle_and_activate_from_the_keyboard ... ok
+test ui::keyboard::tests::switching_tabs_closes_document_cards_and_clears_typed_text ... ok
+test ui::keyboard::tests::unsaved_changes_prompt_owns_every_shortcut ... ok
+test ui::keyboard::tests::switching_tabs_clears_sign_request_and_signature_text ... ok
+test ui::keyboard::tests::app_log_search_keeps_text_and_paste_in_a_full_frame ... ok
+test ui::tests::drawers_stay_inside_the_body_and_clip_their_content ... ok
+test ui::keyboard::tests::password_prompt_keeps_text_and_paste_in_a_full_frame ... ok
+test ui::keyboard::tests::non_text_question_blocks_a_focused_card_button ... ok
+test ui::keyboard::tests::non_text_question_blocks_a_focused_form_editor ... ok
+test ui::keyboard::tests::print_panel_takes_the_range_field_from_a_focused_form_editor ... ok
+test ui::keyboard::tests::print_progress_cancel_activates_from_enter_and_space ... ok
+test ui::keyboard::tests::unsaved_changes_buttons_cycle_and_activate_from_the_keyboard ... ok
+test ui::keyboard::tests::flatten_confirmation_keeps_the_form_editor_typable ... ok
+test ui::keyboard::tests::the_scrim_keeps_escape_and_enter_on_the_question ... ok
+test ui::keyboard::tests::card_body_keeps_its_margin_and_shows_whole_rows ... ok
+test ui::tests::the_pages_rail_entry_toggles_its_drawer_at_minimum ... ok
+test ui::tests::drawer_entrance_animates_and_reduced_motion_is_instant ... ok
+test ui::keyboard::tests::accesskit_cannot_use_a_side_panel_behind_a_question_or_while_it_closes ... ok
+test ui::keyboard::tests::enter_confirms_the_app_log_clear ... ok
+test ui::keyboard::tests::short_painted_labels_keep_full_accessible_names ... ok
+test ui::keyboard::tests::narrow_window_titles_keep_the_full_accessible_name ... ok
+test ui::tests::a_panel_is_never_docked_and_a_drawer_in_the_same_frame ... ok
+test ui::keyboard::tests::primary_actions_stay_visible_inside_the_page ... ok
+test ui::keyboard::tests::every_card_right_edge_fits_the_page ... ok
+test ui::keyboard::tests::every_card_opens_inside_the_page ... ok
+
+test result: ok. 63 passed; 0 failed; 0 ignored; 0 measured; 1496 filtered out; finished in 13.51s
+

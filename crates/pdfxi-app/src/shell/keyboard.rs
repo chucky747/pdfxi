@@ -1765,6 +1765,56 @@ mod tests {
         );
     }
 
+    /// BUG-188: below 992 points the side panels are drawers, not docks. They
+    /// must be just as inert behind a question, and while they slide away.
+    #[test]
+    fn accesskit_cannot_use_a_side_panel_behind_a_question_or_while_it_closes() {
+        let pages = |harness: &Harness<'_, PdfxiApp>| {
+            let tab = harness.state().state.active_tab().expect("a tab");
+            tab.page_count()
+        };
+        for width in [800.0, 1280.0] {
+            let mut app = document_app();
+            app.active_rail = crate::ui::shell::capabilities::RailItem::Pages;
+            app.tools_open = true;
+            let mut harness = Harness::builder()
+                .with_size(egui::vec2(width, 700.0))
+                .with_step_dt(1.0 / 60.0)
+                .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+            harness.run_steps(30);
+            let (count, grid) = (pages(&harness), harness.state().grid_view);
+
+            harness.state_mut().password_prompt =
+                Some(PasswordPrompt::new(Path::new("locked.pdf")));
+            harness.run_steps(3);
+            for label in ["Add page", "Toggle page layout"] {
+                harness.get_by_label(label).click_accesskit();
+                harness.run_steps(3);
+            }
+            assert_eq!(pages(&harness), count, "{width}: no page was added");
+            assert_eq!(harness.state().grid_view, grid, "{width}: same layout");
+
+            harness.get_by_label("Cancel").click_accesskit();
+            harness.run_steps(3);
+            assert!(harness.state().password_prompt.is_none(), "{width}");
+            harness.get_by_label("Toggle page layout").click_accesskit();
+            harness.run_steps(3);
+            assert_ne!(
+                harness.state().grid_view,
+                grid,
+                "{width}: the panel works again once the question is gone"
+            );
+
+            if width < 992.0 {
+                harness.state_mut().pages_drawer_closed = true;
+                harness.step();
+                harness.get_by_label("Add page").click_accesskit();
+                harness.run_steps(3);
+                assert_eq!(pages(&harness), count, "a closing drawer is inert");
+            }
+        }
+    }
+
     /// BUG-071 round 5: the error banner sits below a question too. Its
     /// Dismiss and Diagnose controls must be disabled in AccessKit, so a
     /// screen reader cannot dismiss the banner or replace the password prompt
@@ -2041,8 +2091,7 @@ mod tests {
 
     #[test]
     fn enter_saves_the_unsaved_changes_prompt() {
-        let dir = std::env::temp_dir().join(format!("pdfxi-t0507-unsaved-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("create the temp directory");
+        let dir = crate::test_scratch::folder("unsaved");
         let path = dir.join("unsaved.pdf");
         std::fs::copy(fixture("../../fixtures/minimal.pdf"), &path).expect("copy the fixture");
         let mut app = PdfxiApp::new();
@@ -2071,7 +2120,6 @@ mod tests {
             harness.state().pending_close.is_none(),
             "Enter chooses Save and resolves the prompt"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2102,7 +2150,7 @@ mod tests {
     #[test]
     fn escape_keeps_the_app_log() {
         let mut app = with_question(ModalKind::AppLogClear);
-        let dir = std::env::temp_dir().join(format!("pdfxi-t0507-applog-{}", std::process::id()));
+        let dir = crate::test_scratch::folder("applog");
         app.set_app_log_directory(&dir);
         app.app_log_ui.open = true;
         app.app_log_ui.clear_pending = true;
@@ -2110,14 +2158,12 @@ mod tests {
         press_escape(&mut harness);
         assert!(!harness.state().app_log_clear_pending());
         assert!(harness.state().status().contains("kept"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn enter_confirms_the_app_log_clear() {
         let mut app = with_question(ModalKind::AppLogClear);
-        let dir =
-            std::env::temp_dir().join(format!("pdfxi-t0507-applog-enter-{}", std::process::id()));
+        let dir = crate::test_scratch::folder("applog-enter");
         // Seed one row, then install a writer whose Clear is queued but never
         // runs. A real worker could finish before the frame, making the test
         // depend on the 40 ms retry versus the first frame.
@@ -2150,7 +2196,6 @@ mod tests {
             .state_mut()
             .app_log_poll_clear(Instant::now() + Duration::from_millis(100));
         assert_eq!(harness.state().status(), "App log cleared");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2720,8 +2765,7 @@ mod tests {
     /// while the Clear confirmation is open, and Tab stays in that window.
     #[test]
     fn app_log_search_keeps_text_and_paste_in_a_full_frame() {
-        let dir =
-            std::env::temp_dir().join(format!("pdfxi-t0507-applog-search-{}", std::process::id()));
+        let dir = crate::test_scratch::folder("applog-search");
         let mut app = PdfxiApp::new();
         app.set_app_log_directory(&dir);
         app.app_log_ui.open = true;
@@ -2768,7 +2812,6 @@ mod tests {
             !label_focused(&harness, "Page number"),
             "Tab must not reach the shell behind the App log"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// BUG-082 review: App log Clear must not let typing reach a form editor
@@ -2778,8 +2821,7 @@ mod tests {
     #[cfg(feature = "pdfium")]
     #[test]
     fn app_log_clear_strips_typing_from_a_focused_form_editor() {
-        let dir =
-            std::env::temp_dir().join(format!("pdfxi-t0507-applog-clear-{}", std::process::id()));
+        let dir = crate::test_scratch::folder("applog-clear");
         let (mut app, _name) = forms_app_with_text_editor();
         app.set_app_log_directory(&dir);
         app.app_log_ui.open = true;
@@ -2822,7 +2864,6 @@ mod tests {
             .type_text("abc");
         harness.run_steps(2);
         assert_eq!(harness.state().app_log_search(), "abc");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// BUG-082 review: a non-text question takes focus on open, and while it is

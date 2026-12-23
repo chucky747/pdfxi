@@ -130,7 +130,9 @@ The side panels respond to the window width (section 8.1):
 A drawer floats over the canvas and takes no layout width, so the document is
 never clipped by a panel; it stops above the bottom bar, and the rail entry or
 Tools button that opened it closes it again (a second click on an already-active
-rail entry toggles its drawer). The storage meter is part of the docked panel
+rail entry toggles its drawer). When the window grows enough to dock a panel, its
+drawer goes away at once. While a question is open or a drawer is sliding away,
+its controls do nothing, including for screen readers. The storage meter is part of the docked panel
 only. Below the product minimum the shell still draws (Compact degradation):
 panels collapse, drawers keep their nominal width and clip their content to
 their own edge instead of painting over the bars, and below about 520 points the

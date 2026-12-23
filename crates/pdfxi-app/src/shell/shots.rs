@@ -999,6 +999,38 @@ fn interaction_review_pictures() {
 /// (buttons, tool rows, pills, menu, status line, inputs, card, banner) at
 /// Standard 1280x800 and Minimum 800x512 in both themes, plus a full frame
 /// with a modified document tab.
+/// Drawer pictures for the BUG-187 and BUG-188 visual review.
+#[test]
+fn drawer_pictures() {
+    let Some(folder) = std::env::var_os("PDFXI_DRAWER_SHOTS").map(PathBuf::from) else {
+        return;
+    };
+    std::fs::create_dir_all(&folder).expect("pictures");
+    for (theme, label) in [
+        (ThemePreference::Light, "light"),
+        (ThemePreference::Dark, "dark"),
+    ] {
+        for width in [1200, 640] {
+            for state in ["open", "question"] {
+                let mut app = with_document();
+                app.set_theme_for_picture(theme);
+                app.active_rail = crate::ui::RailItem::Pages;
+                if state == "question" {
+                    app.password_prompt = Some(locked());
+                }
+                let frame = draw_with_scale(
+                    &mut app,
+                    vec2(width as f32, 760.0),
+                    None,
+                    1.0,
+                    &mut |app, ctx| app.frame_ui(ctx),
+                );
+                write_bmp(&folder.join(format!("{label}-{width}-{state}.bmp")), &frame);
+            }
+        }
+    }
+}
+
 #[test]
 fn component_review_pictures() {
     use crate::design::{ThemeMode, apply};

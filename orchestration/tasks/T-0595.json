@@ -1,0 +1,20 @@
+{
+  "id": "T-0595",
+  "lane": "bug-187-188",
+  "title": "BUG-187 and BUG-188: Side drawers are drawn once and are inert behind a question",
+  "priority": "P1",
+  "status": "verified",
+  "depends_on": [],
+  "owns": [
+    "orchestration/tasks/T-0595.json",
+    "crates/pdfxi-app/src/ui.rs",
+    "crates/pdfxi-app/src/shell/keyboard.rs",
+    "crates/pdfxi-app/src/shell/shots.rs",
+    "docs/book/src/gui.md",
+    "orchestration/feature-updates/T-0595.toml",
+    "docs/evidence/T-0595/",
+    "docs/memory/one-body-one-layer.md"
+  ],
+  "acceptance": "mxzlt19v-53-bcn6kk: crossing 992 points draws each panel once and never panics. mxzlt5y3-55-miew3m: no accessibility action reaches a drawer behind a question or while it closes.",
+  "evidence": "docs/evidence/T-0595/review.md"
+}

@@ -1,0 +1,7 @@
+task = "T-0595"
+lane = "bug-187-188"
+feature_rows = []
+docs = ["docs/book/src/gui.md"]
+tests = ["a_panel_is_never_docked_and_a_drawer_in_the_same_frame", "accesskit_cannot_use_a_side_panel_behind_a_question_or_while_it_closes"]
+evidence = "docs/evidence/T-0595/review.md"
+notes = "No matrix row covers the responsive side panels, so none changes."

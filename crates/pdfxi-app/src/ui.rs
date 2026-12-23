@@ -3653,12 +3653,7 @@ impl PdfxiApp {
         // from 0 and reduced motion returns the end state immediately.
         let pages_open =
             presentation.pages == viewport::PanelPlacement::Drawer && !self.pages_drawer_closed;
-        let pages_reveal = design::motion::animate(
-            ctx,
-            egui::Id::new("pdfxi.drawer.pages"),
-            pages_open,
-            design::motion::Token::Slow,
-        );
+        let pages_reveal = drawer_reveal(ctx, "pdfxi.drawer.pages", presentation.pages, pages_open);
         // Keep drawing while the reveal decays, so closing slides and fades
         // out over the same m-slow token; the closing frames are not
         // interactive.
@@ -3678,12 +3673,7 @@ impl PdfxiApp {
             );
         }
         let tools_open = presentation.tools == viewport::PanelPlacement::Drawer;
-        let tools_reveal = design::motion::animate(
-            ctx,
-            egui::Id::new("pdfxi.drawer.tools"),
-            tools_open,
-            design::motion::Token::Slow,
-        );
+        let tools_reveal = drawer_reveal(ctx, "pdfxi.drawer.tools", presentation.tools, tools_open);
         let tools_drawer = (tools_open || tools_reveal > 0.0).then(|| {
             egui::Rect::from_min_max(
                 egui::pos2(
@@ -3759,6 +3749,9 @@ impl PdfxiApp {
             return;
         }
         let reveal = reveal.clamp(0.0, 1.0);
+        // Asked here, not passed in: the canvas or the other drawer can open a
+        // question earlier in this same frame.
+        let question_open = self.modal_open().is_some();
         // Offset within the fixed overlay band: paint-only, the panel keeps its
         // width and its content never reflows.
         let rect = rect.translate(egui::vec2(slide * (1.0 - reveal) * 12.0, 0.0));
@@ -3790,6 +3783,14 @@ impl PdfxiApp {
                     // the canvas or the bars below (the ClipRect is what the
                     // painter, including scroll areas, honours).
                     ui.set_clip_rect(inner.intersect(ui.clip_rect()));
+                    // A pointer-blocking layer cannot stop accessibility
+                    // actions, so the controls themselves are disabled.
+                    if !open {
+                        // The exit already fades; do not also grey it out.
+                        ui.visuals_mut().disabled_alpha = 1.0;
+                        ui.disable();
+                    }
+                    shell::widgets::block_behind_question(ui, question_open);
                     content(self, ui, palette);
                 });
                 if !open {
@@ -4076,6 +4077,26 @@ impl PdfxiApp {
             }
         }
     }
+}
+
+/// The 0..1 reveal of a panel's drawer, advanced every frame.
+///
+/// A docked panel and its drawer draw the same body, so a drawer that was open
+/// or fading when its panel docked must vanish in that frame: drawing both
+/// repeats every widget id, and egui panics on that in debug builds.
+fn drawer_reveal(
+    ctx: &egui::Context,
+    id: &'static str,
+    placement: viewport::PanelPlacement,
+    open: bool,
+) -> f32 {
+    let id = egui::Id::new(id);
+    if placement == viewport::PanelPlacement::Docked {
+        // Settle at closed, so undocking later starts a clean entrance.
+        ctx.animate_bool_with_time(id, false, 0.0);
+        return 0.0;
+    }
+    design::motion::animate(ctx, id, open, design::motion::Token::Slow)
 }
 
 #[cfg(all(test, feature = "ui", feature = "pdfium"))]
@@ -5266,8 +5287,7 @@ mod tests {
 
     #[test]
     fn the_central_watcher_logs_a_pair_error_once() {
-        let dir =
-            std::env::temp_dir().join(format!("pdfxi-t0507-error-slots-{}", std::process::id()));
+        let dir = crate::test_scratch::folder("error-slots");
         let mut app = PdfxiApp::new();
         app.set_app_log_directory(dir.clone());
         app.assistant.set_pair_inputs(String::new(), String::new());
@@ -5286,8 +5306,7 @@ mod tests {
 
     #[test]
     fn a_clean_window_close_records_a_stop_before_exit() {
-        let dir =
-            std::env::temp_dir().join(format!("pdfxi-t0507-clean-close-{}", std::process::id()));
+        let dir = crate::test_scratch::folder("clean-close");
         let mut app = PdfxiApp::new();
         app.set_app_log_directory(dir.clone());
         app.finish_clean_window_close();
@@ -5702,6 +5721,82 @@ mod tests {
             rows.viewport.height() > 0.0,
             "the tools drawer must still offer a scroll viewport at 533x267"
         );
+    }
+
+    /// BUG-187: crossing a width class moves a panel between its dock and its
+    /// drawer. Both use the same body, so only one may be drawn per frame.
+    #[test]
+    fn a_panel_is_never_docked_and_a_drawer_in_the_same_frame() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable;
+
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/text-hello.pdf");
+        for reduced in [false, true] {
+            let mut app = PdfxiApp::new();
+            app.open_document(&fixture);
+            app.active_rail = RailItem::Pages;
+            app.tools_open = true;
+            app.shell_prefs.reduce_motion = reduced;
+            let mut harness = Harness::builder()
+                .with_size(egui::vec2(900.0, 700.0))
+                .with_step_dt(1.0 / 60.0)
+                .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+            harness.run_steps(30);
+
+            // Pages docks at 1100, tools at 1300; then back, then Home at 1100,
+            // which hides Pages and docks Tools without a resize.
+            for (width, rail) in [
+                (1100.0, RailItem::Pages),
+                (1300.0, RailItem::Pages),
+                (1100.0, RailItem::Pages),
+                (900.0, RailItem::Pages),
+                (1100.0, RailItem::Pages),
+                (1100.0, RailItem::Home),
+                (1100.0, RailItem::Pages),
+            ] {
+                harness.set_size(egui::vec2(width, 700.0));
+                harness.state_mut().active_rail = rail;
+                for frame in 0..30 {
+                    harness.step();
+                    let drawn = harness
+                        .ctx
+                        .data(|data| {
+                            data.get_temp::<ShellLayoutMetrics>(egui::Id::new(SHELL_METRICS_ID))
+                        })
+                        .expect("the shell records its layout");
+                    let docked = viewport::PanelPlacement::Docked;
+                    let at = format!("reduced {reduced}, {width}, frame {frame}");
+                    assert!(
+                        drawn.pages != docked || drawn.pages_drawer.is_none(),
+                        "{at}: Pages is drawn twice"
+                    );
+                    assert!(
+                        drawn.tools != docked || drawn.tools_drawer.is_none(),
+                        "{at}: Tools is drawn twice"
+                    );
+                    if rail == RailItem::Pages {
+                        assert_eq!(
+                            harness.query_all_by_label("Pages (1)").count(),
+                            1,
+                            "{at}: one Pages heading"
+                        );
+                    }
+                }
+            }
+
+            // A click aimed at a drawer that docks in the same frame is
+            // dropped. It must not run later or reach the docked panel.
+            harness.set_size(egui::vec2(900.0, 700.0));
+            harness.run_steps(30);
+            let grid = harness.state().grid_view;
+            harness.get_by_label("Toggle page layout").click_accesskit();
+            harness.set_size(egui::vec2(1100.0, 700.0));
+            harness.run_steps(30);
+            assert_eq!(harness.state().grid_view, grid, "no stale click");
+            harness.get_by_label("Toggle page layout").click_accesskit();
+            harness.run_steps(30);
+            assert_ne!(harness.state().grid_view, grid, "one click, one toggle");
+        }
     }
 
     /// DESIGN.md 9.2/9.4: a drawer's entrance is the m-slow reveal (0 -> 1)

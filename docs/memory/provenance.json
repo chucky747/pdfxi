@@ -324,6 +324,21 @@
       "updated": "2026-12-23",
       "verified": "2026-12-23"
     },
+    "one-body-one-layer": {
+      "applied": "2026-12-23T06:30:40+00:00",
+      "note_sha256": "28bb2c6a704d738a75921ad3667ed12c29cc0b7562be78c8c9d2f0688003cb17",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-23T06:30:40+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/evidence/T-0595/review.md": "de607e903f75658cf3d26f6be4247f4ed81b91b3b98c203254f6e0f7a0f41aa6"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
     "output-create-only": {
       "applied": "2026-12-23T05:02:26+00:00",
       "note_sha256": "467be47cacaa553a56f14caeaabc44589bd1435585647012f1121ca411d22ba3",
