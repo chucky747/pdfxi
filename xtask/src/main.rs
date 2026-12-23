@@ -912,14 +912,42 @@ fn collect_rust_sources(directory: &Path, out: &mut Vec<PathBuf>) -> Result<()> 
     Ok(())
 }
 
-/// One resolved `#[test]` site: its crate and whether it is ignored.
+/// One resolved `#[test]` site: the host it exercises and whether it is ignored.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct TestSite {
     ignored: bool,
-    crate_name: String,
+    host: Option<&'static str>,
 }
 
-/// Index every `#[test]` function under `crates/` with its crate and ignore
+/// The host a test file exercises, from its path below `crates/`.
+///
+/// The viewer's crate also holds models that no window uses, so only its window
+/// code and its integration tests are desktop evidence (BUG-163).
+fn test_host(relative: &Path) -> Option<&'static str> {
+    let path = relative.to_string_lossy().replace('\\', "/");
+    let viewer = [
+        "pdfxi-app/src/ui.rs",
+        "pdfxi-app/src/ui/",
+        "pdfxi-app/src/shell/",
+        "pdfxi-app/tests/",
+    ];
+    if viewer.iter().any(|prefix| path.starts_with(prefix)) {
+        Some("gui")
+    } else if path.starts_with("pdfxi-cli/") {
+        Some("cli")
+    } else {
+        None
+    }
+}
+
+/// Whether a cited test that runs exercises the claimed host.
+fn host_is_covered(host: &str, cited: &[&TestSite]) -> bool {
+    cited
+        .iter()
+        .any(|site| !site.ignored && site.host == Some(host))
+}
+
+/// Index every `#[test]` function under `crates/` with its host and ignore
 /// state. Duplicate names are kept as separate sites so a citation can name a
 /// test in more than one crate without hiding an ignored copy.
 fn workspace_test_sites() -> Result<BTreeMap<String, Vec<TestSite>>> {
@@ -930,17 +958,12 @@ fn workspace_test_sites() -> Result<BTreeMap<String, Vec<TestSite>>> {
     for source in sources {
         let text =
             fs::read_to_string(&source).with_context(|| format!("read {}", source.display()))?;
-        let crate_name = source
-            .strip_prefix(&crates)
-            .ok()
-            .and_then(|relative| relative.components().next())
-            .map(|component| component.as_os_str().to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let host = source.strip_prefix(&crates).ok().and_then(test_host);
         for (name, ignored) in test_fn_sites(&text) {
-            sites.entry(name).or_default().push(TestSite {
-                ignored,
-                crate_name: crate_name.clone(),
-            });
+            sites
+                .entry(name)
+                .or_default()
+                .push(TestSite { ignored, host });
         }
     }
     Ok(sites)
@@ -1065,8 +1088,7 @@ fn features_verify() -> Result<()> {
                 bad_evidence.push(format!("{}: {}", row.id, row.evidence.trim()));
             }
         }
-        let mut app_tests = false;
-        let mut cli_tests = false;
+        let mut cited = Vec::new();
         for citation in &row.tests {
             match citation_symbol(citation) {
                 Some(symbol) => match sites.get(symbol) {
@@ -1074,8 +1096,7 @@ fn features_verify() -> Result<()> {
                         if found.iter().all(|site| site.ignored) {
                             ignored_tests.push(format!("{}: {}", row.id, citation));
                         }
-                        app_tests |= found.iter().any(|site| site.crate_name == "pdfxi-app");
-                        cli_tests |= found.iter().any(|site| site.crate_name == "pdfxi-cli");
+                        cited.extend(found);
                     }
                     None => unresolved.push(format!(
                         "{}: {} (no `#[test] fn {symbol}` in crates/)",
@@ -1093,18 +1114,11 @@ fn features_verify() -> Result<()> {
                 None => non_test_entries.push(format!("{}: {}", row.id, citation)),
             }
         }
-        if row.status == "verified" && (app_tests || cli_tests) {
-            let host_matches = match row.host.as_str() {
-                "gui" => app_tests,
-                "cli" => cli_tests,
-                _ => false,
-            };
-            if !host_matches {
-                bad_hosts.push(format!(
-                    "{}: host '{}' but cited tests are gui={app_tests} cli={cli_tests}",
-                    row.id, row.host
-                ));
-            }
+        if row.status == "verified" && !host_is_covered(&row.host, &cited) {
+            bad_hosts.push(format!(
+                "{}: no cited test exercises its host '{}'",
+                row.id, row.host
+            ));
         }
     }
     if !non_test_entries.is_empty() {
@@ -1974,6 +1988,27 @@ fn e2e_ci_step() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// BUG-163: command-line evidence was counted as a desktop feature.
+    #[test]
+    fn a_host_needs_a_test_that_exercises_it() {
+        let site = |path: &str, ignored| TestSite {
+            ignored,
+            host: test_host(Path::new(path)),
+        };
+        let command = site("pdfxi-cli/tests/cli.rs", false);
+        let model = site("pdfxi-app/src/compare.rs", false);
+        let window = site("pdfxi-app/src/shell/comments.rs", false);
+        assert!(!host_is_covered("gui", &[&command, &model]));
+        assert!(!host_is_covered("cli", &[&window, &model]));
+        assert!(!host_is_covered("gui", &[]));
+        assert!(host_is_covered("cli", &[&command]));
+        assert!(host_is_covered("gui", &[&model, &window]));
+        for path in ["pdfxi-app/src/ui.rs", "pdfxi-app/tests/ui_controls.rs"] {
+            assert!(host_is_covered("gui", &[&site(path, false)]), "{path}");
+            assert!(!host_is_covered("gui", &[&site(path, true)]), "{path}");
+        }
+    }
 
     #[test]
     fn full_parity_excludes_deferred_and_incomplete_features() {

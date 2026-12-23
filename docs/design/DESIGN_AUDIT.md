@@ -173,7 +173,7 @@ source for the mockup and implementation subtasks.
 
 ## Mockup acceptance gate
 
-Subtask `mxwjfkr0-p-pb26eb` — **Mockup gate: display redesign mockup for owner
+Subtask `mxwjfkr0-p-pb26ej` — **Mockup gate: display redesign mockup for owner
 acceptance** — must produce a high-fidelity static mockup of the viewer shell
 (light and dark, Home/empty and open-document, narrow 1200x768) from `DESIGN.md`
 and this audit, and display it for owner acceptance.

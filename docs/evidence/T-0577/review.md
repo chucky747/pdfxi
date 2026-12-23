@@ -177,7 +177,7 @@ outputs.
   values; the existing contrast unit tests remain the enforcement and are to
   be extended by the implementation subtasks, never weakened.
 - No screenshots were produced by this subtask: it changes design documents
-  only. The mockup gate (`mxwjfkr0-p-pb26eb`) is the next visual step.
+  only. The mockup gate (`mxwjfkr0-p-pb26ej`) is the next visual step.
 - Scratch (the memory draft under `artifacts/temp/T0577/` and applied
   proposals) is removed after each memory apply; only this evidence record and
   the committed docs are kept.

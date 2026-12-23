@@ -1,10 +1,8 @@
 # Authoring
 
 Authoring covers creating PDFs, arranging pages, and adding page furniture. Most
-of this milestone's work is library-level: the crates expose deterministic,
-copy-on-write APIs, while desktop shell and CLI exposure land per row. Check the
-[feature matrix](../../FEATURES.md) before assuming a feature has a user-facing
-command.
+of it runs from the [command line](cli.md); the
+[feature matrix](../../FEATURES.md) says which host each feature has.
 
 ## Create a PDF
 
@@ -63,7 +61,6 @@ command.
 | OCR words over a scanned image | `CREATE-008` | verified | `pdfxi-convert::ocr_pipeline` | `create ocr` |
 | Merge existing files | `CREATE-009` | verified | `pdfxi-core::pages` | — |
 | Local HTML and a CSS subset | `CREATE-005` | verified | `pdfxi-convert::create::html` | — |
-| Office, scan, portfolios | `CREATE-006`–`CREATE-010` | planned | — | — |
 
 Text creation renders ATX headings, paragraphs, bullet lists, and fenced code
 blocks with Helvetica/Courier metrics and paginates across pages. Inline
@@ -971,26 +968,26 @@ with inherited `/Rotate`. `EDIT-005` (verified) covers insert, delete, extract,
 and replace; `EDIT-007` (verified) covers splitting into independent chunks.
 
 Bleed, crop, and printer-mark boxes for print production are tracked separately
-as `PRINT-007` (in-progress). Page layout and view rotation in the viewer are
+as `PRINT-007` (verified). Page layout and view rotation in the viewer are
 `VIEW-002` and `VIEW-004` (see the [viewer slice](../../features/view.md)).
 
 ## Headers, footers, and page numbering
 
-`EDIT-008` (in-progress) provides a typed model in `pdfxi-edit::header_footer`:
+`EDIT-008` (verified) provides a typed model in `pdfxi-edit::header_footer`:
 token substitution, five page-number formats with a start offset and
 prefix/suffix, odd/even and first-page suppression, six overlay slots, and
 rotation/MediaBox-aware transform generation. Overlay streams are deterministic
-and composed copy-on-write. There is no UI or CLI exposure yet, which is why the
-row is still in progress.
+and composed copy-on-write. Use `pdfxi decorate`; the viewer has no
+window for it.
 
 ## Watermarks and backgrounds
 
-`EDIT-009` (in-progress) provides `pdfxi-edit::watermark`: text, vector, or image
+`EDIT-009` (verified) provides `pdfxi-edit::watermark`: text, vector, or image
 marks with font/size/colour/opacity style, rotation, centre/tile/diagonal/
 absolute placement, scale, page ranges, front/behind placement, and
 first-page/odd-even suppression. Transparency uses an ExtGState alpha entry;
-resource dictionaries are merged without dropping unknown keys. Again, this is
-a library-level delivery with no UI or CLI yet.
+resource dictionaries are merged without dropping unknown keys. Use
+`pdfxi decorate`; the viewer has no window for it.
 
 ## Optimize and compress
 
@@ -1004,14 +1001,13 @@ is honored.
 
 ## Print
 
-`VIEW-001` (in-progress) provides `pdfxi-render::print`: a validated
+`VIEW-001` (verified) provides `pdfxi-render::print`: a validated
 `PrintSettings` job model (all pages, a single page, inclusive ranges, or an
 explicit list; copies; fit/actual/custom-percent scale; orientation; duplex;
 named paper; margins; target DPI) and `parse_page_ranges` for expressions such
 as `1-3,5,7-`. `PrintSpooler::spool` renders through `&dyn Renderer`, checks
 cancellation, reports progress, and returns page rasters with a stable summary.
-Handing those rasters to a platform printer is a later adapter, so the row stays
-in progress. Image export (PNG/JPEG/TIFF) is verified as `EXPORT-006`.
+The viewer's Print dialog hands them to the Windows printer. Image export (PNG/JPEG/TIFF) is verified as `EXPORT-006`.
 
 ## Related pages
 

@@ -46,14 +46,14 @@ Representative rules, all covered by tests:
 |---|---|---|
 | Classic xref table and `startxref` parser | `STD-011` | verified |
 | Page tree traversal with inherited attributes | `STD-012` | verified |
-| PDF 1.0–2.0, xref streams, object streams, fonts, transparency | `STD-001`–`STD-005` | in-progress |
-| Tagged PDF and PDF/A/X/UA conformance | `STD-006`–`STD-009` | in-progress |
-| Incremental update and preservation | `STD-010` | in-progress |
-| Preflight profiles, checks, fixups | `PRINT-001` | in-progress |
+| PDF 1.0–2.0, xref streams, object streams, fonts, transparency | `STD-001`–`STD-005` | verified |
+| Tagged PDF and PDF/A/X/UA conformance | `STD-006`–`STD-009` | verified |
+| Incremental update and preservation | `STD-010` | verified |
+| Preflight profiles, checks, fixups | `PRINT-001` | verified |
 | PDF/A, PDF/X, PDF/E, PDF/VT validation | `PRINT-002` | verified (`pdfxi preflight <profile> <file>`) |
-| ICC colour management, separations, ink manager, trapping | `PRINT-003`–`PRINT-006` | planned |
-| Page boxes, bleed, crop, printer marks | `PRINT-007` | in-progress |
-| Droplets, hot folders, batch preflight | `PRINT-008` | planned |
+| ICC colour management, separations, ink manager, trapping | `PRINT-003`–`PRINT-006` | verified |
+| Page boxes, bleed, crop, printer marks | `PRINT-007` | verified |
+| Droplets, hot folders, batch preflight | `PRINT-008` | verified |
 
 `PRINT-001` adds PDF/A-3b and PDF/E-1 profiles and ordered annotation and
 forbidden-entry rules. ICC validation, a byte-level fixup adapter, and a

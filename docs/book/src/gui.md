@@ -23,11 +23,11 @@ Below it, the left rail switches between the panel surfaces:
 | Forms | Form fields for the current document |
 | Signing | The certificate Sign card |
 | AssistantConnect | The AI Assistant panel |
-| Shared | Only when a shared folder is configured; placeholder, no review features |
+| Shared | Only when a shared folder is configured: shares and imports comments through a file in that folder |
 
-**Edit**, **Export**, and **Protect** capabilities are off: their commands are
-present and report that they are not available in this build. **Print** is always
-drawn and works.
+Edit, Organize, Export, Convert to PDF, Combine, Protect, Redact, Sanitize, Print
+and the signing tools all work. A tool that needs an open document says so when
+there is none.
 
 The viewer opens on an empty **Home** screen: the PDFXI mark, an **Open a PDF**
 button, a drop hint, and a keyboard hint. No document is loaded until you open
@@ -420,20 +420,14 @@ first launch; see [Installing PDFXI](install.md).
   change the saved file.
 - The viewer is Windows-first. The other configuration paths exist in the
   settings module, but no macOS or Linux viewer build is verified.
-- The Shared surface is a placeholder. It is not a review workflow and does not
-  synchronize anything.
+- Shared review exchanges comments through a file in a folder you choose. There is
+  no server, no account and no automatic sync. See
+  [Shared folder and notifications](tools/shared-and-notifications.md).
 
-## Not available in the viewer
+## Command line only
 
-These commands are present and report that they are not available in this build;
-they are not dead controls, and several have a tested document-level
-implementation behind them:
-
-- Edit PDF;
-- Organize Pages, including Add page and the page menu;
-- Export, Convert to PDF, and Combine Files;
-- Protect PDF, including Redact (the protection and redaction libraries are
-  real; T-0263 is pending — see [Security](security.md)).
-
-Check the [feature matrix](../../FEATURES.md): `library` and `model` rows are not
-end-user features, and only `verified` rows are reachable.
+These work on real documents, but the viewer has no window for them. Use the
+[command line](cli.md): reflow and read aloud, comparing two files, the loupe
+model, preflight, colour, inks and trapping, alternative text, portfolios,
+document versions, searching many files, comparing folders and printing a comment
+list. The [feature matrix](../../FEATURES.md) names the host of every feature.

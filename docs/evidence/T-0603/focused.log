@@ -1,0 +1,190 @@
+The stricter check on the feature list as it was before this task:
+cargo run -q -p xtask -- features verify exit 1
+warning: 3 `tests` entr(ies) are not test citations and were skipped:
+  PLAT-001: scripts/package.ps1 -SkipBuild (package + manifest + secret scan)
+  PLAT-001: scripts/install.ps1 -DesktopShortcut (installed GUI + CLI smoke)
+  PLAT-002: cargo check --workspace --all-targets
+Error: 40 verified feature(s) name a host their cited tests do not cover:
+VIEW-008: no cited test exercises its host 'gui'
+VIEW-013: no cited test exercises its host 'gui'
+VIEW-015: no cited test exercises its host 'gui'
+EDIT-004: no cited test exercises its host 'gui'
+EXPORT-001: no cited test exercises its host 'gui'
+EXPORT-002: no cited test exercises its host 'gui'
+EXPORT-003: no cited test exercises its host 'gui'
+EXPORT-004: no cited test exercises its host 'gui'
+EXPORT-005: no cited test exercises its host 'gui'
+FORMS-006: no cited test exercises its host 'gui'
+SEC-001: no cited test exercises its host 'gui'
+SEC-009: no cited test exercises its host 'gui'
+REVIEW-004: no cited test exercises its host 'gui'
+REVIEW-005: no cited test exercises its host 'gui'
+PRINT-001: no cited test exercises its host 'gui'
+PRINT-002: no cited test exercises its host 'gui'
+PRINT-003: no cited test exercises its host 'gui'
+PRINT-004: no cited test exercises its host 'gui'
+PRINT-005: no cited test exercises its host 'gui'
+PRINT-006: no cited test exercises its host 'gui'
+PRINT-008: no cited test exercises its host 'gui'
+ACCESS-002: no cited test exercises its host 'gui'
+ACCESS-004: no cited test exercises its host 'gui'
+ACCESS-005: no cited test exercises its host 'gui'
+MANAGE-001: no cited test exercises its host 'gui'
+MANAGE-002: no cited test exercises its host 'gui'
+MANAGE-003: no cited test exercises its host 'gui'
+MANAGE-004: no cited test exercises its host 'gui'
+MANAGE-005: no cited test exercises its host 'gui'
+MANAGE-006: no cited test exercises its host 'gui'
+PLAT-001: no cited test exercises its host 'gui'
+STD-002: no cited test exercises its host 'cli'
+STD-007: no cited test exercises its host 'cli'
+STD-008: no cited test exercises its host 'cli'
+STD-009: no cited test exercises its host 'cli'
+STD-011: no cited test exercises its host 'cli'
+STD-012: no cited test exercises its host 'cli'
+VIEW-016: no cited test exercises its host 'gui'
+VIEW-018: no cited test exercises its host 'gui'
+VIEW-020: no cited test exercises its host 'gui'
+
+cargo run -q -p xtask -- features verify exit 0
+warning: 3 `tests` entr(ies) are not test citations and were skipped:
+  PLAT-001: scripts/package.ps1 -SkipBuild (package + manifest + secret scan)
+  PLAT-001: scripts/install.ps1 -DesktopShortcut (installed GUI + CLI smoke)
+  PLAT-002: cargo check --workspace --all-targets
+FEATURES OK: 146 rows, 142 verified (40 gui, 102 cli)
+
+cargo test --offline --locked -p xtask exit 0
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.30s
+     Running unittests src\main.rs (target\integration\debug\build\xtask/5e25dacaabb765f5\out\xtask-5e25dacaabb765f5.exe)
+
+running 48 tests
+test bench::tests::baseline_regression_respects_noise_floor ... ok
+test bench::tests::baseline_comparison_flags_only_over_ten_percent_regressions ... ok
+test bench::tests::stats_summary_uses_lower_middle_median ... ok
+test bench::tests::tolerance_math_scales_with_page_count_and_budget_tolerance ... ok
+test bench::tests::report_mode_never_fails_even_with_breaches_and_invalid_baseline ... ok
+test bench::tests::budget_pass_fail_logic_handles_boundaries ... ok
+test bench::tests::invalid_baseline_handling_is_explicit_and_panic_free ... ok
+test bench::tests::operation_names_and_units_are_stable ... ok
+test tests::citation_parser_accepts_supported_forms ... ok
+test tests::citation_parser_rejects_non_identifiers ... ok
+test bench::tests::warmup_calls_are_not_measured ... ok
+test bench::tests::json_schema_is_stable_and_round_trips ... ok
+test tests::docs_guard_flags_repo_scripts_with_any_slash ... ok
+test tests::a_host_needs_a_test_that_exercises_it ... ok
+test tests::docs_guard_accepts_execution_policy_and_foreign_scripts ... ok
+test tests::docs_guard_flags_inline_code_bare_names ... ok
+test tests::docs_guard_checks_every_command_segment ... ok
+test tests::deferred_parity_requires_a_p3_row_citing_an_existing_adr ... ok
+test tests::docs_guard_flags_the_old_unflagged_invocation ... ok
+test tests::docs_guard_ignores_filepath_parameter ... ok
+test tests::docs_guard_ignores_prose_without_a_shell_host ... ok
+test tests::docs_guard_flags_quoted_script_paths ... ok
+test tests::docs_guard_recognises_bare_script_names ... ok
+test bench::tests::fixture_generation_is_deterministic_and_controlled ... ok
+test tests::docs_guard_requires_execution_policy_before_file ... ok
+test tests::docs_present_accepts_string_and_array_forms ... ok
+test tests::ci_pdfium_copy_accepts_an_identical_library ... ok
+test tests::normalize_glob_is_stable ... ok
+test tests::full_parity_excludes_deferred_and_incomplete_features ... ok
+test tests::test_index_finds_annotated_functions ... ok
+test tests::glob_overlap_detects_prefixes ... ok
+test tests::kanban_workflow_is_a_required_file ... ok
+test tests::e2e_pdfium_path_is_rejected_with_list_or_coverage ... ok
+test tests::evidence_paths_must_exist_in_the_repo ... ok
+test tests::e2e_pdfium_path_is_absent_from_the_argument_list_by_default ... ok
+test tests::merge_feature_row_updates_only_allowed_fields ... ok
+test tests::ci_pdfium_copy_never_overwrites_a_different_library ... ok
+test tests::e2e_defaults_to_the_smoke_suite ... ok
+test tests::e2e_list_parses_without_suite_or_viewer ... ok
+test tests::e2e_accepts_explicit_suite_flag ... ok
+test tests::e2e_pointer_input_is_opt_in ... ok
+test tests::e2e_pdfium_path_is_optional_and_forwarded ... ok
+test tests::test_index_ignores_unannotated_functions_and_comments ... ok
+test tests::e2e_coverage_is_available_without_a_suite ... ok
+test tests::test_sites_record_ignore_attributes ... ok
+test tests::e2e_pdfium_path_is_forwarded_beside_the_viewer ... ok
+test tests::e2e_pdfium_path_away_from_the_viewer_is_rejected ... ok
+test tests::ci_pdfium_copy_creates_a_missing_library ... ok
+
+test result: ok. 48 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+cargo test --offline --locked -p pdfxi-cli --test cli -- review_ sync_plan exit 0
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.54s
+     Running tests\cli.rs (target\integration\debug\build\pdfxi-cli/528a47e9332eda18\out\cli-528a47e9332eda18.exe)
+
+running 4 tests
+test review_status_reports_an_empty_tracker_without_annotations ... ok
+test review_status_reports_threads_replies_and_roster ... ok
+test sync_plan_reports_conflicts_and_changes_nothing ... ok
+test review_comments_print_author_text_and_replies ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 293 filtered out; finished in 0.24s
+
+
+cargo test --offline --locked -p pdfxi-app --features ui,pdfium --test ui_controls exit 0
+   Compiling pdfxi-app v0.1.16 (.\crates\pdfxi-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.82s
+     Running tests\ui_controls.rs (target\integration\debug\build\pdfxi-app/e5a6a09ba034e701\out\ui_controls-e5a6a09ba034e701.exe)
+
+running 55 tests
+test allowlisted_commands_have_a_reason ... ok
+test functions_end_a_multiline_declaration_at_its_semicolon ... ok
+test every_app_command_is_proven_or_allowlisted ... ok
+test is_fn_start_recognises_const_and_unsafe_functions ... ok
+test functions_end_a_one_line_body_on_its_own_line ... ok
+test command_labels_are_stable_unique_and_non_empty ... ok
+test real_ocr_test_module_range_covers_the_whole_module ... ok
+test cancel_ocr_command_reports_a_no_op_when_no_job_is_running ... ok
+test convert_to_pdf_opens_the_card_without_a_document ... ok
+test a_full_path_typed_into_open_never_reaches_the_banner_or_its_details ... ok
+test dispatched_capability_commands_report_unavailable ... ok
+test scanner_accepts_a_deferred_tab_action ... ok
+test bookmark_sized_actions_are_in_scope_of_the_gate ... ok
+test scanner_accepts_a_dispatched_button ... ok
+test scanner_accepts_a_dispatched_shell_button ... ok
+test scanner_accepts_an_allowlisted_text_field ... ok
+test scanner_flags_a_dead_button ... ok
+test scanner_flags_a_dead_control_in_a_const_or_unsafe_fn ... ok
+test scanner_flags_a_dead_custom_click_target ... ok
+test scanner_flags_a_dead_primary_button ... ok
+test scanner_flags_a_dead_shell_button ... ok
+test scanner_flags_a_dead_shell_button_sized ... ok
+test scanner_reports_dead_controls_after_a_cfg_test_module ... ok
+test scanner_reports_dead_controls_after_a_next_line_brace_module ... ok
+test scanner_scans_modules_behind_other_cfg_predicates ... ok
+test scanner_skips_only_cfg_test_and_all_test_modules ... ok
+test source_guard_reports_a_missing_variant ... ok
+test source_variants_are_all_covered ... ok
+test test_module_ranges_handle_a_brace_on_the_same_or_next_line ... ok
+test toggle_notifications_opens_the_window_and_an_empty_store_says_so ... ok
+test guides_do_not_call_working_tools_unavailable ... ok
+test viewport_commands_reach_the_egui_context ... ok
+test dispatched_split_presentation_and_markup_commands_act ... ok
+test export_command_opens_the_card_with_a_document_and_explains_without_one ... ok
+test document_properties_tool_row_appears_with_a_document_and_opens_the_window ... ok
+test request_signature_tool_row_appears_with_a_document_and_opens_the_window ... ok
+test dispatched_app_log_commands_act ... ok
+test dispatched_navigation_and_view_commands_act ... ok
+test dispatched_shell_and_settings_commands_act ... ok
+test dispatched_find_commands_act ... ok
+test redact_command_opens_the_card_with_a_document_and_explains_without_one ... ok
+test protect_command_opens_the_card_with_a_document_and_explains_without_one ... ok
+test organize_and_combine_commands_open_their_cards ... ok
+test place_signature_tool_row_appears_with_a_document_and_opens_the_card ... ok
+test dispatched_round_b_form_commands_act ... ok
+test dispatched_form_commands_act ... ok
+test save_note_draft_commits_and_cancels_the_public_draft ... ok
+test edit_document_command_activates_the_edit_tool ... ok
+test add_page_and_page_menu_commands_act_on_a_real_document ... ok
+test save_writes_a_temp_copy_and_clears_dirty ... ok
+test set_display_name_and_document_title_act ... ok
+test undo_redo_and_help_commands_act ... ok
+test repository_shell_has_no_dead_controls ... ok
+test dispatched_annotation_commands_act ... ok
+test dispatched_tab_commands_act ... ok
+
+test result: ok. 55 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+
+

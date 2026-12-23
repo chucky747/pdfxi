@@ -44,7 +44,8 @@ that boundary ([ADR 0010](../../../decisions/0010-document-session-and-write-pat
 
 ## Limits
 
-- No blank-page insert and no pointer-drag reorder; use Move up/down.
+- No pointer-drag reorder; use Move up/down. Blank pages are added in the
+  [Pages panel](../pages-panel.md), not here.
 - Combine accepts PDFs only; images are not converted into the merge list.
 - Extracted and split files are new tabs; the source is left unchanged.
 - Page operations clear undo at the full-rewrite boundary.

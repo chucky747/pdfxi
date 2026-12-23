@@ -66,7 +66,7 @@ task scheduler jobs can react.
 
 ## JavaScript subset
 
-`AUTO-004` (in-progress): `pdfxi-automation::js` provides a capability-free,
+`AUTO-004` (verified): `pdfxi-automation::js` provides a capability-free,
 whitelisted JavaScript subset — a lexer, parser, AST, interpreter, host boundary,
 and strict resource limits. Builtins include `Number`, `String`, `Boolean`,
 `parseInt`, `parseFloat`, `isNaN`, `Math.{abs,floor,ceil,round,min,max,sqrt,pow}`,
@@ -82,11 +82,9 @@ is wired to scripts yet.
 
 ## Row status
 
-`AUTO-001` (Action Wizard), `AUTO-002` (batch processing), `AUTO-003`
-(droplets), `AUTO-004` (JS subset), and `AUTO-005` (CLI coverage) are
-in-progress. `AUTO-009` (`info --json`) and `AUTO-010` (text extraction) are
-verified. `AUTO-006`–`AUTO-008` (local JSON API, custom toolsets, WASM plugin
-host) are planned.
+Every automation row is verified through a command, except `AUTO-008` (WASM plugin
+host): plugin files are checked but never run. The
+[feature matrix](../../FEATURES.md) lists each row with its evidence.
 
 ## Related pages
 

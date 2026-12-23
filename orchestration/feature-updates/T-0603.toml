@@ -1,0 +1,7 @@
+task = "T-0603"
+lane = "bug-212-213"
+feature_rows = ["REVIEW-005", "MANAGE-006", "MANAGE-001", "SEC-009", "PLAT-001"]
+docs = ["docs/book/src/cli.md", "docs/book/src/gui.md", "docs/FEATURES.md"]
+tests = ["review_comments_print_author_text_and_replies", "sync_plan_reports_conflicts_and_changes_nothing", "a_host_needs_a_test_that_exercises_it", "guides_do_not_call_working_tools_unavailable"]
+evidence = "docs/evidence/T-0603/review.md"
+notes = "Hosts are checked by the tests that run there; two commands close claims without a caller."

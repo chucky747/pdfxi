@@ -1,9 +1,8 @@
 # Security
 
 PDFXI treats every PDF as hostile input. Security status is stated per
-capability: some operations are reachable in the installed viewer, others are
-implemented and tested on real documents but have no viewer command in this
-build. A row is `verified` only when an end user can reach it
+capability: some operations are reachable in the installed viewer, others only
+from the command line. A row is `verified` only when an end user can reach it
 ([ADR 0009](../../decisions/0009-feature-status-honesty.md)); every capability
 below names its feature row, so the status is checkable in the
 [feature matrix](../../FEATURES.md). Do not read "no viewer control" as "not
@@ -57,15 +56,10 @@ and vector content remain outside the text/image scan
 | Honour read-only rights | The tab is read-only when `/P` denies `MODIFY` | Permission mask decoded from the handler | `SEC-001`, [T-0222](../../evidence/ui/T-0222.md) |
 | Save an encrypted PDF | Refused with a typed message; the tab stays open | `SessionError::EncryptedSaveUnsupported` | [T-0222](../../evidence/ui/T-0222.md), [ADR 0010](../../decisions/0010-document-session-and-write-path.md) |
 | Sign and verify | **Live**: **Tools → Request signature** card, also opened by the **Request signature** button in the command bar; `.pfx`/`.p12` import; typed bottom-right note with a visible overlay block; incremental signature; verification readout; green `✓ E-signed` chip when the badge predicate holds; encrypted documents refused | CMS/PKCS#7 over the byte range, independently verified | `SEC-005`, [T-0241](../../evidence/hardening/T-0241.md) — see [Signatures](security/signatures.md) |
-| Apply or remove password protection | **Protect PDF** reports that it is not available; T-0263 is pending | `protect_document` / `remove_protection`, PDFium reopen | `SEC-012`, [T-0238](../../evidence/hardening/T-0238.md), [T-0256](../../evidence/hardening/T-0256.md) |
-| Redaction marks | **Redact** / **Protect PDF** reports that it is not available; T-0263 is pending | Text, annotation/form/link and image-pixel removal plus a verifier | `EDIT-013`, [T-0237](../../evidence/hardening/T-0237.md) — see [Redaction](security/redaction.md) |
-| Sanitize hidden information | Not available; library-level until T-0257/T-0263 | Category-plan model over a real `Document` | `SEC-008`, `SEC-009` — see [Redaction](security/redaction.md) |
+| Apply or remove password protection | **Live**: **Tools → Protect** adds or removes a password in a new file; it may replace a closed file after you confirm in the save dialog | `protect_document` / `remove_protection`, PDFium reopen | `SEC-012`, [T-0238](../../evidence/hardening/T-0238.md), [T-0256](../../evidence/hardening/T-0256.md) |
+| Redaction marks | **Live**: **Tools → Redact** writes a new copy without the selected text and pixels | Text, annotation/form/link and image-pixel removal plus a verifier | `EDIT-013`, [T-0237](../../evidence/hardening/T-0237.md) — see [Redaction](security/redaction.md) |
+| Sanitize hidden information | **Live**: **Sanitize** in the Redact card removes every hidden-information category from a new copy; single entries cannot be kept | Category-plan model over a real `Document` | `SEC-008`, `SEC-009` — see [Redaction](security/redaction.md) |
 | Assistant | Live: asks about the open document; question plus bounded fenced excerpt sent only at Ask time; no tool server attached | Locked OpenCode session client; excerpt grounding | `SEC-013`, [T-0254](../../evidence/hardening/T-0254.md), [ADR 0013](../../decisions/0013-assistant-document-grounding-fallback.md) — see [What the assistant sends](security/assistant-data.md) |
-
-The "not available" messages for protection and redaction are the shell's
-honest placeholder (`crates/pdfxi-app/src/shell/commands.rs`); those commands
-report a status message instead of silently doing nothing. The **Request
-signature** command is no longer one of them.
 
 ## Passwords and encryption
 
@@ -109,8 +103,8 @@ re-encrypt the result.
 **Full rewrite.** Protect and remove-protection are full rewrites. They flatten
 incremental revisions and invalidate any signature that covered earlier bytes;
 [ADR 0010](../../decisions/0010-document-session-and-write-path.md) point 5
-requires the UI to say so before the operation. No viewer command exposes them
-in this build (T-0263). An already-encrypted document is rejected as input, and
+requires the UI to say so before the operation. The viewer's **Protect PDF** card
+runs both ([Protect](tools/protect-redact-sanitize.md)). An already-encrypted document is rejected as input, and
 a plaintext document is rejected by `remove_protection`, so ciphertext is never
 encrypted twice and no silent downgrade is possible
 ([T-0238](../../evidence/hardening/T-0238.md)).
@@ -196,11 +190,9 @@ result is an integrity result.
 
 `pdfxi_edit::redact_document` operates on a real `pdfxi_core::Document`. A mark
 is a page and a rectangle; removal is by content, not by painting a box over it
-([T-0237](../../evidence/hardening/T-0237.md)). **Redaction is not reachable in
-the viewer in this build**: Redact and Protect PDF report that they are not
-available, and T-0263 is pending. The library below is real and tested, but no
-user command invokes it. The full guarantees, recovery surface, and limits are
-in [Redaction](security/redaction.md).
+([T-0237](../../evidence/hardening/T-0237.md)). In the viewer, select text and use
+**Redact**. The full guarantees, recovery surface, and limits are in
+[Redaction](security/redaction.md).
 
 - **Text operators are rewritten glyph by glyph.** A glyph intersecting the mark
   is removed; kept glyphs keep their encoded bytes inside `TJ` adjustments, so
@@ -231,15 +223,14 @@ Known limits, also in [Redaction](security/redaction.md):
   annotations/forms/links, metadata and supported image samples are addressed;
 - content outside the mark, and annotations/forms/images that do not intersect
   it, remain by design;
-- form XObjects are not recursed and inline images are not decoded; both fail
-  closed (T-0268 pending);
+- form XObjects are followed to 16 levels and supported inline images are decoded;
+  anything unsupported fails closed
+  ([T-0268](../../evidence/hardening/T-0268.md));
 - the byte scan deliberately excludes image streams, so image redaction rests on
   the supported-format checks and the image tests;
-- broader sanitisation — thumbnails, optional content, revision remnants,
-  embedded files — and independent second-reader verification are T-0257, which
-  has not landed. Sanitize is library-level until T-0257/T-0263 and is not
-  invoked by redaction;
-- there is no viewer or CLI entry point; `EDIT-013` is a `library` row.
+- redaction does not remove thumbnails, optional content or embedded files outside
+  a mark; use **Sanitize** for those;
+- there is no command-line entry point: redaction runs in the viewer (`EDIT-013`).
 
 ## Digital IDs
 
@@ -257,13 +248,11 @@ picker, an HSM key handle, and management UI remain unavailable
 
 ## Sanitization
 
-`SEC-008` builds category-based plans for metadata, embedded files, annotations,
-JavaScript and form values over a real `Document`, with deterministic ordering
-and strict/permissive verification, but it has no caller. `SEC-009` scrubs the
-`/Info` dictionary and XMP metadata copy-on-write as a model; real object and
-stream deletion is not wired to a document writer. Removing hidden information
-as an end-user operation, and verifying it with a second reader, is T-0257, which
-has not landed; the end-user surface is T-0263. The redaction API above does not
+The viewer's **Sanitize and save as** writes a new copy without document
+information, XMP metadata, attachments, JavaScript, thumbnails and optional
+content, reads the copy back and lists what it removed (`SEC-008`, `SEC-009`,
+[T-0257](../../evidence/hardening/T-0257.md)). It removes whole categories; it
+cannot keep single metadata entries. The redaction API above does not
 invoke the sanitizer; its own `remove_metadata` flag is the only metadata removal
 it performs ([T-0237](../../evidence/hardening/T-0237.md)).
 

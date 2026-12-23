@@ -13,12 +13,12 @@ are actually reachable in the current build, and a reference section.
 
 ## Start here
 
-- [Installing PDFXI](install.md) — installer, portable zip, and the pinned
+- [Installing PDFXI](install.md) — the installer and the pinned
   PDFium policy.
 - [Getting started](getting-started.md) — build, run the first commands against
   `fixtures/minimal.pdf`, and find the right chapter.
-- [Desktop viewer](gui.md) — the shipped shell: which surfaces exist, and which
-  commands are honestly unavailable.
+- [Desktop viewer](gui.md) — the shipped shell: which surfaces exist and what
+  each one does.
 - [CLI reference](cli.md) — commands, flags, exit codes, JSON output, and
   environment variables, with a link to the authoritative [docs/CLI.md](../../CLI.md).
 
@@ -27,7 +27,7 @@ are actually reachable in the current build, and a reference section.
 - [Open, save, and print](open-save-print.md) — picker, drag and drop,
   password-protected files, atomic save, and printing.
 - [Library: Recent, Starred, Files](library.md) — the default folder, recent
-  list, stars, storage meter, and the Shared placeholder.
+  list, stars, storage meter, and the shared folder.
 - [Pages panel](pages-panel.md) — thumbnails, list and grid views, and
   navigation.
 - [Comments](comments.md) — text notes, highlights, replies, resolve, and undo.
@@ -71,12 +71,10 @@ The narrative companions are [viewer slice](../../features/view.md) and
 These are stated once here and repeated where they matter, so a page cannot be
 mistaken for a claim that the tool exists:
 
-- **Edit PDF**, **Export**, and **Organize Pages** are unavailable; their
-  commands report that they are not available in this build.
-- **Protect PDF** and **Redact** are unavailable. The protection and redaction
-  libraries are real and tested, but no viewer command invokes them until T-0263.
-- **Shared review** is not implemented. The Shared panel appears only when a
-  shared folder is configured, and it is a placeholder.
+- Some tools have no window and run from the [command line](cli.md) only; see
+  [Command line only](gui.md#command-line-only).
+- **Shared review** exchanges comments through a file in a folder you choose.
+  There is no review server, account or automatic sync.
 - An encrypted document opens read-only and cannot be saved or signed;
   re-encryption on save does not exist.
 - Signatures prove integrity of the signed bytes, not the identity of the

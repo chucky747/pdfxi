@@ -3467,32 +3467,20 @@ docs = [
     "crates/pdfxi-security/src/error.rs",
     "crates/pdfxi-security/src/lib.rs",
     "docs/evidence/security/T-0148.md",
+    "docs/evidence/T-0603/review.md",
 ]
 domain = "Security"
 evidence = "cargo test -p pdfxi-security: 305 passed, 0 failed, TEST_EXIT=0; includes 8 new xmp_scrub tests and 1 new scrub trailing-content regression. fmt/clippy(all-targets, -D warnings)/rustdoc(-D warnings) all EXIT=0. docs/evidence/security/T-0148.md"
 host = "gui"
 id = "SEC-009"
 notes = """
-Completes XMP scrubbing at the library level. XmpRemovalSpec selects namespace
-URIs and individual XmpPropertyKeys. scrub_xmp parses a bounded canonical packet
-with XmpPacket::from_xml, removes only the selected namespaces/properties, and
-re-serialises deterministically; unselected properties (including namespaces
-this crate does not know) are preserved as typed, escaped values in stable
-order. New XmpPacket helpers (remove_namespace, remove_property, retain,
-namespace_uris) support this without weakening the existing allowlist path.
+The viewer's Sanitize removes all document information and the whole XMP packet
+from a new copy and checks the result. It cannot keep single entries.
 
-Malformed or oversized XML is rejected with typed SecurityError::ScrubXmpMalformed
-(or typed identifier errors). XmpPacket::from_xml now also rejects non-comment,
-non-PI, non-xmpmeta-close content after the rdf:RDF root so data cannot hide past
-the closing tag. verify_xmp_scrub re-parses the produced bytes and reports
-residuals; check() returns typed SecurityError::ScrubVerificationFailed scoped
-to ScrubCategory::Xmp. scrub_and_verify_xmp performs both steps atomically.
-
-Library scope boundary: parsing is intentionally limited to the canonical
-structured subset (arbitrary third-party XML byte surgery stays out of scope by
-design); real PDF object/stream deletion and byte output are handled by the
-existing sanitize_document/pdfxi-core writer path. No property values, document
-contents, or secrets appear in reports or errors.
+Not claimed: pdfxi-security::xmp_scrub can remove one namespace or property from
+a packet in memory, but no window or command calls it. It keeps structured values
+such as a title with languages only as escaped text, so it must not rewrite real
+documents. The xmp_scrub tests below cover that library, not the viewer.
 """
 priority = "P1"
 status = "verified"
@@ -3506,6 +3494,7 @@ tests = [
     "xmp_scrub::tests::empty_spec_preserves_all_properties_deterministically",
     "xmp_scrub::tests::removal_records_and_spec_are_deterministic",
     "scrub::tests::from_xml_rejects_trailing_content_after_root",
+    "ui::shell::redact_card::tests::sanitizing_removes_info_metadata_and_keeps_the_pages",
 ]
 title = "Metadata and XMP scrubbing"
 
@@ -3947,19 +3936,23 @@ title = "Comment threads replies and status"
 docs = [
     "crates/pdfxi-edit/src/document_annotations.rs",
     "docs/evidence/hardening/T-0230.md",
+    "crates/pdfxi-cli/src/comment_list.rs",
+    "docs/book/src/cli.md",
+    "docs/evidence/T-0603/review.md",
 ]
 domain = "Review"
 evidence = "cargo test -p pdfxi-edit (CARGO_TARGET_DIR=target/lanes/author): XFDF export/import round-trips byte-identically on the real fixture (two annotations, escaped contents, author and date). Output in docs/evidence/hardening/T-0230.md."
 host = "gui"
 id = "REVIEW-005"
 notes = """
-export_xfdf/import_xfdf operate on real document annotations instead of a
-caller-supplied review registry. Each <annot> carries page, subtype, rect,
-author, date and id, with replyto/state when present; contents is escaped
-element text. Import uses a bounded, quote-aware XML scanner with entity and
-numeric-reference decoding and writes the annotations back through the same
-note/highlight/reply/state API. The Acrobat-standard element names and a print
-driver remain future work.
+Two hosts. The viewer's Shared panel exports and imports the comments of the open
+document as XFDF: page, type, position, author, date, identifier, reply and state
+(see REVIEW-006 for merging). The command `pdfxi review comments <FILE>` prints
+every comment with its author, text and replies, or writes them to a new text
+file for a printer.
+
+The viewer has no command that prints a comment list; its Print prints pages.
+The Acrobat-standard XFDF element names are not written.
 """
 priority = "P1"
 status = "verified"
@@ -3967,6 +3960,8 @@ tests = [
     "xfdf_export_import_round_trips_on_a_real_document",
     "document_annotations::tests::xml_entities_round_trip",
     "document_annotations::tests::attributes_are_parsed_with_entities_and_quotes",
+    "ui::shell::shared_review::tests::two_viewers_keep_importing_each_others_updates",
+    "cli::review_comments_print_author_text_and_replies",
 ]
 title = "Import export and print comments"
 
@@ -5304,12 +5299,23 @@ tests = [
 title = "WASM plugin host"
 
 [[feature]]
-docs = "crates/pdfxi-core/src/metadata.rs"
+docs = [
+    "crates/pdfxi-core/src/metadata.rs",
+    "crates/pdfxi-app/src/shell/bookmarks_panel.rs",
+    "docs/evidence/T-0603/review.md",
+]
 domain = "Document Management"
 evidence = "cargo test -p pdfxi-core (CARGO_TARGET_DIR=target/lanes/core): 16 new metadata tests pass; 110 unit + 6 integration total, 0 failed, EXIT=0. cargo clippy -p pdfxi-core --all-targets --all-features -- -D warnings: EXIT=0. RUSTDOCFLAGS=-D warnings cargo doc -p pdfxi-core --no-deps: EXIT=0. See docs/evidence/hardening/T-0255A.md."
 host = "gui"
 id = "MANAGE-001"
-notes = "Core implementation of document properties and XMP metadata: DocumentInfo reads/writes the classic /Info dictionary through the trailer and set_object with tolerant PdfDate parsing and UTF-16BE/PDFDocEncoding text strings; XmpMetadata parses and writes the catalog /Metadata stream with a namespace-prefix-tolerant RDF/XML reader, Flate decode, deterministic XML output, and structured Error::MalformedXmp. This is the headless core layer; a UI properties panel remains a separate app-lane concern."
+notes = """
+The viewer's Document properties window shows the document information, and the
+title can be edited and saved. DocumentInfo reads and writes the classic /Info
+dictionary with tolerant dates and text encodings.
+
+XmpMetadata in pdfxi-core parses and writes the catalog /Metadata stream. The
+viewer has no XMP editor: only the title is editable there.
+"""
 priority = "P1"
 status = "verified"
 tests = [
@@ -5329,6 +5335,8 @@ tests = [
     "metadata::tests::xmp_write_and_reparse",
     "metadata::tests::xmp_write_is_deterministic",
     "metadata::tests::save_round_trips_metadata",
+    "ui::shell::bookmarks_panel::tests::properties_show_real_info_and_not_set_for_absent_values",
+    "ui::shell::session::tests::edit_title_undo_redo_and_save_round_trip",
 ]
 title = "Document properties and XMP metadata"
 
@@ -5554,18 +5562,31 @@ tests = [
 title = "Version compare and history"
 
 [[feature]]
-docs = "crates/pdfxi-app/src/shared_folder.rs, docs/evidence/app/T-0179.md"
+docs = [
+    "crates/pdfxi-app/src/shared_folder.rs",
+    "docs/evidence/app/T-0179.md",
+    "crates/pdfxi-cli/src/sync_plan.rs",
+    "docs/book/src/cli.md",
+    "docs/evidence/T-0603/review.md",
+]
 domain = "Document Management"
 evidence = "docs/evidence/app/T-0179.md"
-host = "gui"
+host = "cli"
 id = "MANAGE-006"
-notes = "Replaced by a local file-based workspace/sync descriptor over caller-supplied paths (ADR 0008): validated roots and children with traversal and absolute-outside-root rejection, revision tokens, conflict detection and a deterministic sync plan. No network, credentials, or remote API."
+notes = """
+Replaced by local files (ADR 0008). `pdfxi sync-plan <LOCAL> <SHARED>` compares
+the PDF files of two folders by content and reports upload, download, keep, or
+resolve for a file that differs on both sides. It changes nothing: a person
+copies the files. No network, credentials or remote API. The viewer's Shared
+panel exchanges comments only (REVIEW-006) and does not sync files.
+"""
 priority = "P3"
 status = "verified"
 tests = [
     "shared_folder::tests::sync_plan_is_deterministic_and_serializes_stably",
     "shared_folder::tests::conflicts_are_detected_by_revision_and_root",
     "shared_folder::tests::child_path_traversal_and_absolute_are_rejected",
+    "cli::sync_plan_reports_conflicts_and_changes_nothing",
 ]
 title = "Network and SharePoint-style integration"
 
@@ -5804,17 +5825,30 @@ tests = [
 title = "Interactive actions and triggers"
 
 [[feature]]
-docs = "scripts/package.ps1, scripts/install.ps1, docs/evidence/release/T-0192.md"
+docs = [
+    "scripts/package.ps1",
+    "scripts/install.ps1",
+    "docs/evidence/release/T-0192.md",
+    "docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md",
+    "docs/book/src/install.md",
+]
 domain = "Platform"
 evidence = "docs/evidence/release/T-0192.md"
 host = "gui"
 id = "PLAT-001"
-notes = "The Windows desktop application ships as a portable zip containing both pdfxi.exe and pdfxi-ui.exe and installs per-user with Start-Menu and optional Desktop shortcuts; the installed GUI opens, renders PDFium pages and opens real files (T-0190/T-0191). Host boundary: no MSI/elevated installer and no code signing."
+notes = """
+The Windows x64 desktop application ships as a per-user installer with a checksum
+and a sanitized manifest (ADR 0020). It installs both pdfxi.exe and pdfxi-ui.exe
+with Start-Menu and optional Desktop shortcuts. No portable archive is released;
+scripts/package.ps1 still builds one for developers. T-0190/T-0191 checked the
+earlier portable package, before the installer replaced it.
+"""
 priority = "P0"
 status = "verified"
 tests = [
     "scripts/package.ps1 -SkipBuild (package + manifest + secret scan)",
     "scripts/install.ps1 -DesktopShortcut (installed GUI + CLI smoke)",
+    "ui_controls::dispatched_navigation_and_view_commands_act",
 ]
 title = "Windows desktop application"
 

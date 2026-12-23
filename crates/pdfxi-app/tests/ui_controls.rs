@@ -2030,6 +2030,50 @@ fn dispatched_capability_commands_report_unavailable() {
     }
 }
 
+/// BUG-185: the guides called working tools unavailable for several releases.
+#[test]
+fn guides_do_not_call_working_tools_unavailable() {
+    let mut folders = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/book/src")];
+    let mut pages = 0;
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).expect("guide folder") {
+            let path = entry.expect("guide entry").path();
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            if path.extension().is_none_or(|kind| kind != "md") {
+                continue;
+            }
+            pages += 1;
+            let guide = std::fs::read_to_string(&path).expect("guide page");
+            let text = guide.split_whitespace().collect::<Vec<_>>().join(" ");
+            for stale in [
+                "not available in this build",
+                "hidden in this build",
+                "reports that it is not available",
+                "report that they are not available",
+                "honestly unavailable",
+                "are unavailable; their commands",
+                "it is a placeholder",
+                "surface is a placeholder",
+                "placeholder, no review",
+                "capabilities are off",
+                "T-0263 is pending",
+                "until T-0263",
+                "(in-progress)",
+                "in-progress. `",
+                "| planned |",
+                "| in-progress |",
+                "no UI or CLI",
+            ] {
+                assert!(!text.contains(stale), "{} says {stale:?}", path.display());
+            }
+        }
+    }
+    assert!(pages > 20, "the guide was found");
+}
+
 #[test]
 fn dispatched_app_log_commands_act() {
     let dir = std::env::temp_dir().join(format!("pdfxi-t0491-app-log-{}", std::process::id()));

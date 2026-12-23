@@ -46,6 +46,8 @@ pdfxi <COMMAND> --help
 | `annotate list <FILE> [--page N] [--json]` | List one page's annotations | verified (`REVIEW-002`) |
 | `annotate reply <FILE> --out PATH --page N --parent NM --text T [--author NAME] [--state accepted\|rejected\|cancelled\|completed\|marked\|unmarked] [--json]` | Reply to an annotation and set its review state | verified (`REVIEW-007`) |
 | `review status <FILE> [--json]` | Report the tracker board, participant roster and digest | verified (`REVIEW-007`) |
+| `review comments <FILE> [--out PATH] [--json]` | Print every comment with its author, date, state, text and replies; `--out` writes a new file | verified (`REVIEW-005`) |
+| `sync-plan <LOCAL> <SHARED> [--json]` | Compare the PDF files of two folders by content; reports upload, download, keep or resolve and changes nothing | verified (`MANAGE-006`) |
 | `outline list <FILE> [--json]` | List the bookmark tree | verified (`EDIT-011`) |
 | `outline add <FILE> --out PATH --title T --page N [--parent PATH] [--index N]` | Append a bookmark | verified (`EDIT-011`) |
 | `outline rename <FILE> --out PATH --path PATH --title T` | Rename a bookmark | verified (`EDIT-011`) |

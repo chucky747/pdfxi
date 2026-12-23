@@ -117,6 +117,21 @@
       "updated": "2026-12-20",
       "verified": "2026-12-20"
     },
+    "feature-host-evidence": {
+      "applied": "2026-12-23T06:55:49+00:00",
+      "note_sha256": "8b3d09b214641105270cd35c349f39ffcb336dc3b25eb0e4928e8cfcce265972",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-23T06:55:49+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/evidence/T-0603/review.md": "cc6e0ca572b345edace429f93767d926adafb9883e053c38945ceb7eeb302162"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
     "feature-status-honesty": {
       "applied": "2026-12-20T01:57:37+00:00",
       "note_sha256": "123d414312c4819714dbccaf0e39b61d588bccdf72a6266dd63321027c07a694",

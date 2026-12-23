@@ -4,7 +4,7 @@
 rows across 14 domains. This page is the human summary; the TOML is what
 `cargo xtask features verify` and `goal-verify --all` enforce.
 
-Current status: 142 verified (58 `gui`, 84 `cli`), 0 library, 0 model, 1
+Current status: 142 verified (40 `gui`, 102 `cli`), 0 library, 0 model, 1
 deferred, 3 replaced (146 rows; see ADR 0009). A `verified` row runs on real
 document bytes and a user can reach it through the GUI or the CLI, and it names
 that host in `docs/features.toml`. `library` rows are real byte-level
@@ -15,7 +15,11 @@ blocker. The three `replaced` rows are `CREATE-011`, `CREATE-012` and
 
 `cargo xtask features verify` enforces the honest matrix: every verified row
 needs an existing repository evidence path, a `gui`/`cli` host, and test
-citations that resolve and are not `#[ignore]`. CI is not used; the local
+citations that resolve and are not `#[ignore]`. At least one of them must run at
+that host: a viewer test (`ui.rs`, `ui/`, `shell/` or `tests/` in `pdfxi-app`) for
+`gui`, a `pdfxi-cli` test for `cli`. A calculation that merely lives in the
+viewer's crate does not count, so 18 command-line rows moved from `gui` to `cli`
+on 2026-12-23 (BUG-163). CI is not used; the local
 Windows gate is the verified one.
 
 The full check rejects `library`, `model` and `deferred` rows unless a
@@ -29,6 +33,14 @@ waiver. The 2026-11-23 review corrected rows that overstated reachability, inclu
 REVIEW-001, EXPORT-006, VIEW-002, VIEW-006, VIEW-012, CREATE-007, CREATE-008,
 STD-007, ACCESS-006, REVIEW-007, AUTO-008, SEC-003 and PLAT-002. `ACCESS-007`
 is new: canvas text and choice widgets now accept AccessKit `SetValue`.
+
+### Library parts without a caller
+
+These are tested code that no window and no command uses. They are named in the
+notes of the row beside them and are not part of what that row claims:
+
+- removing single XMP properties or namespaces (`pdfxi-security::xmp_scrub`, SEC-009);
+- exporting and importing the review registry (`pdfxi-edit::review`, REVIEW-006).
 
 ## Detailed feature pages
 

@@ -4,9 +4,8 @@ PDFXI models AcroForms in `pdfxi-forms` and keeps field values, appearances, and
 exchange formats deterministic and testable. The viewer workflow that fills
 existing fields, resets, flattens, and exchanges XFDF/FDF is
 [Fill & Sign](fill-and-sign.md); this page documents the library underneath it.
-Rows `FORMS-006` and `FORMS-007` are verified; the fill and appearance rows
-remain in progress because writing a regenerated `/AP` back into a concrete
-`/AcroForm` is not wired yet.
+The [feature matrix](../../FEATURES.md) says which form tools have a window and
+which run from `pdfxi form`.
 
 ## Form model
 
@@ -15,15 +14,15 @@ fields with types (text, checkbox, radio, choice, number, signature, pushbutton)
 and values. Document-level `/DA` and `/Q` defaults are inherited. Field values
 are type-checked and read-only fields are respected by `Form::set_value`.
 
-- `FORMS-001` — fill existing AcroForm fields (in-progress):
+- `FORMS-001` — fill existing AcroForm fields (verified):
   `build_appearance(field, widget, value)` renders a filled field's current value.
-- `FORMS-002` — create field appearances (in-progress): deterministic `/AP`
+- `FORMS-002` — create field appearances (verified): deterministic `/AP`
   state dictionaries for text, checkbox, radio, choice, and pushbutton widgets.
-- `FORMS-003` — properties, calculations, validation (in-progress): side-effect
+- `FORMS-003` — properties, calculations, validation (verified): side-effect
   free `sum`/`product`/`average` evaluation, deterministic rounding, and
   `run_calculations` applying an ordered batch; non-numeric input is rejected
   without JavaScript coercion.
-- `FORMS-010` — signature fields (in-progress): signature fields load as
+- `FORMS-010` — signature fields (verified): signature fields load as
   `FieldType::Signature` with a text signing label; cryptographic creation and
   validation belong to [Security](security.md).
 

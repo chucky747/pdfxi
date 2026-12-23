@@ -23,7 +23,7 @@
 - Worktree then: clean after that handoff commit. `docs/bugs/TRACKER.md` and the
   RULES.md bug-tracker change were introduced in the same commit.
 - Claims then: none (`orchestration/claims/` is empty).
-- Features: **146 rows, 142 verified (58 gui, 84 cli)**
+- Features: **146 rows, 142 verified (40 gui, 102 cli)**
   (`cargo xtask features verify` prints `FEATURES OK`).
 - Gates on the current tree:
   - `cargo xtask goal-verify --all` was green at the 0.1.9 release commit

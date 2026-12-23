@@ -8,14 +8,14 @@ and screen-reader integration are later rows. Verify each row in the
 
 ## Tags and reading order
 
-`ACCESS-001` (in-progress): `pdfxi-accessibility::tree` defines `TagRole`
+`ACCESS-001` (verified): `pdfxi-accessibility::tree` defines `TagRole`
 semantic roles (about thirty variants) and a validated `ReadingOrder` tree.
 `reading_order.rs` rejects duplicate ids, unknown children, multiple parents,
 and cycles (via Kahn traversal), then walks the tree deterministically in
 depth-first order. `builder.rs` infers an ordered document → page → paragraph
 tree from text blocks and assigns heading roles by font size.
 
-`STD-006` (tagged PDF and structure tree, in-progress) covers structure-tree
+`STD-006` (tagged PDF and structure tree, verified) covers structure-tree
 serialization: `write_structure_tree` / `read_structure_tree`,
 `compose_page_content`, `role_map`, `PageTagInfo`, and `ViewerPreferences`.
 Tests confirm that a round trip reconstructs the original tree, figure alt text
@@ -25,14 +25,15 @@ escaped.
 
 ## Alt text and tables
 
-`ACCESS-002` (in-progress): alt-text coverage is represented by `AltTextCoverage`
+`ACCESS-002` (verified): alt-text coverage is represented by `AltTextCoverage`
 and figure/tag metadata in `pdfxi-accessibility::export`. `to_plain_text` and
-`summarize` produce a stable textual view of a tag tree. A full alt-text and
-table editor UI is not part of the current library delivery.
+`summarize` produce a stable textual view of a tag tree. Use
+`pdfxi accessibility alt` and `pdfxi accessibility table` to edit alternative text
+and table headers; the viewer has no window for them.
 
 ## Exporting accessible content
 
-`EXPORT-007` (in-progress): `pdfxi-convert::tagged_text` consumes an `A11yTree`
+`EXPORT-007` (verified): `pdfxi-convert::tagged_text` consumes an `A11yTree`
 and emits a stable `@role` structured outline plus a `[role]` plain-text
 variant, with headings, paragraphs, lists, tables, figures, and optional alt
 text. Producing tagged PDF itself belongs to the accessibility lane
@@ -40,8 +41,9 @@ text. Producing tagged PDF itself belongs to the accessibility lane
 
 ## Checking PDF/UA
 
-- `ACCESS-003` — Accessibility and PDF/UA checker: planned.
-- `STD-009` — PDF/UA conformance: in-progress at the profile level; see
+- `ACCESS-003` (verified) — `pdfxi accessibility check` runs the accessibility and
+  PDF/UA checks.
+- `STD-009` — PDF/UA conformance, verified at the profile level; see
   [Standards and preflight](standards.md).
 - `ACCESS-004`—`ACCESS-006` — reflow/high-contrast/keyboard navigation, read
   aloud, and screen-reader/`accesskit` integration. `ACCESS-006` is verified by

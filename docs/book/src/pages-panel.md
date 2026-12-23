@@ -1,7 +1,7 @@
 # Pages panel
 
-The pages panel is the document outline on the left of the canvas. It is a
-navigation surface, not an editor.
+The pages panel shows the pages of the document on the left of the canvas. It
+navigates, and its page menu makes small page changes.
 
 ## Thumbnails
 
@@ -17,14 +17,9 @@ navigation surface, not an editor.
 | Show page thumbnails | Yes |
 | Switch list / grid view | Yes |
 | Click a page to navigate | Yes |
-| Add a page | No — hidden in this build |
-| Page context menu | No — hidden in this build |
-| Reorder, delete, rotate, or extract pages | No |
-
-**Add page** and the page menu are not drawn. That is deliberate: Organize Pages
-has no working implementation in the shipped shell, so the controls are absent
-rather than painted and inert. The command reports that it is not available; see
-[Desktop viewer](gui.md).
+| Add a blank page | Yes, with **Add page** |
+| Insert, rotate, extract or delete the current page | Yes, in the page menu |
+| Reorder pages, or change several at once | In [Organize Pages](tools/organize-and-combine.md) |
 
 Rotation in the command bar rotates the **view**. It does not rotate the page in
 the file, does not mark the document dirty, and does not change what Save writes.

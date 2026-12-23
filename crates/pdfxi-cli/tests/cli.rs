@@ -5401,6 +5401,141 @@ fn review_status_reports_threads_replies_and_roster() {
     assert!(digest.contains("Bob:1:0"), "{digest}");
 }
 
+/// BUG-213: comment printing was claimed without a way to print comments.
+#[test]
+fn review_comments_print_author_text_and_replies() {
+    let source = authoring_fixture("authoring-page-boxes.pdf");
+    let (commented, replied, nested) = (
+        TempOut::new("pdf"),
+        TempOut::new("pdf"),
+        TempOut::new("pdf"),
+    );
+    let add = [
+        "annotate",
+        "add",
+        source.to_str().expect("utf-8 source"),
+        "--out",
+        commented.arg(),
+        "--kind",
+        "free-text",
+        "--rect",
+        "72,600,320,660",
+        "--text",
+        "Review this table",
+        "--author",
+        "Alice",
+    ];
+    assert!(run(&add).status.success());
+    let mut parent = String::new();
+    for (from, to, text, author) in [
+        (&commented, &replied, "Looks good", "Bob"),
+        (&replied, &nested, "Thanks", "Alice"),
+    ] {
+        let listed = run(&["review", "comments", from.arg(), "--json"]);
+        assert!(listed.status.success(), "stderr: {}", stderr(&listed));
+        let listed = run(&["annotate", "list", from.arg(), "--json"]);
+        let value: Value = serde_json::from_str(&stdout(&listed)).expect("valid JSON");
+        let ids = value["annotations"].as_array().expect("annotations");
+        let mut id = ids.iter().filter_map(|entry| entry["id"].as_str());
+        parent = id.rfind(|id| *id != parent).expect("id").to_owned();
+        let reply = run(&[
+            "annotate",
+            "reply",
+            from.arg(),
+            "--out",
+            to.arg(),
+            "--page",
+            "1",
+            "--parent",
+            &parent,
+            "--text",
+            text,
+            "--author",
+            author,
+            "--state",
+            "accepted",
+        ]);
+        assert!(reply.status.success(), "stderr: {}", stderr(&reply));
+    }
+
+    let printed = run(&["review", "comments", nested.arg()]);
+    assert!(printed.status.success(), "stderr: {}", stderr(&printed));
+    let text = stdout(&printed);
+    let lines: Vec<_> = text.lines().filter(|line| !line.is_empty()).collect();
+    assert_eq!(lines[1], "Page 1");
+    assert!(lines[2].starts_with("FreeText by Alice, "), "{text}");
+    assert!(lines[2].ends_with(", Accepted"), "{text}");
+    assert_eq!(lines[3], "  Review this table");
+    assert!(lines[4].starts_with("    Reply by Bob, "), "{text}");
+    assert_eq!(lines[5], "      Looks good");
+    assert!(lines[6].starts_with("        Reply by Alice, "), "{text}");
+    assert_eq!(lines[7], "          Thanks");
+    assert_eq!(lines.len(), 8, "{text}");
+
+    // A listing can be saved for printing, but never over a file.
+    let dir = TempDir::new();
+    let out = dir.child("comments.txt");
+    let out = out.to_str().expect("utf-8");
+    let save = ["review", "comments", nested.arg(), "--out", out];
+    assert!(run(&save).status.success());
+    assert_eq!(fs::read_to_string(out).expect("listing"), text);
+    assert!(!run(&save).status.success(), "an existing file is kept");
+
+    let none = run(&["review", "comments", source.to_str().expect("utf-8")]);
+    assert!(stdout(&none).contains("No comments."));
+}
+
+/// BUG-212: conflict detection was claimed without a way to run it.
+#[test]
+fn sync_plan_reports_conflicts_and_changes_nothing() {
+    let (local, shared) = (TempDir::new(), TempDir::new());
+    let (one, two) = (create_text_pdf("one"), create_text_pdf("two"));
+    fs::create_dir(shared.child("sub")).expect("folder");
+    for (from, to) in [
+        (&one, local.child("both.pdf")),
+        (&two, shared.child("both.pdf")),
+        (&one, local.child("same.pdf")),
+        (&one, shared.child("same.pdf")),
+        (&one, local.child("mine.pdf")),
+        (&two, shared.child("sub").join("theirs.PDF")),
+    ] {
+        fs::copy(&from.path, to).expect("copy");
+    }
+    fs::write(local.child("notes.txt"), "not a PDF").expect("text");
+    let planned = run(&["sync-plan", local.arg(), shared.arg(), "--json"]);
+    assert!(planned.status.success(), "stderr: {}", stderr(&planned));
+    let report: Value = serde_json::from_str(&stdout(&planned)).expect("valid JSON");
+    assert_eq!(report["conflicts"], 1);
+    let steps: Vec<_> = report["steps"].as_array().expect("steps").iter().collect();
+    let steps: Vec<_> = steps
+        .iter()
+        .map(|step| {
+            (
+                step["path"].as_str().unwrap(),
+                step["action"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            ("both.pdf", "resolve"),
+            ("mine.pdf", "upload"),
+            ("same.pdf", "keep"),
+            ("sub/theirs.PDF", "download"),
+        ]
+    );
+    assert!(!shared.child("mine.pdf").exists(), "only a plan");
+    assert_eq!(
+        fs::read(shared.child("both.pdf")).expect("shared"),
+        fs::read(&two.path).expect("two")
+    );
+    let missing = local.child("missing");
+    let missing = run(&["sync-plan", missing.to_str().expect("utf-8"), shared.arg()]);
+    assert!(!missing.status.success());
+    assert!(stderr(&missing).contains("is not a folder"));
+}
+
 #[test]
 fn review_status_reports_an_empty_tracker_without_annotations() {
     let source = authoring_fixture("authoring-page-boxes.pdf");

@@ -70,13 +70,11 @@ see:
   producer survive unless the flag is set.
 - **Bytes outside the rewritten content.** The full rewrite clears the old
   content stream, but it does not claim that every unrelated object is gone.
-- **Hidden structures not covered by T-0237.** Thumbnails, optional content,
-  revision remnants, and embedded files are T-0257 work and are not removed.
-  Sanitization is library-level until T-0257/T-0263 and is not invoked by
-  redaction.
+- **Hidden structures.** Thumbnails, optional content and embedded files are not
+  removed by a redaction. Use **Sanitize** in the viewer for those.
 
-Some content is not silently left behind: unsupported images and intersecting
-form XObjects fail the request closed (see below), so the operation reports "not
+Some content is not silently left behind: unsupported images and form XObjects
+fail the request closed (see below), so the operation reports "not
 redacted" rather than producing a file with a known survivor.
 
 ## Fail-closed image handling
@@ -87,8 +85,8 @@ With `keep_images = false` — the default — the whole request returns
 - JPXDecode, CCITTFaxDecode, JBIG2Decode, and unknown filters;
 - Separation, DeviceN, ImageMask, `/Decode`, and non-8-bit samples;
 - ICCBased with more than four components or a 4-component CMYK profile;
-- inline images (`BI … ID … EI`);
-- intersecting form XObjects;
+- inline images (`BI … ID … EI`) with an unsupported filter or colour space;
+- form XObjects that form a cycle, nest deeper than 16 levels or cannot be decoded;
 - a missing resource, an unresolvable reference, a direct or non-stream object;
 - corrupt sample buffers;
 - an image over 100 megapixels or 64 MiB of decoded samples
@@ -117,23 +115,20 @@ the mark to prove the verifier is not always-true.
 The caller must pass the **real secrets** and require `clean`. Treat
 `UnsupportedImage` as "not redacted", not as a warning. For content that matters,
 also open the saved file in an independent reader and search for the secret
-there; that second-reader step is T-0257 and is not part of this build's
-automated verification.
+there; the viewer does not do that step for you.
 
 ## Limits
 
 - **No command-line entry point.** Redaction is available in the viewer only.
 - **Vector paths under a mark are not removed.** This is the most important
   recovery surface.
-- Form XObjects are not recursed and inline images are not decoded; both fail
-  closed. Recursion and inline-image decoding are T-0268, which has not landed.
+- Form XObjects are followed and supported inline images are decoded
+  ([T-0268](../../../evidence/hardening/T-0268.md)); vector graphics inside a form
+  stay, as on the page.
 - The byte scan deliberately excludes image streams, so image redaction rests on
   the supported-format checks and the image tests, not on the secret scan.
 - ICCBased and Indexed handling is narrow (no indirect Indexed lookup, no CMYK
   fill) and fails closed rather than guessing.
-- Broader sanitisation — thumbnails, optional content, revision remnants,
-  embedded files — and independent second-reader verification are T-0257, which
-  has not landed.
 - A mark is not proof of erasure. Require `clean` and verify independently.
 
 ## Related pages

@@ -197,16 +197,18 @@ mod update;
 /// `pdfxi versions`: store page-text snapshots and diff revisions.
 mod versions;
 // Optional-content layers (`layers`).
+/// `pdfxi review`: report the review tracker over an annotated PDF.
+mod comment_list;
 /// `pdfxi flatten`: bake annotation appearances into page content.
 mod flatten;
 mod layers;
 /// `pdfxi recipient`: certificate-addressed encryption of real files.
 mod recipient;
 mod repair;
-/// `pdfxi review`: report the review tracker over an annotated PDF.
 mod review;
 /// `pdfxi action sequence`: run Action Wizard steps over real documents.
 mod sequence;
+mod sync_plan;
 /// `pdfxi timestamp`: mint and validate RFC 3161 timestamp tokens.
 mod timestamp;
 
@@ -648,6 +650,19 @@ enum Command {
         /// Analysis action.
         #[command(subcommand)]
         command: UnicodeCommand,
+    },
+    /// Compare the PDF files of a local folder with a shared folder.
+    ///
+    /// Reports what a sync would do: `upload`, `download`, `keep`, or `resolve`
+    /// for a file that differs on both sides. Nothing is copied or changed.
+    SyncPlan {
+        /// The local folder.
+        local: PathBuf,
+        /// The shared folder, on a local or mapped drive.
+        shared: PathBuf,
+        /// Emit machine-readable JSON with stable field names.
+        #[arg(long)]
+        json: bool,
     },
     /// Search the text of PDF files in a folder or explicit list.
     ///
@@ -1847,6 +1862,17 @@ enum AnnotateCommand {
 /// Operations on the `pdfxi review` command group.
 #[derive(Debug, Subcommand)]
 enum ReviewCommand {
+    /// Print every comment with its author, text and replies.
+    Comments {
+        /// Path to the annotated PDF file.
+        file: PathBuf,
+        /// Write the listing to a new file instead of the terminal.
+        #[arg(long, value_name = "PATH")]
+        out: Option<PathBuf>,
+        /// Emit machine-readable JSON with stable field names.
+        #[arg(long)]
+        json: bool,
+    },
     /// Report the tracker board, participant roster and digest.
     Status {
         /// Path to the annotated PDF file.
@@ -4353,6 +4379,11 @@ fn run_cli() -> anyhow::Result<()> {
                 json,
             } => unicode::analyze(file.as_deref(), text.as_deref(), &font, json),
         },
+        Command::SyncPlan {
+            local,
+            shared,
+            json,
+        } => sync_plan::run(&local, &shared, json),
         Command::FindFiles {
             inputs,
             query,
@@ -4527,6 +4558,9 @@ fn run_cli() -> anyhow::Result<()> {
         },
         Command::Review { command } => match command {
             ReviewCommand::Status { file, json } => review::run_status(&file, json),
+            ReviewCommand::Comments { file, out, json } => {
+                comment_list::run(&file, out.as_deref(), json)
+            }
         },
         Command::Outline { command } => match command {
             OutlineCommand::List { file, json } => navigation::run_outline_list(&file, json),
