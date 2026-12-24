@@ -47,9 +47,9 @@
     },
     {
       "kind": "wait_uia",
-      "description": "Automatic OCR progress and Cancel control appear",
+      "description": "Automatic OCR shows progress (or Cancel), or has already made the page editable",
       "timeout_ms": 20000,
-      "pattern": "(?i)recognizing|\\bCancel\\b"
+      "pattern": "(?i)recognizing|\\bCancel\\b|page made editable"
     },
     {
       "kind": "wait_uia",

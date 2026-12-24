@@ -289,6 +289,20 @@ candidate after its window was made smaller with the App log open:
 BUG-230, BUG-231, BUG-237 and BUG-238 are also in 0.1.16 and in 0.1.17 for Linux and macOS.
 BUG-232 to BUG-236 and BUG-239 were not checked there.
 
+## Release checks
+
+The first release-check runs of `9c0a30b` stopped at the `ci` step for reasons outside the
+product. One run found no installed viewer for the screen-reader smoke, because the install
+test before it ends with the silent uninstall; restoring the owner's 0.1.16 backup fixed the
+setup. The next two runs failed the smoke journey `bug-003-auto-ocr` at step 6. That step
+waited a fixed 1.2 s after clicking Edit text and then looked for the transient
+"Recognizing ... Cancel" state. Automatic OCR now finishes inside that delay: the failure
+picture shows "6 words on page 1: page made editable" and the inline editor. Step 6 now also
+accepts the finished state (`recognizing|Cancel|page made editable`); the journey still fails
+when automatic OCR does not start, and step 7 still requires the inline editor. The unit test
+`ocr_progress_label_reports_rendering_then_recognizing` and the Cancel test cover the progress
+label and the Cancel button. No program code changed.
+
 ## Full check
 
 [verify.log](verify.log): `cargo xtask verify` on Windows before the build commit.

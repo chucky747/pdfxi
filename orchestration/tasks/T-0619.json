@@ -33,6 +33,7 @@
     "scripts/screen-reader-smoke.ps1",
     "scripts/test-installer.ps1",
     "scripts/capture-ui.ps1",
+    "scripts/e2e/journeys/bug-003-auto-ocr.json",
     "crates/pdfxi-edit/src/content_edit.rs",
     "crates/pdfxi-core/src/filter.rs",
     "fuzz/entry/src/lib.rs",
