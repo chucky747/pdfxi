@@ -242,6 +242,102 @@ fn combine_card_starts_empty_and_disables_combine() {
     assert!(harness.state().combine.sources.is_empty());
 }
 
+/// Folder of the files in the test below.
+const LONG_FOLDER: &str = "D:/Documents/Reports for the yearly meeting/Department of Records";
+
+/// Press Remove of the first file and check that only the second one is left.
+fn app_files_after_remove(harness: &mut Harness<'_, PdfxiApp>, title: &str) {
+    if title == "Convert to PDF" {
+        harness.state_mut().convert.sources = vec![
+            pdfxi_convert::ConvertSource::Text {
+                name: None,
+                text: "one".to_owned(),
+            },
+            pdfxi_convert::ConvertSource::Text {
+                name: None,
+                text: "two".to_owned(),
+            },
+        ];
+    }
+    let button = harness
+        .get_by_label(&format!("Remove first quarter.pdf in {LONG_FOLDER}"))
+        .rect()
+        .center();
+    quick_click_at(harness, button);
+    harness.run_steps(2);
+    assert!(harness.query_by_label("first quarter.pdf").is_none());
+    harness.get_by_label(&format!("Remove second quarter.pdf in {LONG_FOLDER}"));
+}
+
+/// BUG-232: a long path squeezed Remove until its label broke letter by letter.
+#[test]
+fn a_long_file_path_leaves_the_remove_button_whole() {
+    let files: Vec<std::path::PathBuf> = ["first quarter.pdf", "second quarter.pdf"]
+        .map(|name| std::path::PathBuf::from(format!("{LONG_FOLDER}/{name}")))
+        .to_vec();
+    for size in [
+        egui::vec2(640.0, 512.0),
+        egui::vec2(800.0, 512.0),
+        egui::vec2(1440.0, 900.0),
+    ] {
+        for title in ["Combine Files", "Convert to PDF"] {
+            let mut app = PdfxiApp::new();
+            if title == "Combine Files" {
+                app.combine.open = true;
+                app.combine.sources = files.clone();
+            } else {
+                app.convert.open = true;
+                app.convert.source_names = files
+                    .iter()
+                    .map(|path| path.display().to_string())
+                    .collect();
+            }
+            let mut harness = Harness::builder()
+                .with_size(size)
+                .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+            harness.run_steps(4);
+            let card = harness
+                .get_by_role_and_label(egui::accesskit::Role::Window, title)
+                .rect();
+            for name in ["first quarter.pdf", "second quarter.pdf"] {
+                let button = harness
+                    .get_by_label(&format!("Remove {name} in {LONG_FOLDER}"))
+                    .rect();
+                assert!(
+                    button.height() <= 36.0 && button.width() >= 60.0,
+                    "{title} at {size:?}: {button:?}"
+                );
+                assert!(
+                    button.right() <= card.right() - 12.0,
+                    "{title} at {size:?}: {button:?} is under the scroll bar of {card:?}"
+                );
+                let shown = harness.get_by_label(name).rect();
+                assert!(shown.right() <= button.left(), "{shown:?} {button:?}");
+            }
+            // The body reaches down to the main button (BUG-235).
+            let main = title.split(' ').next().expect("name");
+            let main = harness
+                .get_all_by_role_and_label(egui::accesskit::Role::Button, main)
+                .map(|node| node.rect())
+                .find(|rect| card.contains_rect(*rect))
+                .expect("the main button is whole inside the card");
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+            assert!(screen.contains_rect(card), "{title} at {size:?}: {card:?}");
+            let seen = "second quarter.pdf";
+            let row = harness
+                .get_by_label(&format!("Remove {seen} in {LONG_FOLDER}"))
+                .rect();
+            assert!(
+                // The body ends above a separator and its spacing.
+                size.x < 800.0 || row.bottom() + 16.0 < main.top(),
+                "{title} at {size:?}: {seen} {row:?} is hidden behind {main:?}"
+            );
+            // It still removes its own file.
+            app_files_after_remove(&mut harness, title);
+        }
+    }
+}
+
 #[test]
 fn export_card_lists_implemented_targets_for_an_open_document() {
     let mut app = PdfxiApp::new();
@@ -5053,6 +5149,27 @@ fn editing_one_word_of_a_full_page_keeps_the_lines_and_the_buttons() {
         assert!(
             harness.state().edit.edit_text_row.is_none(),
             "the box scrolled to the clicked line"
+        );
+        // Line 20 of 49 is inside the box, just below Apply text.
+        let below = harness.get_by_label("Apply text").rect().bottom();
+        let rows = harness
+            .get_all_by_role(egui::accesskit::Role::MultilineTextInput)
+            .map(|node| node.rect())
+            .find(|rect| rect.height() > 400.0)
+            .expect("the text box");
+        let clicked = rows.top() + rows.height() * 19.5 / 49.0;
+        let end = harness
+            .get_all_by_role(egui::accesskit::Role::Button)
+            .chain(harness.get_all_by_role(egui::accesskit::Role::Label))
+            .map(|node| node.rect())
+            .filter(|rect| {
+                rect.top() > below && rect.left() < rows.right() && rect.right() > rows.left()
+            })
+            .map(|rect| rect.top())
+            .fold(size.y, f32::min);
+        assert!(
+            clicked > below && clicked < end,
+            "the clicked line is at {clicked}, the box is between {below} and {end}"
         );
 
         let card = harness.get_by_role_and_label(egui::accesskit::Role::Window, "Edit PDF");

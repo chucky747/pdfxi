@@ -1276,6 +1276,8 @@ pub fn apply(ctx: &egui::Context, mode: ThemeMode) {
     // Error text is the danger token, not the accent: the accent means
     // "action or selected", a red label means failure (DESIGN.md 3.6).
     style.visuals.error_fg_color = palette.danger;
+    // The design has no second accent; the words say that it is a warning.
+    style.visuals.warn_fg_color = palette.text;
     style.visuals.code_bg_color = palette.surface;
     // The built-in styles carry the type roles, so ordinary widgets inherit
     // Geist at the DESIGN.md scale instead of the generic egui face. Each role
@@ -3829,6 +3831,8 @@ mod tests {
                 corner <= style.spacing.icon_width / 3.0,
                 "checkbox corner {corner}"
             );
+            let warning = contrast_ratio(style.visuals.warn_fg_color, palette.panel);
+            assert!(warning >= 4.5, "warning text contrast is {warning}");
             let error = contrast_ratio(style.visuals.error_fg_color, palette.panel);
             assert!(error >= 4.5, "{mode:?}: error text contrast {error}");
         }

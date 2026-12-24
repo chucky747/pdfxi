@@ -1447,6 +1447,52 @@ pub(crate) fn accessible_window_name(response: &egui::Response, accessible: &str
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Window, true, accessible));
 }
 
+/// One chosen file in a card list: its name, its folder and a Remove button.
+///
+/// The button takes its room first, so a long path is shortened with an
+/// ellipsis and never squeezes the button (BUG-232). Pointing at the name shows
+/// the whole path. Returns `true` when Remove was pressed.
+pub(crate) fn chosen_file_row(ui: &mut egui::Ui, palette: Palette, path: &std::path::Path) -> bool {
+    let name = path.file_name().map_or_else(
+        || path.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    let folder = path
+        .parent()
+        .map(|folder| folder.display().to_string())
+        .filter(|folder| !folder.is_empty());
+    let mut remove = false;
+    let height = if folder.is_some() { 40.0 } else { MIN_TARGET };
+    // The card's scroll bar is drawn over the right edge.
+    let width = (ui.available_width() - 12.0).max(80.0);
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, height),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            // Two files can have the same name in different folders.
+            let accessible = match &folder {
+                Some(folder) => format!("Remove {name} in {folder}"),
+                None => format!("Remove {name}"),
+            };
+            remove = shell_button_named(ui, palette, "Remove", &accessible, ButtonKind::Danger)
+                .clicked();
+            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                let whole = tooltip_text(ui, &path.display().to_string());
+                ui.add(egui::Label::new(&name).truncate())
+                    .on_hover_text(whole);
+                if let Some(folder) = folder {
+                    let folder = egui::RichText::new(folder)
+                        .font(TypeRole::Caption.font_id_in(ui))
+                        .weak();
+                    ui.add(egui::Label::new(folder).truncate());
+                }
+            });
+        },
+    );
+    remove
+}
+
 /// A [`shell_button`] whose painted text may differ from its accessible name.
 pub(crate) fn shell_button_named(
     ui: &mut egui::Ui,

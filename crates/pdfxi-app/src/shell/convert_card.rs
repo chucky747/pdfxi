@@ -30,7 +30,7 @@ pub(crate) struct ConvertUiState {
     pub(crate) open: bool,
     /// Loaded sources in conversion order.
     pub(crate) sources: Vec<ConvertSource>,
-    /// Display name for each source, parallel to `sources`.
+    /// Path of each source, parallel to `sources`.
     pub(crate) source_names: Vec<String>,
     /// Chosen PDF output path.
     pub(crate) output: Option<PathBuf>,
@@ -87,7 +87,7 @@ impl PdfxiApp {
         let palette = Palette::for_mode(self.theme);
 
         let page = super::widgets::page_card_area(ctx);
-        let body_height = super::widgets::card_body_height(page, 130.0);
+        let body_height = super::widgets::card_body_height(page, 50.0);
         let narrow = page.width() < 240.0;
         let window = egui::Window::new(if narrow { "Convert" } else { "Convert to PDF" })
             .id(egui::Id::new("Convert to PDF"))
@@ -118,12 +118,9 @@ impl PdfxiApp {
                         ui.label("No files chosen");
                     }
                     for (index, name) in self.convert.source_names.iter().enumerate() {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(name);
-                            if shell_button(ui, palette, "Remove", ButtonKind::Danger).clicked() {
-                                remove = Some(index);
-                            }
-                        });
+                        if super::widgets::chosen_file_row(ui, palette, Path::new(name)) {
+                            remove = Some(index);
+                        }
                     }
                     ui.separator();
                     let output = self.convert.output.as_ref().map_or_else(
@@ -237,10 +234,7 @@ impl PdfxiApp {
         let sources = load_sources(paths)?;
         for (source, path) in sources.into_iter().zip(paths) {
             self.convert.sources.push(source);
-            self.convert.source_names.push(path.file_name().map_or_else(
-                || path.display().to_string(),
-                |name| name.to_string_lossy().into_owned(),
-            ));
+            self.convert.source_names.push(path.display().to_string());
         }
         if self.convert.output.is_none()
             && let Some(first) = paths.first()
@@ -571,7 +565,10 @@ mod tests {
         app.remove_convert_source(1);
         assert_eq!(app.convert.sources.len(), 3);
         assert_eq!(app.convert.source_names.len(), 3);
-        assert_eq!(app.convert.source_names[1], "page.html");
+        assert_eq!(
+            Path::new(&app.convert.source_names[1]).file_name(),
+            Some(std::ffi::OsStr::new("page.html"))
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

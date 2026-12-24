@@ -605,19 +605,29 @@ impl PdfxiApp {
                     if rows.is_empty() {
                         ui.label("No log lines match.");
                     }
-                    if narrow {
-                        // A five-column grid needs ~280 points. The narrow page
-                        // has ~150, so each row becomes one wrapped line: no
-                        // horizontal clipping and no window wider than the page.
+                    let message_width = message_column_width(ui, &rows);
+                    if narrow || message_width < MIN_MESSAGE_WIDTH {
+                        // Without room for the five columns each row becomes one
+                        // wrapped line: no horizontal clipping and no window
+                        // wider than the page.
                         for row in &rows {
                             let color = level_color(row.level, &palette, ui);
-                            let text =
-                                format!("{} {} {}", row.time, level_badge(row.level), row.message);
-                            let label = ui.add(
-                                egui::Label::new(egui::RichText::new(text).small().color(color))
-                                    .wrap()
-                                    .sense(egui::Sense::click()),
+                            let text = format!(
+                                "{} {} {}: {}",
+                                row.time,
+                                level_badge(row.level),
+                                row.area,
+                                row.message
                             );
+                            let selected = self.app_log_ui.selected.contains(&row.index);
+                            let text = egui::RichText::new(text).small().color(color);
+                            // The scroll bar is drawn over the right edge.
+                            let label = ui
+                                .scope(|ui| {
+                                    ui.set_max_width((ui.available_width() - 12.0).max(24.0));
+                                    ui.selectable_label(selected, text)
+                                })
+                                .inner;
                             if label.clicked() {
                                 self.dispatch(
                                     AppCommand::AppLogSelectRow(row.index),
@@ -643,8 +653,11 @@ impl PdfxiApp {
                         egui::Grid::new("app-log-grid")
                             .num_columns(5)
                             .striped(true)
-                            .spacing([14.0, 6.0])
+                            .spacing([COLUMN_SPACING, 6.0])
                             .show(ui, |ui| {
+                                // A wrapped cell takes the narrow column it finds,
+                                // so only the message may wrap (BUG-236).
+                                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                                 for heading in ["Time", "Level", "Area", "Message", "Action"] {
                                     ui.label(TypeRole::Caption.strong_in(ui, heading));
                                 }
@@ -667,7 +680,14 @@ impl PdfxiApp {
                                             .color(color),
                                     );
                                     let area = ui.selectable_label(is_selected, &row.area);
-                                    let message = ui.selectable_label(is_selected, &row.message);
+                                    let message = ui
+                                        .scope(|ui| {
+                                            ui.set_width(message_width);
+                                            ui.style_mut().wrap_mode =
+                                                Some(egui::TextWrapMode::Wrap);
+                                            ui.selectable_label(is_selected, &row.message)
+                                        })
+                                        .inner;
                                     if time.clicked()
                                         || level.clicked()
                                         || area.clicked()
@@ -829,6 +849,41 @@ struct LogRow {
     record: AppLogRecord,
 }
 
+/// Space between two columns of the log table.
+const COLUMN_SPACING: f32 = 14.0;
+
+/// Below this message width a table is harder to read than wrapped lines.
+const MIN_MESSAGE_WIDTH: f32 = 200.0;
+
+/// Width that the other four columns leave for the message.
+fn message_column_width(ui: &egui::Ui, rows: &[LogRow]) -> f32 {
+    let widest = |texts: &mut dyn Iterator<Item = &str>, font: &egui::FontId| {
+        texts
+            .map(|text| {
+                ui.painter()
+                    .layout_no_wrap(text.to_owned(), font.clone(), egui::Color32::WHITE)
+                    .size()
+                    .x
+            })
+            .fold(0.0, f32::max)
+    };
+    let caption = TypeRole::Caption.font_id_in(ui);
+    let button = egui::TextStyle::Button.resolve(ui.style());
+    let time = widest(
+        &mut rows.iter().map(|row| row.time.as_str()),
+        &TypeRole::MonoData.font_id_in(ui),
+    );
+    let level = widest(&mut ["ERROR", "Level"].into_iter(), &caption);
+    // Every area counts, so a filter never changes the layout.
+    let areas = crate::app_log::Area::ALL.iter().map(|area| area.as_str());
+    let area = widest(&mut areas.chain(["Area"]), &button);
+    let action = widest(&mut ["Diagnose"].into_iter(), &button);
+    let padding = ui.spacing().button_padding.x * 2.0;
+    // The scroll bar is drawn over the right edge, and bold text is wider.
+    let rest = 4.0 * (padding + COLUMN_SPACING) + 24.0;
+    ui.available_width() - time - level - area - action - rest
+}
+
 /// Short badge text for a level.
 fn level_badge(level: Level) -> &'static str {
     match level {
@@ -838,8 +893,8 @@ fn level_badge(level: Level) -> &'static str {
     }
 }
 
-/// Badge colour: danger red for errors, the theme warning colour for warnings
-/// and muted text for information.
+/// Badge colour: danger red for errors, normal text for warnings and muted text
+/// for information.
 fn level_color(level: Level, palette: &crate::design::Palette, ui: &egui::Ui) -> egui::Color32 {
     match level {
         Level::Error => palette.danger,
@@ -966,6 +1021,87 @@ mod tests {
                 "{text} is numeric data"
             );
             assert_eq!(formats[0].font_id.size, TypeRole::MonoData.size(), "{text}");
+        }
+    }
+
+    /// BUG-236: the columns were a few letters wide, so every word was broken.
+    /// `PDFXI_LOG_SHOTS=<folder>` also writes pictures for the visual review.
+    #[test]
+    fn app_log_rows_are_never_broken_into_letters() {
+        use crate::settings::ThemePreference;
+        use crate::ui::shell::shots::{draw_with_scale, write_bmp};
+        let long = "Convert finished, but two pictures were larger than the page and were \
+                    made smaller so that they fit between the margins";
+        let filled = || {
+            let mut app = with_two_records();
+            for (level, area, message) in [
+                (Level::Warn, crate::app_log::Area::Convert, long),
+                (Level::Info, crate::app_log::Area::Organize, "Organize done"),
+            ] {
+                app.log_app(level, area, message);
+            }
+            app.flush_app_log();
+            app.dispatch(AppCommand::AppLogRefresh, None);
+            app.flush_app_log();
+            app
+        };
+        for size in [
+            egui::vec2(1920.0, 1080.0),
+            egui::vec2(1280.0, 800.0),
+            egui::vec2(800.0, 512.0),
+        ] {
+            let mut harness = Harness::builder()
+                .with_size(size)
+                .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), filled());
+            harness.run_steps(4);
+            let card = harness
+                .get_by_role_and_label(Role::Window, "App log")
+                .rect();
+            let row = harness.get_by_label_contains("Organize done").rect();
+            assert!(row.height() < 40.0, "{size:?}: {row:?}");
+            let wrapped = harness.get_by_label_contains(long).rect();
+            assert!(wrapped.height() < 70.0, "{size:?}: {wrapped:?}");
+            let diagnose = harness.get_by_label("Diagnose this logged error").rect();
+            // The area is shown in both layouts, also when no message names it.
+            if size.x < 900.0 {
+                harness.get_by_label_contains("ERROR open: Newer line");
+            } else {
+                harness.get_by_label("open");
+            }
+            for rect in [row, wrapped, diagnose] {
+                assert!(
+                    rect.left() >= card.left() && rect.right() <= card.right() - 18.0,
+                    "{size:?}: {rect:?} in {card:?}"
+                );
+            }
+        }
+        let Some(folder) = std::env::var_os("PDFXI_LOG_SHOTS").map(std::path::PathBuf::from) else {
+            return;
+        };
+        std::fs::create_dir_all(&folder).expect("picture folder");
+        for (theme, label) in [
+            (ThemePreference::Light, "light"),
+            (ThemePreference::Dark, "dark"),
+        ] {
+            for size in [egui::vec2(1280.0, 800.0), egui::vec2(800.0, 512.0)] {
+                for state in ["rest", "selected", "error"] {
+                    let mut app = filled();
+                    app.set_theme_for_picture(theme);
+                    match state {
+                        "selected" => app.dispatch(AppCommand::AppLogSelectRow(1), None),
+                        "error" => {
+                            app.dispatch(AppCommand::AppLogSetLevel(Some(Level::Error)), None);
+                        }
+                        _ => {}
+                    }
+                    app.flush_app_log();
+                    let frame = draw_with_scale(&mut app, size, None, 1.0, &mut |app, ctx| {
+                        app.frame_ui(ctx)
+                    });
+                    let name = format!("{label}-{}-{state}.bmp", size.x);
+                    write_bmp(&folder.join(name), &frame);
+                }
+            }
         }
     }
 

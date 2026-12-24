@@ -1300,7 +1300,7 @@ docs = [
     "docs/evidence/T-0597/review.md",
 ]
 domain = "Edit"
-evidence = "docs/evidence/hardening/T-0233.md docs/evidence/bugs/T-0551.md"
+evidence = "docs/evidence/hardening/T-0233.md docs/evidence/bugs/T-0551.md docs/evidence/T-0619/review.md"
 host = "gui"
 id = "EDIT-001"
 notes = """
@@ -1309,9 +1309,10 @@ on pdfxi_core. `content_edit::text_blocks` reads a page content stream into
 geometry-aware TextBlock/TextLine/TextRun values (font resource, size, text
 matrix, baseline origin, decoded text, page-space rect), grouping marked-content
 /P paragraphs or baseline/proximity clusters. `replace_run_text` and
-`replace_text_block_inline` replace only the strings of the changed lines, so
-every other byte stays (BUG-230). When lines are added or removed, or a line no
-longer fits the page, the block is written again with its line breaks. The source font is reused only when it is a non-subset simple font
+`replace_text_block_inline` replace only the changed characters of the changed
+lines, so position numbers, columns and every other line stay (BUG-230). When
+lines are added or removed, or a line no longer fits the page, the block is
+written again; unchanged lines keep their glyphs, fonts, spacing and colour and only move. The source font is reused only when it is a non-subset simple font
 that encodes every character; otherwise Courier Prime Regular (SIL OFL 1.1) is
 embedded in full as a Type0/CIDFontType2 with FontFile2, sequential CIDs, a
 CIDToGIDMap stream, spec-valid CID-keyed /W widths in thousandths of text space
@@ -1323,7 +1324,7 @@ survive. A PDFium render test (dev-dependency) rasterizes the edited bytes and
 rejects a solid bar: the edited sentence crop has 221 distinct luminance values
 and 7.2% dark pixels versus 210/9.8% on the original, and the added text box has
 184/3.6%. Limits:
-one font per rebuilt block, greedy non-justified wrap, horizontal or quarter-turn text, per-operation
+one font for the new lines of a rebuilt block, greedy non-justified wrap, horizontal or quarter-turn text, per-operation
 font embedding, alpha ignored for PNG. The app shell task still owns the
 verified row. The Windows OCR sidecar writes explicit UTF-8 JSON, so control
 characters cannot break the page. OCR words follow the displayed page, so they
@@ -1332,6 +1333,12 @@ match the scan on cropped and rotated pages (T-0597).
 priority = "P1"
 status = "verified"
 tests = [
+    "content_edit::tests::position_numbers_around_the_changed_word_stay",
+    "content_edit::tests::a_rebuild_keeps_the_spacing_and_fonts_of_unchanged_lines",
+    "content_edit::tests::a_rebuild_keeps_the_colour_of_every_line",
+    "content_edit::tests::a_line_feed_in_a_string_is_not_drawn_as_a_space_in_another_font",
+    "content_edit::tests::a_removed_column_leaves_the_others_in_place",
+    "content_edit::tests::edits_in_real_files_leave_the_other_lines_in_place",
     "paragraph_edit::tests::reflow_is_deterministic",
     "paragraph_edit::tests::width_boundaries_exact_and_over",
     "paragraph_edit::tests::leading_and_trailing_whitespace_preserved",

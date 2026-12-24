@@ -2435,6 +2435,7 @@ const CONTROL_PATTERNS: &[&str] = &[
     "title_icon_button(",
     "bar_button(",
     "list_row(",
+    "chosen_file_row(",
     "option_box(",
     "traffic_light(",
     "text_edit_singleline(",
@@ -2552,6 +2553,10 @@ const FUNCTION_ALLOWLIST: &[(&str, &str)] = &[
     (
         "shell_button_named",
         "control factory: wraps shell_button to add the full AccessKit name for a short painted label; returns egui::Response and the caller dispatches the action",
+    ),
+    (
+        "chosen_file_row",
+        "control factory: one chosen file with its Remove button; returns whether Remove was pressed and combine_card_ui or convert_card_ui removes the file (a_long_file_path_leaves_the_remove_button_whole presses it in both cards)",
     ),
     (
         "shell_button_sized",

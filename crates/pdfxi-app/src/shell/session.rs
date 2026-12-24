@@ -290,11 +290,15 @@ impl PdfxiApp {
         }
     }
 
-    /// Cancel the password prompt; no tab opens and the banner explains why.
+    /// Cancel the password prompt; no tab opens and the status line says so.
+    ///
+    /// The user chose this, so it is not an error (BUG-233).
     pub fn cancel_password_prompt(&mut self) {
         if let Some(prompt) = self.password_prompt.take() {
-            let message = format!("{}: {}", prompt.title, SessionError::PasswordRequired);
-            self.show_error(ErrorKind::PasswordRequired, &message);
+            self.set_status_unless_banner(format!(
+                "{} was not opened: it needs a password",
+                prompt.title
+            ));
         }
     }
 
@@ -1138,13 +1142,52 @@ mod tests {
             .is_some_and(|report| !report.permissions.allows(Permission::MODIFY));
         assert_eq!(app.active_is_read_only(), read_only);
 
-        // Cancel on a fresh open leaves no tab and explains why.
+        // Cancel on a fresh open leaves no tab and is not an error (BUG-233).
         let mut cancelling = PdfxiApp::new();
         let _ = cancelling.open_document(&path);
         cancelling.dispatch(AppCommand::CancelPasswordPrompt, None);
         assert!(!cancelling.password_prompt_open());
         assert_eq!(cancelling.state().tab_count(), 0);
-        assert!(cancelling.open_error_banner.is_some());
+        assert!(cancelling.open_error_banner.is_none());
+        assert_eq!(
+            cancelling.status(),
+            "pdfxi-encrypted-selfmade.pdf was not opened: it needs a password"
+        );
+    }
+
+    /// Offscreen pictures for the BUG-233 visual review.
+    #[cfg(feature = "pdfium")]
+    #[test]
+    fn cancelled_password_pictures() {
+        use crate::settings::ThemePreference;
+        use crate::ui::shell::shots::{draw_with_scale, write_bmp};
+        let Some(folder) = std::env::var_os("PDFXI_CANCEL_SHOTS").map(PathBuf::from) else {
+            return;
+        };
+        std::fs::create_dir_all(&folder).expect("picture folder");
+        for (theme, label) in [
+            (ThemePreference::Light, "light"),
+            (ThemePreference::Dark, "dark"),
+        ] {
+            for size in [egui::vec2(1200.0, 760.0), egui::vec2(800.0, 512.0)] {
+                for state in ["wrong", "cancelled"] {
+                    let mut app = PdfxiApp::new();
+                    app.set_theme_for_picture(theme);
+                    let _ = app.open_document(&fixture(
+                        "../../fixtures/realworld/pdfxi-encrypted-selfmade.pdf",
+                    ));
+                    app.dispatch(AppCommand::SubmitPassword(SecretText::new("not-it")), None);
+                    if state == "cancelled" {
+                        app.dispatch(AppCommand::CancelPasswordPrompt, None);
+                    }
+                    let frame = draw_with_scale(&mut app, size, None, 1.0, &mut |app, ctx| {
+                        app.frame_ui(ctx)
+                    });
+                    let name = format!("{label}-{}-{state}.bmp", size.x);
+                    write_bmp(&folder.join(name), &frame);
+                }
+            }
+        }
     }
 
     #[test]

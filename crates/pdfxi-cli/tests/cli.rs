@@ -6349,7 +6349,8 @@ fn restyle_applies_style_and_verifies_text() {
     assert_eq!(value["character_spacing"], 0.5);
     assert_eq!(value["word_spacing"], 1.0);
     assert_eq!(value["fill_color"], serde_json::json!([1.0, 0.0, 0.0]));
-    assert_eq!(value["embedded"], true);
+    // The paragraph keeps its own font; a line feed in it needs no other one.
+    assert_eq!(value["embedded"], false);
     assert_eq!(value["verified_text"], true);
 
     let bytes = fs::read(&out.path).expect("restyled PDF");
@@ -9291,6 +9292,45 @@ fn form_reader_enable_keeps_fields_and_handles_every_right() {
         fs::read(&repeated.path).expect("second"),
         "reader-enable output is deterministic"
     );
+}
+
+/// A wide position number is a space, both when counting and when replacing.
+#[test]
+fn replace_finds_words_that_a_position_number_separates() {
+    let mut document =
+        pdfxi_core::Document::from_bytes(fs::read(root_fixture("minimal.pdf")).expect("fixture"))
+            .expect("parse");
+    let id = document.page(0).expect("page").contents[0];
+    document
+        .set_object(
+            id,
+            pdfxi_core::Object::Stream {
+                dictionary: pdfxi_core::Dictionary::new(),
+                data: b"BT /F1 12 Tf 72 700 Td [(Approved) -400 (Invoice)] TJ ET".to_vec(),
+            },
+        )
+        .expect("content");
+    let source = TempOut::new("pdf");
+    fs::write(&source.path, document.save().expect("save")).expect("write");
+    let out = TempOut::new("pdf");
+    let replaced = run(&[
+        "replace",
+        source.arg(),
+        "--out",
+        out.arg(),
+        "--find",
+        "Approved Invoice",
+        "--replace",
+        "Rejected Invoice",
+        "--json",
+    ]);
+    assert!(replaced.status.success(), "stderr: {}", stderr(&replaced));
+    let value: Value = serde_json::from_str(&stdout(&replaced)).expect("valid JSON");
+    assert_eq!(value["initial_matches"], 1);
+    assert_eq!(value["replaced"], 1);
+    assert_eq!(value["remaining"], 0);
+    let text = stdout(&run(&["text", out.arg()]));
+    assert!(text.contains("Rejected"), "{text}");
 }
 
 #[test]

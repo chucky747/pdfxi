@@ -155,13 +155,15 @@ fn clamp_tab_offset(offset: f32, content_width: f32, viewport_width: f32) -> f32
     }
 }
 
-/// Scroll offset and last active tab of the title-bar strip.
+/// Scroll offset, last active tab and last sizes of the title-bar strip.
 ///
 /// Stored in `egui` temporary data so the layout keeps no extra app state.
 #[derive(Debug, Clone, Copy, Default)]
 struct TabStripMemory {
     offset: f32,
     active: Option<TabId>,
+    /// Width of the strip and of all its tabs.
+    sizes: (f32, f32),
 }
 
 /// Font shared by a tab's label and its width measurement.
@@ -428,7 +430,10 @@ impl PdfxiApp {
                     .iter()
                     .find(|(_, _, active)| *active)
                     .map(|(id, _, _)| *id);
-                if memory.active != active_id
+                // A smaller window or a longer name can also hide the active
+                // tab (BUG-234). The wheel changes neither, so it still works.
+                let sizes = (strip_width, layout.content_width);
+                if (memory.active != active_id || memory.sizes != sizes)
                     && let Some(index) = tabs.iter().position(|(id, _, _)| Some(*id) == active_id)
                     && let Some(width) = layout.widths.get(index)
                 {
@@ -442,6 +447,7 @@ impl PdfxiApp {
                     }
                 }
                 memory.active = active_id;
+                memory.sizes = sizes;
                 if strip_width > 0.0 && layout.needs_scroll && ui.rect_contains_pointer(strip_rect)
                 {
                     // A plain mouse wheel reports a vertical delta; over the
@@ -1250,6 +1256,57 @@ mod tests {
                 harness.run();
                 assert_active_tab_visible(&harness, size, "first tab active again");
             }
+        }
+    }
+
+    /// BUG-234: making the window smaller hid the active tab.
+    #[test]
+    fn active_tab_stays_visible_when_the_window_shrinks() {
+        let wide = egui::vec2(1440.0, 900.0);
+        let small = egui::vec2(800.0, 512.0);
+        let mut app = app_with_tabs(8, WindowControlStyle::Windows);
+        let last = app.tab_strip_snapshot().last().expect("tabs").0;
+        app.activate_tab(last);
+        let mut harness = title_harness(app, wide);
+        harness.run();
+        assert_active_tab_visible(&harness, wide, "wide");
+        harness.set_size(small);
+        harness.run();
+        assert_active_tab_visible(&harness, small, "after shrinking");
+    }
+
+    /// Offscreen pictures for the BUG-234 visual review: a strip that was not
+    /// scrolled in a wide window is drawn in a small one.
+    #[test]
+    fn shrunk_window_pictures() {
+        use crate::settings::ThemePreference;
+        use crate::ui::shell::shots::{draw_with_scale, write_bmp};
+        let Some(folder) = std::env::var_os("PDFXI_TAB_SHOTS").map(std::path::PathBuf::from) else {
+            return;
+        };
+        std::fs::create_dir_all(&folder).expect("picture folder");
+        for (theme, label) in [
+            (ThemePreference::Light, "light"),
+            (ThemePreference::Dark, "dark"),
+        ] {
+            let mut app = app_with_tabs(4, WindowControlStyle::Windows);
+            app.set_theme_for_picture(theme);
+            let last = app.tab_strip_snapshot().last().expect("tabs").0;
+            app.activate_tab(last);
+            let mut wide = Some(TabStripMemory {
+                offset: 0.0,
+                active: Some(last),
+                sizes: (1200.0, 1200.0),
+            });
+            let size = egui::vec2(800.0, 512.0);
+            let frame = draw_with_scale(&mut app, size, None, 1.0, &mut |app, ctx| {
+                if let Some(wide) = wide.take() {
+                    let id = egui::Id::new("shell-title-tab-strip");
+                    ctx.data_mut(|data| data.insert_temp(id, wide));
+                }
+                app.frame_ui(ctx);
+            });
+            write_bmp(&folder.join(format!("{label}-800.bmp")), &frame);
         }
     }
 

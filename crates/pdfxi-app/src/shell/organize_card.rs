@@ -1019,7 +1019,7 @@ impl PdfxiApp {
         let mut remove = None;
         let palette = Palette::for_mode(self.theme);
         let area = super::widgets::page_card_area(ctx);
-        let body_height = super::widgets::card_body_height(area, 130.0);
+        let body_height = super::widgets::card_body_height(area, 50.0);
         let narrow = area.width() < 240.0;
         let window = egui::Window::new(if narrow { "Combine" } else { "Combine Files" })
             .id(egui::Id::new("Combine Files"))
@@ -1049,12 +1049,9 @@ impl PdfxiApp {
                         ui.label("No PDFs added");
                     }
                     for (index, path) in self.combine.sources.iter().enumerate() {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(path.display().to_string());
-                            if shell_button(ui, palette, "Remove", ButtonKind::Danger).clicked() {
-                                remove = Some(index);
-                            }
-                        });
+                        if super::widgets::chosen_file_row(ui, palette, path) {
+                            remove = Some(index);
+                        }
                     }
                     ui.separator();
                     let output = self.combine.output.as_ref().map_or_else(
@@ -1845,7 +1842,7 @@ mod tests {
             (ThemePreference::Light, "light"),
             (ThemePreference::Dark, "dark"),
         ] {
-            for width in [1200, 640] {
+            for (width, height) in [(1200, 760), (640, 760), (800, 512)] {
                 for state in ["split", "full"] {
                     let dir = temp_dir("split-pictures");
                     let source = dir.join("slides.pdf");
@@ -1869,7 +1866,7 @@ mod tests {
                     }
                     let frame = draw_with_scale(
                         &mut app,
-                        egui::vec2(width as f32, 760.0),
+                        egui::vec2(width as f32, height as f32),
                         None,
                         1.0,
                         &mut |app, ctx| app.frame_ui(ctx),
@@ -1901,7 +1898,7 @@ mod tests {
             (ThemePreference::Light, "light"),
             (ThemePreference::Dark, "dark"),
         ] {
-            for width in [1200, 640] {
+            for (width, height) in [(1200, 760), (640, 760), (800, 512)] {
                 for state in ["suggestion", "input", "existing"] {
                     let mut app = PdfxiApp::new();
                     app.set_theme_for_picture(theme);
@@ -1924,17 +1921,45 @@ mod tests {
                         .iter_mut()
                         .chain(app.combine.output.as_mut())
                     {
-                        *path = Path::new("Reports").join(path.file_name().expect("name"));
+                        *path = Path::new("D:/Documents/Reports for the yearly meeting/Records")
+                            .join(path.file_name().expect("name"));
                     }
                     let frame = draw_with_scale(
                         &mut app,
-                        egui::vec2(width as f32, 760.0),
+                        egui::vec2(width as f32, height as f32),
                         None,
                         1.0,
                         &mut |app, ctx| app.frame_ui(ctx),
                     );
                     write_bmp(&folder.join(format!("{label}-{width}-{state}.bmp")), &frame);
                 }
+            }
+        }
+        for (theme, label) in [
+            (ThemePreference::Light, "light"),
+            (ThemePreference::Dark, "dark"),
+        ] {
+            for size in [egui::vec2(1200.0, 760.0), egui::vec2(800.0, 512.0)] {
+                let mut app = PdfxiApp::new();
+                app.set_theme_for_picture(theme);
+                app.convert.open = true;
+                let records = "D:/Documents/Reports for the yearly meeting/Records";
+                app.convert.source_names = ["notes.md", "photo.png"]
+                    .map(|name| format!("{records}/{name}"))
+                    .to_vec();
+                app.convert.sources = ["notes", "photo"]
+                    .map(|text| pdfxi_convert::ConvertSource::Text {
+                        name: None,
+                        text: text.to_owned(),
+                    })
+                    .to_vec();
+                app.convert.output = Some(format!("{records}/notes.pdf").into());
+                let frame =
+                    draw_with_scale(&mut app, size, None, 1.0, &mut |app, ctx| app.frame_ui(ctx));
+                write_bmp(
+                    &folder.join(format!("{label}-{}-convert.bmp", size.x)),
+                    &frame,
+                );
             }
         }
         std::fs::remove_dir_all(dir).expect("cleanup");

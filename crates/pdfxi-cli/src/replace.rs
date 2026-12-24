@@ -23,8 +23,8 @@ use std::path::Path;
 use anyhow::{Context, bail};
 use pdfxi_core::Document;
 use pdfxi_edit::{
-    SearchDocument, SearchLimits, SearchOptions, SearchPage, TextBlock, find_all, replace_run_text,
-    text_blocks,
+    SearchDocument, SearchLimits, SearchOptions, SearchPage, TextBlock, TextLine, find_all,
+    replace_run_text, text_blocks,
 };
 use serde::Serialize;
 
@@ -114,19 +114,41 @@ fn search_options(request: &ReplaceRequest<'_>) -> SearchOptions {
     }
 }
 
-/// Extracted lines of every page, as the search model sees them.
+/// Text of one line, with the index, start and length of each of its runs.
+fn line_text(block: &TextBlock, line: &TextLine) -> (String, Vec<(usize, usize, usize)>) {
+    let mut text = String::new();
+    let mut spans = Vec::new();
+    for run in line
+        .run_indices
+        .iter()
+        .filter_map(|index| block.run(*index))
+    {
+        let start = text.chars().count();
+        text.push_str(&run.text);
+        spans.push((run.index, start, run.text.chars().count()));
+    }
+    (text, spans)
+}
+
+/// Lines of every page, read the same way as the text that gets replaced.
+///
+/// Counting in another text model gives other matches, because only the
+/// editable text has a space where a line moves on without one.
 fn document_search(document: &Document) -> anyhow::Result<SearchDocument> {
     let count = document
         .page_count()
         .map_err(|error| anyhow::anyhow!("count pages: {error}"))?;
     let mut pages = Vec::with_capacity(count);
     for page in 0..count {
-        let text = document
-            .page_text(page)
-            .map_err(|error| anyhow::anyhow!("extract page {} text: {error}", page + 1))?;
+        let model = text_blocks(document, page)
+            .map_err(|error| anyhow::anyhow!("read page {} text: {error}", page + 1))?;
+        let lines = model
+            .blocks
+            .iter()
+            .flat_map(|block| block.lines.iter().map(|line| line_text(block, line).0));
         pages.push(SearchPage {
             page,
-            lines: text.lines().map(str::to_owned).collect(),
+            lines: lines.collect(),
         });
     }
     SearchDocument::new(pages).map_err(|error| anyhow::anyhow!("search document: {error}"))
@@ -144,16 +166,7 @@ fn first_edit(
     replacement: &str,
 ) -> Option<BlockEdit> {
     for line in &block.lines {
-        let mut text = String::new();
-        let mut spans: Vec<(usize, usize, usize)> = Vec::new();
-        for run_index in &line.run_indices {
-            let Some(run) = block.run(*run_index) else {
-                continue;
-            };
-            let start = text.chars().count();
-            text.push_str(&run.text);
-            spans.push((run.index, start, run.text.chars().count()));
-        }
+        let (text, spans) = line_text(block, line);
         if text.is_empty() {
             continue;
         }

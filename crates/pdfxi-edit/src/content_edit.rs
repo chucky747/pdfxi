@@ -21,11 +21,13 @@
 //! # Replacement
 //!
 //! [`replace_run_text`] and [`replace_text_block_inline`] rewrite only the lines
-//! whose words changed: the new string takes the place of the old one, so the
-//! line keeps its position, colour and spacing and every other line keeps its
-//! bytes. When lines are added or removed, or a changed line no longer fits the
-//! page, the whole block is written again from its first run, one line per line
-//! of text. Only a line that is too long for the page is wrapped. The
+//! whose words changed. In such a line the new characters take the place of the
+//! old ones: glyphs and position numbers around them stay, and so do the
+//! position, colour and spacing of the line and every byte of the other lines.
+//! When lines are added or removed, or a changed line no longer fits the page,
+//! the whole block is written again from its first run, one line per line of
+//! text. Lines whose words did not change keep their glyphs, fonts and spacing
+//! and only move. Only a line that is too long for the page is wrapped. The
 //! run's own font is reused only when it is a non-subset simple font that can
 //! encode every character; otherwise the bundled fallback font is embedded as
 //! a `/Type0`/`/TrueType` CID font with a `/ToUnicode` CMap, a `/CIDToGIDMap`
@@ -33,7 +35,7 @@
 //!
 //! # Limits
 //!
-//! One font per rebuilt block, greedy (no justified) wrapping, and no alpha
+//! One font for the new lines of a rebuilt block, greedy (no justified) wrapping, and no alpha
 //! channel for inserted images. Text may read in any of the four quarter turns;
 //! slanted, mirrored or skewed text is treated as horizontal. Redaction and
 //! annotation appearance belong to their own modules.
@@ -150,9 +152,53 @@ pub(crate) struct ShowState {
     char_spacing: f64,
     word_spacing: f64,
     horizontal_scale: f64,
+    /// Page matrix in force, without the text matrix.
+    ctm: [f64; 6],
+    /// Bytes of the operators that set the fill colour: its space and value.
+    fill: [Option<(usize, usize)>; 2],
+    /// Where the operator starts and ends, from the line matrix, in text space.
+    span: (f64, f64),
 }
 
 impl ShowState {
+    /// Operators that set the fill colour of this text again.
+    fn fill_operators(&self, content: &[u8]) -> String {
+        let mut operators = String::new();
+        if let [None, Some(_)] = self.fill {
+            // A bare value belongs to the colour space a page starts with.
+            operators.push_str("/DeviceGray cs ");
+        }
+        for (start, end) in self.fill.iter().flatten() {
+            let bytes = content.get(*start..*end).unwrap_or(&[]);
+            operators.push_str(&String::from_utf8_lossy(bytes));
+            operators.push(' ');
+        }
+        if operators.is_empty() {
+            operators.push_str("0 g ");
+        }
+        operators
+    }
+
+    /// Move the text position by `shift` without moving the text line.
+    fn shift_operator(&self, shift: f64, font: &str, font_size: f64) -> String {
+        let size = font_size * self.horizontal_scale;
+        let (number, usual) = match size.abs() {
+            size if size < 0.001 => (-shift * 1000.0, false),
+            _ => (-shift / size * 1000.0, true),
+        };
+        if number.abs() < 0.5 {
+            String::new()
+        } else if usual {
+            format!("[{number:.4}] TJ ")
+        } else {
+            // Text without a size cannot be moved by a number of its own.
+            format!(
+                "100 Tz /{font} 1 Tf [{number:.4}] TJ {:.4} Tz /{font} {font_size:.4} Tf ",
+                self.horizontal_scale * 100.0
+            )
+        }
+    }
+
     /// The part of the showing operator that must stay when its string goes.
     fn without_text(&self) -> String {
         match self.operator {
@@ -928,14 +974,238 @@ fn replace_block_lines(
     )
 }
 
+/// Position number, in thousandths of the font size, that separates two words.
+const WORD_GAP: f64 = 200.0;
+
+/// Position number that separates two columns.
+const COLUMN_GAP: f64 = 1000.0;
+
+/// One glyph or one position number of a showing operator.
+#[derive(Clone, Debug)]
+struct ShowPiece {
+    /// Characters it shows; a space for a number that separates words.
+    text: String,
+    /// The string bytes, empty for a number.
+    bytes: Vec<u8>,
+    /// The number, zero for a glyph.
+    number: f64,
+    /// Text space it takes, before horizontal scaling.
+    advance: f64,
+}
+
+impl ShowPiece {
+    fn is_gap(&self, size: f64) -> bool {
+        self.bytes.is_empty() && -self.number >= size
+    }
+}
+
+/// Split the showing operator of a run into its glyphs and numbers.
+fn show_pieces(
+    content: &[u8],
+    run: &TextRun,
+    font: &FontInfo,
+) -> Result<Vec<ShowPiece>, TextEditError> {
+    let span = content.get(run.show_start..run.show_end).unwrap_or(&[]);
+    let operand = tokenize(span)?
+        .pop()
+        .and_then(|mut operator| operator.operands.pop());
+    let items = match operand {
+        Some(Operand::Array(items)) => items,
+        Some(text) => vec![text],
+        None => Vec::new(),
+    };
+    let mut pieces: Vec<ShowPiece> = Vec::new();
+    let mut ends_in_space = true;
+    for item in items {
+        match item {
+            Operand::Text(bytes) => {
+                let whole = font.decode(&bytes);
+                let first = pieces.len();
+                let mut offset = 0;
+                for (code, length) in font.code_units(&bytes) {
+                    let end = (offset + length).min(bytes.len());
+                    let glyph = &bytes[offset..end];
+                    offset = end;
+                    let mut advance = font.width_of_code(code) / 1000.0 * run.font_size;
+                    advance += run.state.char_spacing;
+                    if code == 32 {
+                        advance += run.state.word_spacing;
+                    }
+                    pieces.push(ShowPiece {
+                        text: font.decode(glyph),
+                        bytes: glyph.to_vec(),
+                        number: 0.0,
+                        advance,
+                    });
+                }
+                // Codes that only decode together stay together.
+                if pieces[first..]
+                    .iter()
+                    .map(|piece| piece.text.as_str())
+                    .collect::<String>()
+                    != whole
+                {
+                    let advance = pieces[first..].iter().map(|piece| piece.advance).sum();
+                    pieces.truncate(first);
+                    pieces.push(ShowPiece {
+                        text: whole.clone(),
+                        bytes,
+                        number: 0.0,
+                        advance,
+                    });
+                }
+                if let Some(last) = whole.chars().last() {
+                    ends_in_space = last.is_whitespace();
+                }
+            }
+            Operand::Number(number) => {
+                let space = -number >= WORD_GAP && !ends_in_space;
+                ends_in_space |= space;
+                pieces.push(ShowPiece {
+                    text: if space { " ".to_owned() } else { String::new() },
+                    bytes: Vec::new(),
+                    number,
+                    advance: -number / 1000.0 * run.font_size,
+                });
+            }
+            _ => {}
+        }
+    }
+    Ok(pieces)
+}
+
+/// Operators that show `pieces` in the current font.
+fn show_operators(pieces: &[ShowPiece]) -> String {
+    let mut items = String::new();
+    let mut bytes: Vec<u8> = Vec::new();
+    let mut numbers = false;
+    for piece in pieces {
+        if piece.bytes.is_empty() {
+            if !bytes.is_empty() {
+                items.push_str(&format!("<{}> ", hex_encode(&bytes)));
+                bytes.clear();
+            }
+            numbers = true;
+            items.push_str(&format!("{:.4} ", piece.number));
+        } else {
+            bytes.extend_from_slice(&piece.bytes);
+        }
+    }
+    if !bytes.is_empty() {
+        items.push_str(&format!("<{}> ", hex_encode(&bytes)));
+    }
+    match (items.is_empty(), numbers) {
+        (true, _) => String::new(),
+        (_, true) => format!("[{}] TJ ", items.trim_end()),
+        (_, false) => format!("{items}Tj "),
+    }
+}
+
+/// How one showing operator changes: some glyphs stay before and after `middle`.
+struct ShowEdit {
+    before: Vec<ShowPiece>,
+    middle: String,
+    after: Vec<ShowPiece>,
+    /// How far the end of the run moves, in user space.
+    growth: f64,
+}
+
+/// Find the glyphs that stay when the words of a run become `words`.
+///
+/// A position number of a column takes up the difference when it can, so the
+/// column after it stays in place. With `whole_column` every glyph up to the
+/// next column is replaced, so a word never mixes two fonts.
+fn plan_show_edit(
+    pieces: &[ShowPiece],
+    run: &TextRun,
+    words: &str,
+    metrics: &LayoutMetrics,
+    whole_column: bool,
+) -> Option<ShowEdit> {
+    // Characters with single spaces, each with the pieces that show it.
+    let mut old: Vec<(char, usize, usize)> = Vec::new();
+    for (index, piece) in pieces.iter().enumerate() {
+        if piece.is_gap(WORD_GAP)
+            && let Some((' ', _, end)) = old.last_mut()
+        {
+            *end = index + 1;
+        }
+        for character in piece.text.chars() {
+            if !character.is_whitespace() {
+                old.push((character, index, index + 1));
+            } else if let Some((' ', _, end)) = old.last_mut() {
+                *end = index + 1;
+            } else if !old.is_empty() {
+                old.push((' ', index, index + 1));
+            }
+        }
+    }
+    if matches!(old.last(), Some((' ', ..))) {
+        old.pop();
+    }
+    let new: Vec<char> = words.chars().collect();
+    let shared = old.len().min(new.len());
+    let mut head = (0..shared)
+        .take_while(|index| old[*index].0 == new[*index])
+        .count();
+    let mut tail = (0..shared - head)
+        .take_while(|index| old[old.len() - 1 - index].0 == new[new.len() - 1 - index])
+        .count();
+    let column = |(_, start, end): (char, usize, usize)| {
+        pieces[start..end]
+            .iter()
+            .any(|piece| piece.is_gap(COLUMN_GAP))
+    };
+    // A glyph can show several characters; it stays or goes as a whole.
+    while head > 0
+        && ((head < old.len() && old[head].1 < old[head - 1].2)
+            || (whole_column && !column(old[head - 1])))
+    {
+        head -= 1;
+    }
+    while tail > 0 && {
+        let start = old.len() - tail;
+        (start > 0 && old[start].1 < old[start - 1].2) || (whole_column && !column(old[start]))
+    } {
+        tail -= 1;
+    }
+    let start = match head {
+        0 => old.first()?.1,
+        _ => old[head - 1].2,
+    };
+    let end = match tail {
+        0 => old.last()?.2,
+        _ => old[old.len() - tail].1,
+    };
+    let middle: String = new[head..new.len() - tail].iter().collect();
+    let gone: f64 = pieces
+        .get(start..end)?
+        .iter()
+        .map(|piece| piece.advance)
+        .sum();
+    let mut change = metrics.shown_width(&middle, &run.state) - gone;
+    let mut after = pieces[end..].to_vec();
+    let needed = change / run.font_size * 1000.0;
+    if let Some(gap) = after.iter_mut().find(|piece| piece.is_gap(COLUMN_GAP))
+        && needed.is_finite()
+        && needed <= -gap.number - COLUMN_GAP / 4.0
+    {
+        gap.number += needed;
+        change = 0.0;
+    }
+    Some(ShowEdit {
+        before: pieces[..start].to_vec(),
+        middle,
+        after,
+        growth: change * run.state.horizontal_scale * run.state.scale.0,
+    })
+}
+
 /// New words for one run; the other `removed` runs of its line lose theirs.
 struct LineEdit<'a> {
     run: &'a TextRun,
+    /// Empty when the run goes as well.
     text: String,
-    /// White space at the ends of the old string, also line feeds that some
-    /// writers put there. It is written back as it was.
-    lead: &'a str,
-    tail: &'a str,
     removed: Vec<&'a TextRun>,
     /// Where the new words must end, along the line.
     limit: f64,
@@ -950,7 +1220,7 @@ fn plan_line_edit<'a>(
     line: &TextLine,
     text: &str,
     page_end: f64,
-    width: impl Fn(&TextRun, &str) -> f64,
+    end_with: impl Fn(&TextRun, &str) -> f64,
 ) -> Option<LineEdit<'a>> {
     let pieces = block.line_pieces(line);
     for (index, piece) in pieces.iter().enumerate() {
@@ -965,6 +1235,19 @@ fn plan_line_edit<'a>(
             }
             after.push_str(&next.words);
         }
+        let run = piece.run;
+        let own_place = pieces
+            .get(index + 1)
+            .is_none_or(|next| gap_between(run, next.run) >= run_height(run));
+        // The words of a whole run went away; the others stay in place.
+        if own_place && one_line(&format!("{before} {after}")) == text {
+            return Some(LineEdit {
+                run,
+                text: String::new(),
+                removed: Vec::new(),
+                limit: page_end,
+            });
+        }
         let Some(words) = text
             .strip_prefix(before.as_str())
             .and_then(|rest| rest.strip_suffix(after.as_str()))
@@ -973,20 +1256,15 @@ fn plan_line_edit<'a>(
         else {
             continue;
         };
-        let run = piece.run;
         let limit = match pieces.get(index + 1) {
             None => page_end,
-            Some(next) if gap_between(run, next.run) >= run_height(run) => {
-                run_extent(next.run).0 - run_height(run) * 0.25
-            }
+            Some(next) if own_place => run_extent(next.run).0 - run_height(run) * 0.25,
             Some(_) => continue,
         };
-        if run_extent(run).0 + width(run, words) <= limit {
+        if end_with(run, words) <= limit {
             return Some(LineEdit {
                 run,
                 text: words.to_owned(),
-                lead: ends_of(run).0,
-                tail: ends_of(run).1,
                 removed: Vec::new(),
                 limit,
             });
@@ -996,18 +1274,9 @@ fn plan_line_edit<'a>(
     Some(LineEdit {
         run: first.run,
         text: text.to_owned(),
-        lead: ends_of(first.run).0,
-        tail: ends_of(pieces.last()?.run).1,
         removed: rest.iter().map(|piece| piece.run).collect(),
         limit: page_end,
     })
-}
-
-/// White space before and after the words of a run.
-fn ends_of(run: &TextRun) -> (&str, &str) {
-    let text = run.text.as_str();
-    let lead = text.len() - text.trim_start().len();
-    (&text[..lead], &text[text.trim_end().len()..])
 }
 
 /// Replace the strings of the changed lines and keep every other byte.
@@ -1039,35 +1308,30 @@ fn edit_lines_in_place(
         .chain([' '])
         .filter(|character| !character.is_control())
         .collect();
-    // The fallback font is only needed for a line its own font cannot write.
-    let own_font = |run: &TextRun, text: &str| {
-        fonts
-            .get(&run.font)
-            .filter(|font| font.can_encode(text, text))
-    };
-    let fallback = if changed.iter().any(|(line, text)| {
-        line.run_indices
-            .iter()
-            .filter_map(|index| block.run(*index))
-            .any(|run| own_font(run, text).is_none())
-    }) {
-        Some(FallbackFont::new(fallback_font()?, &characters))
-    } else {
-        None
-    };
-    let metrics = |run: &TextRun, text: &str| match (own_font(run, text), &fallback) {
-        (Some(font), _) => Some((LayoutMetrics::Existing(font.clone(), run.font_size), false)),
-        (None, Some(Ok(font))) => {
-            Some((LayoutMetrics::Fallback(font.clone(), run.font_size), true))
+    let content = effective.page_content(page_index)?;
+    // The fallback font is only read for words the own font cannot write.
+    let fallback = std::cell::OnceCell::new();
+    let plan = |run: &TextRun, words: &str| -> Option<(ShowEdit, LayoutMetrics)> {
+        let font = fonts.get(&run.font)?;
+        let pieces = show_pieces(&content, run, font).ok()?;
+        let metrics = LayoutMetrics::Existing(font.clone(), run.font_size);
+        let edit = plan_show_edit(&pieces, run, words, &metrics, false)?;
+        if edit.middle.is_empty() || font.can_encode(&edit.middle, "") {
+            return Some((edit, metrics));
         }
-        _ => None,
+        let fallback = fallback
+            .get_or_init(|| {
+                fallback_font()
+                    .and_then(|ttf| FallbackFont::new(ttf, &characters))
+                    .ok()
+            })
+            .clone()?;
+        let metrics = LayoutMetrics::Fallback(fallback, run.font_size);
+        let edit = plan_show_edit(&pieces, run, words, &metrics, true)?;
+        Some((edit, metrics))
     };
-    let width = |run: &TextRun, text: &str| {
-        metrics(run, text).map_or(f64::INFINITY, |(metrics, _)| {
-            let spacing = run.state.char_spacing * text.chars().count() as f64
-                + run.state.word_spacing * text.matches(' ').count() as f64;
-            (metrics.measure(text) + spacing) * run.state.horizontal_scale * run.state.scale.0
-        })
+    let end_with = |run: &TextRun, words: &str| {
+        plan(run, words).map_or(f64::INFINITY, |(edit, _)| run_extent(run).1 + edit.growth)
     };
 
     let mut edits = Vec::new();
@@ -1083,14 +1347,11 @@ fn edit_lines_in_place(
             .filter_map(|index| block.run(*index))
             .map(|run| run_extent(run).1)
             .fold(run_extent(first).0 + room, f64::max);
-        let Some(edit) = plan_line_edit(block, line, text, line_end, width) else {
+        let Some(edit) = plan_line_edit(block, line, text, line_end, end_with) else {
             return Ok(None);
         };
         // The rebuild reports a character that no font can write.
-        if metrics(edit.run, &edit.text).is_none() {
-            return Ok(None);
-        }
-        if run_extent(edit.run).0 + width(edit.run, &edit.text) > edit.limit + 0.01 {
+        if !edit.text.is_empty() && end_with(edit.run, &edit.text) > edit.limit + 0.01 {
             return Ok(None);
         }
         edits.push(edit);
@@ -1102,51 +1363,53 @@ fn edit_lines_in_place(
     let mut bytes = Vec::new();
     for edit in &edits {
         let run = edit.run;
-        let (metrics, needs_fallback) =
-            metrics(run, &edit.text).ok_or_else(|| TextEditError::UnencodableText {
-                font: run.font.clone(),
-            })?;
-        let ends = |text: &str| -> Result<Vec<u8>, TextEditError> {
-            match (&metrics, text.is_ascii()) {
-                (LayoutMetrics::Existing(..), true) => Ok(text.as_bytes().to_vec()),
-                _ => encode_line(&metrics, if text.is_empty() { "" } else { " " }),
-            }
-        };
-        let encoded = hex_encode(
-            &[
-                ends(edit.lead)?,
-                encode_line(&metrics, &edit.text)?,
-                ends(edit.tail)?,
-            ]
-            .concat(),
-        );
         let mut replacement = format!(" {}", run.state.without_text());
-        if needs_fallback {
-            let resource = match &embedded {
-                Some(name) => name.clone(),
-                None => {
-                    let font_id = embed_fallback_font(document, &mut editor, &metrics)?;
-                    let name = editor
-                        .resource_name_for_font(font_id)
-                        .ok_or(TextEditError::UnsupportedPage(page_index))?
-                        .to_owned();
-                    embedded = Some(name.clone());
-                    name
+        if !edit.text.is_empty() {
+            let (show, metrics) =
+                plan(run, &edit.text).ok_or_else(|| TextEditError::UnencodableText {
+                    font: run.font.clone(),
+                })?;
+            let encoded = encode_line(&metrics, &show.middle)?;
+            if matches!(metrics, LayoutMetrics::Fallback(..)) {
+                let resource = match &embedded {
+                    Some(name) => name.clone(),
+                    None => {
+                        let font_id = embed_fallback_font(document, &mut editor, &metrics)?;
+                        let name = editor
+                            .resource_name_for_font(font_id)
+                            .ok_or(TextEditError::UnsupportedPage(page_index))?
+                            .to_owned();
+                        embedded = Some(name.clone());
+                        name
+                    }
+                };
+                let size = run.font_size;
+                replacement.push_str(&format!(
+                    "{}/{resource} {size:.4} Tf <{}> Tj /{} {size:.4} Tf {}",
+                    show_operators(&show.before),
+                    hex_encode(&encoded),
+                    run.font,
+                    show_operators(&show.after)
+                ));
+                choice = Some(FontChoice {
+                    resource,
+                    base_font: FALLBACK_BASE_FONT.to_owned(),
+                    embedded: true,
+                });
+            } else {
+                let mut pieces = show.before;
+                if !encoded.is_empty() {
+                    pieces.push(ShowPiece {
+                        text: show.middle,
+                        bytes: encoded,
+                        number: 0.0,
+                        advance: 0.0,
+                    });
                 }
-            };
-            let size = run.font_size;
-            replacement.push_str(&format!(
-                "/{resource} {size:.4} Tf <{encoded}> Tj /{} {size:.4} Tf ",
-                run.font
-            ));
-            choice = Some(FontChoice {
-                resource,
-                base_font: FALLBACK_BASE_FONT.to_owned(),
-                embedded: true,
-            });
-        } else {
-            replacement.push_str(&format!("<{encoded}> Tj "));
-            choice.get_or_insert_with(|| existing_choice(&fonts, run));
+                pieces.extend(show.after);
+                replacement.push_str(&show_operators(&pieces));
+                choice.get_or_insert_with(|| existing_choice(&fonts, run));
+            }
         }
         bytes.push((run.show_start, run.show_end, replacement));
         for run in &edit.removed {
@@ -1159,7 +1422,8 @@ fn edit_lines_in_place(
         return Ok(None);
     };
     if !bytes.is_empty() {
-        let content = splice_spans(&effective.page_content(page_index)?, bytes);
+        check_operators(&bytes)?;
+        let content = splice_spans(&content, bytes);
         commit_page_content(document, editor, content)?;
     }
     Ok(Some(ReplaceOutcome {
@@ -1169,6 +1433,21 @@ fn edit_lines_in_place(
         lines: lines.len(),
         font,
     }))
+}
+
+/// Refuse operators with a number that no content stream can hold.
+fn check_operators(spans: &[(usize, usize, String)]) -> Result<(), TextEditError> {
+    let broken = spans
+        .iter()
+        .flat_map(|(_, _, operators)| operators.split_whitespace())
+        .filter_map(|token| token.trim_matches(['[', ']']).parse::<f64>().ok())
+        .any(|number| !number.is_finite());
+    if broken {
+        return Err(TextEditError::MalformedContent(
+            "a text position or size is out of range".to_owned(),
+        ));
+    }
+    Ok(())
 }
 
 /// The font a run already uses, as an outcome reports it.
@@ -1204,40 +1483,38 @@ fn commit_page_content(
     editor.commit(document)
 }
 
-/// Where line `index` of `lines` starts, taken from the line it replaces.
+/// The line of the block that line `index` of `lines` replaces.
 ///
-/// Unchanged lines before and after the edit keep their own start, so an added
+/// Unchanged lines before and after the edit keep their own place, so an added
 /// line does not shift the indents below it.
-fn line_start(block: &TextBlock, lines: &[String], index: usize) -> f64 {
-    let old: Vec<String> = block
-        .lines
-        .iter()
-        .map(|line| block.line_text(line))
-        .collect();
+fn replaced_line(old: &[String], lines: &[String], index: usize) -> usize {
     let same_end = old
         .iter()
         .rev()
         .zip(lines.iter().rev())
         .take_while(|(old, new)| old == new)
         .count();
-    let source = if lines.len() - index <= same_end {
+    if lines.len() - index <= same_end {
         index + old.len() - lines.len()
     } else {
         index.min(old.len().saturating_sub(1))
-    };
-    block
-        .lines
-        .get(source)
-        .and_then(|line| line.run_indices.first())
-        .and_then(|index| block.run(*index))
-        .map_or(0.0, |run| run_extent(run).0)
+    }
+}
+
+/// One line of a rebuilt block.
+enum RebuiltLine {
+    /// A line whose words did not change: its own operators, moved.
+    Kept,
+    /// New words, or a part of them that fits.
+    Written(String),
 }
 
 /// Re-emit one block, wrapping each of `lines` at `target_width`.
 ///
 /// Every show operator of `block` is replaced; the new text starts at the first
-/// run, with its font, size, colour and matrix. The text state that follows the
-/// block is put back.
+/// run, with its font, size and matrix. Without a `style`, a line whose
+/// words did not change and that fits keeps its glyphs, fonts and spacing and
+/// only moves. The text state that follows the block is put back.
 #[allow(clippy::too_many_arguments)]
 fn rebuild_block(
     document: &mut Document,
@@ -1250,11 +1527,54 @@ fn rebuild_block(
     style: Option<&RunStyleOverride>,
 ) -> Result<ReplaceOutcome, TextEditError> {
     let anchor = block.runs.first().ok_or(TextEditError::EmptyText)?;
-    let paragraph = &lines.join(" ");
     let fonts = load_fonts(effective, &effective.page(page_index)?)?;
+    let content = effective.page_content(page_index)?;
     let existing = fonts.get(&anchor.font);
+    let old: Vec<String> = block
+        .lines
+        .iter()
+        .map(|line| block.line_text(line))
+        .collect();
+    let runs_of = |line: usize| -> Vec<&TextRun> {
+        block.lines.get(line).map_or_else(Vec::new, |line| {
+            line.run_indices
+                .iter()
+                .filter_map(|index| block.run(*index))
+                .collect()
+        })
+    };
+    let first_run = |line: usize| runs_of(line).first().copied().unwrap_or(anchor);
+    let keeps = |line: usize, text: &String| {
+        let runs = runs_of(line);
+        let length = runs
+            .iter()
+            .map(|run| run_extent(run).1)
+            .fold(f64::NEG_INFINITY, f64::max)
+            - run_extent(first_run(line)).0;
+        style.is_none()
+            && old.get(line) == Some(text)
+            && length <= target_width + 0.01
+            && runs
+                .iter()
+                .all(|run| run.state.ctm == anchor.state.ctm && fonts.contains_key(&run.font))
+    };
+    let sources: Vec<(usize, bool)> = lines
+        .iter()
+        .enumerate()
+        .map(|(index, text)| {
+            let line = replaced_line(&old, lines, index);
+            (line, keeps(line, text))
+        })
+        .collect();
+    let paragraph = &lines
+        .iter()
+        .zip(&sources)
+        .filter(|(_, (_, kept))| !kept)
+        .map(|(line, _)| line.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
 
-    let reuse = existing.is_some_and(|font| font.can_encode(paragraph, reported_text));
+    let reuse = existing.is_some_and(|font| paragraph.is_empty() || font.can_encode(paragraph, ""));
     let font_size = style
         .and_then(|style| style.font_size)
         .unwrap_or(anchor.font_size);
@@ -1274,6 +1594,7 @@ fn rebuild_block(
         let ttf = fallback_font()?;
         let chars: BTreeSet<char> = paragraph
             .chars()
+            .chain([' '])
             .filter(|character| !character.is_control())
             .collect();
         let fallback = FallbackFont::new(ttf, &chars)?;
@@ -1285,26 +1606,46 @@ fn rebuild_block(
         };
     }
 
-    let scaling = style
-        .and_then(|style| style.horizontal_scaling)
-        .unwrap_or(100.0);
-    let (along, across) = anchor.state.scale;
-    let options = ReflowOptions {
-        // Widths are measured in text space.
-        target_width: target_width / (along * scaling / 100.0),
-        preserve_leading_whitespace: false,
-        preserve_trailing_whitespace: false,
+    // Spacing comes from the style, or else from the line that is replaced.
+    let state_of = |line: usize| {
+        let mut state = first_run(line).state;
+        if let Some(style) = style {
+            state.char_spacing = style.character_spacing.unwrap_or(state.char_spacing);
+            state.word_spacing = style.word_spacing.unwrap_or(state.word_spacing);
+            state.horizontal_scale = style
+                .horizontal_scaling
+                .map_or(state.horizontal_scale, |percent| percent / 100.0);
+        }
+        state
     };
-    let measure = |character: char| metrics.advance(character);
-    let adapter = crate::paragraph_edit::FnMetrics::new(measure);
-    let mut reflowed: Vec<(f64, String)> = Vec::new();
-    for (index, line) in lines.iter().enumerate() {
-        let start = line_start(block, lines, index);
-        for part in reflow_paragraph(line, &options, &adapter, &EditLimits::default())? {
-            reflowed.push((start, part.text));
+    let (along, across) = anchor.state.scale;
+    let mut rebuilt: Vec<(usize, RebuiltLine)> = Vec::new();
+    for (text, (line, kept)) in lines.iter().zip(&sources) {
+        if *kept {
+            rebuilt.push((*line, RebuiltLine::Kept));
+            continue;
+        }
+        let state = state_of(*line);
+        let scaling = match state.horizontal_scale.abs() {
+            scaling if scaling > 0.001 => scaling,
+            _ => 1.0,
+        };
+        let options = ReflowOptions {
+            // Widths are measured in text space.
+            target_width: target_width / (along * scaling),
+            preserve_leading_whitespace: false,
+            preserve_trailing_whitespace: false,
+        };
+        // Mirrored text runs backwards; wrapping needs its length.
+        let measure = |character: char| {
+            (metrics.shown_advance(character, &state) * font_size.signum()).max(0.0)
+        };
+        let adapter = crate::paragraph_edit::FnMetrics::new(measure);
+        for part in reflow_paragraph(text, &options, &adapter, &EditLimits::default())? {
+            rebuilt.push((*line, RebuiltLine::Written(part.text)));
         }
     }
-    if reflowed.is_empty() {
+    if rebuilt.is_empty() {
         return Err(TextEditError::EmptyText);
     }
 
@@ -1323,52 +1664,137 @@ fn rebuild_block(
     // Lines keep the distance they had; a single line gets the usual one.
     let baseline =
         |run: &TextRun| to_line_frame(run.turn, (f64::from(run.start.x), f64::from(run.start.y))).1;
-    let usual = font_size * LINE_HEIGHT_FACTOR;
-    let line_step = match block.runs.last() {
+    let usual = font_size * LINE_HEIGHT_FACTOR * across;
+    let average = match block.runs.last() {
         Some(last) if block.lines.len() > 1 => {
-            let pitch = (baseline(anchor) - baseline(last)) / (block.lines.len() - 1) as f64;
-            (pitch / across * font_size / anchor.font_size).max(font_size * 0.8)
+            (baseline(anchor) - baseline(last)) / (block.lines.len() - 1) as f64
         }
         _ => usual,
     };
-    let line_step = if line_step.is_finite() {
-        line_step
-    } else {
-        usual
-    };
-    let character_spacing = style
-        .and_then(|style| style.character_spacing)
-        .unwrap_or(0.0);
-    let word_spacing = style.and_then(|style| style.word_spacing).unwrap_or(0.0);
-    let mut generated = format!(
-        " {}{character_spacing:.4} Tc {word_spacing:.4} Tw {scaling:.4} Tz ",
-        anchor.state.without_text()
-    );
-    if style.is_some() {
-        generated.push_str("0 Ts ");
-    }
-    // Without a colour in the style the text keeps the colour it has.
-    if let Some([red, green, blue]) = style.and_then(|style| style.fill_color) {
-        generated.push_str(&format!("{red:.4} {green:.4} {blue:.4} rg "));
-    }
-    generated.push_str(&format!("/{} {font_size:.4} Tf ", choice.resource));
-    let first_start = run_extent(anchor).0;
-    let line_total = reflowed.len();
-    for (line_index, (start, text)) in reflowed.into_iter().enumerate() {
-        let mut shown = text;
-        if line_index + 1 < line_total {
-            shown.push(' ');
+    let distance = |line: usize| {
+        let own = match line {
+            0 => average,
+            _ => baseline(first_run(line - 1)) - baseline(first_run(line)),
+        };
+        let own = if own > 0.0 { own } else { average };
+        let step = match style {
+            Some(_) => (own * font_size / anchor.font_size).max(usual / LINE_HEIGHT_FACTOR * 0.8),
+            None => own,
+        };
+        if step.is_finite() && step > 0.0 {
+            step
+        } else {
+            usual
         }
-        let encoded = encode_line(&metrics, &shown)?;
-        let offset = Matrix::translate(
-            (start - first_start) / along,
-            -(line_index as f64) * line_step,
+    };
+
+    let mut generated = format!(" {}", anchor.state.without_text());
+    let mut spacing = String::new();
+    let mut font = String::new();
+    // Without a colour in the style every line keeps the colour it has.
+    let own_colour = anchor.state.fill_operators(&content);
+    let mut colour = own_colour.clone();
+    let recolour = style.and_then(|style| style.fill_color);
+    let mut set_state = |generated: &mut String, state: &ShowState, name: &str, size: f64| {
+        let wanted = format!(
+            "{:.4} Tc {:.4} Tw {:.4} Tz ",
+            state.char_spacing,
+            state.word_spacing,
+            state.horizontal_scale * 100.0
         );
-        generated.push_str(&format!(
-            "{} Tm <{}> Tj ",
-            matrix_operands(Matrix::multiply(offset, Matrix(anchor.matrix))),
-            hex_encode(&encoded)
-        ));
+        if wanted != spacing {
+            generated.push_str(&wanted);
+            if spacing.is_empty() && style.is_some() {
+                generated.push_str("0 Ts ");
+            }
+            if spacing.is_empty()
+                && let Some([red, green, blue]) = recolour
+            {
+                colour = format!("{red:.4} {green:.4} {blue:.4} rg ");
+                generated.push_str(&colour);
+            }
+            spacing = wanted;
+        }
+        let wanted = state.fill_operators(&content);
+        if recolour.is_none() && wanted != colour {
+            generated.push_str(&wanted);
+            colour = wanted;
+        }
+        let wanted = format!("/{name} {size:.4} Tf ");
+        if wanted != font {
+            generated.push_str(&wanted);
+            font = wanted;
+        }
+    };
+    let first_start = run_extent(anchor).0;
+    let line_total = rebuilt.len();
+    // Distance of the current line below the first one, in user space.
+    let mut below = 0.0;
+    // Where text that follows on the same line continues.
+    let mut line_end = None;
+    for (index, (line, text)) in rebuilt.into_iter().enumerate() {
+        if index > 0 {
+            below += distance(line);
+        }
+        let first = first_run(line);
+        match text {
+            RebuiltLine::Kept => {
+                let up = baseline(anchor) - below - baseline(first);
+                for run in runs_of(line) {
+                    let Some(own) = fonts.get(&run.font) else {
+                        continue;
+                    };
+                    set_state(&mut generated, &run.state, &run.font, run.font_size);
+                    let moved = Matrix::translate(0.0, up / run.state.scale.1);
+                    // The matrix of a run is that of its first glyph.
+                    let pieces = show_pieces(&content, run, own)?;
+                    let glyphs = pieces
+                        .iter()
+                        .position(|piece| !piece.bytes.is_empty())
+                        .unwrap_or(0);
+                    generated.push_str(&format!(
+                        "{} Tm {}",
+                        matrix_operands(Matrix::multiply(moved, Matrix(run.matrix))),
+                        show_operators(&pieces[glyphs..])
+                    ));
+                }
+            }
+            RebuiltLine::Written(mut shown) => {
+                if index + 1 < line_total {
+                    shown.push(' ');
+                }
+                let state = state_of(line);
+                set_state(&mut generated, &state, &choice.resource, font_size);
+                if line_total == 1 && block.lines.len() == 1 {
+                    // A space or position number at the old end stays there.
+                    let mut width = metrics.shown_width(&shown, &state) * state.horizontal_scale;
+                    if let Some(run) = runs_of(line).last()
+                        && let Some(own) = fonts.get(&run.font)
+                    {
+                        width += show_pieces(&content, run, own)?
+                            .iter()
+                            .rev()
+                            .take_while(|piece| piece.text.trim().is_empty())
+                            .map(|piece| piece.advance * run.state.horizontal_scale)
+                            .sum::<f64>();
+                    }
+                    line_end = Some(Matrix::multiply(
+                        Matrix::translate(width, 0.0),
+                        Matrix(anchor.matrix),
+                    ));
+                }
+                let offset =
+                    Matrix::translate((run_extent(first).0 - first_start) / along, -below / across);
+                generated.push_str(&format!(
+                    "{} Tm <{}> Tj ",
+                    matrix_operands(Matrix::multiply(offset, Matrix(anchor.matrix))),
+                    hex_encode(&encode_line(&metrics, &shown)?)
+                ));
+            }
+        }
+    }
+    if colour != own_colour {
+        generated.push_str(&own_colour);
     }
     let state = &anchor.state;
     generated.push_str(&format!(
@@ -1381,19 +1807,30 @@ fn rebuild_block(
         matrix_operands(Matrix(state.line_matrix))
     ));
 
-    let spans = block
+    // Text after the block can continue where a removed string ended.
+    let last = block.runs.iter().map(|run| run.show_start).max();
+    let spans: Vec<_> = block
         .runs
         .iter()
         .map(|run| {
-            let replacement = if run.index == anchor.index {
-                generated.clone()
-            } else {
-                format!(" {}", run.state.without_text())
+            let (start, end) = run.state.span;
+            let end = match line_end {
+                Some(new) if Some(run.show_start) == last => {
+                    text_offset(Matrix(run.state.line_matrix), new)
+                }
+                _ => end,
             };
+            let (mut replacement, shift) = if run.index == anchor.index {
+                (generated.clone(), end)
+            } else {
+                (format!(" {}", run.state.without_text()), end - start)
+            };
+            replacement.push_str(&run.state.shift_operator(shift, &run.font, run.font_size));
             (run.show_start, run.show_end, replacement)
         })
         .collect();
-    let content = splice_spans(&effective.page_content(page_index)?, spans);
+    check_operators(&spans)?;
+    let content = splice_spans(&content, spans);
     commit_page_content(document, editor, content)?;
 
     Ok(ReplaceOutcome {
@@ -3733,6 +4170,22 @@ impl LayoutMetrics {
     fn measure(&self, text: &str) -> f64 {
         text.chars().map(|character| self.advance(character)).sum()
     }
+
+    /// Advance with the character and word spacing of `state`.
+    fn shown_advance(&self, character: char, state: &ShowState) -> f64 {
+        let mut advance = self.advance(character) + state.char_spacing;
+        // Readers add word spacing to the one-byte code 32 only.
+        if character == ' ' && matches!(self, Self::Existing(..)) {
+            advance += state.word_spacing;
+        }
+        advance
+    }
+
+    fn shown_width(&self, text: &str, state: &ShowState) -> f64 {
+        text.chars()
+            .map(|character| self.shown_advance(character, state))
+            .sum()
+    }
 }
 
 /// Encode one line using the selected font.
@@ -4221,8 +4674,10 @@ impl FontInfo {
 
     fn advance_for_char(&self, character: char, font_size: f64) -> f64 {
         let code = u32::from(character);
-        let width = self.width_of_code(code) / 1000.0 * font_size;
-        if width <= 0.0 { font_size * 0.5 } else { width }
+        // Mirrored text has a negative size, so only the glyph width counts.
+        let width = self.width_of_code(code);
+        let width = if width > 0.0 { width } else { 500.0 };
+        width / 1000.0 * font_size
     }
 }
 
@@ -4544,6 +4999,7 @@ struct GraphicsState {
     char_spacing: f64,
     word_spacing: f64,
     horizontal_scale: f64,
+    fill: [Option<(usize, usize)>; 2],
 }
 
 impl GraphicsState {
@@ -4556,6 +5012,7 @@ impl GraphicsState {
             char_spacing: 0.0,
             word_spacing: 0.0,
             horizontal_scale: 1.0,
+            fill: [None; 2],
         }
     }
 }
@@ -4687,6 +5144,10 @@ fn scan_runs(
                 }
             }
             "Ts" => {}
+            "g" | "rg" | "k" | "cs" => {
+                state.fill = [Some((operator.start, operator.end)), None];
+            }
+            "sc" | "scn" => state.fill[1] = Some((operator.start, operator.end)),
             "Tj" => {
                 if let Some(Operand::Text(bytes)) = operator.operands.last() {
                     let start_matrix = text_matrix.0;
@@ -4707,18 +5168,26 @@ fn scan_runs(
                             show_end: operator.end,
                             operator: ShowOperator::Show,
                             line_matrix,
+                            before: Matrix(start_matrix),
+                            after: text_matrix,
                         },
                     );
                 }
             }
             "TJ" => {
                 if let Some(Operand::Array(items)) = operator.operands.last() {
-                    let start_matrix = text_matrix.0;
-                    let start = Matrix::multiply(text_matrix, state.ctm).point();
+                    let before = text_matrix;
+                    let mut start_matrix = text_matrix.0;
+                    let mut start = Matrix::multiply(text_matrix, state.ctm).point();
                     let mut text = String::new();
                     for item in items {
                         match item {
                             Operand::Text(bytes) => {
+                                // Numbers before the first glyph only place it.
+                                if text.is_empty() {
+                                    start_matrix = text_matrix.0;
+                                    start = Matrix::multiply(text_matrix, state.ctm).point();
+                                }
                                 if let Some(font) = fonts.get(&state.font) {
                                     text.push_str(&font.decode(bytes));
                                 }
@@ -4730,6 +5199,12 @@ fn scan_runs(
                                 );
                             }
                             Operand::Number(adjustment) => {
+                                if -adjustment >= WORD_GAP
+                                    && !text.is_empty()
+                                    && !text.ends_with(char::is_whitespace)
+                                {
+                                    text.push(' ');
+                                }
                                 let shift =
                                     -adjustment / 1000.0 * state.font_size * state.horizontal_scale;
                                 text_matrix =
@@ -4752,6 +5227,8 @@ fn scan_runs(
                             show_end: operator.end,
                             operator: ShowOperator::Show,
                             line_matrix,
+                            before,
+                            after: text_matrix,
                         },
                     );
                 }
@@ -4778,6 +5255,8 @@ fn scan_runs(
                             show_end: operator.end,
                             operator: ShowOperator::NextLine,
                             line_matrix,
+                            before: line_matrix,
+                            after: text_matrix,
                         },
                     );
                 }
@@ -4812,6 +5291,8 @@ fn scan_runs(
                             show_end: operator.end,
                             operator: ShowOperator::SpacedNextLine,
                             line_matrix,
+                            before: line_matrix,
+                            after: text_matrix,
                         },
                     );
                 }
@@ -4867,6 +5348,21 @@ struct ShownRun {
     show_end: usize,
     operator: ShowOperator,
     line_matrix: Matrix,
+    /// Text matrix before and after the operator.
+    before: Matrix,
+    after: Matrix,
+}
+
+/// How far the start of `at` lies along the text line of `line`, in text space.
+fn text_offset(line: Matrix, at: Matrix) -> f64 {
+    let [right, up, _, _, x, y] = line.0;
+    let [.., to_x, to_y] = at.0;
+    let square = right * right + up * up;
+    if square > 0.0 {
+        ((to_x - x) * right + (to_y - y) * up) / square
+    } else {
+        0.0
+    }
 }
 
 /// Record one shown string as a run when it has visible text.
@@ -4908,6 +5404,12 @@ fn push_run(runs: &mut Vec<RawRun>, shown: ShownRun) {
             char_spacing: shown.state.char_spacing,
             word_spacing: shown.state.word_spacing,
             horizontal_scale: shown.state.horizontal_scale,
+            ctm: shown.state.ctm.0,
+            fill: shown.state.fill,
+            span: (
+                text_offset(shown.line_matrix, shown.before),
+                text_offset(shown.line_matrix, shown.after),
+            ),
         },
     });
 }
@@ -8274,12 +8776,8 @@ mod tests {
         let after = String::from_utf8(document.page_content(0).expect("content")).expect("text");
         let hex = hex_encode(b"Changed third line");
         assert_eq!(
-            after.split_whitespace().collect::<Vec<_>>().join(" "),
-            content
-                .replace("(Third line) '", &format!("T* <{hex}> Tj"))
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" "),
+            after.trim_end(),
+            content.replace("(Third line) '", &format!(" T* <{hex}> Tj ")),
             "only the changed string differs"
         );
         assert_placed(
@@ -8429,6 +8927,341 @@ mod tests {
                 700.0,
             )],
         );
+    }
+
+    fn content_text(document: &Document) -> String {
+        let content = document.page_content(0).expect("content");
+        String::from_utf8(content)
+            .expect("text")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// Position numbers place words and columns; they must survive an edit.
+    #[test]
+    fn position_numbers_around_the_changed_word_stay() {
+        let line =
+            "BT /F1 12 Tf 72 700 Td [(Al) 20 (pha) -300 (Be) 15 (ta) -5000 (Gam) 10 (ma)] TJ ET";
+        let mut document = document_with_content(line);
+        let model = text_blocks(&document, 0).expect("model");
+        assert_eq!(model.blocks[0].text(), "Alpha Beta Gamma");
+        let end = model.blocks[0].rect.x1();
+
+        replace_text_block_inline(&mut document, 0, 0, "Alpha Bet Gamma").expect("edit");
+        let after = reopened(&document);
+        let text = content_text(&after);
+        let hex = |text: &str| hex_encode(text.as_bytes());
+        let start = format!(
+            "[<{}> 20.0000 <{}> -300.0000 <{}> 15.0000 <{}> -5",
+            hex("Al"),
+            hex("pha"),
+            hex("Be"),
+            hex("t")
+        );
+        assert!(text.contains(&start), "{text}");
+        assert!(
+            text.contains(&format!("<{}> 10.0000 <{}>] TJ", hex("Gam"), hex("ma"))),
+            "{text}"
+        );
+        // The next column did not move.
+        let model = text_blocks(&after, 0).expect("model");
+        assert!((model.blocks[0].rect.x1() - end).abs() < 0.05);
+        assert_eq!(model.blocks[0].text(), "Alpha Bet Gamma");
+
+        // Another font for one word leaves the next column alone as well.
+        let mut document = document_with_content(line);
+        replace_text_block_inline(&mut document, 0, 0, "Alpha \u{2014} Gamma").expect("edit");
+        let after = reopened(&document);
+        assert!(content_text(&after).contains(&format!("10.0000 <{}>] TJ", hex("ma"))));
+        let model = text_blocks(&after, 0).expect("model");
+        assert!((model.blocks[0].rect.x1() - end).abs() < 0.05);
+        assert_eq!(model.blocks[0].text(), "Alpha \u{2014} Gamma");
+    }
+
+    /// Real files: changing or adding a line leaves every other line alone.
+    #[test]
+    fn edits_in_real_files_leave_the_other_lines_in_place() {
+        let mut edits = 0;
+        for name in [
+            "browser-print.pdf",
+            "microsoft-excel-2019-sample.pdf",
+            "powerpoint-slides.pdf",
+        ] {
+            let source = fixture(name);
+            for page in 0..source.page_count().expect("pages") {
+                let model = text_blocks(&source, page).expect("model");
+                for block in model.blocks.iter().take(8) {
+                    let text = block.text();
+                    let last = block.lines.len() - 1;
+                    // Words at the end of the last line, then a line below it.
+                    for (wanted, kept) in [
+                        (format!("{text} x"), last),
+                        (format!("{text}\nAdded"), last + 1),
+                    ] {
+                        let mut document = fixture(name);
+                        replace_text_block_inline(&mut document, page, block.index, &wanted)
+                            .expect("edit");
+                        edits += 1;
+                        let after = text_blocks(&reopened(&document), page).expect("model");
+                        for run in block.runs.iter().filter(|run| run.line < kept) {
+                            assert!(
+                                after.runs().any(|new| {
+                                    new.text.trim() == run.text.trim()
+                                        && new.font == run.font
+                                        && (new.rect.x0() - run.rect.x0()).abs() < 0.1
+                                        && (new.rect.x1() - run.rect.x1()).abs() < 0.1
+                                        && (new.start.y - run.start.y).abs() < 0.1
+                                }),
+                                "{name} page {page} block {}: {run:?} moved",
+                                block.index
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        assert!(edits >= 20, "only {edits} edits");
+    }
+
+    #[test]
+    fn a_line_feed_in_a_string_is_not_drawn_as_a_space_in_another_font() {
+        let mut document = document_with_content(
+            "BT /F1 12 Tf 14 TL 72 700 Td (First line) Tj T* (\\nSecond line\\n) Tj ET",
+        );
+        replace_text_block_inline(&mut document, 0, 0, "First line\nSecond \u{2014} line")
+            .expect("edit");
+        let text = content_text(&reopened(&document));
+        assert!(text.contains("T* <0a> Tj /"), "{text}");
+        assert!(text.contains("Tf <0a> Tj"), "{text}");
+    }
+
+    #[test]
+    fn a_removed_column_leaves_the_others_in_place() {
+        let row = "BT /F1 12 Tf 72 700 Td (Rent) Tj 200 0 Td (900) Tj 100 0 Td (paid) Tj ET";
+        for (text, expected) in [
+            ("Rent 900", [("Rent", 72.0, 700.0), ("900", 272.0, 700.0)]),
+            ("Rent paid", [("Rent", 72.0, 700.0), ("paid", 372.0, 700.0)]),
+            ("900 paid", [("900", 272.0, 700.0), ("paid", 372.0, 700.0)]),
+        ] {
+            let mut document = document_with_content(row);
+            replace_text_block_inline(&mut document, 0, 0, text).expect("edit");
+            assert_placed(&reopened(&document), &expected);
+        }
+    }
+
+    /// An added line must not change the look of the lines around it.
+    #[test]
+    fn a_rebuild_keeps_the_spacing_and_fonts_of_unchanged_lines() {
+        let content = "/P <</MCID 0>> BDC q 1 0 0 1 72 700 cm BT /F1 12 Tf 80 Tz 2 Tw 0.5 Tc 14 TL \
+                       (First line) Tj T* 4 Tw [-1500 (Sec) 20 (ond) -4000 (line)] TJ \
+                       0 -20 TD 120 Tz (Third line) Tj ET Q EMC";
+        let mut document = document_with_content(content);
+        let before = text_blocks(&document, 0).expect("model");
+        assert_eq!(
+            before.blocks[0].text(),
+            "First line\nSecond line\nThird line"
+        );
+        let outcome = replace_text_block_inline(
+            &mut document,
+            0,
+            0,
+            "First line\nSecond line\nAdded line\nThird line",
+        )
+        .expect("add a line");
+        assert_eq!(outcome.lines, 4);
+        let after = text_blocks(&reopened(&document), 0).expect("model");
+        let (old, new): (Vec<_>, Vec<_>) = (before.runs().collect(), after.runs().collect());
+        assert_eq!(new.len(), 4, "{new:?}");
+        for (from, to, moved) in [(0, 0, 0.0), (1, 1, 0.0), (2, 3, -20.0)] {
+            let (old, new): (&TextRun, &TextRun) = (old[from], new[to]);
+            assert_eq!(old.text.trim(), new.text.trim());
+            assert_eq!(old.state.horizontal_scale, new.state.horizontal_scale);
+            assert_eq!(old.state.word_spacing, new.state.word_spacing);
+            assert_eq!(old.state.char_spacing, new.state.char_spacing);
+            assert!((new.rect.x0() - old.rect.x0()).abs() < 0.05);
+            assert!(
+                (new.rect.x1() - old.rect.x1()).abs() < 0.05,
+                "{old:?} {new:?}"
+            );
+            assert!(
+                (new.start.y - old.start.y - moved).abs() < 0.05,
+                "{old:?} {new:?}"
+            );
+        }
+        // The new line looks like the line whose place it took.
+        assert_eq!(new[2].text.trim(), "Added line");
+        assert_eq!(new[2].state.horizontal_scale, 1.2);
+    }
+
+    /// Text that continues without a position of its own follows the new text.
+    #[test]
+    fn a_rebuild_keeps_the_text_that_continues_after_it() {
+        let content = "/P <</MCID 0>> BDC BT /F1 12 Tf 72 700 Td (Hello ) Tj \
+                       /Span <</MCID 1>> BDC [-250 (wor) 20 (ld)] TJ EMC ( again) Tj \
+                       0 -20 Td (Below) Tj ET EMC";
+        for (size, colour) in [(12.0, None), (24.0, None), (12.0, Some([1.0, 0.0, 0.0]))] {
+            let mut document = document_with_content(content);
+            let before = text_blocks(&document, 0).expect("model");
+            let find = |model: &PageTextModel, text: &str| {
+                model
+                    .runs()
+                    .find(|run| run.text.trim() == text)
+                    .cloned()
+                    .unwrap_or_else(|| panic!("no {text}"))
+            };
+            let index = find(&before, "world").index;
+            let style = RunStyleOverride {
+                font_size: Some(size),
+                fill_color: colour,
+                ..RunStyleOverride::default()
+            };
+            restyle_run_text(&mut document, 0, index, &style).expect("restyle");
+            let after = text_blocks(&reopened(&document), 0).expect("model");
+            let (word, again) = (find(&after, "world"), find(&after, "again"));
+            assert!(
+                (again.start.x - word.rect.x1()).abs() < 0.5,
+                "{size}: {word:?} {again:?}"
+            );
+            assert_eq!(again.start.y, word.start.y);
+            for text in ["Hello", "Below"] {
+                let (old, new) = (find(&before, text), find(&after, text));
+                assert!((old.start.x - new.start.x).abs() < 0.01, "{text}");
+                assert!((old.start.y - new.start.y).abs() < 0.01, "{text}");
+            }
+        }
+    }
+
+    /// The same for mirrored text, runs out of order, gaps and text without a size.
+    #[test]
+    fn continued_text_keeps_its_place_in_unusual_lines() {
+        let find = |document: &Document, text: &str| {
+            let model = text_blocks(document, 0).expect("model");
+            let run = model.runs().find(|run| run.text.trim() == text).cloned();
+            run.unwrap_or_else(|| panic!("no {text}"))
+        };
+        let red = RunStyleOverride {
+            fill_color: Some([1.0, 0.0, 0.0]),
+            ..RunStyleOverride::default()
+        };
+        // Nothing but the colour changes, so the next text stays.
+        for word in [
+            "BT /F1 12 Tf -100 Tz 72 700 Td (Word) Tj",
+            "BT /F1 12 Tf 150 Tz 2 Tc 72 700 Td (Word  ) Tj",
+            "BT /F1 12 Tf 72 700 Td [(Word) -900] TJ",
+            "BT /F1 12 Tf 14 TL 72 714 Td (Word) '",
+            "BT /F1 12 Tf 0 1 -1 0 72 300 Tm (Word) Tj",
+            "BT /F1 -12 Tf 72 700 Td (Word) Tj",
+        ] {
+            let mut document =
+                document_with_content(&format!("/Span <</MCID 1>> BDC {word} EMC (Next) Tj ET"));
+            let old = find(&document, "Next");
+            let index = find(&document, "Word").index;
+            restyle_run_text(&mut document, 0, index, &red).expect("restyle");
+            let new = find(&reopened(&document), "Next");
+            assert!(
+                (old.start.x - new.start.x).abs() < 0.05
+                    && (old.start.y - new.start.y).abs() < 0.05,
+                "{word}: {old:?} {new:?}"
+            );
+        }
+        // The first word of the line is the last one in the page content.
+        let mut document = document_with_content(
+            "/Span <</MCID 1>> BDC BT /F1 12 Tf 100 700 Td (Two) Tj -28 0 Td (One) Tj EMC \
+             (Next) Tj ET",
+        );
+        let index = find(&document, "One").index;
+        restyle_run_text(&mut document, 0, index, &red).expect("restyle");
+        let document = reopened(&document);
+        let model = text_blocks(&document, 0).expect("model");
+        let end = model.runs().filter(|run| run.text.trim() != "Next");
+        let end = end.map(|run| run.rect.x1()).fold(0.0, f32::max);
+        let next = find(&document, "Next");
+        assert!((next.start.x - end).abs() < 0.5, "{end} {next:?}");
+        // Letter spacing moves the text position although the size is zero.
+        let mut document = document_with_content(
+            "/Span <</MCID 1>> BDC BT /F1 0 Tf 20 Tc 72 700 Td (Word) Tj EMC \
+             /F1 12 Tf 0 Tc (Next) Tj ET",
+        );
+        let index = find(&document, "Word").index;
+        let style = RunStyleOverride {
+            font_size: Some(12.0),
+            ..RunStyleOverride::default()
+        };
+        restyle_run_text(&mut document, 0, index, &style).expect("restyle");
+        let document = reopened(&document);
+        let (word, next) = (find(&document, "Word"), find(&document, "Next"));
+        assert!(
+            next.start.x > 152.0 && (next.start.x - word.rect.x1()).abs() < 0.5,
+            "{word:?} {next:?}"
+        );
+    }
+
+    #[test]
+    fn a_new_colour_ends_with_its_block() {
+        let mut document = document_with_content(
+            "/P <</MCID 0>> BDC BT 0 g /F1 12 Tf 72 700 Td (First) Tj ET EMC \
+             /P <</MCID 1>> BDC BT /F1 12 Tf 72 650 Td (Second) Tj ET EMC",
+        );
+        let style = RunStyleOverride {
+            fill_color: Some([1.0, 0.0, 0.0]),
+            ..RunStyleOverride::default()
+        };
+        restyle_run_text(&mut document, 0, 0, &style).expect("restyle");
+        let document = reopened(&document);
+        let content = document.page_content(0).expect("content");
+        let model = text_blocks(&document, 0).expect("model");
+        let colours: Vec<String> = model
+            .runs()
+            .map(|run| run.state.fill_operators(&content).trim().to_owned())
+            .collect();
+        assert_eq!(colours, ["1.0000 0.0000 0.0000 rg", "0 g"]);
+    }
+
+    /// A page can hold a font size of zero; an edit must still write numbers.
+    #[test]
+    fn a_zero_font_size_never_writes_an_infinite_number() {
+        for size in ["0", "NaN", "inf", "1e400"] {
+            let mut document = document_with_content(&format!(
+                "BT /F1 12 Tf /F1 {size} Tf 20 Tc 72 700 Td [(Hello) -5000 (World)] TJ ET"
+            ));
+            let _ = replace_run_text(&mut document, 0, 0, "Helo World");
+            let _ = replace_text_block_inline(&mut document, 0, 0, "Helo World\nMore");
+            let content = document.page_content(0).expect("content");
+            let written = String::from_utf8_lossy(&content).replace(&format!("/F1 {size} Tf"), "");
+            assert!(!written.contains("inf"), "{written}");
+            assert!(!written.contains("NaN"), "{written}");
+        }
+    }
+
+    #[test]
+    fn a_rebuild_keeps_the_colour_of_every_line() {
+        let mut document = document_with_content(
+            "/P <</MCID 0>> BDC BT 1 0 0 rg /F1 12 Tf 14 TL 72 700 Td (Red) Tj T* \
+             0 0 1 rg (Blue) Tj T* /DeviceCMYK cs 0 0 0 1 scn (Black) Tj ET EMC \
+             BT /F1 9 Tf 72 100 Td (Footer) Tj ET",
+        );
+        let colours = |document: &Document| -> Vec<(String, String)> {
+            let content = document.page_content(0).expect("content");
+            text_blocks(document, 0)
+                .expect("model")
+                .runs()
+                .map(|run| {
+                    let colour = run.state.fill_operators(&content).trim().to_owned();
+                    (run.text.trim().to_owned(), colour)
+                })
+                .collect()
+        };
+        replace_text_block_inline(&mut document, 0, 0, "Red\nBlue\nNew\nBlack").expect("edit");
+        let expected = [
+            ("Red", "1 0 0 rg"),
+            ("Blue", "0 0 1 rg"),
+            ("New", "/DeviceCMYK cs 0 0 0 1 scn"),
+            ("Black", "/DeviceCMYK cs 0 0 0 1 scn"),
+            ("Footer", "/DeviceCMYK cs 0 0 0 1 scn"),
+        ]
+        .map(|(text, colour)| (text.to_owned(), colour.to_owned()));
+        assert_eq!(colours(&reopened(&document)), expected);
     }
 
     #[test]

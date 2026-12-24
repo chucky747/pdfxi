@@ -1059,7 +1059,10 @@ impl PdfxiApp {
         // The five-button row wraps to two rows only on a narrow page. Reserve
         // the real footer so the wide 800x400 card shows the hint and the
         // Recognize text button whole.
-        let body_height = super::widgets::card_body_height(page, if narrow { 98.0 } else { 60.0 });
+        let footer = if narrow { 98.0 } else { 60.0 };
+        // The text editor fills the card, so its bottom edge needs room too.
+        let edge = if self.edit.text_editing { 8.0 } else { 0.0 };
+        let body_height = super::widgets::card_body_height(page, footer + edge);
 
         let response = egui::Window::new("Edit PDF")
             .open(&mut open)

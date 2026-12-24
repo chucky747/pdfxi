@@ -6266,6 +6266,37 @@ mod integration_tests {
             );
         }
     }
+    /// Offscreen pictures of the warning about scripts, for BUG-236.
+    #[test]
+    fn script_notice_pictures() {
+        let Some(folder) = std::env::var_os("PDFXI_LOG_SHOTS").map(PathBuf::from) else {
+            return;
+        };
+        std::fs::create_dir_all(&folder).expect("picture folder");
+        for (theme, label) in [
+            (crate::settings::ThemePreference::Light, "light"),
+            (crate::settings::ThemePreference::Dark, "dark"),
+        ] {
+            let mut app = open_forms();
+            app.set_theme_for_picture(theme);
+            app.forms.panel_open = true;
+            app.forms.notice = Some(
+                "This form uses JavaScript actions. They are not executed; values are written \
+                 directly."
+                    .to_owned(),
+            );
+            let frame = crate::ui::shell::shots::draw_with_scale(
+                &mut app,
+                egui::vec2(800.0, 512.0),
+                None,
+                1.0,
+                &mut |app, ctx| app.frame_ui(ctx),
+            );
+            let name = format!("{label}-800-form.bmp");
+            crate::ui::shell::shots::write_bmp(&folder.join(name), &frame);
+        }
+    }
+
     #[test]
     fn a_field_without_an_appearance_still_shows_its_value_at_rest() {
         let mut app = open_no_appearance_forms();

@@ -1,6 +1,6 @@
 {
   "ok": true,
   "failures": [],
-  "decisions": [],
-  "checkLogSha256": "bcfd8f6ba3448982676bb1fffdfe2ce7dba0879cee81bcee81b92abe8fed4124"
+  "decisions": ["text-edit-replaces-only-changed-lines"],
+  "checkLogSha256": "50c452fba02ea31a2ce609b5a56921e3767eb2bda792aa4a98b3b109812b2e46"
 }
