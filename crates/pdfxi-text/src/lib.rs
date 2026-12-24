@@ -59,6 +59,14 @@ pub struct TextSpan {
     /// backend-defined; consumers should treat the value as descriptive
     /// metadata and not rely on it for hit testing.
     pub direction_degrees: f32,
+    /// One `[left, bottom, right, top]` box in PDF page coordinates for each
+    /// `char` of `text`, or empty when the backend does not report them. A
+    /// character without a place on the page has an all-zero box.
+    pub char_boxes: Vec<[f32; 4]>,
+    /// The point where the PDF places each `char` of `text`, or empty when not
+    /// known. `None` is a character the PDF does not contain, such as a space
+    /// the backend added between two words.
+    pub char_origins: Vec<Option<[f32; 2]>>,
 }
 
 impl TextSpan {
@@ -72,6 +80,8 @@ impl TextSpan {
             height: 0.0,
             font_size: 0.0,
             direction_degrees: 0.0,
+            char_boxes: Vec::new(),
+            char_origins: Vec::new(),
         }
     }
 
@@ -86,6 +96,19 @@ impl TextSpan {
     /// Attach the backend-reported baseline rotation, in degrees.
     pub fn with_direction(mut self, direction_degrees: f32) -> Self {
         self.direction_degrees = direction_degrees;
+        self
+    }
+
+    /// Attach one box for each `char` of the text.
+    pub fn with_char_boxes(mut self, char_boxes: Vec<[f32; 4]>) -> Self {
+        self.char_boxes = char_boxes;
+        self
+    }
+
+    /// Attach one origin for each `char` of the text.
+    #[must_use]
+    pub fn with_char_origins(mut self, char_origins: Vec<Option<[f32; 2]>>) -> Self {
+        self.char_origins = char_origins;
         self
     }
 

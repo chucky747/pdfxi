@@ -1902,6 +1902,9 @@ mod tests {
                 for state in ["suggestion", "input", "existing"] {
                     let mut app = PdfxiApp::new();
                     app.set_theme_for_picture(theme);
+                    app.open_document(
+                        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/minimal.pdf"),
+                    );
                     app.handle_combine_command();
                     app.add_combine_sources(&sources);
                     if state != "suggestion" {
@@ -1942,6 +1945,9 @@ mod tests {
             for size in [egui::vec2(1200.0, 760.0), egui::vec2(800.0, 512.0)] {
                 let mut app = PdfxiApp::new();
                 app.set_theme_for_picture(theme);
+                app.open_document(
+                    &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/minimal.pdf"),
+                );
                 app.convert.open = true;
                 let records = "D:/Documents/Reports for the yearly meeting/Records";
                 app.convert.source_names = ["notes.md", "photo.png"]

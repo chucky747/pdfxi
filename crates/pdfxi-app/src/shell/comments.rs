@@ -1846,56 +1846,22 @@ impl PdfxiApp {
         self.commit_annotation(id, candidate, ())
     }
 
-    /// Selected spans converted to page-local PDF rectangles, grouped by page.
+    /// The selected characters as PDF rectangles, grouped by page.
+    ///
+    /// The same areas are painted on the page, see
+    /// [`crate::SelectionModel::selected_areas`].
     pub(crate) fn selection_quads(&self) -> Vec<(usize, Vec<Rect>)> {
-        let Some(selection) = self.selection.selection() else {
-            return Vec::new();
-        };
-        if selection.is_empty() {
-            return Vec::new();
-        }
-        let mut groups = Vec::new();
-        for page_index in selection.start.page..=selection.end.page {
-            let Some(page) = self
-                .text_pages
-                .iter()
-                .find(|page| page.page_number() == page_index)
-            else {
-                continue;
-            };
-            let start = if page_index == selection.start.page {
-                selection.start.offset
-            } else {
-                0
-            };
-            let end = if page_index == selection.end.page {
-                selection.end.offset
-            } else {
-                usize::MAX
-            };
-            let mut cursor = 0usize;
-            let mut quads = Vec::new();
-            for span in page.spans() {
-                let span_start = cursor;
-                let span_end = cursor + span.text.chars().count();
-                cursor = span_end;
-                if span_end <= start || span_start >= end || span.width <= 0.0 || span.height <= 0.0
-                {
-                    continue;
-                }
-                let Some(rect) = self.page_local_rect_to_pdf(
-                    page_index,
-                    CanvasRect::new(span.x, span.y, span.width, span.height),
-                ) else {
-                    continue;
-                };
-                quads.push(rect);
-            }
-            if !quads.is_empty() {
-                groups.push((page_index, quads));
-            }
-        }
-        groups
+        self.selection
+            .selected_areas(&self.text_pages)
+            .into_iter()
+            .filter_map(|(page, areas)| {
+                let quads: Vec<Rect> = areas
+                    .into_iter()
+                    .filter_map(|area| self.page_local_rect_to_pdf(page, area))
+                    .collect();
+                (!quads.is_empty()).then_some((page, quads))
+            })
+            .collect()
     }
 
     /// The Comments rail badge: the real annotation count.

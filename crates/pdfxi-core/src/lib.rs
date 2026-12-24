@@ -77,7 +77,8 @@ pub use conformance::{
 };
 pub use content::{FontMap, extract_text, extract_text_with_fonts};
 pub use filter::{
-    DEFAULT_DECODE_CAP, Filter, FlateParams, Predictor, decode_stream, decode_stream_with_limit,
+    DEFAULT_DECODE_CAP, Filter, FlateParams, Predictor, decode_stream,
+    decode_stream_with_dictionary, decode_stream_with_limit,
 };
 pub use font::{
     CidFontOptions, CidFontPlan, EmbeddingDecision, EmbeddingPolicy, FontError, FontProgram,

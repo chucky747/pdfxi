@@ -282,6 +282,8 @@ fn a_long_file_path_leaves_the_remove_button_whole() {
     ] {
         for title in ["Combine Files", "Convert to PDF"] {
             let mut app = PdfxiApp::new();
+            // The page bar of an open document takes room from the card.
+            app.open_document(&fixture("../../fixtures/minimal.pdf"));
             if title == "Combine Files" {
                 app.combine.open = true;
                 app.combine.sources = files.clone();
@@ -5158,13 +5160,14 @@ fn editing_one_word_of_a_full_page_keeps_the_lines_and_the_buttons() {
             .find(|rect| rect.height() > 400.0)
             .expect("the text box");
         let clicked = rows.top() + rows.height() * 19.5 / 49.0;
-        let end = harness
+        // Only controls of the card, not of the Pages panel behind it.
+        let window = harness.get_by_role_and_label(egui::accesskit::Role::Window, "Edit PDF");
+        let card = window.rect();
+        let end = window
             .get_all_by_role(egui::accesskit::Role::Button)
-            .chain(harness.get_all_by_role(egui::accesskit::Role::Label))
+            .chain(window.get_all_by_role(egui::accesskit::Role::Label))
             .map(|node| node.rect())
-            .filter(|rect| {
-                rect.top() > below && rect.left() < rows.right() && rect.right() > rows.left()
-            })
+            .filter(|rect| rect.top() > below)
             .map(|rect| rect.top())
             .fold(size.y, f32::min);
         assert!(
@@ -5172,8 +5175,6 @@ fn editing_one_word_of_a_full_page_keeps_the_lines_and_the_buttons() {
             "the clicked line is at {clicked}, the box is between {below} and {end}"
         );
 
-        let card = harness.get_by_role_and_label(egui::accesskit::Role::Window, "Edit PDF");
-        let card = card.rect();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
         assert!(screen.contains_rect(card), "{card:?} at {size:?}");
         for name in ["Apply text", "Done", "Edit text", "Add image"] {
@@ -5217,5 +5218,949 @@ fn editing_one_word_of_a_full_page_keeps_the_lines_and_the_buttons() {
             let expected = 720.0 - 13.0 * index as f32;
             assert!((y - expected).abs() < 0.05, "line {index} is at {y}");
         }
+    }
+}
+
+/// Shrinking the window puts Tools beside, not over, the open card (BUG-239).
+#[test]
+fn shrinking_the_window_keeps_an_open_card_in_front() {
+    let mut app = PdfxiApp::new();
+    app.open_document(&fixture("../../fixtures/minimal.pdf"));
+    app.combine.open = true;
+    app.tools_open = true;
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1440.0, 900.0))
+        .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+    harness.run_steps(4);
+    harness.set_size(egui::vec2(800.0, 512.0));
+    harness.run_steps(30);
+    let layer_at_the_close_button = |harness: &Harness<'_, PdfxiApp>| {
+        let card = harness
+            .get_by_role_and_label(egui::accesskit::Role::Window, "Combine Files")
+            .rect();
+        let tools: egui::Rect = harness
+            .ctx
+            .data(|data| data.get_temp::<ShellLayoutMetrics>(egui::Id::new(SHELL_METRICS_ID)))
+            .and_then(|drawn| drawn.tools_drawer)
+            .expect("Tools is a drawer now");
+        let both = card.intersect(tools);
+        assert!(both.is_positive(), "{card:?} and {tools:?} must overlap");
+        harness.ctx.layer_id_at(both.center()).expect("a layer").id
+    };
+    assert_eq!(
+        layer_at_the_close_button(&harness),
+        egui::Id::new("Combine Files")
+    );
+    // Opening Tools by hand brings it to the front, as before.
+    for open in [false, true] {
+        harness.state_mut().tools_open = open;
+        harness.run_steps(30);
+    }
+    assert_eq!(
+        layer_at_the_close_button(&harness),
+        egui::Id::new("shell_tools_drawer")
+    );
+}
+
+/// A one-page PDF with `content`, turned by `rotate`, in Helvetica.
+pub(crate) fn turned_page_bytes(content: &str, rotate: u32) -> Vec<u8> {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Rotate {rotate} /Resources \
+             << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>"
+        ),
+        format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        ),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+    ];
+    pdf_of(&objects)
+}
+
+/// A PDF of `objects`, numbered from 1; the first one is the catalog.
+fn pdf_of(objects: &[String]) -> Vec<u8> {
+    let mut out = String::from("%PDF-1.4\n");
+    let mut offsets = Vec::new();
+    for (index, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.push_str(&format!("{} 0 obj\n{body}\nendobj\n", index + 1));
+    }
+    let xref = out.len();
+    out.push_str(&format!("xref\n0 {}\n", objects.len() + 1));
+    out.push_str("0000000000 65535 f \n");
+    for offset in offsets {
+        out.push_str(&format!("{offset:010} 00000 n \n"));
+    }
+    out.push_str(&format!(
+        "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+        objects.len() + 1
+    ));
+    out.into_bytes()
+}
+
+/// The visible characters of the first page of `path`, without spaces.
+fn visible_text(path: &std::path::Path) -> String {
+    pdfxi_render::PdfiumRenderer::from_bytes(std::fs::read(path).expect("the copy exists"))
+        .expect("the copy opens")
+        .text_inside(0, &[[-1000.0, -1000.0, 2000.0, 2000.0]])
+        .expect("the copy has text")
+}
+
+/// BUG-237: dragging over one word marks, highlights and redacts that word
+/// and nothing else, on upright and turned pages and for turned text.
+#[test]
+fn one_selected_word_is_marked_highlighted_and_redacted_alone() {
+    let dir = crate::test_scratch::folder("bug237-word");
+    // Narrow and wide letters beside each other, kerned pairs and tight lines.
+    let lines = [
+        "Illicit Willow AVAWARE jigsaw",
+        "Millimetre fly WAVY gymnast",
+        "Filling Wimmin TAVERN quay",
+    ];
+    // The direction in which the text runs in the PDF, and where it begins.
+    let runs = [
+        ("1 0 0 1 40 220", "right"),
+        ("0 1 -1 0 180 40", "up"),
+        ("0 -1 1 0 200 360", "down"),
+        ("-1 0 0 -1 360 180", "left"),
+    ];
+    for rotate in [0, 90, 180, 270] {
+        for (matrix, run) in runs {
+            let case = format!("{run} on a page turned by {rotate}");
+            let mut content = format!("BT /F1 14 Tf 14.5 TL {matrix} Tm ");
+            for line in lines {
+                content.push_str(&format!("({line}) Tj T* "));
+            }
+            content.push_str("ET");
+            let path = dir.join(format!("{run}-{rotate}.pdf"));
+            std::fs::write(&path, turned_page_bytes(&content, rotate)).expect("fixture");
+            for word in ["fly", "WAVY", "gymnast", "Millimetre"] {
+                let mut app = PdfxiApp::new();
+                app.open_document(&path);
+                app.state
+                    .set_zoom(Zoom::custom(1.0))
+                    .expect("the tab accepts a zoom");
+                let mut harness = shell_harness(app);
+                harness.run_steps(2);
+                let (_, origin, layout, pad_x) = shell_canvas(&harness);
+                // The places of the first and the last letter of the word.
+                let page = harness.state().text_pages[0].clone();
+                let text: String = page.spans().iter().map(|span| span.text.as_str()).collect();
+                let boxes: Vec<CanvasRect> = page
+                    .spans()
+                    .iter()
+                    .flat_map(|span| {
+                        assert_eq!(span.chars.len(), span.text.chars().count(), "{case}");
+                        span.chars.clone()
+                    })
+                    .collect();
+                let start = text[..text.find(word).expect("the word is on the page")]
+                    .chars()
+                    .count();
+                let (first, last) = (boxes[start], boxes[start + word.len() - 1]);
+                let state = harness.state();
+                let (scroll_x, scroll_y) = (state.scroll_x, state.scroll_y);
+                let on_screen = |area: CanvasRect| {
+                    let mapped = layout.page_rect_to_canvas(0, area).expect("on the page");
+                    egui::Rect::from_min_size(
+                        egui::pos2(
+                            origin.x + mapped.x - scroll_x + pad_x,
+                            origin.y + mapped.y - scroll_y,
+                        ),
+                        egui::vec2(mapped.width, mapped.height),
+                    )
+                };
+                let (first, last) = (on_screen(first), on_screen(last));
+                // Press just inside the outer edge of both letters.
+                let along = (last.center() - first.center()).normalized();
+                let reach = |area: egui::Rect| {
+                    (area.width() * along.x.abs() + area.height() * along.y.abs()) * 0.4
+                };
+                let from = first.center() - along * reach(first);
+                let to = last.center() + along * reach(last);
+                drag_primary(&mut harness, from, to);
+                harness.run_steps(2);
+                let app = harness.state();
+                assert_eq!(app.selected_text(), word, "{case}");
+
+                // The mark reaches from the first letter to the last one.
+                let quads = app.selection_quads();
+                let marks: Vec<CanvasRect> = quads
+                    .iter()
+                    .flat_map(|(page, rects)| {
+                        rects
+                            .iter()
+                            .map(|rect| app.page_pdf_rect_to_local(*page, *rect).expect("a place"))
+                    })
+                    .collect();
+                let mut drawn = on_screen(marks[0]);
+                for mark in &marks[1..] {
+                    drawn = drawn.union(on_screen(*mark));
+                }
+                let wanted = first.union(last);
+                for (found, wanted) in [
+                    (drawn.min.x, wanted.min.x),
+                    (drawn.min.y, wanted.min.y),
+                    (drawn.max.x, wanted.max.x),
+                    (drawn.max.y, wanted.max.y),
+                ] {
+                    assert!(
+                        (found - wanted).abs() < 1.5,
+                        "{case}: {word} is drawn at {drawn:?}, not {wanted:?}"
+                    );
+                }
+
+                let copy = dir.join(format!("{run}-{rotate}-{word}.pdf"));
+                harness
+                    .state_mut()
+                    .redact_selection_to_path(&copy)
+                    .unwrap_or_else(|error| panic!("{case}, {word}: {error}"));
+                // PDFium lists the lines of turned text in its own order.
+                let kept = visible_text(&copy);
+                let wanted = lines.map(|line| line.replace(word, "").replace(' ', ""));
+                assert_eq!(kept.len(), wanted.concat().len(), "{case}, {word}: {kept}");
+                for line in wanted {
+                    assert!(kept.contains(&line), "{case}, {word}: {line} in {kept}");
+                }
+            }
+        }
+    }
+}
+
+/// BUG-238: a word that also stands elsewhere is refused with a clear reason,
+/// and selecting more of the text around it works.
+#[test]
+fn a_repeated_word_is_refused_in_plain_words() {
+    let dir = crate::test_scratch::folder("bug238-repeated");
+    let path = dir.join("repeated.pdf");
+    let content = "BT /F1 14 Tf 20 TL 40 300 Td (The Zebulon file) Tj T* (Call Zebulon now) Tj ET";
+    std::fs::write(&path, turned_page_bytes(content, 0)).expect("fixture");
+    let mut app = PdfxiApp::new();
+    app.open_document(&path);
+    let text: String = app.text_pages[0]
+        .spans()
+        .iter()
+        .map(|span| span.text.as_str())
+        .collect();
+    let select = |app: &mut PdfxiApp, words: &str| {
+        let start = text[..text.find(words).expect("on the page")]
+            .chars()
+            .count();
+        app.selection.drag(
+            crate::TextAnchor::new(0, start),
+            crate::TextAnchor::new(0, start + words.chars().count()),
+        );
+    };
+    let copy = dir.join("copy.pdf");
+    select(&mut app, "Zebulon");
+    let error = app
+        .redact_selection_to_path(&copy)
+        .expect_err("the word is still on the second line");
+    assert_eq!(
+        error,
+        "The same text is still in this document (on page 1), so the copy would not be clean. \
+         No file was written. If it is a common word, select more of the text around it."
+    );
+    assert!(!app.status().contains("Zebulon"), "{}", app.status());
+    assert!(!copy.exists());
+
+    select(&mut app, "The Zebulon file");
+    app.redact_selection_to_path(&copy)
+        .expect("this text stands there once");
+    assert_eq!(visible_text(&copy), "CallZebulonnow");
+}
+
+/// BUG-237: Find marks the letters it found, not a share of the line.
+#[test]
+fn find_marks_the_letters_it_found() {
+    let dir = crate::test_scratch::folder("bug237-find");
+    let path = dir.join("find.pdf");
+    let content = "BT /F1 14 Tf 40 300 Td (WWWWWW illi mmmmmm) Tj ET";
+    std::fs::write(&path, turned_page_bytes(content, 0)).expect("fixture");
+    let mut app = PdfxiApp::new();
+    app.open_document(&path);
+    let hit = FindMatch::new(0, 7, 11, "illi");
+    let area = match_rect(&hit, &app.text_pages).expect("a place");
+    // Helvetica: W is 0.944 wide, a space 0.278, i and l 0.222.
+    let left = 40.0 + (6.0 * 0.944 + 0.278) * 14.0;
+    assert!((area.x - left).abs() < 0.5, "{area:?} starts at {left}");
+    assert!((area.width - 4.0 * 0.222 * 14.0).abs() < 0.5, "{area:?}");
+}
+
+/// The letters of the copy after selecting `word` in `content` and redacting.
+fn after_redacting(name: &str, content: &str, word: &str) -> (String, String) {
+    let dir = crate::test_scratch::folder(&format!("bug237-{name}"));
+    let path = dir.join("source.pdf");
+    std::fs::write(&path, turned_page_bytes(content, 0)).expect("fixture");
+    let mut app = PdfxiApp::new();
+    app.open_document(&path);
+    let text: String = app.text_pages[0]
+        .spans()
+        .iter()
+        .map(|span| span.text.as_str())
+        .collect();
+    let start = text[..text
+        .find(word)
+        .unwrap_or_else(|| panic!("{name}: {word} in {text}"))]
+        .chars()
+        .count();
+    app.selection.drag(
+        crate::TextAnchor::new(0, start),
+        crate::TextAnchor::new(0, start + word.chars().count()),
+    );
+    let copy = dir.join("copy.pdf");
+    app.redact_selection_to_path(&copy)
+        .unwrap_or_else(|error| panic!("{name}: {error}"));
+    let mut left: Vec<char> = visible_text(&copy).chars().collect();
+    left.sort_unstable();
+    (left.into_iter().collect(), app.status().to_owned())
+}
+
+/// BUG-237: slanted text, overlapping lines, raised letters, repeated drawing
+/// and ligatures lose the selected letters and no others.
+#[test]
+fn letters_are_told_apart_where_their_boxes_overlap() {
+    let sorted = |text: &str| {
+        let mut chars: Vec<char> = text.chars().filter(|char| *char != ' ').collect();
+        chars.sort_unstable();
+        chars.into_iter().collect::<String>()
+    };
+    let slanted = |degrees: f64| {
+        let (sine, cosine) = degrees.to_radians().sin_cos();
+        format!(
+            "BT /F1 14 Tf {cosine} {sine} {} {cosine} 120 120 Tm (Axqz WAVY Tex) Tj ET",
+            -sine
+        )
+    };
+    for (name, content, word, kept) in [
+        ("slant20", slanted(20.0), "xqz", "A WAVY Tex"),
+        ("slant45", slanted(45.0), "WAVY", "Axqz Tex"),
+        ("slant45b", slanted(45.0), "xq", "Az WAVY Tex"),
+        ("slant70", slanted(70.0), "qz", "Ax WAVY Tex"),
+        (
+            "skewed",
+            "BT /F1 14 Tf 1 0 0.6 1 60 200 Tm (Axqz WAVY Tex) Tj ET".to_owned(),
+            "WAVY",
+            "Axqz Tex",
+        ),
+        (
+            "tight",
+            "BT /F1 14 Tf 5 TL 40 300 Td (Agypq) Tj T* (SELECTME) Tj T* (Thmdk) Tj ET".to_owned(),
+            "SELECTME",
+            "AgypqThmdk",
+        ),
+        (
+            "raised",
+            "BT /F1 14 Tf 40 300 Td (x) Tj 6 Ts (q7j) Tj 0 Ts (yz) Tj ET".to_owned(),
+            "7j",
+            "xqyz",
+        ),
+        (
+            "kerned",
+            "BT /F1 14 Tf 40 300 Td [(A) 300 (Vj) 300 (AT) -200 (o)] TJ ET".to_owned(),
+            "Vj",
+            "AATo",
+        ),
+    ] {
+        let (left, status) = after_redacting(name, &content, word);
+        assert_eq!(left, sorted(kept), "{name}");
+        assert!(!status.contains("more letter"), "{name}: {status}");
+    }
+    // Bold text drawn as two shifted copies: both go.
+    let bold = "BT /F1 14 Tf 40 300 Td (one two) Tj ET BT /F1 14 Tf 40.3 300 Td (one two) Tj ET";
+    let (left, _) = after_redacting("bold", bold, "two");
+    assert!(!left.contains(['t', 'w']), "{left}");
+    assert!(left.contains('n'), "{left}");
+    // One glyph for "fi": the whole glyph goes and the status says so.
+    let ligature = "BT /F1 14 Tf 40 300 Td (a\\256bq) Tj ET";
+    let (left, _) = after_redacting("ligature", ligature, "fi");
+    assert_eq!(left, "abq");
+    let (left, status) = after_redacting("half-ligature", ligature, "ibq");
+    assert_eq!(left, "a");
+    assert!(status.contains("1 more letter(s) were removed"), "{status}");
+}
+
+/// BUG-237: on a scanned page every pixel of the selected word goes, and the
+/// words beside it stay.
+#[test]
+fn a_scanned_word_loses_all_its_pixels() {
+    let dir = crate::test_scratch::folder("bug237-scan");
+    let path = dir.join("scan.pdf");
+    // A grey picture 400 x 40 points large, at 144 dpi, under invisible text.
+    let content = format!(
+        "q 400 0 0 40 0 285 cm BI /W 800 /H 80 /BPC 8 /CS /G ID {} EI Q \\
+         BT 3 Tr /F1 14 Tf 40 300 Td (Before Zebulon after) Tj ET",
+        "U".repeat(800 * 80)
+    );
+    std::fs::write(&path, turned_page_bytes(&content, 0)).expect("fixture");
+    let mut app = PdfxiApp::new();
+    app.open_document(&path);
+    let span = app.text_pages[0].spans()[0].clone();
+    assert_eq!(span.text, "Before Zebulon after");
+    app.selection
+        .drag(crate::TextAnchor::new(0, 7), crate::TextAnchor::new(0, 14));
+    let copy = dir.join("copy.pdf");
+    app.redact_selection_to_path(&copy).expect("redacted");
+    assert_eq!(visible_text(&copy), "Beforeafter");
+    assert!(
+        app.status().contains("A picture under the words"),
+        "{}",
+        app.status()
+    );
+    let scale = 4.0;
+    let picture = pdfxi_render::PdfiumRenderer::from_bytes(std::fs::read(&copy).expect("copy"))
+        .expect("the copy opens")
+        .render_page(
+            pdfxi_render::PageIndex::new(0),
+            scale,
+            &pdfxi_render::CancellationToken::new(),
+            &mut |_| {},
+        )
+        .expect("the copy draws");
+    let grey = |x: f32, y: f32| {
+        let at = (y * scale) as usize * picture.width() as usize + (x * scale) as usize;
+        picture.pixels()[at * 4].abs_diff(b'U') < 8
+    };
+    for (index, area) in span.chars.iter().enumerate() {
+        let (right, bottom) = (area.x + area.width, area.y + area.height);
+        let (x, y) = (area.x + area.width / 2.0, area.y + area.height / 2.0);
+        if (7..14).contains(&index) {
+            // The whole box, its edges and corners included.
+            for (x, y) in [
+                (x, y),
+                (area.x + 0.1, area.y + 0.1),
+                (right - 0.1, area.y + 0.1),
+                (area.x + 0.1, bottom - 0.1),
+                (right - 0.1, bottom - 0.1),
+            ] {
+                assert!(!grey(x, y), "letter {index} is still there at {x}, {y}");
+            }
+        } else {
+            assert!(grey(x, y), "letter {index} must stay");
+        }
+    }
+    let first = span.chars[7];
+    assert!(
+        grey(first.x + 5.0, first.y - 2.0),
+        "the picture above stays"
+    );
+}
+
+fn stream_object(entries: &str, content: &str) -> String {
+    format!(
+        "<< {entries} /Length {} >>\nstream\n{content}\nendstream",
+        content.len()
+    )
+}
+
+/// Open `bytes`, select `word` on the first page and redact it.
+fn redact_word(
+    name: &str,
+    bytes: &[u8],
+    word: &str,
+) -> (PdfxiApp, std::path::PathBuf, Result<(), String>) {
+    let dir = crate::test_scratch::folder(&format!("bug237-{name}"));
+    let path = dir.join("source.pdf");
+    std::fs::write(&path, bytes).expect("fixture");
+    let mut app = PdfxiApp::new();
+    app.open_document(&path);
+    let text: String = app.text_pages[0]
+        .spans()
+        .iter()
+        .map(|span| span.text.as_str())
+        .collect();
+    let start = text
+        .find(word)
+        .unwrap_or_else(|| panic!("{name}: {word} in {text}"));
+    let start = text[..start].chars().count();
+    app.selection.drag(
+        crate::TextAnchor::new(0, start),
+        crate::TextAnchor::new(0, start + word.chars().count()),
+    );
+    let copy = dir.join("copy.pdf");
+    let result = app.redact_selection_to_path(&copy).map(|_| ());
+    (app, copy, result)
+}
+
+/// The letters on `page` of the file at `path`.
+fn letters_on(path: &std::path::Path, page: usize) -> String {
+    pdfxi_render::PdfiumRenderer::from_bytes(std::fs::read(path).expect("the copy exists"))
+        .expect("the copy opens")
+        .text_inside(page, &[[-1000.0, -1000.0, 2000.0, 2000.0]])
+        .expect("the copy has text")
+}
+
+/// BUG-237: letter widths stored as a separate object are read, and vertical
+/// text, which the redaction does not follow, goes as a whole.
+#[test]
+fn two_byte_fonts_are_redacted_exactly_or_as_a_whole() {
+    let map = "/CIDInit /ProcSet findresource begin begincmap /CMapName /X def \
+               1 begincodespacerange <0000> <FFFF> endcodespacerange \
+               1 beginbfrange <0041> <005A> <0041> endbfrange endcmap end";
+    let font = |encoding: &str| {
+        pdf_of(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Resources << /Font << /F1 5 \
+             0 R >> >> /Contents 4 0 R >>"
+                .to_owned(),
+            stream_object(
+                "",
+                "BT /F1 10 Tf 100 100 Td <00410042004300440045> Tj ET \
+                 BT /F1 10 Tf 130 100 Td <0046004F004F> Tj ET",
+            ),
+            format!(
+                "<< /Type /Font /Subtype /Type0 /BaseFont /Arial /Encoding /{encoding} \
+                 /DescendantFonts [6 0 R] /ToUnicode 8 0 R >>"
+            ),
+            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Arial /CIDSystemInfo << /Registry \
+             (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 9 0 R /DW 1000 /W 7 0 \
+             R >>"
+                .to_owned(),
+            "[65 [500 500 500 500 500] 70 [500] 79 [500 500]]".to_owned(),
+            stream_object("", map),
+            "<< /Type /FontDescriptor /FontName /Arial /Flags 32 /FontBBox [0 -200 1000 900] \
+             /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 80 >>"
+                .to_owned(),
+        ])
+    };
+    let (app, copy, result) = redact_word("cid", &font("Identity-H"), "ABCDE");
+    result.expect("the widths are known");
+    assert_eq!(letters_on(&copy, 0), "FOO");
+    assert!(!app.status().contains("more letter"), "{}", app.status());
+
+    // Vertical text is not followed letter by letter, so all of it goes.
+    let (app, copy, result) = redact_word("vertical", &font("Identity-V"), "ABC");
+    result.expect("the whole piece can go");
+    assert_eq!(letters_on(&copy, 0), "FOO");
+    assert!(
+        app.status().contains("2 more letter(s) were removed"),
+        "{}",
+        app.status()
+    );
+}
+
+/// BUG-237: content that several pages share never carries text to another
+/// page, and a change on another page is reported.
+#[test]
+fn shared_page_content_is_kept_or_reported() {
+    let font = "/Font << /F1 7 0 R >>";
+    let page = |contents: &str, more: &str| {
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Resources << {font} {more} >> \
+             /Contents {contents} >>"
+        )
+    };
+    let start = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>".to_owned(),
+    ];
+    let helvetica = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned();
+    // Both pages begin and end with the same small streams.
+    let wrapped = pdf_of(&[
+        start[0].clone(),
+        start[1].clone(),
+        page("[5 0 R 6 0 R 8 0 R]", ""),
+        page("[5 0 R 9 0 R 8 0 R]", ""),
+        stream_object("", "q"),
+        stream_object("", "BT /F1 14 Tf 40 300 Td (Before Zebulon) Tj ET"),
+        helvetica.clone(),
+        stream_object("", "Q"),
+        stream_object("", "BT /F1 14 Tf 40 300 Td (Second page) Tj ET"),
+    ]);
+    let (app, copy, result) = redact_word("wrapped", &wrapped, "Zebulon");
+    result.expect("redacted");
+    assert_eq!(letters_on(&copy, 0), "Before");
+    assert_eq!(letters_on(&copy, 1), "Secondpage");
+    assert!(!app.status().contains("Page(s) 2"), "{}", app.status());
+
+    // Both pages draw the same form, inside another one on the second page.
+    let form = |more: &str, content: &str| {
+        stream_object(
+            &format!(
+                "/Type /XObject /Subtype /Form /BBox [0 0 400 400] /Resources << {font} {more} >>"
+            ),
+            content,
+        )
+    };
+    let shared = pdf_of(&[
+        start[0].clone(),
+        start[1].clone(),
+        page("5 0 R", "/XObject << /X 6 0 R >>"),
+        page("5 0 R", "/XObject << /X 8 0 R >>"),
+        stream_object("", "/X Do"),
+        form("", "BT /F1 14 Tf 40 300 Td (Before Zebulon) Tj ET"),
+        helvetica,
+        form("/XObject << /Y 6 0 R >>", "/Y Do"),
+    ]);
+    let (app, copy, result) = redact_word("form", &shared, "Zebulon");
+    result.expect("redacted");
+    assert_eq!(letters_on(&copy, 0), "Before");
+    assert_eq!(letters_on(&copy, 1), "Before");
+    assert!(
+        app.status().contains("Page(s) 2 may have changed too"),
+        "{}",
+        app.status()
+    );
+}
+
+/// BUG-237: a tagged PDF gives readers another text for some letters. They go
+/// together, with that text, and the rest of the page stays.
+#[test]
+fn replacement_text_goes_with_its_letters() {
+    for (name, hidden) in [
+        ("tagged", "/ActualText (Hello Zebulon)"),
+        (
+            "tagged16",
+            "/MCID 3 /ActualText <FEFF00480065006C006C006F0020005A006500620075006C006F006E>",
+        ),
+    ] {
+        let content = format!(
+            "/Span << {hidden} >> BDC BT /F1 12 Tf 72 300 Td (Hello Zebu) Tj (lon) Tj ET EMC \\
+             BT /F1 12 Tf 150 300 Td (beside) Tj ET BT /F1 12 Tf 72 280 Td (Next line) Tj ET"
+        );
+        let (app, copy, result) = redact_word(name, &turned_page_bytes(&content, 0), "Zebulon");
+        result.unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(letters_on(&copy, 0), "besideNextline", "{name}");
+        assert!(
+            app.status().contains("5 more letter(s) were removed"),
+            "{name}: {}",
+            app.status()
+        );
+        let bytes = std::fs::read(&copy).expect("copy");
+        let left = String::from_utf8_lossy(&bytes);
+        assert!(!left.contains("ActualText"), "{name}");
+        assert_eq!(left.contains("/MCID 3"), name == "tagged16");
+    }
+}
+
+/// BUG-237: this font names its letters itself, so their widths are not known
+/// here. The whole piece of text goes, and the message says so. The page also
+/// lists its content stream twice.
+#[test]
+fn text_with_unknown_widths_is_removed_as_a_whole() {
+    let bytes = pdf_of(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Resources << /Font << /F1 5 0 R \
+         >> >> /Contents [4 0 R 4 0 R] >>"
+            .to_owned(),
+        stream_object(
+            "",
+            "BT /F1 12 Tf 100 100 Td (ABCD) Tj ET BT /F1 12 Tf 100 80 Td (FOO) Tj ET",
+        ),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Type /Encoding \
+         /Differences [65 /W /i /M /l] >> >>"
+            .to_owned(),
+    ]);
+    let (app, copy, result) = redact_word("codes", &bytes, "iM");
+    result.expect("the whole piece can go");
+    let left = letters_on(&copy, 0);
+    assert!(left.contains("FOO"), "{left}");
+    assert!(!left.contains(['W', 'i', 'M', 'l']), "{left}");
+    assert!(
+        app.status().contains("2 more letter(s) were removed"),
+        "{}",
+        app.status()
+    );
+}
+
+/// BUG-237: words kept for screen readers are found, whatever their encoding
+/// and wherever they are stored.
+#[test]
+fn a_word_left_for_screen_readers_is_refused() {
+    let word = "<FEFF005A006500620075006C006F006E>";
+    let form = "/Type /XObject /Subtype /Form /BBox [0 0 9 9]";
+    let figure = format!("/Span << /ActualText {word} /MCID 1 >> BDC 9 9 9 9 re f EMC");
+    for (name, alt, sixth, before) in [
+        ("alt", word, "null".to_owned(), ""),
+        ("alt-object", "6 0 R", word.to_owned(), ""),
+        ("figure", "(none)", "null".to_owned(), figure.as_str()),
+        (
+            "form-figure",
+            "(none)",
+            stream_object(form, &figure),
+            "/X Do",
+        ),
+        (
+            "coded-figure",
+            "(none)",
+            stream_object(
+                &format!("{form} /Filter [/ASCIIHexDecode]"),
+                &figure
+                    .bytes()
+                    .map(|byte| format!("{byte:02X}"))
+                    .chain([">".to_owned()])
+                    .collect::<String>(),
+            ),
+            "/X Do",
+        ),
+        (
+            "shading-form",
+            "(none)",
+            stream_object(&format!("{form} /ShadingType 4"), &figure),
+            "/X Do",
+        ),
+        (
+            "unreadable-shading-form",
+            "(none)",
+            stream_object(
+                &format!("{form} /ShadingType 4 /BitsPerCoordinate 8"),
+                "(open",
+            ),
+            "/X Do",
+        ),
+        (
+            "unreadable",
+            "(none)",
+            stream_object(&format!("{form} /Filter /LZWDecode"), "x"),
+            "/X Do",
+        ),
+    ] {
+        let bytes = pdf_of(&[
+            format!(
+                "<< /Type /Catalog /Pages 2 0 R /StructTreeRoot << /K [<< /S /P /Alt {alt} >>] >> \
+                 >>"
+            ),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Resources << /Font << /F1 \
+                 5 0 R >> {} >> /Contents 4 0 R >>",
+                if before == "/X Do" {
+                    "/XObject << /X 6 0 R >>"
+                } else {
+                    ""
+                }
+            ),
+            stream_object(
+                "",
+                &format!("{before} BT /F1 12 Tf 40 300 Td (Call Zebulon) Tj ET"),
+            ),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+            sixth,
+        ]);
+        let (_, copy, result) = redact_word(name, &bytes, "Zebulon");
+        let error = result.expect_err(name);
+        let reason = if name.starts_with("unreadable") {
+            "a part of the file that cannot be read"
+        } else {
+            "hidden text for screen readers"
+        };
+        assert!(error.contains(reason), "{name}: {error}");
+        assert!(!copy.exists());
+    }
+}
+
+/// BUG-237: a page that uses the changed form only in a comment is named.
+#[test]
+fn a_shared_form_in_a_comment_is_reported() {
+    let page = |more: &str| {
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Resources << /Font << /F1 6 0 \
+             R >> >> {more} >>"
+        )
+    };
+    let bytes = pdf_of(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R 4 0 R 8 0 R] /Count 3 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Resources << /XObject << /X 5 0 R \
+         >> >> /Contents 7 0 R >>"
+            .to_owned(),
+        page("/Annots [<< /Type /Annot /Subtype /Stamp /Rect [0 0 400 400] /AP << /N 5 0 R >> >>]"),
+        stream_object(
+            "/Type /XObject /Subtype /Form /BBox [0 0 400 400] /Resources << /Font << /F1 6 0 R \
+             >> >>",
+            "BT /F1 14 Tf 40 300 Td (Before Zebulon) Tj ET",
+        ),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+        stream_object("", "/X Do"),
+        page(""),
+    ]);
+    let (app, _, result) = redact_word("comment-form", &bytes, "Zebulon");
+    result.expect("redacted");
+    assert!(
+        app.status().contains("Page(s) 2 may have changed too"),
+        "{}",
+        app.status()
+    );
+}
+
+/// BUG-240: removing a form field keeps the font it shares with the page.
+#[test]
+fn removing_a_field_keeps_the_font_it_shares() {
+    let bytes = pdf_of(&[
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R] >> >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Resources << /Font << /F1 5 0 R \
+         >> >> /Contents 4 0 R /Annots [6 0 R] >>"
+            .to_owned(),
+        stream_object("", "BT /F1 14 Tf 40 300 Td (Before Zebulon after) Tj ET"),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /Rect [100 298 130 312] /AP << /N 7 \
+         0 R >> >>"
+            .to_owned(),
+        stream_object(
+            "/Type /XObject /Subtype /Form /BBox [0 0 30 14] /Resources << /Font << /F1 5 0 R >> \
+             >>",
+            "BT /F1 9 Tf 2 2 Td (Secretvalue) Tj ET",
+        ),
+    ]);
+    let (_, copy, result) = redact_word("field-font", &bytes, "Zebulon");
+    result.expect("redacted");
+    assert_eq!(letters_on(&copy, 0), "Beforeafter");
+    let saved = std::fs::read(&copy).expect("copy");
+    let saved = String::from_utf8_lossy(&saved);
+    assert!(saved.contains("/Helvetica"), "the font is still there");
+    assert!(
+        !saved.contains("Secretvalue"),
+        "the field's picture is gone"
+    );
+}
+
+/// BUG-240: a stamp on two pages goes only from the redacted place.
+#[test]
+fn removing_a_stamp_keeps_the_same_stamp_on_another_page() {
+    let page = |contents: &str, stamp: u32| {
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Resources << /Font << /F1 5 0 \
+             R >> >> /Contents {contents} /Annots [{stamp} 0 R] >>"
+        )
+    };
+    let stamp = || {
+        "<< /Type /Annot /Subtype /Stamp /Rect [95 298 140 312] /AP << /N 9 0 R >> >>".to_owned()
+    };
+    let bytes = pdf_of(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>".to_owned(),
+        page("6 0 R", 7),
+        page("10 0 R", 8),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+        stream_object("", "BT /F1 14 Tf 40 300 Td (Before Zebulon after) Tj ET"),
+        stamp(),
+        stamp(),
+        stream_object(
+            "/Type /XObject /Subtype /Form /BBox [0 0 45 14]",
+            "0 0 45 14 re S",
+        ),
+        stream_object("", "BT /F1 14 Tf 40 200 Td (Second page) Tj ET"),
+    ]);
+    let (_, copy, result) = redact_word("stamp", &bytes, "Zebulon");
+    result.expect("redacted");
+    let saved = std::fs::read(&copy).expect("copy");
+    let saved = String::from_utf8_lossy(&saved);
+    assert_eq!(saved.matches("/Stamp").count(), 1);
+    assert!(saved.contains("0 0 45 14 re S"), "page 2 still draws it");
+}
+
+/// BUG-240: a drawing in the resources all form fields share stays, because
+/// another field may draw it without naming it itself.
+#[test]
+fn removing_a_field_keeps_a_drawing_all_fields_share() {
+    let field = |appearance: u32, name: &str| {
+        format!(
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T ({name}) /Rect [95 298 140 312] /AP << \
+             /N {appearance} 0 R >> >>"
+        )
+    };
+    let page = |contents: u32, field: u32| {
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Resources << /Font << /F1 5 0 \
+             R >> >> /Contents {contents} 0 R /Annots [{field} 0 R] >>"
+        )
+    };
+    let form = "/Type /XObject /Subtype /Form /BBox [0 0 45 14]";
+    let bytes = pdf_of(&[
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [7 0 R 8 0 R] /DR << /XObject << \
+         /Logo 11 0 R >> >> >> >>"
+            .to_owned(),
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>".to_owned(),
+        page(6, 7),
+        page(12, 8),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+        stream_object("", "BT /F1 14 Tf 40 300 Td (Before Zebulon after) Tj ET"),
+        field(9, "one"),
+        field(10, "two"),
+        stream_object(
+            &format!("{form} /Resources << /XObject << /Logo 11 0 R >> >>"),
+            "/Logo Do",
+        ),
+        stream_object(form, "/Logo Do"),
+        stream_object(form, "0 0 45 14 re S"),
+        stream_object("", "BT /F1 14 Tf 40 200 Td (Second page) Tj ET"),
+    ]);
+    let (_, copy, result) = redact_word("field-logo", &bytes, "Zebulon");
+    result.expect("redacted");
+    let saved = std::fs::read(&copy).expect("copy");
+    let saved = String::from_utf8_lossy(&saved);
+    assert_eq!(saved.matches("/Widget").count(), 1);
+    assert!(saved.contains("0 0 45 14 re S"), "the other field draws it");
+}
+
+/// BUG-240: a page may give a drawing any name, also one that means something
+/// else in a comment.
+#[test]
+fn removing_a_stamp_keeps_a_drawing_with_the_name_p() {
+    let page = |resources: &str, contents: u32, more: &str| {
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Resources << /Font << /F1 5 0 \
+             R >> {resources} >> /Contents {contents} 0 R {more} >>"
+        )
+    };
+    let form = "/Type /XObject /Subtype /Form /BBox [0 0 45 14]";
+    let bytes = pdf_of(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>".to_owned(),
+        page("", 6, "/Annots [7 0 R]"),
+        page("/XObject << /P 8 0 R >>", 9, ""),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+        stream_object("", "BT /F1 14 Tf 40 300 Td (Before Zebulon after) Tj ET"),
+        "<< /Type /Annot /Subtype /Stamp /Rect [95 298 140 312] /AP << /N 10 0 R >> >>".to_owned(),
+        stream_object(form, "0 0 45 14 re S"),
+        stream_object("", "/P Do BT /F1 14 Tf 40 200 Td (Second page) Tj ET"),
+        stream_object(
+            &format!("{form} /Resources << /XObject << /Logo 8 0 R >> >>"),
+            "/Logo Do",
+        ),
+    ]);
+    let (_, copy, result) = redact_word("stamp-p", &bytes, "Zebulon");
+    result.expect("redacted");
+    let saved = std::fs::read(&copy).expect("copy");
+    let saved = String::from_utf8_lossy(&saved);
+    assert!(!saved.contains("/Logo Do"), "the stamp is gone");
+    assert!(saved.contains("0 0 45 14 re S"), "page 2 still draws it");
+}
+
+/// BUG-237: the numbers of a shading are no drawing operators, so a shading
+/// does not stop a redaction.
+#[test]
+fn a_shading_does_not_stop_a_redaction() {
+    for kind in ["", "/Type /Shading"] {
+        let bytes = pdf_of(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Resources << /Font << /F1 5 0 \
+             R >> /Shading << /S1 6 0 R >> >> /Contents 4 0 R >>"
+                .to_owned(),
+            stream_object(
+                "",
+                "/S1 sh BT /F1 14 Tf 40 300 Td (Before Zebulon after) Tj ET",
+            ),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+            // One triangle; its first number reads as an open bracket.
+            stream_object(
+                &format!(
+                    "{kind} /ShadingType 4 /BBox [0 0 100 100] /ColorSpace /DeviceRGB \
+                     /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 100 0 100 \
+                     0 1 0 1 0 1]"
+                ),
+                "\0(2~\0\0\u{1}<F~\0\0\u{2}PZ~\0\0",
+            ),
+        ]);
+        let (_, copy, result) = redact_word("shading", &bytes, "Zebulon");
+        result.unwrap_or_else(|error| panic!("{kind}: {error}"));
+        assert_eq!(letters_on(&copy, 0), "Beforeafter");
     }
 }

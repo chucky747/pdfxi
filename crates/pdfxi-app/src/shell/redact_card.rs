@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 
 use pdfxi_edit::Rect;
 use pdfxi_edit::redact_document::{
-    RedactionMark, RedactionReport, RedactionRequest, apply_redaction, verify_redaction,
+    PageLetters, RedactionMark, RedactionReport, RedactionRequest, Survivor, SurvivorKind,
+    apply_redaction, verify_redaction,
 };
 use pdfxi_security::sanitize_verified::{
     SanitizeCategory, SanitizeRequest, sanitize_document_full,
@@ -18,6 +19,7 @@ use pdfxi_security::sanitize_verified::{
 
 use crate::design::typography::TypeRole;
 use crate::design::{ButtonKind, Palette};
+use crate::selection::SelectedLetters;
 use crate::ui::PdfxiApp;
 use crate::ui::shell::widgets::shell_button_named;
 
@@ -59,6 +61,54 @@ impl Default for RedactUiState {
             verified: None,
         }
     }
+}
+
+/// Why a copy that still holds the selected text was not written.
+///
+/// The text itself is never repeated: this message is also shown in the status
+/// line and written to the app log.
+fn refused_copy_message(survivors: &[Survivor]) -> String {
+    let mut pages = std::collections::BTreeSet::new();
+    let mut places: Vec<String> = Vec::new();
+    let mut other = std::collections::BTreeSet::new();
+    for survivor in survivors {
+        match (survivor.kind, survivor.page) {
+            (SurvivorKind::ExtractedText, Some(page)) => {
+                pages.insert(page + 1);
+            }
+            (SurvivorKind::ExtractedText, None) => {
+                other.insert("in a bookmark");
+            }
+            (SurvivorKind::Annotation, _) => {
+                other.insert("under a comment or link");
+            }
+            (SurvivorKind::FormField, _) => {
+                other.insert("in a form field");
+            }
+            (SurvivorKind::HiddenText, _) => {
+                other.insert("in hidden text for screen readers");
+            }
+            (SurvivorKind::UnreadableStream, _) => {
+                other.insert("possibly in a part of the file that cannot be read");
+            }
+            (SurvivorKind::RawStream, _) => {}
+        }
+    }
+    if !pages.is_empty() {
+        let shown: Vec<String> = pages.iter().take(5).map(usize::to_string).collect();
+        let more = if pages.len() > 5 { " and more" } else { "" };
+        let word = if pages.len() == 1 { "page" } else { "pages" };
+        places.push(format!("on {word} {}{more}", shown.join(", ")));
+    }
+    places.extend(other.into_iter().map(str::to_owned));
+    if places.is_empty() {
+        places.push("in the data of the file".to_owned());
+    }
+    format!(
+        "The same text is still in this document ({}), so the copy would not be clean. No file \
+         was written. If it is a common word, select more of the text around it.",
+        places.join(", ")
+    )
 }
 
 /// Refuse a redacted copy that still has text where the words were selected.
@@ -115,6 +165,82 @@ fn check_marked_areas(
     #[cfg(not(feature = "pdfium"))]
     let _ = bytes;
     Ok(())
+}
+
+/// Compare the copy with the original letter by letter, and count the other
+/// letters that went with the selected ones.
+///
+/// Both are read with the engine that found the selection. Every letter of the
+/// copy has to be one that was not selected, at its own place. A selected
+/// letter that is left, or any letter that moved, means that this file places
+/// its letters in a way the redaction did not follow, so nothing is written.
+fn check_letters(
+    bytes: &[u8],
+    letters: &[SelectedLetters],
+    places: &[PageLetters],
+) -> Result<usize, String> {
+    let mut lost = 0usize;
+    #[cfg(feature = "pdfium")]
+    if !letters.is_empty() {
+        let visible = |(char, _): &&(char, [f32; 2])| !char.is_whitespace();
+        if !letters
+            .iter()
+            .any(|found| found.selected.iter().any(|item| visible(&item)))
+        {
+            return Err("The selected words could not be located. No file was written.".into());
+        }
+        // The engine reports a hyphen at the end of a line in its own way.
+        let same = |char: char| match char {
+            '\u{2}' | '\u{ad}' | '\u{fffe}' => '-',
+            other => other,
+        };
+        let unchecked =
+            |error: String| format!("The copy could not be checked: {error}. No file was written.");
+        let renderer = pdfxi_render::PdfiumRenderer::from_bytes(bytes.to_vec())
+            .map_err(|error| unchecked(error.to_string()))?;
+        for (found, places) in letters.iter().zip(places) {
+            // The engine cuts letter widths to whole units, a small step for
+            // each removed letter.
+            let step = found.extent * 0.002 * found.selected.len() as f32;
+            let reach = 0.1 + step.min(found.extent * 0.1);
+            let mut expected: Vec<(char, [f32; 2])> = found
+                .kept
+                .iter()
+                .filter(visible)
+                .filter(|(_, [x, y])| {
+                    let stays = !places.takes(f64::from(*x), f64::from(*y));
+                    lost += usize::from(!stays);
+                    stays
+                })
+                .copied()
+                .collect();
+            let copy = renderer
+                .letter_origins(found.page)
+                .map_err(|error| unchecked(error.to_string()))?;
+            for (char, [x, y]) in copy {
+                let near = expected
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, (other, _))| same(*other) == same(char))
+                    .map(|(index, (_, [at_x, at_y]))| (index, (at_x - x).hypot(at_y - y)))
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .filter(|(_, distance)| *distance <= reach);
+                let Some((index, _)) = near else {
+                    return Err(format!(
+                        "Page {} stores its text in a way that PDFXI cannot redact safely: the \
+                         copy did not match the page without the selected words. No file was \
+                         written.",
+                        found.page + 1
+                    ));
+                };
+                expected.swap_remove(index);
+            }
+            lost += expected.len();
+        }
+    }
+    #[cfg(not(feature = "pdfium"))]
+    let _ = (bytes, letters, places);
+    Ok(lost)
 }
 
 impl PdfxiApp {
@@ -354,15 +480,8 @@ impl PdfxiApp {
         }
 
         if redact {
-            let quads = self.selection_quads();
-            let secret = self.selected_text();
-            let secrets: Vec<&str> = if secret.is_empty() {
-                Vec::new()
-            } else {
-                vec![secret.as_str()]
-            };
             if let Some(path) = self.redacted_output_path() {
-                let _ = self.redact_quads_to_path(&quads, &secrets, &path);
+                let _ = self.redact_selection_to_path(&path);
             } else {
                 self.no_free_copy_name();
             }
@@ -433,17 +552,51 @@ impl PdfxiApp {
         ))
     }
 
-    /// Redact `quads` on a clone, verify with `secrets`, and write `path`.
-    ///
-    /// An empty mark list is a typed error and writes nothing. The source tab is
-    /// untouched; the redacted copy is a full rewrite opened as a new tab.
+    /// Redact exactly the selected letters, verify, and write `path`.
+    pub(crate) fn redact_selection_to_path(
+        &mut self,
+        path: &Path,
+    ) -> Result<RedactionReport, String> {
+        let marks: Vec<(usize, Vec<Rect>)> = self
+            .selection
+            .covering_areas(&self.text_pages)
+            .into_iter()
+            .map(|(page, areas)| {
+                let rects = areas
+                    .into_iter()
+                    .filter_map(|area| self.page_local_rect_to_pdf(page, area))
+                    .collect();
+                (page, rects)
+            })
+            .collect();
+        let letters = self.selection.selected_letters(&self.text_pages);
+        let secret = self.selected_text();
+        self.redact_marks_to_path(&marks, &letters, &[secret.as_str()], path)
+    }
+
+    /// Redact everything `quads` touch. Only tests know rectangles alone.
+    #[cfg(test)]
     pub(crate) fn redact_quads_to_path(
         &mut self,
         quads: &[(usize, Vec<Rect>)],
         secrets: &[&str],
         path: &Path,
     ) -> Result<RedactionReport, String> {
-        let result = self.write_redacted(quads, secrets, path);
+        self.redact_marks_to_path(quads, &[], secrets, path)
+    }
+
+    /// Redact on a clone, verify with `secrets`, and write `path`.
+    ///
+    /// An empty mark list is a typed error and writes nothing. The source tab is
+    /// untouched; the redacted copy is a full rewrite opened as a new tab.
+    fn redact_marks_to_path(
+        &mut self,
+        quads: &[(usize, Vec<Rect>)],
+        letters: &[SelectedLetters],
+        secrets: &[&str],
+        path: &Path,
+    ) -> Result<RedactionReport, String> {
+        let result = self.write_redacted(quads, letters, secrets, path);
         match result {
             Ok(report) => {
                 self.redact.error = None;
@@ -476,6 +629,7 @@ impl PdfxiApp {
     fn write_redacted(
         &mut self,
         quads: &[(usize, Vec<Rect>)],
+        letters: &[SelectedLetters],
         secrets: &[&str],
         path: &Path,
     ) -> Result<RedactionReport, String> {
@@ -537,45 +691,91 @@ impl PdfxiApp {
                     .to_owned(),
             );
         }
-        let mut candidate = session.document().clone();
-        let request = RedactionRequest {
+        let source = session.document().clone();
+        let mut request = RedactionRequest {
             marks,
+            letters: letters
+                .iter()
+                .map(|found| PageLetters {
+                    page: found.page,
+                    selected: found.selected.iter().map(|(_, origin)| *origin).collect(),
+                    kept: found.kept.iter().map(|(_, origin)| *origin).collect(),
+                })
+                .collect(),
+            whole_runs: false,
             keep_images: self.redact.keep_images,
             remove_annotations: self.redact.remove_annotations,
             remove_links: self.redact.remove_links,
             remove_form_fields: self.redact.remove_form_fields,
             remove_metadata: self.redact.remove_metadata,
         };
-        let report =
-            apply_redaction(&mut candidate, &request).map_err(|error| error.to_string())?;
+        // Remove exactly the selected letters. When the copy shows that this
+        // file does not allow it, remove the whole pieces of text around them.
+        let (candidate, report, bytes, also_removed) = loop {
+            let mut candidate = source.clone();
+            let report =
+                apply_redaction(&mut candidate, &request).map_err(|error| error.to_string())?;
+            let bytes = candidate.save().map_err(|error| error.to_string())?;
+            match check_letters(&bytes, letters, &request.letters) {
+                Ok(also_removed) => break (candidate, report, bytes, also_removed),
+                Err(_) if !request.whole_runs => request.whole_runs = true,
+                Err(error) => return Err(error),
+            }
+        };
         let verification =
             verify_redaction(&candidate, secrets, &report).map_err(|error| error.to_string())?;
         if !verification.clean {
             // Fail closed: a file that still contains the removed content must
             // never be written and presented as a finished redaction.
-            let details = verification
-                .survivors
-                .iter()
-                .map(|survivor| survivor.detail.clone())
-                .collect::<Vec<_>>()
-                .join("; ");
-            return Err(format!(
-                "Redaction verification found {} survivor(s): {details}. No file was written.",
-                verification.survivors.len()
-            ));
+            return Err(refused_copy_message(&verification.survivors));
         }
-        let bytes = candidate.save().map_err(|error| error.to_string())?;
         let mut pages: Vec<usize> = report.marks.iter().map(|mark| mark.page).collect();
         pages.sort_unstable();
         pages.dedup();
-        check_marked_areas(&bytes, &pages, &report)?;
+        // Pages with known letters were checked letter by letter.
+        let by_area: Vec<usize> = pages
+            .iter()
+            .copied()
+            .filter(|page| !letters.iter().any(|found| found.page == *page))
+            .collect();
+        check_marked_areas(&bytes, &by_area, &report)?;
         self.publish_verified_copy(path, &bytes)?;
 
-        self.redact.verified = Some(format!(
+        let mut verified = format!(
             "Redacted {} area(s) on {} page(s); verification: clean",
             report.marks.len(),
             pages.len()
-        ));
+        );
+        if also_removed > 0 {
+            verified.push_str(&format!(
+                ". {also_removed} more letter(s) were removed, because the PDF does not \
+                 let them be separated from the selected ones"
+            ));
+        }
+        if !report.other_pages.is_empty() {
+            let shown: Vec<String> = report
+                .other_pages
+                .iter()
+                .take(5)
+                .map(|page| (page + 1).to_string())
+                .collect();
+            let more = if report.other_pages.len() > 5 {
+                " and more"
+            } else {
+                ""
+            };
+            verified.push_str(&format!(
+                ". Page(s) {}{more} may have changed too, because they use the same picture or text block",
+                shown.join(", ")
+            ));
+        }
+        if report.changed_images > 0 {
+            verified.push_str(
+                ". A picture under the words was blacked out: look at the copy to check that the \
+                 words are fully covered",
+            );
+        }
+        self.redact.verified = Some(verified);
         Ok(report)
     }
 
@@ -1158,5 +1358,128 @@ mod tests {
             "the selected words must be gone"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// BUG-237: a copy with a selected letter that is left or moved, or with
+    /// another letter that moved, is never accepted.
+    #[test]
+    #[cfg(feature = "pdfium")]
+    fn a_copy_must_match_the_page_without_the_selected_letters() {
+        let page = |content: &str| crate::ui::widget_tests::turned_page_bytes(content, 0);
+        let read = |content: &str| {
+            pdfxi_render::PdfiumRenderer::from_bytes(page(content))
+                .expect("opens")
+                .letter_origins(0)
+                .expect("letters")
+        };
+        let source = read("BT /F1 12 Tf 40 300 Td (AB) Tj 60 0 Td (CD) Tj ET");
+        let letters = SelectedLetters {
+            page: 0,
+            selected: source[..2].to_vec(),
+            kept: source[2..].to_vec(),
+            extent: 12.0,
+        };
+        let places = PageLetters {
+            page: 0,
+            selected: letters.selected.iter().map(|found| found.1).collect(),
+            kept: letters.kept.iter().map(|found| found.1).collect(),
+        };
+        let check = |content: &str| {
+            check_letters(
+                &page(content),
+                std::slice::from_ref(&letters),
+                std::slice::from_ref(&places),
+            )
+        };
+        assert_eq!(check("BT /F1 12 Tf 100 300 Td (CD) Tj ET"), Ok(0));
+        assert_eq!(check("BT /F1 12 Tf 100 300 Td (C) Tj ET"), Ok(1));
+        for wrong in [
+            "BT /F1 12 Tf 40 300 Td (AB) Tj 60 0 Td (CD) Tj ET",
+            "BT /F1 12 Tf 48 300 Td (B) Tj 52 0 Td (CD) Tj ET",
+            // The selected B at the place of the unselected C.
+            "BT /F1 12 Tf 100 300 Td (B) Tj 8.67 0 Td (D) Tj ET",
+            "BT /F1 12 Tf 103 300 Td (CD) Tj ET",
+        ] {
+            let error = check(wrong).expect_err(wrong);
+            assert!(error.contains("cannot redact safely"), "{error}");
+        }
+    }
+
+    /// `PDFXI_WORD_SHOTS=<folder>` writes pictures of a selected and a highlighted
+    /// word, on an upright and on a turned page (BUG-237).
+    #[test]
+    #[cfg(feature = "pdfium")]
+    fn selected_word_pictures() {
+        use crate::settings::ThemePreference;
+        use crate::ui::shell::shots::{draw_with_scale, write_bmp};
+        let Some(folder) = std::env::var_os("PDFXI_WORD_SHOTS").map(std::path::PathBuf::from)
+        else {
+            return;
+        };
+        std::fs::create_dir_all(&folder).expect("picture folder");
+        let dir = crate::test_scratch::folder("bug237-pictures");
+        let content = "BT /F1 14 Tf 20 TL 40 300 Td (The gymnast will fly to Willow) Tj T* \
+                       (Millimetre WAVY gymnast illicit) Tj ET";
+        for (theme, label) in [
+            (ThemePreference::Light, "light"),
+            (ThemePreference::Dark, "dark"),
+        ] {
+            for rotate in [0, 90] {
+                for state in ["selected", "highlighted", "redacted"] {
+                    if state == "redacted" && rotate != 0 {
+                        continue;
+                    }
+                    let path = dir.join("Report.pdf");
+                    // Only the redacted page has a picture under the words.
+                    let picture = if state == "redacted" {
+                        "q 100 0 0 20 100 270 cm BI /W 2 /H 1 /BPC 8 /CS /G ID UU EI Q "
+                    } else {
+                        ""
+                    };
+                    let drawn = format!("{picture}{content}");
+                    std::fs::write(
+                        &path,
+                        crate::ui::widget_tests::turned_page_bytes(&drawn, rotate),
+                    )
+                    .expect("fixture");
+                    let mut app = PdfxiApp::new();
+                    app.set_theme_for_picture(theme);
+                    app.open_document(&path);
+                    let text: String = app.text_pages[0]
+                        .spans()
+                        .iter()
+                        .map(|span| span.text.as_str())
+                        .collect();
+                    for word in ["gymnast", "WAVY"] {
+                        let start = text[..text.find(word).expect("a word")].chars().count();
+                        app.selection.drag(
+                            crate::TextAnchor::new(0, start),
+                            crate::TextAnchor::new(0, start + word.len()),
+                        );
+                        if state == "highlighted" {
+                            app.highlight_selection();
+                        }
+                    }
+                    // Upright, the card would hide the word.
+                    app.redact.open = state == "selected" && rotate == 90;
+                    if state == "redacted" {
+                        let copy = dir.join(format!("{label}-redacted.pdf"));
+                        app.redact_selection_to_path(&copy).expect("redacted");
+                    }
+                    let size = if state == "redacted" {
+                        egui::vec2(1280.0, 1000.0)
+                    } else {
+                        egui::vec2(1280.0, 800.0)
+                    };
+                    let frame = draw_with_scale(&mut app, size, None, 1.0, &mut |app, ctx| {
+                        app.frame_ui(ctx)
+                    });
+                    write_bmp(
+                        &folder.join(format!("{label}-{rotate}-{state}.bmp")),
+                        &frame,
+                    );
+                }
+            }
+        }
     }
 }

@@ -6,7 +6,7 @@ use crate::raster::RasterKey;
 #[cfg(feature = "pdfium")]
 use crate::ui::LiveTexture;
 use crate::ui::*;
-use crate::{CanvasLayout, CanvasPoint, CanvasRect, CanvasSize, FindMatch, PaneRect};
+use crate::{CanvasLayout, CanvasPoint, CanvasSize, FindMatch, PaneRect};
 #[cfg(feature = "pdfium")]
 use crate::{Rotation, uv_quad_for_rotation};
 
@@ -916,8 +916,8 @@ impl PdfxiApp {
 
     /// Map the current text selection into screen rectangles for painting.
     ///
-    /// Text spans are stored top-down in page points (the same frame as the
-    /// page geometry), so a span box goes straight through
+    /// The areas are stored top-down in page points (the same frame as the
+    /// page geometry), so they go straight through
     /// [`CanvasLayout::page_rect_to_canvas`] and then through the origin,
     /// scroll and centring transform the page rasters use.
     fn selection_screen_rects(
@@ -926,42 +926,10 @@ impl PdfxiApp {
         origin: egui::Pos2,
         pad_x: f32,
     ) -> Vec<egui::Rect> {
-        let Some(selection) = self.selection.selection() else {
-            return Vec::new();
-        };
-        if selection.is_empty() {
-            return Vec::new();
-        }
         let mut rects = Vec::new();
-        for page_index in selection.start.page..=selection.end.page {
-            let Some(page) = self
-                .text_pages
-                .iter()
-                .find(|page| page.page_number() == page_index)
-            else {
-                continue;
-            };
-            let start = if page_index == selection.start.page {
-                selection.start.offset
-            } else {
-                0
-            };
-            let end = if page_index == selection.end.page {
-                selection.end.offset
-            } else {
-                usize::MAX
-            };
-            let mut cursor = 0usize;
-            for span in page.spans() {
-                let span_start = cursor;
-                let span_end = cursor + span.text.chars().count();
-                cursor = span_end;
-                if span_end <= start || span_start >= end || span.width <= 0.0 || span.height <= 0.0
-                {
-                    continue;
-                }
-                let local = CanvasRect::new(span.x, span.y, span.width, span.height);
-                let Some(mapped) = layout.page_rect_to_canvas(page_index, local) else {
+        for (page, areas) in self.selection.selected_areas(&self.text_pages) {
+            for area in areas {
+                let Some(mapped) = layout.page_rect_to_canvas(page, area) else {
                     continue;
                 };
                 rects.push(egui::Rect::from_min_size(

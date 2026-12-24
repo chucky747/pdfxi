@@ -772,6 +772,23 @@
       "updated": "2026-12-23",
       "verified": "2026-12-23"
     },
+    "selected-area-one-rule": {
+      "applied": "2026-12-24T06:09:46+00:00",
+      "note_sha256": "2c51dc780f1f26c2b30d094f6cf10e96af66fef8bd3e54e62bdc140eeb351f6c",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-24T06:09:46+00:00",
+        "reference": null
+      },
+      "sources": {
+        "crates/pdfxi-app/src/selection.rs": "9bf4fba6abee7c2419f3acca67ee736ae214bdc7ce8739b8aecb95cb0c2769dd",
+        "crates/pdfxi-edit/src/redact_document.rs": "61a656112f8c36087196789181da46fb14370874c65c855bf3a9f740aebc7228",
+        "docs/evidence/T-0619/review.md": "1d754c0b02ba4cf1b85131139e9964da2dad27ca26b11adc896b70dc675f428a"
+      },
+      "updated": "2026-12-24",
+      "verified": "2026-12-24"
+    },
     "shared-review-merge": {
       "applied": "2026-12-23T06:46:31+00:00",
       "note_sha256": "63434be0325407c089a5f443be0fcbaf0a6d84b001d311bc59390cc1b120934e",

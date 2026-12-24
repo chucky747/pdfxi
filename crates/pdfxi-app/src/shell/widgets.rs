@@ -82,7 +82,9 @@ pub(crate) fn page_card_area(ctx: &egui::Context) -> egui::Rect {
     } else {
         (CARD_INSET, CARD_INSET)
     };
-    let bottom = if page.height() < 320.0 { 8.0 } else { 76.0 };
+    // With a document open the smallest window leaves about 343 points; the
+    // list inside a card needs them more than the page below it does.
+    let bottom = (page.height() - 340.0).clamp(8.0, 76.0);
     let inset = egui::Rect::from_min_max(
         page.min + egui::vec2(left, 0.0),
         page.max - egui::vec2(right, bottom),

@@ -4651,6 +4651,11 @@ impl FontInfo {
         f64::from(width)
     }
 
+    /// Whether word spacing applies to `code`: only to a one-byte space.
+    pub(crate) fn is_word_space(&self, code: u32) -> bool {
+        code == 32 && !self.composite
+    }
+
     fn standard_width(&self, code: u32) -> f64 {
         let Some(font) = self.standard else {
             return UNKNOWN_WIDTH;
@@ -4664,6 +4669,8 @@ impl FontInfo {
         let character = match code {
             0x27 if !named => Some('\u{2019}'),
             0x60 if !named => Some('\u{2018}'),
+            0xAE if !named => Some('\u{FB01}'),
+            0xAF if !named => Some('\u{FB02}'),
             _ => code_to_char(code, &FontEncoding::WinAnsiEncoding),
         };
         let width = character
@@ -4835,15 +4842,21 @@ fn parse_cid_widths(
     let Some(descendant) = descendant.as_dictionary() else {
         return Ok((BTreeMap::new(), 1000));
     };
-    let default_width = descendant
-        .get("DW")
+    // `/W`, its lists and `/DW` may all be stored as separate objects.
+    let default_width = resolve(document, descendant.get("DW"))?
+        .as_ref()
         .and_then(Object::as_i64)
         .and_then(|value| u16::try_from(value).ok())
         .unwrap_or(1000);
     let mut widths = BTreeMap::new();
-    let Some(Object::Array(items)) = descendant.get("W") else {
+    let Some(Object::Array(items)) = resolve(document, descendant.get("W"))? else {
         return Ok((widths, default_width));
     };
+    let items = items
+        .iter()
+        .map(|item| Ok(resolve(document, Some(item))?.unwrap_or(Object::Null)))
+        .collect::<Result<Vec<Object>, TextEditError>>()?;
+    let mut budget = 1_000_000i64;
     let mut index = 0usize;
     while index < items.len() {
         let Some(first) = items[index].as_i64() else {
@@ -4852,7 +4865,7 @@ fn parse_cid_widths(
         };
         match items.get(index + 1) {
             Some(Object::Array(values)) => {
-                for (offset, value) in values.iter().enumerate() {
+                for (offset, value) in values.iter().take(65_536).enumerate() {
                     if let Some(width) = value.as_f64() {
                         let cid = first.saturating_add(offset as i64);
                         if let Ok(cid) = u32::try_from(cid) {
@@ -4871,7 +4884,11 @@ fn parse_cid_widths(
                     index += 1;
                     continue;
                 };
-                if first <= last {
+                // A few ranges cover every code; a file with endless ones must
+                // not keep the program busy.
+                let size = last.saturating_sub(first).clamp(0, 65_535);
+                budget = budget.saturating_sub(size);
+                if first <= last && budget > 0 {
                     for cid in first..=last.min(first.saturating_add(65_535)) {
                         if let Ok(cid) = u32::try_from(cid) {
                             widths.insert(cid, width.round().clamp(0.0, 65535.0) as u16);
@@ -6261,7 +6278,10 @@ fn hex_encode(bytes: &[u8]) -> String {
 }
 
 /// Allocate `count` unused object identifiers.
-fn allocate_ids(document: &Document, count: usize) -> Result<Vec<ObjectId>, TextEditError> {
+pub(crate) fn allocate_ids(
+    document: &Document,
+    count: usize,
+) -> Result<Vec<ObjectId>, TextEditError> {
     let mut candidate = document.allocate_object_number()?;
     let mut ids = Vec::with_capacity(count);
     while ids.len() < count {

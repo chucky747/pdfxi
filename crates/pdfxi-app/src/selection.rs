@@ -15,13 +15,14 @@
 //! forward or backward yields the same result. [`SelectionModel::selected_text`]
 //! joins fragments from multiple pages with a newline.
 
-use crate::canvas::{CanvasLayout, CanvasPoint};
+use crate::canvas::{CanvasLayout, CanvasPoint, CanvasRect};
 
 /// A borrowed view of one text span's geometry.
 ///
 /// Coordinates are in PDF points with the origin at the page's top-left corner
-/// and `y` increasing downward. `width`/`height` are the span's bounding box;
-/// per-character positions are interpolated evenly across `width`.
+/// and `y` increasing downward. `width`/`height` are the span's bounding box.
+/// `chars` has the real box of every character; without it the positions are
+/// interpolated evenly across `width`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SpanView<'a> {
     /// The span's UTF-8 text.
@@ -34,6 +35,13 @@ pub struct SpanView<'a> {
     pub width: f32,
     /// Height of the span's box, in points.
     pub height: f32,
+    /// One box for each `char` of `text`, or empty when they are not known. A
+    /// character without a place on the page has an empty box.
+    pub chars: &'a [CanvasRect],
+    /// Where the PDF places each `char`, in its own coordinates, or empty.
+    pub origins: &'a [Option<[f32; 2]>],
+    /// Direction in which the text is read, for a span of one character.
+    pub reading: (f32, f32),
 }
 
 /// A minimal text-page interface required by [`SelectionModel`].
@@ -62,6 +70,12 @@ pub struct OwnedSpan {
     pub width: f32,
     /// Height of the span's box, in points.
     pub height: f32,
+    /// One box for each `char` of `text`, or empty when they are not known.
+    pub chars: Vec<CanvasRect>,
+    /// Where the PDF places each `char`, in its own coordinates, or empty.
+    pub origins: Vec<Option<[f32; 2]>>,
+    /// Direction in which the text is read; `(1.0, 0.0)` is to the right.
+    pub reading: (f32, f32),
 }
 
 impl OwnedSpan {
@@ -73,7 +87,25 @@ impl OwnedSpan {
             y,
             width,
             height,
+            chars: Vec::new(),
+            origins: Vec::new(),
+            reading: (1.0, 0.0),
         }
+    }
+
+    /// Attach one box for each `char` and the reading direction.
+    #[must_use]
+    pub fn with_chars(mut self, chars: Vec<CanvasRect>, reading: (f32, f32)) -> Self {
+        self.chars = chars;
+        self.reading = reading;
+        self
+    }
+
+    /// Attach the PDF's own place of each `char`.
+    #[must_use]
+    pub fn with_origins(mut self, origins: Vec<Option<[f32; 2]>>) -> Self {
+        self.origins = origins;
+        self
     }
 }
 
@@ -120,6 +152,9 @@ impl SelectableTextPage for OwnedTextPage {
                 y: span.y,
                 width: span.width,
                 height: span.height,
+                chars: &span.chars,
+                origins: &span.origins,
+                reading: span.reading,
             })
             .collect()
     }
@@ -159,6 +194,25 @@ impl Selection {
     /// Return `true` when the selection covers no characters.
     pub fn is_empty(&self) -> bool {
         self.start == self.end
+    }
+
+    /// The selected character offsets of `page`, open-ended on a page the
+    /// selection continues after.
+    fn range_on(&self, page: usize) -> Option<(usize, usize)> {
+        if !(self.start.page..=self.end.page).contains(&page) {
+            return None;
+        }
+        let from = if page == self.start.page {
+            self.start.offset
+        } else {
+            0
+        };
+        let to = if page == self.end.page {
+            self.end.offset
+        } else {
+            usize::MAX
+        };
+        Some((from, to))
     }
 
     /// Return `true` when the selection spans more than one page.
@@ -333,6 +387,241 @@ impl SelectionModel {
         }
         fragments.join("\n")
     }
+
+    /// The areas the selected characters cover, for each page in order.
+    ///
+    /// Every tool that marks the selection uses these areas: what is painted
+    /// on the page is what is highlighted or redacted (BUG-237). They are in
+    /// the coordinates of [`SpanView`], one for each span, and end before the
+    /// characters that are not selected.
+    pub fn selected_areas<P: SelectableTextPage>(
+        &self,
+        pages: &[P],
+    ) -> Vec<(usize, Vec<CanvasRect>)> {
+        self.areas_with_margin(pages, true, -AREA_INSET)
+    }
+
+    /// The areas that cover the selected characters completely.
+    ///
+    /// They are a little larger than [`Self::selected_areas`] and may touch
+    /// other characters. Redaction uses them for the pixels of a scanned page,
+    /// where nothing of the selected words may stay.
+    pub fn covering_areas<P: SelectableTextPage>(
+        &self,
+        pages: &[P],
+    ) -> Vec<(usize, Vec<CanvasRect>)> {
+        self.areas_with_margin(pages, false, COVER_MARGIN)
+    }
+
+    /// The characters of each selected page that the PDF contains, split into
+    /// the selected ones and the others. Pages without known places are left
+    /// out.
+    ///
+    /// A character without a size, such as a joining mark, goes with the one
+    /// before it: the pointer cannot select it alone.
+    pub fn selected_letters<P: SelectableTextPage>(&self, pages: &[P]) -> Vec<SelectedLetters> {
+        let Some(selection) = self.selection().filter(|found| !found.is_empty()) else {
+            return Vec::new();
+        };
+        let mut found = Vec::new();
+        for page in pages {
+            let Some((from, to)) = selection.range_on(page.page_number()) else {
+                continue;
+            };
+            let mut letters = SelectedLetters {
+                page: page.page_number(),
+                ..SelectedLetters::default()
+            };
+            let mut offset = 0usize;
+            let mut known = true;
+            for span in page.spans() {
+                let mut taken = false;
+                let count = span.text.chars().count();
+                known &= span.origins.len() == count;
+                for (position, char) in span.text.chars().enumerate() {
+                    let sized = span.chars.get(position).is_none_or(has_size);
+                    let inside = (from..to).contains(&(offset + position));
+                    taken = inside || (taken && !sized);
+                    if let Some(area) = span.chars.get(position).filter(|_| taken) {
+                        letters.extent = letters.extent.max(area.width).max(area.height);
+                    }
+                    if let Some(origin) = span.origins.get(position).copied().flatten() {
+                        if taken {
+                            letters.selected.push((char, origin));
+                        } else {
+                            letters.kept.push((char, origin));
+                        }
+                    }
+                }
+                offset += count;
+            }
+            if known {
+                found.push(letters);
+            }
+        }
+        found
+    }
+
+    fn areas_with_margin<P: SelectableTextPage>(
+        &self,
+        pages: &[P],
+        trim: bool,
+        margin: f32,
+    ) -> Vec<(usize, Vec<CanvasRect>)> {
+        let Some(selection) = self.selection().filter(|found| !found.is_empty()) else {
+            return Vec::new();
+        };
+        let mut found = Vec::new();
+        for number in selection.start.page..=selection.end.page {
+            let Some(page) = pages.iter().find(|page| page.page_number() == number) else {
+                continue;
+            };
+            let Some((from, to)) = selection.range_on(number) else {
+                continue;
+            };
+            let areas: Vec<CanvasRect> = areas_between(&page.spans(), from, to, trim)
+                .into_iter()
+                .map(|area| {
+                    let margin = area.width.min(area.height) * margin;
+                    CanvasRect::new(
+                        area.x - margin,
+                        area.y - margin,
+                        area.width + 2.0 * margin,
+                        area.height + 2.0 * margin,
+                    )
+                })
+                .collect();
+            if !areas.is_empty() {
+                found.push((number, areas));
+            }
+        }
+        found
+    }
+}
+
+/// Share of the height left free around an area. Letters that only touch it
+/// because of rounding are then never taken for a part of it.
+const AREA_INSET: f32 = 0.02;
+
+/// Share of the height added around an area that has to cover its letters.
+const COVER_MARGIN: f32 = 0.05;
+
+/// The characters of one page, split by [`SelectionModel::selected_letters`].
+/// Each has the place the PDF gives it, in the coordinates of the PDF.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SelectedLetters {
+    /// Zero-based page number.
+    pub page: usize,
+    /// The selected characters.
+    pub selected: Vec<(char, [f32; 2])>,
+    /// The largest side of a selected character, in points.
+    pub extent: f32,
+    /// All other characters of the page.
+    pub kept: Vec<(char, [f32; 2])>,
+}
+
+/// One character with a place on the page.
+struct PlacedChar {
+    /// Index of its span.
+    span: usize,
+    /// Character offset in the page text.
+    offset: usize,
+    area: CanvasRect,
+}
+
+fn has_size(area: &CanvasRect) -> bool {
+    area.width.is_finite() && area.height.is_finite() && area.width > 0.0 && area.height > 0.0
+}
+
+fn middle(area: &CanvasRect) -> (f32, f32) {
+    (area.x + area.width * 0.5, area.y + area.height * 0.5)
+}
+
+/// Every character of `spans` that has a place on the page, in text order.
+fn placed_chars(spans: &[SpanView<'_>]) -> Vec<PlacedChar> {
+    let mut placed = Vec::new();
+    let mut offset = 0usize;
+    for (index, span) in spans.iter().enumerate() {
+        let count = span.text.chars().count();
+        let step = span.width / count.max(1) as f32;
+        for position in 0..count {
+            let area = if span.chars.len() == count {
+                span.chars[position]
+            } else {
+                CanvasRect::new(span.x + position as f32 * step, span.y, step, span.height)
+            };
+            if has_size(&area) {
+                placed.push(PlacedChar {
+                    span: index,
+                    offset: offset + position,
+                    area,
+                });
+            }
+        }
+        offset += count;
+    }
+    placed
+}
+
+/// `area` without the part that `other`, a character next to it, also covers.
+///
+/// Kerning moves letters into each other. At least half of `area` always stays.
+fn beside(area: CanvasRect, other: &CanvasRect) -> CanvasRect {
+    let (at, next) = (middle(&area), middle(other));
+    let (across, down) = (next.0 - at.0, next.1 - at.1);
+    let cut = |low: f32, size: f32, other_low: f32, other_size: f32, delta: f32| {
+        let half = low + size * 0.5;
+        if delta > 0.0 {
+            (low, (low + size).min(other_low.max(half)))
+        } else if delta < 0.0 {
+            (low.max((other_low + other_size).min(half)), low + size)
+        } else {
+            (low, low + size)
+        }
+    };
+    if across.abs() >= down.abs() {
+        let (low, high) = cut(area.x, area.width, other.x, other.width, across);
+        CanvasRect::new(low, area.y, high - low, area.height)
+    } else {
+        let (low, high) = cut(area.y, area.height, other.y, other.height, down);
+        CanvasRect::new(area.x, low, area.width, high - low)
+    }
+}
+
+/// One area for each span with a character in `from..to`.
+pub(crate) fn areas_of_range(spans: &[SpanView<'_>], from: usize, to: usize) -> Vec<CanvasRect> {
+    areas_between(spans, from, to, true)
+}
+
+/// [`areas_of_range`]; without `trim` an area keeps the part that a character
+/// outside the range also covers.
+fn areas_between(spans: &[SpanView<'_>], from: usize, to: usize, trim: bool) -> Vec<CanvasRect> {
+    let placed = placed_chars(spans);
+    let mut areas: Vec<(usize, CanvasRect)> = Vec::new();
+    for (index, char) in placed.iter().enumerate() {
+        let inside = |other: &PlacedChar| other.offset >= from && other.offset < to;
+        if !inside(char) {
+            continue;
+        }
+        let mut area = char.area;
+        let before = index.checked_sub(1).and_then(|before| placed.get(before));
+        for other in [before, placed.get(index + 1)].into_iter().flatten() {
+            if trim && !inside(other) {
+                area = beside(area, &other.area);
+            }
+        }
+        match areas.last_mut() {
+            Some((span, whole)) if *span == char.span => {
+                let left = whole.x.min(area.x);
+                let top = whole.y.min(area.y);
+                let right = (whole.x + whole.width).max(area.x + area.width);
+                let bottom = (whole.y + whole.height).max(area.y + area.height);
+                *whole = CanvasRect::new(left, top, right - left, bottom - top);
+            }
+            _ => areas.push((char.span, area)),
+        }
+    }
+    areas.into_iter().map(|(_, area)| area).collect()
 }
 
 /// Resolve a canvas point to the nearest character anchor on its page.
@@ -346,52 +635,58 @@ fn anchor_at<P: SelectableTextPage>(
     nearest_anchor(page, x_pt, y_pt)
 }
 
-/// Find the character or character boundary closest to `(x_pt, y_pt)`.
+/// Find the boundary between two characters that is closest to `(x_pt, y_pt)`.
 ///
-/// Character boxes are hit by their interpolated centers. Each span's two ends
-/// are candidates too, so a drag that finishes past the right edge of the last
-/// line lands on the end offset and includes every glyph. Without the right-end
-/// candidate the nearest glyph was the last character itself, and the exclusive
-/// end offset stopped one character short of the visible selection (T-0453).
+/// Every character offers the edge where reading enters it and the edge where
+/// reading leaves it, so the pointer decides letter by letter which ones are
+/// selected. The end of the last character is an edge too: a drag that finishes
+/// past the end of the last line includes every glyph (T-0453).
 fn nearest_anchor<P: SelectableTextPage>(page: &P, x_pt: f32, y_pt: f32) -> Option<TextAnchor> {
     let spans = page.spans();
+    let placed = placed_chars(&spans);
     let mut best: Option<(usize, f64)> = None;
-    let mut cumulative = 0usize;
-
-    for span in &spans {
-        let chars: Vec<char> = span.text.chars().collect();
-        let count = chars.len();
-        let char_width = if count > 0 && span.width > 0.0 {
-            span.width / count as f32
-        } else {
-            0.0
+    for (index, char) in placed.iter().enumerate() {
+        let neighbour = |other: Option<&PlacedChar>, sign: f32| {
+            other.filter(|other| other.span == char.span).map(|other| {
+                let (at, to) = (middle(&char.area), middle(&other.area));
+                ((to.0 - at.0) * sign, (to.1 - at.1) * sign)
+            })
         };
-        let center_y = span.y + span.height * 0.5;
-        for index in 0..count {
-            let center_x = span.x + (index as f32 + 0.5) * char_width;
-            consider_anchor(
-                &mut best,
-                cumulative + index,
-                center_x,
-                center_y,
-                x_pt,
-                y_pt,
-            );
-        }
-        if count > 0 {
-            consider_anchor(&mut best, cumulative, span.x, center_y, x_pt, y_pt);
-            consider_anchor(
-                &mut best,
-                cumulative + count,
-                span.x + span.width,
-                center_y,
-                x_pt,
-                y_pt,
-            );
-        }
-        cumulative = cumulative.saturating_add(count);
+        let before = index.checked_sub(1).and_then(|before| placed.get(before));
+        let reading = neighbour(placed.get(index + 1), 1.0)
+            .or_else(|| neighbour(before, -1.0))
+            .unwrap_or(spans[char.span].reading);
+        let (x, y) = middle(&char.area);
+        let (half_x, half_y) = if reading.0.abs() >= reading.1.abs() {
+            (char.area.width * 0.5 * reading.0.signum(), 0.0)
+        } else {
+            (0.0, char.area.height * 0.5 * reading.1.signum())
+        };
+        // The letters of a ligature share one place and are selected together.
+        let same = |other: &&PlacedChar| other.span == char.span && other.area == char.area;
+        let start = placed[..index].iter().rev().take_while(same).count();
+        let end = placed[index..].iter().take_while(same).count();
+        let (start, end) = (
+            placed[index - start].offset,
+            placed[index + end - 1].offset + 1,
+        );
+        consider_anchor(&mut best, start, x - half_x, y - half_y, x_pt, y_pt);
+        consider_anchor(&mut best, end, x + half_x, y + half_y, x_pt, y_pt);
     }
-
+    if best.is_none() {
+        // No character has a size; the ends of the spans are all there is.
+        let mut offset = 0usize;
+        for span in &spans {
+            let count = span.text.chars().count();
+            let y = span.y + span.height * 0.5;
+            if count > 0 {
+                consider_anchor(&mut best, offset, span.x, y, x_pt, y_pt);
+                let end = span.x + span.width;
+                consider_anchor(&mut best, offset + count, end, y, x_pt, y_pt);
+            }
+            offset += count;
+        }
+    }
     best.map(|(offset, _)| TextAnchor::new(page.page_number(), offset))
 }
 
@@ -530,24 +825,132 @@ mod tests {
         let rect = layout.page(0).expect("page 0").rect;
 
         let mut model = SelectionModel::new();
-        // Span x=0 width=50 for "Hello": char centers at 5,15,25,35,45.
-        // x=37 selects char index 3 ('l'); y=5 is the row center.
+        // Span x=0 width=50 for "Hello": the letters meet at 10, 20, 30 and 40.
+        // x=37 is in the right half of the second 'l', so its end is closest.
         model.begin_at(
             CanvasPoint::new(rect.x + 37.0, rect.y + 5.0),
             &layout,
             &pages,
         );
-        assert_eq!(model.anchor(), Some(TextAnchor::new(0, 3)));
-        assert_eq!(model.head(), Some(TextAnchor::new(0, 3)));
+        assert_eq!(model.anchor(), Some(TextAnchor::new(0, 4)));
+        assert_eq!(model.head(), Some(TextAnchor::new(0, 4)));
 
-        // Drag backward to x=7 selects char index 0 ('H').
+        // Drag backward to x=3, the left half of 'H'.
         model.update_to(
-            CanvasPoint::new(rect.x + 7.0, rect.y + 5.0),
+            CanvasPoint::new(rect.x + 3.0, rect.y + 5.0),
             &layout,
             &pages,
         );
         assert_eq!(model.head(), Some(TextAnchor::new(0, 0)));
-        assert_eq!(model.selected_text(&pages), "Hel");
+        assert_eq!(model.selected_text(&pages), "Hell");
+    }
+
+    /// "WiW" with real widths: 20, 4 and 20 points. An even split would put
+    /// the narrow letter between 14.7 and 29.3.
+    fn uneven_page() -> OwnedTextPage {
+        let boxes = [(0.0, 20.0), (20.0, 4.0), (24.0, 20.0)]
+            .map(|(x, width)| CanvasRect::new(x, 0.0, width, 10.0));
+        OwnedTextPage::new(
+            0,
+            vec![
+                OwnedSpan::new("WiW", 0.0, 0.0, 44.0, 10.0).with_chars(boxes.to_vec(), (1.0, 0.0)),
+            ],
+        )
+    }
+
+    /// BUG-237: the area ends where the selected characters end.
+    #[test]
+    fn a_selected_letter_is_marked_alone() {
+        let layout = single_page_layout();
+        let rect = layout.page(0).expect("page 0").rect;
+        let pages = [uneven_page()];
+        let mut model = SelectionModel::new();
+        let at = |x: f32| CanvasPoint::new(rect.x + x, rect.y + 5.0);
+        model.begin_at(at(20.5), &layout, &pages);
+        model.update_to(at(23.5), &layout, &pages);
+        assert_eq!(model.selected_text(&pages), "i");
+        let areas = model.selected_areas(&pages);
+        assert_eq!(areas.len(), 1);
+        let [area] = areas[0].1[..] else {
+            panic!("one area: {areas:?}");
+        };
+        assert!(area.x > 20.0 && area.x + area.width < 24.0, "{area:?}");
+        assert!(area.width > 3.5 && area.height > 9.5, "{area:?}");
+
+        // Everything, both ways round, and nothing.
+        model.drag(TextAnchor::new(0, 3), TextAnchor::new(0, 0));
+        let whole = model.selected_areas(&pages)[0].1[0];
+        assert!(whole.x < 0.5 && whole.width > 43.0, "{whole:?}");
+        model.drag(TextAnchor::new(0, 1), TextAnchor::new(0, 1));
+        assert!(model.selected_areas(&pages).is_empty());
+    }
+
+    /// Kerning lets letters overlap; the letter beside the selection is free.
+    #[test]
+    fn an_area_stops_at_the_letter_beside_it() {
+        let boxes = [(0.0, 10.0), (8.0, 10.0), (16.0, 10.0)];
+        for turned in [false, true] {
+            let place = |(at, size): (f32, f32)| {
+                if turned {
+                    CanvasRect::new(0.0, at, 10.0, size)
+                } else {
+                    CanvasRect::new(at, 0.0, size, 10.0)
+                }
+            };
+            // One span for each letter when the text is turned, as extracted.
+            let spans = if turned {
+                boxes
+                    .iter()
+                    .map(|found| {
+                        let area = place(*found);
+                        OwnedSpan::new("A", area.x, area.y, area.width, area.height)
+                            .with_chars(vec![area], (0.0, 1.0))
+                    })
+                    .collect()
+            } else {
+                vec![
+                    OwnedSpan::new("AVA", 0.0, 0.0, 26.0, 10.0)
+                        .with_chars(boxes.map(place).to_vec(), (1.0, 0.0)),
+                ]
+            };
+            let pages = [OwnedTextPage::new(0, spans)];
+            let mut model = SelectionModel::new();
+            model.drag(TextAnchor::new(0, 1), TextAnchor::new(0, 2));
+            let area = model.selected_areas(&pages)[0].1[0];
+            let (low, high) = if turned {
+                (area.y, area.y + area.height)
+            } else {
+                (area.x, area.x + area.width)
+            };
+            assert!(low > 10.0 && high < 16.0 && high - low > 5.0, "{area:?}");
+
+            // Pressing on the letter picks its nearest end in reading order.
+            let page = &pages[0];
+            let nearest = |along: f32| {
+                let (x, y) = if turned { (5.0, along) } else { (along, 5.0) };
+                nearest_anchor(page, x, y).expect("an end").offset
+            };
+            assert_eq!((nearest(-3.0), nearest(9.0), nearest(26.0)), (0, 1, 3));
+        }
+    }
+
+    /// Text read from right to left: the first letter is on the right.
+    #[test]
+    fn text_read_to_the_left_is_selected_letter_by_letter() {
+        let boxes = [20.0, 10.0, 0.0].map(|x| CanvasRect::new(x, 0.0, 10.0, 10.0));
+        let page = OwnedTextPage::new(
+            0,
+            vec![
+                OwnedSpan::new("abc", 0.0, 0.0, 30.0, 10.0).with_chars(boxes.to_vec(), (1.0, 0.0)),
+            ],
+        );
+        let nearest = |x: f32| nearest_anchor(&page, x, 5.0).expect("an end").offset;
+        assert_eq!((nearest(29.0), nearest(19.0), nearest(1.0)), (0, 1, 3));
+        let pages = [page];
+        let mut model = SelectionModel::new();
+        model.drag(TextAnchor::new(0, 0), TextAnchor::new(0, 1));
+        let area = model.selected_areas(&pages)[0].1[0];
+        assert!(area.x > 20.0 && area.x + area.width < 30.0, "{area:?}");
     }
 
     #[test]
@@ -630,5 +1033,38 @@ mod tests {
             &pages,
         );
         assert!(!model.is_active());
+    }
+
+    /// BUG-237: a pointer never selects half of a ligature, and a mark without
+    /// a size goes with the letter before it.
+    #[test]
+    fn a_ligature_is_selected_whole() {
+        let shared = CanvasRect::new(10.0, 0.0, 10.0, 10.0);
+        let boxes = vec![
+            CanvasRect::new(0.0, 0.0, 10.0, 10.0),
+            shared,
+            shared,
+            CanvasRect::new(0.0, 0.0, 0.0, 0.0),
+            CanvasRect::new(20.0, 0.0, 10.0, 10.0),
+        ];
+        let origins = [0.0, 10.0, 10.0, 20.0, 20.0].map(|x| Some([x, 2.0]));
+        let page = OwnedTextPage::new(
+            0,
+            vec![
+                OwnedSpan::new("afi\u{200d}b", 0.0, 0.0, 30.0, 10.0)
+                    .with_chars(boxes, (1.0, 0.0))
+                    .with_origins(origins.to_vec()),
+            ],
+        );
+        let at = |x: f32| nearest_anchor(&page, x, 5.0).expect("a place").offset;
+        assert_eq!([at(1.0), at(11.0), at(14.0)], [0, 1, 1]);
+        assert!(at(16.0) >= 3, "{}", at(16.0));
+        let mut selection = SelectionModel::new();
+        selection.drag(TextAnchor::new(0, 1), TextAnchor::new(0, 3));
+        let letters = selection.selected_letters(&[page]);
+        let text = |found: &[(char, [f32; 2])]| found.iter().map(|(char, _)| *char).collect();
+        let selected: String = text(&letters[0].selected);
+        let kept: String = text(&letters[0].kept);
+        assert_eq!((selected.as_str(), kept.as_str()), ("fi\u{200d}", "ab"));
     }
 }

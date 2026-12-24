@@ -889,7 +889,7 @@ impl PageDisplayFrame {
     }
 
     /// Map a PDF user-space point to displayed page-local coordinates.
-    fn pdf_to_local(&self, point: Point) -> Option<(f32, f32)> {
+    pub(crate) fn pdf_to_local(&self, point: Point) -> Option<(f32, f32)> {
         if !point.x.is_finite() || !point.y.is_finite() {
             return None;
         }

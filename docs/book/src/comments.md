@@ -9,7 +9,7 @@ types the shell creates today and the review actions around them.
 | Type | What it writes |
 |---|---|
 | Text note (`/Text`) | A note annotation with your comment text |
-| Highlight (`/Highlight`) | A highlight annotation over the selected text |
+| Highlight (`/Highlight`) | A highlight annotation over exactly the selected letters |
 | Underline (`/Underline`) | A line under the selected text |
 | Strikeout (`/StrikeOut`) | A line through the selected text |
 | Squiggly (`/Squiggly`) | A wavy line under the selected text |

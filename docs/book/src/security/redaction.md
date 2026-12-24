@@ -23,17 +23,43 @@ contents after saving, it reports the path and does not claim success.
 > 0.1.17 for Linux and macOS and in 0.1.18 for Windows (BUG-225). Open an older redacted copy and search for the removed
 > words before you share it.
 
-## A mark is a rectangle on a page
+> Up to 0.1.17, selecting one word marked and removed its whole line. From
+> 0.1.18 only the selected letters are marked (BUG-237).
 
-`pdfxi_edit::redact_document` takes marks, each a page and a rectangle. Removal
+If the selected text also stands elsewhere in the document, no copy is written:
+it would still contain the text. The message names the pages. For a common word,
+select more of the text around it, so that the selection stands there only once.
+
+## A mark is a rectangle on a page, with its letters
+
+`pdfxi_edit::redact_document` takes marks, each a page and a rectangle. For a
+selection it also takes the letters of the page (`PageLetters`), each named by
+the point where the PDF places it. These points decide which text goes, so
+tight lines and slanted text do not matter. The rectangle, slightly larger than
+the words, then only decides about images, annotations and fields. A letter that
+shares its place with a selected one, such as the "f" in a ligature "fi", goes
+with it, and the card says how many did. The app then compares the copy with
+the original letter by letter, with the engine that draws the page. When a
+selected letter is left or another one moved, it tries again and removes the
+whole text operators around the selection. This happens with vertical writing
+and with fonts whose letter widths PDFXI cannot read. If the copy still does not
+match, no file is written. In a tagged PDF, replacement text (`/ActualText`) goes
+together with all letters it stands for. Without letters, all text a rectangle
+touches goes. Removal
 is by content: the marked content is rewritten, not painted over. Anything
 outside a mark is deliberately left alone.
+
+Two things need your eyes, and the card reminds you of both. On a scanned page
+the hidden text decides where the picture is blacked out; if it is smaller than
+the printed word, part of the word stays visible. And a picture or form that
+other pages use as well changes on those pages too.
 
 ## What redaction removes
 
 - **Text.** Each marked page's content stream is tokenized with its text state
-  tracked. Glyphs whose transformed text-space box shares positive area with the
-  mark are removed; surviving glyphs keep their encoded bytes inside `TJ`
+  tracked. Glyphs that belong to a selected letter are removed, or, for a mark
+  without letters, glyphs whose transformed text-space box shares positive area
+  with it; surviving glyphs keep their encoded bytes inside `TJ`
   adjustments so text does not slide into the redacted area. A partial run splits
   at glyph boundaries. A font that lists no widths is measured with the standard
   font of the same name (Arial, Times New Roman and Courier New count as
@@ -42,8 +68,8 @@ outside a mark is deliberately left alone.
   than leaving part of a secret.
 - **Annotations, links, and form widgets.** An annotation whose `/Rect`
   intersects a mark is nulled when its class is enabled: ordinary annotations,
-  `/Link`, and form widgets. Indirect objects reachable from `/AP` are nulled so
-  appearance streams do not survive. Removed widgets are filtered out of
+  `/Link`, and form widgets. The streams their `/AP` draws are nulled, unless a
+  page or another annotation still uses them; fonts are never touched. Removed widgets are filtered out of
   `/AcroForm /Fields` and `/CO`; emptied parent fields are nulled.
 - **Metadata, when requested.** `remove_metadata` clears the `/Info` title,
   author, subject, keywords, creator and producer, and removes the catalog
@@ -56,8 +82,9 @@ outside a mark is deliberately left alone.
   Indexed and DCTDecode JPEG; ICCBased with one or three components. A
   4-component ICCBased CMYK profile is rejected.
 - **The old revision.** Redaction is a **full rewrite**, never an incremental
-  append. The first existing `/Contents` stream is overwritten with the rewritten
-  stream and additional content streams are staged as `null`. Saving writes every
+  append. The rewritten content replaces the page's first own `/Contents` stream and
+  its other streams are staged as `null`. A stream that another page also draws is
+  left alone; the page then gets a new one. Saving writes every
   live object, so history is cleared rather than left reachable through an
   unreferenced stream ([ADR 0010](../../../decisions/0010-document-session-and-write-path.md)
   point 5).
@@ -112,13 +139,16 @@ error is returned.
 ## Verify by re-extraction and byte scan
 
 `verify_redaction` performs a full save, reparses the saved bytes, and checks
-three independent surfaces:
+four independent surfaces:
 
 1. **Page text re-extraction** for every secret.
 2. **A byte scan** of the stored file and of every text-candidate stream in
    UTF-8 and UTF-16LE with Flate decompression. A text-candidate Flate stream
    that cannot be decompressed is `UnreadableStream`, which fails closed.
 3. **Surviving annotation and field rectangles** against the marks.
+4. **Text for screen readers** (`/ActualText`, `/Alt` and `/E`), in dictionaries and content streams
+   and in any encoding. A drawing that cannot be decoded or parsed is
+   `UnreadableStream` too.
 
 `clean` is true only when there are no survivors. A test places a secret outside
 the mark to prove the verifier is not always-true.
@@ -140,6 +170,11 @@ there; the viewer does not do that step for you.
   the supported-format checks and the image tests, not on the secret scan.
 - ICCBased and Indexed handling is narrow (no indirect Indexed lookup, no CMYK
   fill) and fails closed rather than guessing.
+- A form, appearance or pattern stored with a filter PDFXI cannot decode, such as
+  the old `LZWDecode`, makes it refuse the copy: hidden text could be inside.
+- A tagged PDF that keeps its replacement text in named `/Properties` is refused,
+  and so is a line whose letter widths PDFXI cannot read when more text follows
+  in the same line without its own position.
 - A mark is not proof of erasure. Require `clean` and verify independently.
 
 ## Related pages

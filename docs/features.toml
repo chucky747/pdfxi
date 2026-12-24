@@ -2010,6 +2010,7 @@ docs = [
     "docs/evidence/hardening/T-0268.md",
     "docs/book/src/security/redaction.md",
     "docs/evidence/T-0589/review.md",
+    "docs/evidence/T-0619/review.md",
 ]
 domain = "Edit"
 evidence = "docs/evidence/hardening/T-0268.md"
@@ -2037,10 +2038,22 @@ widths, and the viewer asks PDFium whether any character is left in the marked
 area before it writes the copy (BUG-225, T-0618).
 Redact and Sanitize preserve earlier copies and check new tab bytes before
 reporting verification. (T-0589)
+A selection removes exactly its letters, matched by glyph origin, and the copy is
+compared with the original letter by letter; when that fails the whole text
+operators go and the count is shown. Replacement text, shared page content,
+fonts and drawings are handled. (T-0619, BUG-237, BUG-238, BUG-240)
 """
 priority = "P1"
 status = "verified"
 tests = [
+    "ui::widget_tests::one_selected_word_is_marked_highlighted_and_redacted_alone",
+    "ui::widget_tests::letters_are_told_apart_where_their_boxes_overlap",
+    "ui::widget_tests::a_scanned_word_loses_all_its_pixels",
+    "ui::widget_tests::text_with_unknown_widths_is_removed_as_a_whole",
+    "ui::widget_tests::replacement_text_goes_with_its_letters",
+    "ui::widget_tests::a_word_left_for_screen_readers_is_refused",
+    "ui::widget_tests::shared_page_content_is_kept_or_reported",
+    "ui::widget_tests::removing_a_field_keeps_the_font_it_shares",
     "redaction_document::redacts_text_annotation_and_metadata_then_verifies_clean",
     "redaction_document::empty_region_redaction_changes_nothing",
     "redaction_document::verifier_catches_a_secret_left_outside_the_mark",

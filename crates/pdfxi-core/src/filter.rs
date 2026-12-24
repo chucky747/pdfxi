@@ -1,9 +1,9 @@
 //! Stream filters with a bounded, pure-Rust FlateDecode implementation.
 //!
 //! PDF content streams may carry a `/Filter` entry naming one or more decoding
-//! steps. This module implements the one filter needed for headless text
-//! extraction — `FlateDecode` (zlib-wrapped DEFLATE, RFC 1950/RFC 1951) — and
-//! recognizes the other common filters only so that callers receive a clear
+//! steps. This module decodes `FlateDecode` (zlib-wrapped DEFLATE, RFC 1950/RFC
+//! 1951), `ASCII85Decode`, `ASCIIHexDecode` and `RunLengthDecode`. It recognizes
+//! the other common filters only so that callers receive a clear
 //! [`Error::UnsupportedFilter`] instead of undecoded bytes.
 //!
 //! The DEFLATE decoder is intentionally self-contained: `pdfxi-core` stays
@@ -464,6 +464,19 @@ fn decode_run_length(data: &[u8], limit: usize) -> Result<Vec<u8>> {
         }
     }
     Ok(out)
+}
+
+/// Decode the payload of a stream with the filters its `dictionary` names.
+///
+/// `/Filter` and `/DecodeParms` have to be direct values; a caller resolves
+/// references first.
+///
+/// # Errors
+///
+/// Returns an error for a filter this crate does not decode and for corrupt
+/// data.
+pub fn decode_stream_with_dictionary(dictionary: &Dictionary, data: &[u8]) -> Result<Vec<u8>> {
+    decode_stream(data, &filters_from_dictionary(dictionary)?)
 }
 
 /// Build a filter chain from a stream dictionary's `/Filter` and

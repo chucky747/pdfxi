@@ -367,7 +367,7 @@ pub fn canvas_info_line(hit: CanvasHit, selection_text: &str) -> String {
 /// points (origin at the page's top-left, `y` increasing downward).
 ///
 /// Character offsets are resolved against the spans of the matched page using
-/// the same even interpolation as selection hit testing. Returns `None` when the
+/// the same letter boxes as the text selection. Returns `None` when the
 /// page has no spans or the range is empty. The rectangle covers every touched
 /// span so multi-line matches are fully highlighted.
 pub fn match_rect(hit: &FindMatch, pages: &[OwnedTextPage]) -> Option<CanvasRect> {
@@ -377,32 +377,16 @@ pub fn match_rect(hit: &FindMatch, pages: &[OwnedTextPage]) -> Option<CanvasRect
         return None;
     }
 
-    let mut cursor = 0usize;
     let mut min_x = f32::INFINITY;
     let mut max_x = f32::NEG_INFINITY;
     let mut min_y = f32::INFINITY;
     let mut max_y = f32::NEG_INFINITY;
-
-    for span in spans {
-        let count = span.text.chars().count();
-        let span_start = cursor;
-        let span_end = cursor.saturating_add(count);
-        if count > 0 && span_end > hit.start() && span_start < hit.end() {
-            let from = hit.start().saturating_sub(span_start);
-            let to = hit.end().min(span_end).saturating_sub(span_start);
-            let char_width = if span.width > 0.0 {
-                span.width / count as f32
-            } else {
-                0.0
-            };
-            let x0 = span.x + from as f32 * char_width;
-            let x1 = span.x + to as f32 * char_width;
-            min_x = min_x.min(x0);
-            max_x = max_x.max(x1);
-            min_y = min_y.min(span.y);
-            max_y = max_y.max(span.y + span.height);
-        }
-        cursor = span_end;
+    let views = crate::SelectableTextPage::spans(page);
+    for area in crate::selection::areas_of_range(&views, hit.start(), hit.end()) {
+        min_x = min_x.min(area.x);
+        max_x = max_x.max(area.x + area.width);
+        min_y = min_y.min(area.y);
+        max_y = max_y.max(area.y + area.height);
     }
 
     if min_x.is_finite()
@@ -767,6 +751,10 @@ pub struct PdfxiApp {
     /// is against this field rather than `is_some()` so a popup the question
     /// itself opens stays open across frames.
     previous_modal: Option<keyboard::ModalKind>,
+    /// Whether Pages and Tools were docked in the last frame.
+    docked_before: (bool, bool),
+    /// Cards that a panel which stopped being docked has just covered.
+    covered_cards: Vec<egui::LayerId>,
     /// A launch/deep-link question to ask once an explicit connect succeeds.
     ///
     /// `None` for every normal run: opening the panel never sets it.
@@ -3451,6 +3439,20 @@ impl PdfxiApp {
     }
 }
 
+/// The direction in which text turned by `degrees` is read on the shown page.
+///
+/// PDFium measures the angle clockwise, PDF pages count it the other way.
+#[cfg(feature = "pdfium")]
+fn reading_direction(frame: &shell::session::PageDisplayFrame, degrees: f32) -> (f32, f32) {
+    let (sine, cosine) = (-degrees).to_radians().sin_cos();
+    let start = frame.pdf_to_local(pdfxi_edit::Point::new(0.0, 0.0));
+    let end = frame.pdf_to_local(pdfxi_edit::Point::new(cosine, sine));
+    match (start, end) {
+        (Some(start), Some(end)) => (end.0 - start.0, end.1 - start.1),
+        _ => (1.0, 0.0),
+    }
+}
+
 impl PdfxiApp {
     /// Measure real page sizes in points from the renderer.
     ///
@@ -3485,13 +3487,30 @@ impl PdfxiApp {
                 )
                 .ok()?;
                 let local = frame.pdf_rect_to_local(pdf)?;
-                Some(OwnedSpan::new(
-                    span.text.clone(),
-                    local.x,
-                    local.y,
-                    local.width,
-                    local.height,
-                ))
+                let chars = span
+                    .char_boxes
+                    .iter()
+                    .map(|[left, bottom, right, top]| {
+                        // An empty box is a character without a place.
+                        if right <= left || top <= bottom {
+                            return Some(CanvasRect::new(0.0, 0.0, 0.0, 0.0));
+                        }
+                        let found = pdfxi_edit::Rect::new(*left, *bottom, *right, *top).ok()?;
+                        frame.pdf_rect_to_local(found)
+                    })
+                    .collect::<Option<Vec<_>>>()
+                    .unwrap_or_default();
+                Some(
+                    OwnedSpan::new(
+                        span.text.clone(),
+                        local.x,
+                        local.y,
+                        local.width,
+                        local.height,
+                    )
+                    .with_chars(chars, reading_direction(&frame, span.direction_degrees))
+                    .with_origins(span.char_origins.clone()),
+                )
             })
             .collect();
         Some(OwnedTextPage::new(page, spans))
@@ -3787,6 +3806,7 @@ impl PdfxiApp {
                 Self::side_panel_drawer_ui,
             );
         }
+        self.keep_cards_above_new_drawers(ctx, &presentation);
         let tools_open = presentation.tools == viewport::PanelPlacement::Drawer;
         let tools_reveal = drawer_reveal(ctx, "pdfxi.drawer.tools", presentation.tools, tools_open);
         let tools_drawer = (tools_open || tools_reveal > 0.0).then(|| {
@@ -3829,6 +3849,44 @@ impl PdfxiApp {
                 tools_reveal,
             };
             ctx.data_mut(|data| data.insert_temp(egui::Id::new(SHELL_METRICS_ID), snapshot));
+        }
+    }
+
+    /// Keep an open card in front when shrinking the window turns a docked
+    /// panel into a drawer (BUG-239).
+    ///
+    /// A drawer comes to the front when it appears, which is right when the
+    /// user opens it and wrong when only the window became smaller. egui sorts
+    /// its layers at the end of a frame, so the cards follow one frame later.
+    fn keep_cards_above_new_drawers(
+        &mut self,
+        ctx: &egui::Context,
+        presentation: &viewport::PanelPresentation,
+    ) {
+        let covered = std::mem::take(&mut self.covered_cards);
+        ctx.memory_mut(|memory| {
+            for layer in covered {
+                if memory.areas().visible_last_frame(&layer) {
+                    memory.areas_mut().move_to_top(layer);
+                }
+            }
+        });
+        let docked = |placement| placement == viewport::PanelPlacement::Docked;
+        let now = (docked(presentation.pages), docked(presentation.tools));
+        let before = std::mem::replace(&mut self.docked_before, now);
+        if (before.0 && !now.0) || (before.1 && !now.1) {
+            let drawers = ["shell_pages_drawer", "shell_tools_drawer"].map(egui::Id::new);
+            self.covered_cards = ctx.memory(|memory| {
+                memory
+                    .layer_ids()
+                    .filter(|layer| {
+                        layer.order == egui::Order::Middle
+                            && !drawers.contains(&layer.id)
+                            && memory.areas().visible_last_frame(layer)
+                    })
+                    .collect()
+            });
+            ctx.request_repaint();
         }
     }
 

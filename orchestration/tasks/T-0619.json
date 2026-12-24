@@ -34,6 +34,8 @@
     "scripts/test-installer.ps1",
     "scripts/capture-ui.ps1",
     "crates/pdfxi-edit/src/content_edit.rs",
+    "crates/pdfxi-core/src/filter.rs",
+    "crates/pdfxi-core/src/lib.rs",
     "crates/pdfxi-app/src/shell/edit_tool.rs",
     "crates/pdfxi-app/src/shell/help.rs",
     "crates/pdfxi-app/src/shell/organize_card.rs",
@@ -45,7 +47,16 @@
     "crates/pdfxi-app/src/shell/forms.rs",
     "crates/pdfxi-cli/src/replace.rs",
     "crates/pdfxi-app/tests/ui_controls.rs",
-    "docs/book/src/tools/edit-pdf.md"
+    "docs/book/src/tools/edit-pdf.md",
+    "docs/book/src/comments.md",
+    "crates/pdfxi-text/src/lib.rs",
+    "crates/pdfxi-render/src/text_extract.rs",
+    "crates/pdfxi-render/src/pdfium_backend.rs",
+    "crates/pdfxi-app/src/selection.rs",
+    "crates/pdfxi-edit/src/redact_document.rs",
+    "crates/pdfxi-app/src/shell/comments.rs",
+    "crates/pdfxi-app/src/shell/document_view.rs",
+    "crates/pdfxi-app/src/shell/redact_card.rs"
   ],
   "acceptance": "PDFXI 0.1.18 for Windows is qualified as docs/releases/publication.md requires, approved by the owner, published, and downloaded again.",
   "evidence": "docs/evidence/T-0619/review.md"

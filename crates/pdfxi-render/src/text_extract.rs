@@ -38,6 +38,12 @@ pub(crate) struct RawChar {
     pub font_size: f32,
     /// Backend-reported baseline rotation in degrees.
     pub direction_degrees: f32,
+    /// `[left, bottom, right, top]` of the room the character takes in the
+    /// line, from its origin to the next one. Equal to the tight box when the
+    /// backend does not know it.
+    pub room: [f32; 4],
+    /// The point where the PDF places the character, when it contains it.
+    pub origin: Option<[f32; 2]>,
 }
 
 impl RawChar {
@@ -62,7 +68,23 @@ impl RawChar {
             baseline_y,
             font_size,
             direction_degrees,
+            room: [left, bottom, right, top],
+            origin: None,
         }
+    }
+
+    /// Attach the room the character takes in the line.
+    #[cfg_attr(not(feature = "pdfium"), allow(dead_code))]
+    pub(crate) fn with_room(mut self, room: [f32; 4]) -> Self {
+        self.room = room;
+        self
+    }
+
+    /// Attach the point where the PDF places the character.
+    #[cfg_attr(not(feature = "pdfium"), allow(dead_code))]
+    pub(crate) fn with_origin(mut self, origin: Option<[f32; 2]>) -> Self {
+        self.origin = origin;
+        self
     }
 }
 
@@ -149,6 +171,67 @@ fn merge_run(run: &[&RawChar]) -> TextSpan {
     TextSpan::new(text, x, finite_or_zero(first.baseline_y))
         .with_metrics(width, height, finite_or_zero(first.font_size))
         .with_direction(finite_or_zero(first.direction_degrees))
+        .with_char_boxes(char_boxes(run))
+        .with_char_origins(
+            run.iter()
+                .flat_map(|found| found.text.chars().map(|_| found.origin))
+                .collect(),
+        )
+}
+
+/// One `[left, bottom, right, top]` box for each `char` of a run.
+///
+/// Along the line a box is the room of its character, so the boxes of a word
+/// touch and end where the next word begins. Across the line every box has the
+/// height of the whole run. A character without a size gets an all-zero box,
+/// and one that stands for several letters (a ligature) repeats its box.
+fn char_boxes(run: &[&RawChar]) -> Vec<[f32; 4]> {
+    let direction = finite_or_zero(run.first().map_or(0.0, |first| first.direction_degrees));
+    let (sine, cosine) = direction.to_radians().sin_cos();
+    let tight = |character: &RawChar| {
+        let (left, width) = normalize_extent(character.left, character.right);
+        let (bottom, height) = normalize_extent(character.bottom, character.top);
+        [left, bottom, left + width, bottom + height]
+    };
+    // The edges of the run, without the characters that have no size.
+    let mut whole: Option<[f32; 4]> = None;
+    for character in run {
+        let [left, bottom, right, top] = tight(character);
+        if right > left && top > bottom {
+            whole = Some(whole.map_or([left, bottom, right, top], |all| {
+                [
+                    all[0].min(left),
+                    all[1].min(bottom),
+                    all[2].max(right),
+                    all[3].max(top),
+                ]
+            }));
+        }
+    }
+    let mut boxes = Vec::new();
+    for character in run {
+        let mut found = tight(character);
+        let (left, width) = normalize_extent(character.room[0], character.room[2]);
+        let (bottom, height) = normalize_extent(character.room[1], character.room[3]);
+        if let Some(whole) = whole {
+            if sine.abs() < 0.1 {
+                if width > 0.0 {
+                    (found[0], found[2]) = (left, left + width);
+                }
+                (found[1], found[3]) = (whole[1], whole[3]);
+            } else if cosine.abs() < 0.1 {
+                if height > 0.0 {
+                    (found[1], found[3]) = (bottom, bottom + height);
+                }
+                (found[0], found[2]) = (whole[0], whole[2]);
+            }
+        }
+        if !(found[2] > found[0] && found[3] > found[1]) {
+            found = [0.0; 4];
+        }
+        boxes.extend(character.text.chars().map(|_| found));
+    }
+    boxes
 }
 
 /// Convert backend characters into spans, preserving the backend's order.
@@ -243,6 +326,44 @@ mod tests {
         assert_eq!((span.height, span.font_size), (10.0, 12.0));
         assert_eq!(span.y, 702.0);
         assert_eq!(span.direction_degrees, 0.0);
+    }
+
+    /// BUG-237: every letter keeps its own place in the line.
+    #[test]
+    fn every_character_of_a_run_has_its_own_box() {
+        let wide = RawChar::new("W", 10.5, 20.5, 700.0, 709.0, 700.0, 12.0, 0.0)
+            .with_room([10.0, 697.0, 21.0, 712.0]);
+        // A space has room in the line but nothing to see.
+        let space = RawChar::new(" ", 0.0, 0.0, 0.0, 0.0, 700.0, 12.0, 0.0);
+        let space = RawChar {
+            left: 21.0,
+            right: 24.0,
+            ..space
+        }
+        .with_room([21.0, 697.0, 24.0, 712.0]);
+        let ligature = RawChar::new("fi", 24.2, 29.8, 698.0, 709.0, 700.0, 12.0, 0.0)
+            .with_room([24.0, 697.0, 30.0, 712.0]);
+        let unknown = RawChar::new("\u{2}", 30.0, 30.0, 700.0, 700.0, 700.0, 12.0, 0.0);
+        let spans = chars_to_spans(&[wide, space, ligature, unknown]);
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0].text, "W fi\u{2}");
+        assert_eq!(
+            spans[0].char_boxes,
+            vec![
+                [10.0, 698.0, 21.0, 709.0],
+                [21.0, 698.0, 24.0, 709.0],
+                [24.0, 698.0, 30.0, 709.0],
+                [24.0, 698.0, 30.0, 709.0],
+                [0.0; 4],
+            ]
+        );
+        // Text that runs up the page: the room is measured along the line.
+        let up = RawChar::new("A", 91.0, 100.0, 50.5, 57.5, 50.0, 12.0, 270.0)
+            .with_room([88.0, 50.0, 103.0, 58.0]);
+        assert_eq!(
+            chars_to_spans(&[up])[0].char_boxes,
+            vec![[91.0, 50.0, 100.0, 58.0]]
+        );
     }
 
     #[test]

@@ -621,6 +621,25 @@ impl PdfiumRenderer {
         Ok(crate::text_extract::chars_inside(&chars, areas))
     }
 
+    /// The visible characters `page` contains, each with its origin.
+    ///
+    /// An origin is the point in PDF page points where the file places the
+    /// character. White space is left out.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TextError`] when the page does not exist or PDFium cannot read
+    /// its text.
+    pub fn letter_origins(&self, page: usize) -> Result<Vec<(char, [f32; 2])>, TextError> {
+        let chars = self.read_chars(page, &TextCancellationToken::new(), &mut |_| {})?;
+        Ok(chars
+            .iter()
+            .filter_map(|found| found.origin.map(|origin| (found, origin)))
+            .flat_map(|(found, origin)| found.text.chars().map(move |char| (char, origin)))
+            .filter(|(char, _)| !char.is_whitespace())
+            .collect())
+    }
+
     /// Read every character of `page` in PDFium's own order.
     fn read_chars(
         &self,
@@ -697,7 +716,7 @@ impl PdfiumRenderer {
             let font_size = character.scaled_font_size().value;
             let direction_degrees = character.angle_degrees().unwrap_or(0.0);
 
-            chars.push(RawChar::new(
+            let found = RawChar::new(
                 unicode,
                 left,
                 right,
@@ -706,7 +725,20 @@ impl PdfiumRenderer {
                 baseline_y,
                 font_size,
                 direction_degrees,
-            ));
+            )
+            .with_origin(match (character.origin(), character.is_generated()) {
+                (Ok((x, y)), Ok(false)) => Some([x.value, y.value]),
+                _ => None,
+            });
+            chars.push(match character.loose_bounds() {
+                Ok(bounds) => found.with_room([
+                    bounds.left().value,
+                    bounds.bottom().value,
+                    bounds.right().value,
+                    bounds.top().value,
+                ]),
+                Err(_) => found,
+            });
         }
 
         Ok(chars)

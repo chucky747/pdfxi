@@ -125,6 +125,69 @@ impl RedactionMark {
     }
 }
 
+/// The letters of one page, split into the ones to remove and the others.
+///
+/// Every letter is named by its origin: the point in default user space where
+/// the PDF places it. A rectangle cannot tell letters apart when lines are
+/// tight or text is slanted; the origin can (BUG-237).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PageLetters {
+    /// Zero-based page index.
+    pub page: usize,
+    /// Origins of the letters to remove.
+    pub selected: Vec<[f32; 2]>,
+    /// Origins of all other letters of the page.
+    pub kept: Vec<[f32; 2]>,
+}
+
+/// Letters closer together than this many points share one place.
+const SAME_PLACE: f64 = 0.01;
+
+/// Distance from `(x, y)` to the nearest of `points`; infinite without points.
+fn nearest(points: &[[f32; 2]], x: f64, y: f64) -> f64 {
+    points
+        .iter()
+        .map(|point| (f64::from(point[0]) - x).hypot(f64::from(point[1]) - y))
+        .fold(f64::INFINITY, f64::min)
+}
+
+impl PageLetters {
+    /// Whether the letter placed at `(x, y)` is one of the selected ones.
+    ///
+    /// It belongs to the nearest known letter. When a selected and another
+    /// letter share the place, as in a ligature, it counts as selected.
+    #[must_use]
+    pub fn takes(&self, x: f64, y: f64) -> bool {
+        let selected = nearest(&self.selected, x, y);
+        selected.is_finite() && selected <= nearest(&self.kept, x, y) + SAME_PLACE
+    }
+}
+
+/// Everything to remove from one page.
+#[derive(Clone, Debug, Default)]
+struct PageMarks {
+    /// Areas for images, annotations and fields, and for text without letters.
+    rects: Vec<Rect>,
+    letters: Option<PageLetters>,
+    /// Remove every text operator that loses a glyph as a whole.
+    whole_runs: bool,
+}
+
+impl PageMarks {
+    /// Whether the glyph at `origin` with the page-space box `rect` goes.
+    ///
+    /// `size` is its font size on the page. A glyph the caller's letters do
+    /// not contain is only taken near a selected letter or under a mark.
+    fn takes_glyph(&self, origin: (f64, f64), rect: &Rect, size: f64) -> bool {
+        let under_mark = || self.rects.iter().any(|mark| rect.intersects(mark));
+        let Some(letters) = &self.letters else {
+            return under_mark();
+        };
+        let (x, y) = origin;
+        (nearest(&letters.selected, x, y) <= size || under_mark()) && letters.takes(x, y)
+    }
+}
+
 /// What to remove and which secondary content to clean up.
 ///
 /// The flags are independent: a caller can remove ordinary annotations while
@@ -133,6 +196,13 @@ impl RedactionMark {
 pub struct RedactionRequest {
     /// Rectangles to redact. An empty list is a no-op.
     pub marks: Vec<RedactionMark>,
+    /// The exact letters to remove. For a page listed here only these decide
+    /// which text goes; its marks still decide about images, annotations and
+    /// fields. A page without an entry loses all text its marks touch.
+    pub letters: Vec<PageLetters>,
+    /// Remove the whole text operator around a selected letter. For fonts whose
+    /// letter widths cannot be read, where single letters cannot be told apart.
+    pub whole_runs: bool,
     /// `false` (the default) redacts intersecting image pixels. `true` is an
     /// explicit opt-out: an image whose placement overlaps a mark is reported
     /// as a surviving span and `clean` is false. Unsupported images only fail
@@ -152,6 +222,8 @@ impl Default for RedactionRequest {
     fn default() -> Self {
         Self {
             marks: Vec::new(),
+            letters: Vec::new(),
+            whole_runs: false,
             keep_images: false,
             remove_annotations: true,
             remove_links: true,
@@ -208,6 +280,11 @@ pub struct RedactionReport {
     pub removed_fields: usize,
     /// Text still inside a mark after rewriting (normally empty).
     pub surviving_spans: Vec<SurvivingSpan>,
+    /// Pages without a mark that changed too, because they draw the same
+    /// picture or form as a marked page.
+    pub other_pages: Vec<usize>,
+    /// Number of pictures that were blacked out in part.
+    pub changed_images: usize,
     /// `true` when `/Info` or XMP metadata was requested and processed.
     pub metadata_scrubbed: bool,
     /// `true` when the internal post-rewrite scan found no surviving span.
@@ -225,8 +302,10 @@ pub enum SurvivorKind {
     Annotation,
     /// A form-field or widget rectangle still intersects a redaction mark.
     FormField,
-    /// A Flate stream could not be decompressed, so it could not be checked.
+    /// A stream could not be decoded or parsed, so it could not be checked.
     UnreadableStream,
+    /// Text for screen readers (`/ActualText`, `/Alt`, `/E`) holds a secret.
+    HiddenText,
 }
 
 /// One reason [`RedactionVerification::clean`] is false.
@@ -347,9 +426,17 @@ pub fn apply_redaction(
         }
     }
 
-    let mut by_page: BTreeMap<usize, Vec<Rect>> = BTreeMap::new();
+    let mut by_page: BTreeMap<usize, PageMarks> = BTreeMap::new();
     for mark in &request.marks {
-        by_page.entry(mark.page).or_default().push(mark.rect);
+        by_page.entry(mark.page).or_default().rects.push(mark.rect);
+    }
+    for marks in by_page.values_mut() {
+        marks.whole_runs = request.whole_runs;
+    }
+    for letters in &request.letters {
+        if let Some(marks) = by_page.get_mut(&letters.page) {
+            marks.letters = Some(letters.clone());
+        }
     }
 
     let mut report = RedactionReport {
@@ -359,10 +446,13 @@ pub fn apply_redaction(
         removed_links: 0,
         removed_fields: 0,
         surviving_spans: Vec::new(),
+        other_pages: Vec::new(),
+        changed_images: 0,
         metadata_scrubbed: false,
         clean: true,
     };
     let mut removed_widgets: BTreeSet<ObjectId> = BTreeSet::new();
+    let mut removed_drawings: BTreeSet<ObjectId> = BTreeSet::new();
     let mut image_regions: BTreeMap<ObjectId, (usize, Vec<ImageRegion>)> = BTreeMap::new();
     let mut forms = FormRecursion::default();
 
@@ -378,9 +468,11 @@ pub fn apply_redaction(
         let fonts = load_fonts(&effective, &page)?;
         let resources = crate::content_edit::page_resources(&effective, &page)?;
         let xobjects = xobject_dictionary(&effective, resources.as_ref())?;
+        let properties = hidden_properties(&effective, resources.as_ref())?;
         let content_resources = ContentResources {
             fonts: &fonts,
             xobjects: xobjects.as_ref(),
+            properties: &properties,
         };
         let outcome = rewrite_content(
             *page_index,
@@ -402,7 +494,7 @@ pub fn apply_redaction(
         page_work.push(PageWork {
             page_index: *page_index,
             page,
-            page_marks: page_marks.clone(),
+            page_marks: page_marks.rects.clone(),
             outcome,
         });
     }
@@ -415,6 +507,38 @@ pub fn apply_redaction(
 
     // Decode and fill every intersecting image before staging any page change.
     let image_edits = prepare_image_edits(&effective, &image_regions)?;
+
+    // Content streams that a page without this work also draws.
+    let mut stream_users: BTreeMap<ObjectId, usize> = BTreeMap::new();
+    let mut changed_objects: BTreeSet<ObjectId> =
+        image_edits.iter().map(|edit| edit.object).collect();
+    changed_objects.extend(
+        image_edits
+            .iter()
+            .filter_map(|edit| edit.smask.as_ref().map(|(id, _)| *id)),
+    );
+    changed_objects.extend(
+        forms
+            .store
+            .iter()
+            .filter(|(_, entry)| entry.changed)
+            .map(|(id, _)| *id),
+    );
+    let mut graph = BTreeMap::new();
+    for index in 0..pages {
+        let page = effective.page(index).map_err(RedactionError::Core)?;
+        let streams: BTreeSet<ObjectId> = page.contents.iter().copied().collect();
+        for id in streams {
+            *stream_users.entry(id).or_default() += 1;
+        }
+        if !by_page.contains_key(&index)
+            && !changed_objects.is_empty()
+            && uses_changed(&effective, &page, &changed_objects, &mut graph)?
+        {
+            report.other_pages.push(index);
+        }
+    }
+    report.changed_images = image_edits.len() + forms.inline_images;
 
     // Phase 2: stage the already-validated page content, image objects and
     // rewritten forms.
@@ -445,11 +569,25 @@ pub fn apply_redaction(
     for work in &page_work {
         let mut contents_change = None;
         if work.outcome.changed {
-            let first = work.page.contents.first().copied().ok_or_else(|| {
-                RedactionError::MalformedStructure(
-                    "a modified page has no /Contents stream".to_owned(),
-                )
-            })?;
+            // A stream another page draws as well must stay as it is: the new
+            // content would appear on that page too.
+            let mut listed = BTreeSet::new();
+            let own: Vec<ObjectId> = work
+                .page
+                .contents
+                .iter()
+                .copied()
+                .filter(|id| stream_users.get(id).is_none_or(|users| *users < 2))
+                // A page may list one stream twice.
+                .filter(|id| listed.insert(*id))
+                .collect();
+            let first = match own.first() {
+                Some(id) => *id,
+                None => crate::content_edit::allocate_ids(document, 1)?
+                    .first()
+                    .copied()
+                    .ok_or(TextEditError::ObjectSpaceExhausted)?,
+            };
             document.set_object(
                 first,
                 Object::Stream {
@@ -457,7 +595,7 @@ pub fn apply_redaction(
                     data: work.outcome.bytes.clone(),
                 },
             )?;
-            for other in work.page.contents.iter().skip(1) {
+            for other in own.iter().skip(1) {
                 document.set_object(*other, Object::Null)?;
             }
             contents_change = Some(first);
@@ -471,6 +609,7 @@ pub fn apply_redaction(
             request,
             &mut report,
             &mut removed_widgets,
+            &mut removed_drawings,
         )?;
 
         // Every page in `page_work` carries at least one redaction mark. Its
@@ -487,6 +626,8 @@ pub fn apply_redaction(
         )?;
     }
 
+    clear_removed_drawings(document, &removed_drawings)?;
+
     if request.remove_form_fields && !removed_widgets.is_empty() {
         remove_form_fields(document, &effective, &removed_widgets, &mut report)?;
     }
@@ -500,6 +641,189 @@ pub fn apply_redaction(
     Ok(report)
 }
 
+/// Whether `page` can draw one of the `changed` pictures or forms, through its
+/// resources (patterns and fonts included) or its annotations.
+///
+/// `graph` remembers what each object refers to, for all pages.
+fn uses_changed(
+    effective: &Document,
+    page: &pdfxi_core::Page,
+    changed: &BTreeSet<ObjectId>,
+    graph: &mut BTreeMap<ObjectId, Vec<ObjectId>>,
+) -> Result<bool, RedactionError> {
+    let mut open = Vec::new();
+    if let Some(resources) = crate::content_edit::page_resources(effective, page)? {
+        drawn_references(&resources, &mut open);
+    }
+    if let Some(annotations) = dictionary_of(effective, page.id)?.get("Annots") {
+        drawn_references(annotations, &mut open);
+        if has_field(effective, annotations) {
+            form_resources(effective, &mut open)?;
+        }
+    }
+    let mut seen = BTreeSet::new();
+    while let Some(id) = open.pop() {
+        if changed.contains(&id) {
+            return Ok(true);
+        }
+        if !seen.insert(id) {
+            continue;
+        }
+        let next = graph.entry(id).or_insert_with(|| {
+            let mut found = Vec::new();
+            if let Ok(object) = effective.object(id) {
+                drawn_references(&object, &mut found);
+            }
+            found
+        });
+        open.extend(next.iter().copied());
+    }
+    Ok(false)
+}
+
+/// Whether an annotation in `annotations` belongs to a form field.
+fn has_field(effective: &Document, annotations: &Object) -> bool {
+    let Some(Object::Array(items)) = resolve_fully(effective, Some(annotations)) else {
+        return false;
+    };
+    items.iter().any(|item| {
+        resolve_fully(effective, Some(item))
+            .as_ref()
+            .and_then(Object::as_dictionary)
+            .and_then(|found| found.get("Subtype"))
+            .and_then(Object::as_name)
+            == Some("Widget")
+    })
+}
+
+/// The references in the resources all form fields share (`/AcroForm /DR`).
+fn form_resources(effective: &Document, found: &mut Vec<ObjectId>) -> Result<(), RedactionError> {
+    let catalog = dictionary_of(effective, effective.root()?)?;
+    let form = crate::content_edit::resolve(effective, catalog.get("AcroForm"))?;
+    if let Some(shared) = form
+        .as_ref()
+        .and_then(Object::as_dictionary)
+        .and_then(|form| form.get("DR"))
+    {
+        drawn_references(shared, found);
+    }
+    Ok(())
+}
+
+/// The references directly inside `value`, without the ones that lead back to
+/// a page or away to another place.
+fn drawn_references(value: &Object, found: &mut Vec<ObjectId>) {
+    match value {
+        Object::Reference(id) => found.push(*id),
+        Object::Array(items) => items.iter().for_each(|item| drawn_references(item, found)),
+        Object::Dictionary(dictionary) | Object::Stream { dictionary, .. } => {
+            // Only a page or an annotation has these keys. In a list of
+            // resources the same words are free names, such as a drawing "/P".
+            let linked = matches!(dictionary.get("Rect"), Some(Object::Array(_)))
+                || matches!(
+                    dictionary.get("Type").and_then(Object::as_name),
+                    Some("Page" | "Annot")
+                );
+            for (key, item) in dictionary {
+                if !linked
+                    || !matches!(
+                        key.as_str(),
+                        "Parent" | "P" | "Popup" | "IRT" | "Dest" | "A" | "AA"
+                    )
+                {
+                    drawn_references(item, found);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Text that a tagged PDF stores beside its letters, for one marked passage.
+#[derive(Clone, Copy, Debug)]
+struct HiddenText {
+    /// `/ActualText`: readers use it instead of the letters of the passage, so
+    /// the letters can only go together.
+    replaces: bool,
+    /// The number that ties the passage to the structure of the document.
+    mcid: Option<i64>,
+}
+
+/// The named `/Properties` that hold text for a marked passage.
+fn hidden_properties(
+    effective: &Document,
+    resources: Option<&Object>,
+) -> Result<BTreeMap<String, HiddenText>, RedactionError> {
+    let mut found = BTreeMap::new();
+    let Some(resources) = resources.and_then(Object::as_dictionary) else {
+        return Ok(found);
+    };
+    let Some(Object::Dictionary(properties)) =
+        crate::content_edit::resolve(effective, resources.get("Properties"))?
+    else {
+        return Ok(found);
+    };
+    for (name, value) in &properties {
+        let Some(Object::Dictionary(entry)) = crate::content_edit::resolve(effective, Some(value))?
+        else {
+            continue;
+        };
+        if HIDDEN_TEXT_KEYS.iter().any(|key| entry.contains_key(*key)) {
+            found.insert(
+                name.clone(),
+                HiddenText {
+                    replaces: entry.contains_key("ActualText"),
+                    mcid: entry.get("MCID").and_then(Object::as_i64),
+                },
+            );
+        }
+    }
+    Ok(found)
+}
+
+/// The hidden text of the passage that a `BDC` operator with `operands` opens.
+fn hidden_text(
+    operands: &[Operand],
+    properties: &BTreeMap<String, HiddenText>,
+) -> Option<HiddenText> {
+    match operands.get(1)? {
+        Operand::Name(name) => properties.get(name).copied(),
+        Operand::Dictionary(entries) => {
+            let has = |wanted: &str| entries.iter().any(|(key, _)| key == wanted);
+            (has("ActualText") || has("Alt") || has("E")).then(|| HiddenText {
+                replaces: has("ActualText"),
+                mcid: entries
+                    .iter()
+                    .find(|(key, _)| key == "MCID")
+                    .and_then(|(_, value)| value.as_number())
+                    .map(|value| value as i64),
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The operator that opens the same passage without its hidden text.
+fn open_without_text(operands: &[Operand], hidden: HiddenText) -> Vec<u8> {
+    let mut out = String::from("/");
+    let tag = operands
+        .first()
+        .and_then(Operand::as_name)
+        .unwrap_or("Span");
+    for byte in tag.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.".contains(&byte) {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("#{byte:02X}"));
+        }
+    }
+    match hidden.mcid {
+        Some(mcid) => out.push_str(&format!(" <</MCID {mcid}>> BDC")),
+        None => out.push_str(" BMC"),
+    }
+    out.into_bytes()
+}
+
 /// Prove that `secrets` are no longer recoverable from `document`.
 ///
 /// The document is saved as a full rewrite and the saved bytes are reparsed, so
@@ -509,6 +833,10 @@ pub fn apply_redaction(
 /// and every annotation or form-field rectangle is checked against the marks in
 /// `report`. A Flate stream that cannot be decompressed is reported as a
 /// survivor rather than ignored.
+///
+/// Text for screen readers (`/ActualText`, `/Alt`, `/E`) is read in every
+/// dictionary and content stream. A form, appearance or pattern that cannot be
+/// decoded or parsed is a survivor too.
 ///
 /// # Errors
 ///
@@ -647,6 +975,7 @@ pub fn verify_redaction(
 
     check_surviving_fields(&saved, &page_ids, report, secrets, &mut survivors)?;
     check_outline_titles(&saved, &title_secrets(secrets), &mut survivors);
+    check_hidden_text(&saved, secrets, &mut survivors)?;
 
     Ok(RedactionVerification {
         clean: survivors.is_empty(),
@@ -790,6 +1119,7 @@ struct State {
     char_spacing: f64,
     word_spacing: f64,
     horizontal_scale: f64,
+    rise: f64,
 }
 
 impl State {
@@ -802,6 +1132,7 @@ impl State {
             char_spacing: 0.0,
             word_spacing: 0.0,
             horizontal_scale: 1.0,
+            rise: 0.0,
         }
     }
 }
@@ -835,6 +1166,7 @@ struct Analysis {
 struct ContentResources<'a> {
     fonts: &'a BTreeMap<String, FontInfo>,
     xobjects: Option<&'a Dictionary>,
+    properties: &'a BTreeMap<String, HiddenText>,
 }
 
 /// One form XObject whose content is being (or has been) rewritten.
@@ -852,6 +1184,7 @@ struct FormRecursion {
     store: BTreeMap<ObjectId, FormEntry>,
     removed_runs: Vec<RemovedTextRun>,
     surviving_spans: Vec<SurvivingSpan>,
+    inline_images: usize,
 }
 
 /// Maximum form XObject nesting depth followed from one page.
@@ -867,7 +1200,7 @@ fn rewrite_content(
     content: &[u8],
     resources: &ContentResources<'_>,
     initial_ctm: Matrix,
-    marks: &[Rect],
+    marks: &PageMarks,
     keep_images: bool,
     image_regions: &mut BTreeMap<ObjectId, (usize, Vec<ImageRegion>)>,
     forms: &mut FormRecursion,
@@ -883,8 +1216,21 @@ fn rewrite_content(
     let mut saved = Vec::new();
     let mut text_matrix = Matrix::identity();
     let mut line_matrix = Matrix::identity();
+    // Passages with hidden text that lose a letter, by the operator that opens
+    // them, and for each open passage whether all its letters go.
+    let mut stripped = BTreeSet::new();
+    scan_survivors(
+        page_index,
+        content,
+        resources,
+        initial_ctm,
+        marks,
+        &mut stripped,
+    )?;
+    let mut passages: Vec<bool> = Vec::new();
 
-    for operator in &operators {
+    for (index, operator) in operators.iter().enumerate() {
+        let all = passages.contains(&true);
         let mut replacement: Option<Vec<u8>> = None;
         let mut replaced_span: Option<(usize, usize)> = None;
         let mut pending_entry: Option<RemovedTextRun> = None;
@@ -925,21 +1271,34 @@ fn rewrite_content(
                         content,
                         inline,
                         state.ctm,
-                        marks,
+                        &marks.rects,
                         keep_images,
                     )? {
                         InlineOutcome::Untouched => {}
                         InlineOutcome::Survivor(span) => surviving_spans.push(span),
                         InlineOutcome::Edit(bytes) => {
+                            forms.inline_images += 1;
                             replacement = Some(bytes);
                             replaced_span = Some((operator.start, inline.object_end));
                         }
                     }
                 } else if let Some(span) =
-                    inline_without_span(page_index, state.ctm, marks, keep_images)?
+                    inline_without_span(page_index, state.ctm, &marks.rects, keep_images)?
                 {
                     surviving_spans.push(span);
                 }
+            }
+            "BMC" => passages.push(false),
+            "BDC" => {
+                let hidden = hidden_text(&operator.operands, resources.properties)
+                    .filter(|_| stripped.contains(&index));
+                passages.push(hidden.is_some_and(|hidden| hidden.replaces));
+                if let Some(hidden) = hidden {
+                    replacement = Some(open_without_text(&operator.operands, hidden));
+                }
+            }
+            "EMC" => {
+                passages.pop();
             }
             "BT" => {
                 text_matrix = Matrix::identity();
@@ -1000,6 +1359,11 @@ fn rewrite_content(
                     state.horizontal_scale = value / 100.0;
                 }
             }
+            "Ts" => {
+                if let Some(value) = operator.operands.first().and_then(Operand::as_number) {
+                    state.rise = value;
+                }
+            }
             "Tj" | "TJ" => {
                 if let Some(text) = text_operand(&operator.operands) {
                     let analysis = analyze_text(
@@ -1008,6 +1372,7 @@ fn rewrite_content(
                         &state,
                         text_matrix,
                         marks,
+                        all,
                     )?;
                     advance_analysis(&analysis, &state, &mut text_matrix);
                     if let Some((bytes, entry)) = reemit(&analysis, &state, None)? {
@@ -1026,6 +1391,7 @@ fn rewrite_content(
                         &state,
                         text_matrix,
                         marks,
+                        all,
                     )?;
                     advance_analysis(&analysis, &state, &mut text_matrix);
                     if let Some((bytes, entry)) = reemit(&analysis, &state, Some(Quote::Single))? {
@@ -1052,6 +1418,7 @@ fn rewrite_content(
                         &state,
                         text_matrix,
                         marks,
+                        all,
                     )?;
                     advance_analysis(&analysis, &state, &mut text_matrix);
                     if let Some((bytes, entry)) = reemit(&analysis, &state, Some(Quote::Double))? {
@@ -1090,9 +1457,10 @@ fn rewrite_content(
         surviving_spans.extend(scan_survivors(
             page_index,
             &bytes,
-            resources.fonts,
+            resources,
             initial_ctm,
             marks,
+            &mut BTreeSet::new(),
         )?);
     }
     Ok(RewriteOutcome {
@@ -1115,13 +1483,14 @@ fn text_operand(operands: &[Operand]) -> Option<&Operand> {
     operands.last()
 }
 
-/// Analyse one text operand into glyphs and positions.
+/// Analyse one text operand into glyphs and positions. `all` removes them all.
 fn analyze_text(
     operand: &Operand,
     font: Option<&FontInfo>,
     state: &State,
     text_matrix: Matrix,
-    marks: &[Rect],
+    marks: &PageMarks,
+    all: bool,
 ) -> Result<Analysis, RedactionError> {
     let mut pieces = Vec::new();
     let mut text = String::new();
@@ -1189,6 +1558,15 @@ fn analyze_text(
         }
     }
 
+    if all || (marks.whole_runs && removed > 0) {
+        for piece in &mut pieces {
+            if let Piece::Glyph(glyph) = piece {
+                glyph.removed = true;
+            }
+        }
+        removed = total;
+    }
+
     Ok(Analysis {
         pieces,
         text,
@@ -1207,7 +1585,7 @@ fn accumulate_text(
     state: &State,
     mut cursor: Matrix,
     size: f64,
-    marks: &[Rect],
+    marks: &PageMarks,
     pieces: &mut Vec<Piece>,
     text: &mut String,
     removed: &mut usize,
@@ -1227,8 +1605,12 @@ fn accumulate_text(
             if !advance.is_finite() {
                 *advance_ok = false;
             }
-            let rect = glyph_rect(cursor, size, hit_width(advance, size));
-            let is_removed = marks.iter().any(|mark| rect.intersects(mark));
+            let rect = glyph_rect(cursor, size, hit_width(advance, size), state.rise);
+            let is_removed = marks.takes_glyph(
+                transform(cursor, 0.0, state.rise),
+                &rect,
+                page_size(cursor, size),
+            );
             if is_removed {
                 *removed += 1;
             }
@@ -1246,8 +1628,12 @@ fn accumulate_text(
         *fallback = true;
         let nominal = (size.abs().max(1.0)) * 0.5;
         for byte in bytes {
-            let rect = glyph_rect(cursor, size, nominal);
-            let is_removed = marks.iter().any(|mark| rect.intersects(mark));
+            let rect = glyph_rect(cursor, size, nominal, state.rise);
+            let is_removed = marks.takes_glyph(
+                transform(cursor, 0.0, state.rise),
+                &rect,
+                page_size(cursor, size),
+            );
             if is_removed {
                 *removed += 1;
             }
@@ -1428,7 +1814,7 @@ fn build_tj(pieces: &[Piece], state: &State) -> Option<Vec<u8>> {
 fn glyph_advance(font: &FontInfo, code: u32, state: &State) -> f64 {
     let mut width = font.width_of_code(code) / 1000.0 * state.font_size;
     width += state.char_spacing;
-    if code == 32 {
+    if font.is_word_space(code) {
         width += state.word_spacing;
     }
     width * state.horizontal_scale
@@ -1449,9 +1835,9 @@ fn hit_width(advance: f64, size: f64) -> f64 {
 }
 
 /// Compute a glyph's page-space bounding box from its text matrix.
-fn glyph_rect(matrix: Matrix, font_size: f64, advance: f64) -> Rect {
-    let y0 = -0.2 * font_size;
-    let y1 = 0.8 * font_size;
+fn glyph_rect(matrix: Matrix, font_size: f64, advance: f64, rise: f64) -> Rect {
+    let y0 = rise - 0.2 * font_size;
+    let y1 = rise + 0.8 * font_size;
     let corners = [
         transform(matrix, 0.0, y0),
         transform(matrix, advance, y0),
@@ -1478,6 +1864,11 @@ fn glyph_rect(matrix: Matrix, font_size: f64, advance: f64) -> Rect {
     )
 }
 
+/// The height of a font of `size` on the page.
+fn page_size(matrix: Matrix, size: f64) -> f64 {
+    (matrix.0[2] * size).hypot(matrix.0[3] * size)
+}
+
 /// Apply a matrix to a point.
 fn transform(matrix: Matrix, x: f64, y: f64) -> (f64, f64) {
     let values = matrix.0;
@@ -1499,14 +1890,20 @@ fn matrix_from(operands: &[Operand]) -> Option<Matrix> {
     ]))
 }
 
-/// Re-scan rewritten content for any glyph that still overlaps a mark.
+/// Scan content for any glyph that belongs to the marks.
+///
+/// `touched` collects the operators that open a passage with hidden text
+/// around such a glyph.
 fn scan_survivors(
     page_index: usize,
     content: &[u8],
-    fonts: &BTreeMap<String, FontInfo>,
+    resources: &ContentResources<'_>,
     initial_ctm: Matrix,
-    marks: &[Rect],
+    marks: &PageMarks,
+    touched: &mut BTreeSet<usize>,
 ) -> Result<Vec<SurvivingSpan>, RedactionError> {
+    let fonts = resources.fonts;
+    let mut passages: Vec<Option<usize>> = Vec::new();
     let operators = tokenize(content)?;
     let mut state = State::new();
     state.ctm = initial_ctm;
@@ -1514,7 +1911,7 @@ fn scan_survivors(
     let mut text_matrix = Matrix::identity();
     let mut line_matrix = Matrix::identity();
     let mut spans = Vec::new();
-    for operator in &operators {
+    for (index, operator) in operators.iter().enumerate() {
         match operator.name.as_str() {
             "q" => saved.push(state.clone()),
             "Q" => {
@@ -1526,6 +1923,13 @@ fn scan_survivors(
                 if let Some(matrix) = matrix_from(&operator.operands) {
                     state.ctm = Matrix::multiply(matrix, state.ctm);
                 }
+            }
+            "BMC" => passages.push(None),
+            "BDC" => {
+                passages.push(hidden_text(&operator.operands, resources.properties).map(|_| index))
+            }
+            "EMC" => {
+                passages.pop();
             }
             "BT" => {
                 text_matrix = Matrix::identity();
@@ -1586,6 +1990,11 @@ fn scan_survivors(
                     state.horizontal_scale = value / 100.0;
                 }
             }
+            "Ts" => {
+                if let Some(value) = operator.operands.first().and_then(Operand::as_number) {
+                    state.rise = value;
+                }
+            }
             "Tj" | "TJ" | "'" | "\"" => {
                 if operator.name == "\"" && operator.operands.len() >= 3 {
                     if let Some(value) = operator.operands[0].as_number() {
@@ -1601,8 +2010,17 @@ fn scan_survivors(
                     text_matrix = line_matrix;
                 }
                 if let Some(operand) = text_operand(&operator.operands) {
-                    let analysis =
-                        analyze_text(operand, fonts.get(&state.font), &state, text_matrix, marks)?;
+                    let analysis = analyze_text(
+                        operand,
+                        fonts.get(&state.font),
+                        &state,
+                        text_matrix,
+                        marks,
+                        false,
+                    )?;
+                    if analysis.removed > 0 {
+                        touched.extend(passages.iter().flatten());
+                    }
                     let mut text = String::new();
                     let mut rect: Option<Rect> = None;
                     for piece in &analysis.pieces {
@@ -1663,19 +2081,19 @@ fn handle_xobject(
     resources: &ContentResources<'_>,
     name: &str,
     ctm: Matrix,
-    marks: &[Rect],
+    marks: &PageMarks,
     keep_images: bool,
     image_regions: &mut BTreeMap<ObjectId, (usize, Vec<ImageRegion>)>,
     forms: &mut FormRecursion,
 ) -> Result<Option<SurvivingSpan>, RedactionError> {
     let placement = unit_square_rect(ctm);
-    let intersects = marks.iter().any(|mark| placement.intersects(mark));
+    let intersects = marks.rects.iter().any(|mark| placement.intersects(mark));
     let unhandled = |object: Option<ObjectId>, detail: String, label: String| {
         // An unresolved or direct XObject has no trustworthy bounding box: the
         // unit square is only the placement of a *resolved* image. When the
         // page is marked, or the CTM cannot be inverted, we cannot prove the
         // name lies outside every mark, so fail closed instead of skipping it.
-        let unknown_placement = !marks.is_empty() || invert(ctm).is_none();
+        let unknown_placement = !marks.rects.is_empty() || invert(ctm).is_none();
         if intersects || unknown_placement {
             xobject_fail_closed(page_index, object, keep_images, placement, detail, label)
         } else {
@@ -1769,7 +2187,7 @@ fn handle_xobject(
         });
     };
     let mut regions = Vec::new();
-    for mark in marks {
+    for mark in &marks.rects {
         if !placement.intersects(mark) {
             continue;
         }
@@ -1804,7 +2222,7 @@ fn handle_form_xobject(
     data: &[u8],
     parent: &ContentResources<'_>,
     ctm: Matrix,
-    marks: &[Rect],
+    marks: &PageMarks,
     keep_images: bool,
     image_regions: &mut BTreeMap<ObjectId, (usize, Vec<ImageRegion>)>,
     forms: &mut FormRecursion,
@@ -1814,7 +2232,7 @@ fn handle_form_xobject(
     let bbox = form_bbox(effective, dictionary)?;
     let placement = form_placement(full, bbox);
     if let Some(rect) = &placement
-        && !marks.iter().any(|mark| rect.intersects(mark))
+        && !marks.rects.iter().any(|mark| rect.intersects(mark))
     {
         return Ok(None);
     }
@@ -1878,9 +2296,14 @@ fn handle_form_xobject(
         Some(resources) => xobject_dictionary(effective, Some(resources))?,
         None => parent.xobjects.cloned(),
     };
+    let form_properties = match &form_resources {
+        Some(resources) => hidden_properties(effective, Some(resources))?,
+        None => parent.properties.clone(),
+    };
     let resources = ContentResources {
         fonts: &form_fonts,
         xobjects: form_xobjects.as_ref(),
+        properties: &form_properties,
     };
 
     forms.active.push(id);
@@ -3249,6 +3672,7 @@ fn flate_params(dictionary: &Dictionary) -> Option<FlateParams> {
 /// Returns the new direct `/Annots` value when the page stored its annotations
 /// as a direct array, or `None` when the array was indirect (and was staged
 /// separately) or nothing changed.
+#[allow(clippy::too_many_arguments)]
 fn remove_intersecting_annotations(
     document: &mut Document,
     effective: &Document,
@@ -3257,6 +3681,7 @@ fn remove_intersecting_annotations(
     request: &RedactionRequest,
     report: &mut RedactionReport,
     removed_widgets: &mut BTreeSet<ObjectId>,
+    removed_drawings: &mut BTreeSet<ObjectId>,
 ) -> Result<Option<Option<Object>>, RedactionError> {
     let page = effective.page(page_index)?;
     let page_dictionary = dictionary_of(effective, page.id)?;
@@ -3302,13 +3727,17 @@ fn remove_intersecting_annotations(
         };
         if governed && intersects {
             if let Some(id) = id {
-                null_appearances(document, effective, &dictionary)?;
+                if let Some(appearance) = dictionary.get("AP") {
+                    collect_appearance_streams(effective, appearance, 0, removed_drawings)?;
+                }
                 document.set_object(id, Object::Null)?;
                 if subtype == Some("Widget") {
                     removed_widgets.insert(id);
                 }
             } else {
-                null_appearances(document, effective, &dictionary)?;
+                if let Some(appearance) = dictionary.get("AP") {
+                    collect_appearance_streams(effective, appearance, 0, removed_drawings)?;
+                }
             }
             report.removed_annotations = report.removed_annotations.saturating_add(1);
             if subtype == Some("Link") {
@@ -3332,25 +3761,48 @@ fn remove_intersecting_annotations(
     }
 }
 
-/// Replace every indirect object referenced from an annotation's appearances
-/// with `null`, so a full rewrite cannot leave the old drawing behind.
-fn null_appearances(
+/// Replace the drawings of the removed annotations with `null`, so a full
+/// rewrite cannot leave them behind.
+///
+/// A drawing that a page or another annotation still uses stays, such as one
+/// stamp on several pages (BUG-240).
+fn clear_removed_drawings(
     document: &mut Document,
-    effective: &Document,
-    annotation: &Dictionary,
+    removed: &BTreeSet<ObjectId>,
 ) -> Result<(), RedactionError> {
-    let mut references = BTreeSet::new();
-    if let Some(appearance) = annotation.get("AP") {
-        collect_references(effective, appearance, 0, &mut references)?;
+    if removed.is_empty() {
+        return Ok(());
     }
-    for id in references {
-        document.set_object(id, Object::Null)?;
+    let staged = effective_document(document)?;
+    let mut open = Vec::new();
+    for index in 0..staged.page_count().map_err(RedactionError::Core)? {
+        let page = staged.page(index).map_err(RedactionError::Core)?;
+        if let Some(resources) = crate::content_edit::page_resources(&staged, &page)? {
+            drawn_references(&resources, &mut open);
+        }
+        if let Some(annotations) = dictionary_of(&staged, page.id)?.get("Annots") {
+            drawn_references(annotations, &mut open);
+        }
+    }
+    form_resources(&staged, &mut open)?;
+    let mut used = BTreeSet::new();
+    while let Some(id) = open.pop() {
+        if used.insert(id)
+            && let Ok(object) = staged.object(id)
+        {
+            drawn_references(&object, &mut open);
+        }
+    }
+    for id in removed.difference(&used) {
+        document.set_object(*id, Object::Null)?;
     }
     Ok(())
 }
 
-/// Collect indirect references reachable from one value.
-fn collect_references(
+/// Collect the drawings behind one appearance value: its streams and the
+/// pictures and forms they draw. Fonts and other resources are left out,
+/// because the page and other fields use them too (BUG-240).
+fn collect_appearance_streams(
     document: &Document,
     value: &Object,
     depth: usize,
@@ -3363,24 +3815,51 @@ fn collect_references(
     }
     match value {
         Object::Reference(id) => {
-            out.insert(*id);
-            if let Ok(resolved) = document.object(*id) {
-                collect_references(document, &resolved, depth + 1, out)?;
+            let Ok(object) = document.object(*id) else {
+                return Ok(());
+            };
+            if matches!(object, Object::Stream { .. }) && !out.insert(*id) {
+                return Ok(());
             }
-        }
-        Object::Array(items) => {
-            for item in items {
-                collect_references(document, item, depth + 1, out)?;
-            }
+            collect_appearance_streams(document, &object, depth + 1, out)?;
         }
         Object::Dictionary(dictionary) => {
             for item in dictionary.values() {
-                collect_references(document, item, depth + 1, out)?;
+                collect_appearance_streams(document, item, depth + 1, out)?;
             }
         }
         Object::Stream { dictionary, .. } => {
-            for item in dictionary.values() {
-                collect_references(document, item, depth + 1, out)?;
+            let resources = crate::content_edit::resolve(document, dictionary.get("Resources"))?;
+            if let Some(drawn) = xobject_dictionary(document, resources.as_ref())? {
+                for item in drawn.values() {
+                    collect_appearance_streams(document, item, depth + 1, out)?;
+                }
+            }
+            let resources = resources.as_ref().and_then(Object::as_dictionary);
+            for (key, inner) in [("Pattern", None), ("ExtGState", Some("SMask"))] {
+                let Some(Object::Dictionary(entries)) = crate::content_edit::resolve(
+                    document,
+                    resources.and_then(|resources| resources.get(key)),
+                )?
+                else {
+                    continue;
+                };
+                for item in entries.values() {
+                    let Some(entry) = crate::content_edit::resolve(document, Some(item))? else {
+                        continue;
+                    };
+                    let mask = inner.and_then(|inner| entry.as_dictionary()?.get(inner));
+                    match (inner, mask) {
+                        (None, _) => collect_appearance_streams(document, item, depth + 1, out)?,
+                        (Some(_), Some(mask)) => {
+                            collect_appearance_streams(document, mask, depth + 1, out)?;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if let Some(mask) = dictionary.get("SMask") {
+                collect_appearance_streams(document, mask, depth + 1, out)?;
             }
         }
         _ => {}
@@ -3683,6 +4162,20 @@ fn check_surviving_fields(
         },
         _ => return Ok(()),
     };
+    let mut listed = BTreeMap::new();
+    for (page_id, index) in page_ids {
+        let page = dictionary_of(document, *page_id)?;
+        if let Some(Object::Array(items)) =
+            crate::content_edit::resolve(document, page.get("Annots"))?
+        {
+            listed.extend(
+                items
+                    .iter()
+                    .filter_map(Object::as_reference)
+                    .map(|id| (id, *index)),
+            );
+        }
+    }
     let mut stack: Vec<(Object, usize)> = fields.into_iter().map(|item| (item, 0)).collect();
     let mut seen = BTreeSet::new();
     while let Some((item, depth)) = stack.pop() {
@@ -3722,7 +4215,9 @@ fn check_surviving_fields(
         let page = dictionary
             .get("P")
             .and_then(Object::as_reference)
-            .and_then(|id| page_ids.get(&id).copied());
+            .and_then(|id| page_ids.get(&id).copied())
+            // `/P` is optional; the page itself always lists its fields.
+            .or_else(|| id.and_then(|id| listed.get(&id).copied()));
         // A field's value can survive outside the page rectangle: an ancestor
         // field can keep `/V`, `/DV` or `/RV` after its widget was removed, and
         // a surviving field can hold the same text as a mark. Scan every value
@@ -3763,6 +4258,175 @@ fn check_surviving_fields(
         }
     }
     Ok(())
+}
+
+/// The keys that hold text for screen readers in a tagged PDF.
+const HIDDEN_TEXT_KEYS: [&str; 3] = ["ActualText", "Alt", "E"];
+
+/// Report text for screen readers that still holds a secret.
+///
+/// Tagged PDFs repeat words in `/ActualText`, `/Alt` and `/E`, in dictionaries
+/// and inside content streams, often as UTF-16 or hexadecimal, where the scan
+/// of the raw bytes does not see them.
+fn check_hidden_text(
+    document: &Document,
+    secrets: &[&str],
+    survivors: &mut Vec<Survivor>,
+) -> Result<(), RedactionError> {
+    let holds = |bytes: &[u8]| {
+        let text = fold_text(&pdfxi_core::decode_text_string(bytes));
+        secrets
+            .iter()
+            .any(|secret| !secret.is_empty() && holds_secret(&text, secret))
+    };
+    let mut found = 0usize;
+    for index in 0..document.page_count().map_err(RedactionError::Core)? {
+        let content = document.page_content(index).map_err(RedactionError::Core)?;
+        found += hidden_in_content(&content, &holds)?;
+    }
+    let mut seen = BTreeSet::new();
+    let mut open = vec![Object::Reference(document.root()?)];
+    while let Some(value) = open.pop() {
+        match value {
+            Object::Reference(id) => {
+                if seen.insert(id)
+                    && let Ok(object) = document.object(id)
+                {
+                    // Forms, appearances and patterns are content streams too.
+                    if let Object::Stream { dictionary, data } = &object
+                        && dictionary.contains_key("BBox")
+                    {
+                        match readable_content(document, dictionary, data)
+                            .and_then(|content| hidden_in_content(&content, &holds))
+                        {
+                            Ok(count) => found += count,
+                            // A shading holds numbers, not operators.
+                            Err(_) if is_plain_shading(dictionary) => {}
+                            // What cannot be read cannot be called clean.
+                            Err(_) => survivors.push(Survivor {
+                                kind: SurvivorKind::UnreadableStream,
+                                page: None,
+                                object: Some(id),
+                                stream_offset: None,
+                                detail: "a drawing could not be read".to_owned(),
+                            }),
+                        }
+                    }
+                    open.push(object);
+                }
+            }
+            Object::Array(items) => open.extend(items),
+            Object::Dictionary(dictionary) | Object::Stream { dictionary, .. } => {
+                for key in HIDDEN_TEXT_KEYS {
+                    // The text may be an object of its own.
+                    if let Some(Object::String(bytes)) =
+                        resolve_fully(document, dictionary.get(key))
+                        && holds(&bytes)
+                    {
+                        found += 1;
+                    }
+                }
+                open.extend(dictionary.into_values());
+            }
+            _ => {}
+        }
+    }
+    if found > 0 {
+        survivors.push(Survivor {
+            kind: SurvivorKind::HiddenText,
+            page: None,
+            object: None,
+            stream_offset: None,
+            detail: format!("{found} text(s) for screen readers still contain a secret"),
+        });
+    }
+    Ok(())
+}
+
+/// Whether a stream is a mesh shading, whose data are numbers and not
+/// operators. A form or pattern is drawn as one even with `/ShadingType`.
+fn is_plain_shading(dictionary: &Dictionary) -> bool {
+    dictionary.contains_key("ShadingType")
+        && dictionary.contains_key("BitsPerCoordinate")
+        && !dictionary.contains_key("Subtype")
+        && !dictionary.contains_key("PatternType")
+        && dictionary
+            .get("Type")
+            .is_none_or(|found| found.as_name() == Some("Shading"))
+}
+
+/// Follow references until a value is reached.
+fn resolve_fully(document: &Document, value: Option<&Object>) -> Option<Object> {
+    let mut value = value?.clone();
+    for _ in 0..16 {
+        match value {
+            Object::Reference(id) => value = document.object(id).ok()?,
+            other => return Some(other),
+        }
+    }
+    None
+}
+
+/// `value` with every reference inside it replaced by what it refers to.
+fn without_references(document: &Document, value: Object, depth: usize) -> Object {
+    if depth > 8 {
+        return Object::Null;
+    }
+    let inner = |item: &Object| {
+        let item = resolve_fully(document, Some(item)).unwrap_or(Object::Null);
+        without_references(document, item, depth + 1)
+    };
+    match value {
+        Object::Array(items) => Object::Array(items.iter().map(inner).collect()),
+        Object::Dictionary(entries) => Object::Dictionary(
+            entries
+                .iter()
+                .map(|(key, item)| (key.clone(), inner(item)))
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
+/// Decode a content stream; its filters may be stored as separate objects.
+fn readable_content(
+    document: &Document,
+    dictionary: &Dictionary,
+    data: &[u8],
+) -> Result<Vec<u8>, RedactionError> {
+    let mut filters = Dictionary::new();
+    for key in ["Filter", "DecodeParms"] {
+        if let Some(value) = resolve_fully(document, dictionary.get(key)) {
+            filters.insert(key.to_owned(), without_references(document, value, 0));
+        }
+    }
+    pdfxi_core::decode_stream_with_dictionary(&filters, data).map_err(RedactionError::Core)
+}
+
+/// Count the texts for screen readers in `content` that satisfy `holds`.
+fn hidden_in_content(
+    content: &[u8],
+    holds: &dyn Fn(&[u8]) -> bool,
+) -> Result<usize, RedactionError> {
+    let mut found = 0usize;
+    for operator in tokenize(content)? {
+        if !matches!(operator.name.as_str(), "BDC" | "DP") {
+            continue;
+        }
+        for operand in &operator.operands {
+            let Operand::Dictionary(entries) = operand else {
+                continue;
+            };
+            found += entries
+                .iter()
+                .filter(|(key, value)| {
+                    HIDDEN_TEXT_KEYS.contains(&key.as_str())
+                        && matches!(value, Operand::Text(bytes) if holds(bytes))
+                })
+                .count();
+        }
+    }
+    Ok(found)
 }
 
 /// Report a bookmark title that still contains a redacted secret.

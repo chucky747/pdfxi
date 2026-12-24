@@ -488,11 +488,14 @@ impl PdfxiApp {
                 ui.set_max_width(ui.available_width());
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                 let narrow = page.width() < 240.0;
-                // The footer is one row on a wide page and two on the narrow
-                // assistant+tools page. Reserving its real height leaves the
+                // Room for all five buttons beside each other.
+                let one_row = page.width() >= 440.0;
+                // The footer is one row on a wide page and two on a narrow one. Reserving its real height leaves the
                 // first filter row fully inside the body instead of half cut.
                 let footer_space = if self.app_log_ui.clear_pending {
                     100.0
+                } else if one_row {
+                    44.0
                 } else {
                     84.0
                 };
@@ -808,33 +811,31 @@ impl PdfxiApp {
                         {
                             self.dispatch(AppCommand::AppLogCopy, Some(ui.ctx()));
                         }
-                    });
-                    ui.horizontal(|ui| {
-                        if super::widgets::shell_button(
-                            ui,
-                            palette,
-                            "Close",
-                            crate::design::ButtonKind::Normal,
-                        )
-                        .clicked()
-                        {
-                            self.dispatch(AppCommand::CloseAppLog, Some(ui.ctx()));
-                        }
-                        if super::widgets::shell_button(
-                            ui,
-                            palette,
-                            "Clear",
-                            crate::design::ButtonKind::Danger,
-                        )
-                        .clicked()
-                        {
-                            self.dispatch(AppCommand::AppLogClearRequest, Some(ui.ctx()));
+                        if one_row {
+                            self.app_log_close_and_clear_ui(ui, palette);
                         }
                     });
+                    if !one_row {
+                        ui.horizontal(|ui| self.app_log_close_and_clear_ui(ui, palette));
+                    }
                 }
             });
         if !open {
             self.close_app_log();
+        }
+    }
+
+    /// The Close and Clear buttons of the App log.
+    fn app_log_close_and_clear_ui(&mut self, ui: &mut egui::Ui, palette: crate::design::Palette) {
+        let close =
+            super::widgets::shell_button(ui, palette, "Close", crate::design::ButtonKind::Normal);
+        if close.clicked() {
+            self.dispatch(AppCommand::CloseAppLog, Some(ui.ctx()));
+        }
+        let clear =
+            super::widgets::shell_button(ui, palette, "Clear", crate::design::ButtonKind::Danger);
+        if clear.clicked() {
+            self.dispatch(AppCommand::AppLogClearRequest, Some(ui.ctx()));
         }
     }
 }
@@ -1034,6 +1035,11 @@ mod tests {
                     made smaller so that they fit between the margins";
         let filled = || {
             let mut app = with_two_records();
+            // The page bar of an open document takes room from the card.
+            app.open_document(
+                &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../fixtures/minimal.pdf"),
+            );
             for (level, area, message) in [
                 (Level::Warn, crate::app_log::Area::Convert, long),
                 (Level::Info, crate::app_log::Area::Organize, "Organize done"),
@@ -1061,6 +1067,16 @@ mod tests {
             assert!(row.height() < 40.0, "{size:?}: {row:?}");
             let wrapped = harness.get_by_label_contains(long).rect();
             assert!(wrapped.height() < 70.0, "{size:?}: {wrapped:?}");
+            // A wrapped entry is whole above the buttons after scrolling to it.
+            let buttons = harness.get_by_label("Refresh").rect();
+            let search = harness.get_by_label("Search").rect();
+            harness.get_by_label_contains(long).scroll_to_me();
+            harness.run_steps(4);
+            let shown = harness.get_by_label_contains(long).rect();
+            assert!(
+                shown.top() >= card.top() + 40.0 && shown.bottom() + 8.0 <= buttons.top(),
+                "{size:?}: {shown:?} above {buttons:?}, search {search:?}"
+            );
             let diagnose = harness.get_by_label("Diagnose this logged error").rect();
             // The area is shown in both layouts, also when no message names it.
             if size.x < 900.0 {
