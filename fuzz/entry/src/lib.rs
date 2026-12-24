@@ -29,6 +29,7 @@ use pdfxi_core::{Document, Rectangle};
 use pdfxi_edit::content_edit::{list_objects, text_blocks};
 use pdfxi_edit::document_annotations::{add_highlight, add_text_note};
 use pdfxi_edit::geometry::{Point, Rect};
+use pdfxi_edit::redact_document::PageLetters;
 use pdfxi_edit::{RedactionMark, RedactionRequest, apply_redaction, verify_redaction};
 use pdfxi_security::{SanitizeRequest, sanitize_document_full, verify_sanitized};
 use pdfxi_testkit::fuzz::{FuzzOutcome, MAX_FUZZ_INPUT};
@@ -217,8 +218,20 @@ pub fn fuzz_redaction(data: &[u8]) -> FuzzOutcome {
         .map(|media_box| bounded_marks(data, &media_box, pages))
         .unwrap_or_default();
     let flags = byte_at(data, 3);
+    // Half of the inputs also name single letters, at the corners of the marks.
+    let letters: Vec<PageLetters> = marks
+        .iter()
+        .filter(|_| flags & 0x20 != 0)
+        .map(|mark| PageLetters {
+            page: mark.page,
+            selected: vec![[mark.rect.x0(), mark.rect.y0()]],
+            kept: vec![[mark.rect.x1(), mark.rect.y1()]],
+        })
+        .collect();
     let request = RedactionRequest {
         marks,
+        whole_runs: !letters.is_empty() && flags & 0x40 != 0,
+        letters,
         keep_images: flags & 0x01 != 0,
         remove_annotations: flags & 0x02 != 0,
         remove_links: flags & 0x04 != 0,

@@ -35,6 +35,7 @@
     "scripts/capture-ui.ps1",
     "crates/pdfxi-edit/src/content_edit.rs",
     "crates/pdfxi-core/src/filter.rs",
+    "fuzz/entry/src/lib.rs",
     "crates/pdfxi-core/src/lib.rs",
     "crates/pdfxi-app/src/shell/edit_tool.rs",
     "crates/pdfxi-app/src/shell/help.rs",
