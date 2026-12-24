@@ -1149,6 +1149,7 @@ mod tests {
         assert!(!cancelling.password_prompt_open());
         assert_eq!(cancelling.state().tab_count(), 0);
         assert!(cancelling.open_error_banner.is_none());
+        assert!(cancelling.app_log_errors.is_empty(), "no error is logged");
         assert_eq!(
             cancelling.status(),
             "pdfxi-encrypted-selfmade.pdf was not opened: it needs a password"

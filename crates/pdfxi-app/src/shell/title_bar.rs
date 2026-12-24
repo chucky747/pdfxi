@@ -1275,6 +1275,35 @@ mod tests {
         assert_active_tab_visible(&harness, small, "after shrinking");
     }
 
+    /// BUG-234: a longer name after Save as must not push the active tab out.
+    #[test]
+    fn active_tab_stays_visible_when_its_name_gets_longer() {
+        let size = egui::vec2(800.0, 512.0);
+        for count in 2..=8 {
+            let mut app = app_with_tabs(count, WindowControlStyle::Windows);
+            for (index, tab) in app.tab_strip_snapshot().into_iter().enumerate() {
+                app.activate_tab(tab.0);
+                app.state
+                    .active_tab_mut()
+                    .expect("a tab")
+                    .replace_path(std::path::Path::new(&format!("{index}.pdf")));
+            }
+            let mut harness = title_harness(app, size);
+            harness.run();
+            assert_active_tab_visible(&harness, size, "short name");
+            harness
+                .state_mut()
+                .state
+                .active_tab_mut()
+                .expect("a tab")
+                .replace_path(std::path::Path::new(
+                    "a much longer name that needs the widest tab there is.pdf",
+                ));
+            harness.run();
+            assert_active_tab_visible(&harness, size, "longer name");
+        }
+    }
+
     /// Offscreen pictures for the BUG-234 visual review: a strip that was not
     /// scrolled in a wide window is drawn in a small one.
     #[test]

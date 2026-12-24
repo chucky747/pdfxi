@@ -127,8 +127,8 @@ Save to write the edits to disk ([Open, save, and print](../open-save-print.md))
   existing styling. A simple font that cannot encode the replacement falls back
   to the bundled Courier Prime face, for the changed line only.
 - When a line is added or removed, or a changed line is too long for the page, the
-  block is written again with one font and colour. Its line breaks and line
-  distance stay.
+  block is written again. Unchanged lines keep their glyphs, fonts, spacing and
+  colour and only move; a new line takes the style of the line whose place it takes.
 - Standard-14 fonts without a `/Widths` array use a half-em advance for hit
   testing and reflow; the text stays in its original font, but exact glyph
   advances may differ until the font is embedded.

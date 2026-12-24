@@ -60,13 +60,16 @@ An early check of the corrected code found four more faults, fixed with a test e
 - A new text colour also coloured the text after the block:
   `a_new_colour_ends_with_its_block`.
 
+Limit: `pdfxi text` prints a line added in the editor and the next line as one row. On the page and
+in the editor they are separate.
+
 BUG-231 (`my0oba9i-y-5fp6bl`), found in the same test: with long text the Edit PDF panel cut
 off **Apply text** and its bottom buttons. The text box now comes first, scrolls inside, opens
 at the clicked line, and the line about the selection is one row.
 `editing_one_word_of_a_full_page_keeps_the_lines_and_the_buttons` checks both faults and the
 clicked line at 800x512 and 1440x900.
 
-### Visual check of the Edit PDF panel
+### Visual check of the Edit PDF panel (BUG-230 and BUG-231)
 
 Standard: [DESIGN.md](../../design/DESIGN.md), sections 3.7, 5, 6.7, 6.8, 6.12 and 8. Pictures of
 the real viewer with a 49-line page, line 20 clicked:
@@ -82,7 +85,8 @@ the real viewer with a 49-line page, line 20 clicked:
 | Long text wraps or ends with an ellipsis, never cut | Pass; the selection line ends with an ellipsis |
 | Contrast in light and dark (3.7) | Pass |
 | Scroll bars (6.12) | Pass; the box and the card each have one, side by side |
-| Reading comfort | Limit: at 800x512 the box shows four lines at a time |
+| One row per line in the box (BUG-230) | Pass |
+| Reading comfort | Limit: at 800x512 the box shows about eight lines at a time |
 
 BUG-232 (`my0twvfi-1u-0vwwfi`), hands-on case 9: a long path squeezed **Remove** in Combine until
 its label broke letter by letter. Convert had the same row. `chosen_file_row` in
@@ -129,7 +133,9 @@ Standard: [DESIGN.md](../../design/DESIGN.md), sections 3.7, 6.2 and 8. Pictures
 BUG-234 (`my0vvjtw-24-d2b5eh`), hands-on case 13: after the window was made smaller, the active
 tab could be outside the tab strip. The strip now brings it back whenever its own width or the
 width of the tabs changes; the wheel still scrolls it.
-`active_tab_stays_visible_when_the_window_shrinks` fails on the old code.
+`active_tab_stays_visible_when_the_window_shrinks` fails on the old code, and
+`active_tab_stays_visible_when_its_name_gets_longer` covers a longer name after Save as. That case
+passes on the old code too: tabs that do not all fit get fixed widths, whatever their names are.
 
 Standard: [DESIGN.md](../../design/DESIGN.md), sections 3.7 and 6.3. Pictures of four tabs in a
 strip that was not scrolled before: [light 800](tab-strip/light-800.png),
@@ -184,7 +190,7 @@ with Diagnose (`*-1280-error.png`, `*-800-error.png`), and a warning in Fill & S
 | Time, level and area whole on one line, in both layouts | Pass |
 | Message uses the free width and wraps between words | Pass |
 | Columns aligned, Diagnose clear of the scroll bar | Pass |
-| Selected entry visible in both layouts | Pass |
+| Selected entry visible in both layouts | Pass: one outline in a small window, an outline around each cell in the wide table |
 | Contrast in light and dark: warning at rest and selected, error, Fill & Sign warning | Pass |
 | Diagnose whole and in view for an error at 800x512 | Pass |
 | Reading comfort | Pass: at 800x512 with a PDF open three to four entries fit above the buttons |
@@ -246,11 +252,39 @@ and deleted the fonts and drawings of a removed field or stamp although other pa
 BUG-238 (`my12g0p3-30-vv9mdo`): when the selected text also stands elsewhere, no copy is written,
 as before. The message now says so in plain words, names the pages and tells what to do. It no
 longer repeats the selected text, which also went to the status line. The check itself is
-unchanged. `a_repeated_word_is_refused_in_plain_words` covers both outcomes.
+unchanged. `a_repeated_word_is_refused_in_plain_words` covers both outcomes. The hands-on test of the
+third candidate showed that the message stood below the visible part of the card. After either button
+is pressed, the card now scrolls to its message, also to "Redacted copy saved to" and the notices
+with it. `the_message_after_redacting_is_in_view` presses both buttons at three window sizes and
+fails without this.
+
+Standard: [DESIGN.md](../../design/DESIGN.md), sections 3.7, 5.1, 6.2 and 8. Pictures after a
+refusal: [light 1280](refused/light-1280.png), [dark 1280](refused/dark-1280.png),
+[light 800](refused/light-800.png), [dark 800](refused/dark-800.png).
+
+| Item | Result |
+| --- | --- |
+| Whole message in view after the press, at every size | Pass |
+| Says what is wrong, where, that no file was written, and what to do | Pass |
+| Wraps between words, clear of the scroll bar and the buttons | Pass |
+| Buttons whole and in view | Pass |
+| Contrast in light and dark | Pass |
+| Status line | Limit: shortened at 800x512; the card has the whole message |
 
 BUG-239 (`my12g2b1-32-zypjn1`), hands-on case N6: when the window shrinks and Tools or Pages stops
 being docked, the open card stays in front of it; opening Tools by hand still brings it to the
 front. `shrinking_the_window_keeps_an_open_card_in_front` checks both.
+
+Standard: [DESIGN.md](../../design/DESIGN.md), sections 3.7 and 6.8. Pictures of the installed third
+candidate after its window was made smaller with the App log open:
+[light](card-front/light-800.png), [dark](card-front/dark-800.png).
+
+| Item | Result |
+| --- | --- |
+| Card in front of Pages and Tools, nothing covers it | Pass |
+| Title, close button and all five buttons whole | Pass |
+| Edge of the card easy to see against the panels behind it | Pass |
+| Contrast in light and dark | Pass |
 
 BUG-230, BUG-231, BUG-237 and BUG-238 are also in 0.1.16 and in 0.1.17 for Linux and macOS.
 BUG-232 to BUG-236 and BUG-239 were not checked there.

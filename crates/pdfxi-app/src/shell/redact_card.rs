@@ -44,6 +44,8 @@ pub(crate) struct RedactUiState {
     pub(crate) result: Option<String>,
     /// Verification summary of the last redaction.
     pub(crate) verified: Option<String>,
+    /// Scroll the messages of the last action into view once.
+    pub(crate) reveal: bool,
 }
 
 impl Default for RedactUiState {
@@ -59,6 +61,7 @@ impl Default for RedactUiState {
             error: None,
             result: None,
             verified: None,
+            reveal: false,
         }
     }
 }
@@ -422,14 +425,22 @@ impl PdfxiApp {
                     .font(TypeRole::Caption.font_id_in(ui))
                     .weak(),
                 );
-                if let Some(verified) = &self.redact.verified {
-                    ui.label(verified);
-                }
-                if let Some(result) = &self.redact.result {
-                    ui.label(result);
-                }
-                if let Some(error) = &self.redact.error {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
+                let messages = ui.scope(|ui| {
+                    // Clear of the scroll bar.
+                    ui.set_max_width((ui.available_width() - 12.0).max(24.0));
+                    if let Some(verified) = &self.redact.verified {
+                        ui.label(verified);
+                    }
+                    if let Some(result) = &self.redact.result {
+                        ui.label(result);
+                    }
+                    if let Some(error) = &self.redact.error {
+                        ui.colored_label(ui.visuals().error_fg_color, error);
+                    }
+                });
+                // BUG-238: the card is often too short to show them.
+                if std::mem::take(&mut self.redact.reveal) {
+                    messages.response.scroll_to_me(Some(egui::Align::Min));
                 }
             });
             ui.separator();
@@ -492,6 +503,10 @@ impl PdfxiApp {
             } else {
                 self.no_free_copy_name();
             }
+        }
+        if redact || sanitize {
+            self.redact.reveal = true;
+            ctx.request_repaint();
         }
         if !self.redact.open {
             return;
@@ -1479,6 +1494,51 @@ mod tests {
                         &frame,
                     );
                 }
+            }
+        }
+    }
+
+    /// `PDFXI_REFUSED_SHOTS=<folder>` writes pictures of the card after a word
+    /// that also stands elsewhere was refused (BUG-238).
+    #[test]
+    #[cfg(feature = "pdfium")]
+    fn refused_word_pictures() {
+        use crate::settings::ThemePreference;
+        use crate::ui::shell::shots::{draw_with_scale_frames, write_bmp};
+        let Some(folder) = std::env::var_os("PDFXI_REFUSED_SHOTS").map(std::path::PathBuf::from)
+        else {
+            return;
+        };
+        std::fs::create_dir_all(&folder).expect("picture folder");
+        let dir = crate::test_scratch::folder("bug238-pictures");
+        let path = dir.join("Report.pdf");
+        let content =
+            "BT /F1 14 Tf 20 TL 40 300 Td (The Zebulon file) Tj T* (Call Zebulon now) Tj ET";
+        std::fs::write(
+            &path,
+            crate::ui::widget_tests::turned_page_bytes(content, 0),
+        )
+        .expect("fixture");
+        for (theme, label) in [
+            (ThemePreference::Light, "light"),
+            (ThemePreference::Dark, "dark"),
+        ] {
+            for (width, height) in [(1280.0, 800.0), (800.0, 512.0)] {
+                let mut app = PdfxiApp::new();
+                app.set_theme_for_picture(theme);
+                app.open_document(&path);
+                app.selection
+                    .drag(crate::TextAnchor::new(0, 4), crate::TextAnchor::new(0, 11));
+                app.redact.open = true;
+                app.redact_selection_to_path(&dir.join("copy.pdf"))
+                    .expect_err("the word stands there twice");
+                app.redact.reveal = true;
+                let size = egui::vec2(width, height);
+                let frame =
+                    draw_with_scale_frames(&mut app, size, None, 1.0, 12, &mut |app, ctx| {
+                        app.frame_ui(ctx);
+                    });
+                write_bmp(&folder.join(format!("{label}-{width}.bmp")), &frame);
             }
         }
     }

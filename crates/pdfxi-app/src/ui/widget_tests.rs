@@ -5473,6 +5473,72 @@ fn a_repeated_word_is_refused_in_plain_words() {
     assert_eq!(visible_text(&copy), "CallZebulonnow");
 }
 
+/// BUG-238: the message of a pressed button in the Redact card is in view without scrolling,
+/// also when the same message comes again after the reader scrolled away.
+#[test]
+fn the_message_after_redacting_is_in_view() {
+    let dir = crate::test_scratch::folder("bug238-in-view");
+    let path = dir.join("Report.pdf");
+    let content = "BT /F1 14 Tf 20 TL 40 300 Td (The Zebulon file) Tj T* (Call Zebulon now) Tj ET";
+    std::fs::write(&path, turned_page_bytes(content, 0)).expect("fixture");
+    for size in [
+        egui::vec2(1280.0, 800.0),
+        egui::vec2(800.0, 512.0),
+        egui::vec2(640.0, 760.0),
+    ] {
+        // "Zebulon" stands there twice, "The Zebulon" once.
+        for (start, press, message) in [
+            (
+                4,
+                "Redact current selection",
+                "The same text is still in this document",
+            ),
+            (0, "Redact current selection", "Redacted copy saved to"),
+            (0, "Sanitize and save as...", "Sanitized copy saved to"),
+        ] {
+            let mut app = PdfxiApp::new();
+            app.open_document(&path);
+            app.selection.drag(
+                crate::TextAnchor::new(0, start),
+                crate::TextAnchor::new(0, 11),
+            );
+            app.redact.open = true;
+            let mut harness = Harness::builder()
+                .with_size(size)
+                .build_state(|ctx, app: &mut PdfxiApp| app.frame_ui(ctx), app);
+            harness.run_steps(4);
+            for _ in 0..if start == 4 { 2 } else { 1 } {
+                harness
+                    .get_by_role_and_label(egui::accesskit::Role::Button, press)
+                    .click();
+                harness.run_steps(40);
+                let card = harness
+                    .get_by_role_and_label(egui::accesskit::Role::Window, "Redact and sanitize")
+                    .rect();
+                let button = harness
+                    .get_by_role_and_label(
+                        egui::accesskit::Role::Button,
+                        "Redact current selection",
+                    )
+                    .rect();
+                // The status line repeats the start of a refusal.
+                let shown = harness
+                    .query_all_by_label_contains(message)
+                    .map(|node| node.rect())
+                    .any(|found| {
+                        card.contains_rect(found)
+                            && found.top() > card.top() + 40.0
+                            && found.right() <= card.right() - 16.0
+                            && found.bottom() <= button.top()
+                    });
+                assert!(shown, "{message} at {size:?}, card {card:?}");
+                harness.get_by_label("Redact selection").scroll_to_me();
+                harness.run_steps(40);
+            }
+        }
+    }
+}
+
 /// BUG-237: Find marks the letters it found, not a share of the line.
 #[test]
 fn find_marks_the_letters_it_found() {
