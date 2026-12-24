@@ -864,6 +864,22 @@
       "updated": "2026-12-13",
       "verified": "2026-12-13"
     },
+    "text-edit-replaces-only-changed-lines": {
+      "applied": "2026-12-24T00:05:04+00:00",
+      "note_sha256": "bddac783865971973074e3b51d6db737e650999c811403b2e1e7674fe9e3d47e",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-24T00:05:04+00:00",
+        "reference": "BUG-230 and BUG-231 regression tests fail without the fixes; commit 1b75d06"
+      },
+      "sources": {
+        "crates/pdfxi-app/src/shell/edit_tool.rs": "61ff2bb10dd45be1ed8c292c7a492c75b3f4d5b5500c8302879195bfa694a416",
+        "crates/pdfxi-edit/src/content_edit.rs": "8f3c038383c130089c69644a7525ca023b174ae8bb754db0768e27885100c4f9"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
     "verified-copy-session": {
       "applied": "2026-12-23T05:47:57+00:00",
       "note_sha256": "07f6ad62d8676899c6621e365f61409115f28ea6421a865feeea77ce4a40a404",

@@ -59,3 +59,4 @@ This short index points to durable, source-backed project decisions shared by Co
 - [A drawer never takes its size from its content, and a nested panel needs the outer clip](docs/memory/drawers-never-measure-or-paint-outside.md)
 - [A status message is a failure only when the operation says so](docs/memory/status-failure-comes-from-the-operation.md)
 - [Redaction is proven by reading the marked place, and no width may measure as zero](docs/memory/redaction-proof-by-place.md)
+- [A text edit replaces only the changed line, and the editor shows one row per line](docs/memory/text-edit-replaces-only-changed-lines.md)
