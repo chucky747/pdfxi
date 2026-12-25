@@ -1,0 +1,13 @@
+{
+  "commit": "9196a004863de8cd88190c1d38e70fba789c2a54",
+  "installer": "ac09421bc347b9b36e087d111769b406433b33f85e19cb9373b13058eee41630",
+  "manifestSha256": "c948dbb0a4cb38a279f6fcdc3460c1d5b142e10a73a2c5a0fb0660818b2f67bc",
+  "signing": "NotSigned",
+  "windows": "PASS",
+  "fuzz": "PASS",
+  "ci": "PASS",
+  "legal": "PASS",
+  "reproducible": "PASS",
+  "skips": 0,
+  "review": "ACCEPT"
+}

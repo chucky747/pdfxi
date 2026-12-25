@@ -303,11 +303,65 @@ when automatic OCR does not start, and step 7 still requires the inline editor. 
 `ocr_progress_label_reports_rendering_then_recognizing` and the Cancel test cover the progress
 label and the Cancel button. No program code changed.
 
+After publication, full checks of this final evidence page (no program file changed since
+`9196a00`) met timing tests failing under the parallel test load on this loaded machine
+(another project's CPU benchmark was running): `storage_scan_runs_off_the_ui_thread_in_one_job`
+saw no worker start within its 500 ms wait and `drop_after_a_clean_close_does_not_wait_for_ocr_twice`
+measured 344.95 ms and 496.85 ms against its 200 ms bound, and in another run
+`event_stream_yields_events_then_reports_the_idle_timeout` (pdfxi-assistant) missed its
+150 ms idle timeout against a 700 ms server delay. Each passes alone. The run recorded in
+`verify.log` passed all tests with `RUST_TEST_THREADS=6`, leaving headroom on the loaded
+machine; no program file changed.
+
 ## Full check
 
 [verify.log](verify.log): `cargo xtask verify` on Windows before the build commit.
 
 ## Qualification
 
-The installer is built from the commit that contains this page, so its results are added
-after publication.
+Independent Reviewer verdict on `9196a00`: `journey bug-003-auto-ocr: ACCEPT` and
+`QUALIFICATION 9196a00: ACCEPT`, no blocking defect. Owner approval, 2026-12-24: "Yes
+approved." to tag `v0.1.18` and publish commit
+`9196a004863de8cd88190c1d38e70fba789c2a54`, installer SHA-256
+`ac09421bc347b9b36e087d111769b406433b33f85e19cb9373b13058eee41630`, manifest SHA-256
+`c948dbb0a4cb38a279f6fcdc3460c1d5b142e10a73a2c5a0fb0660818b2f67bc`, signing `NotSigned`.
+The record is [qualification.json](qualification.json): windows, fuzz, ci, legal,
+reproducible `PASS`, skips 0, review `ACCEPT`.
+
+Published on 2026-12-25T00:07:53Z: <https://github.com/chucky747/pdfxi/releases/tag/v0.1.18>,
+release ID 496741495, not a draft, not a prerelease. Tag `v0.1.18` is the annotated tag object
+`dee5bb873bd4e36c2fd5a707e12901fd180c6682`, peeled to
+`9196a004863de8cd88190c1d38e70fba789c2a54`, which was `origin/main` at publication. The
+release has exactly three assets and no archive:
+
+| Asset | Bytes | SHA-256 |
+| --- | --- | --- |
+| `pdfxi-setup-0.1.18-windows-x86_64.exe` | 13,086,772 | `ac09421bc347b9b36e087d111769b406433b33f85e19cb9373b13058eee41630` |
+| `pdfxi-setup-0.1.18-windows-x86_64.exe.sha256` | 104 | `65e2839bbcf56ebc86e7d73c0045a881f125d0b4e6ef257a5aa4897b05b0f389` |
+| `manifest.json` | 32,187 | `c948dbb0a4cb38a279f6fcdc3460c1d5b142e10a73a2c5a0fb0660818b2f67bc` |
+
+Commands, each exit 0 on the approved commit and candidate
+`target/integration/T0619-9196a00-B`:
+
+- `scripts/publish.ps1 -Mode DryRun ...` - `DRY RUN: draft missing for v0.1.18; would create
+  draft and upload 3 named assets; no writes` (`T0619-9196a00-publish-dryrun.log`).
+- `scripts/publish.ps1 -Mode Draft ...` - `DRAFT VERIFIED tag=v0.1.18 id=496741495 assets=3`
+  (`T0619-9196a00-publish-draft.log`).
+- `scripts/publish.ps1 -Mode Publish ...` - printed
+  <https://github.com/chucky747/pdfxi/releases/tag/v0.1.18>
+  (`T0619-9196a00-publish-publish.log`).
+
+After publication the three assets were downloaded without signing in (anonymous HTTPS from
+the release URL and the public API, HTTP 200). Their computed SHA-256 values equal the table
+above, the downloaded installer and manifest are byte-identical to the tested candidate (the
+same hashes), the `.sha256` file names the installer and its digest, and the release notes
+body equals `docs/releases/0.1.18.md`. The approved installer was installed by the
+human-tester round Q1 (its hash checked in the log) and remains installed on this computer as
+0.1.18; the installed `pdfxi.exe` SHA-256 is
+`5685486844f852b0e5cc4c4f5d41ad27794247ac87e95a69bdc387e000f75c8f`, the value in the approved
+manifest.
+
+Limits stay as stated above: `NotSigned`; setup tested with `TEMP`/`TMP` redirected; uninstall
+through Windows Settings not tested; one Windows 11 x64 computer. This evidence page and
+`qualification.json` are committed after publication; the tag and assets stay on the approved
+commit and unchanged.
