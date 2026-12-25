@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"text-edit-replaces-only-changed-lines","title":"A text edit replaces only the changed line, and the editor shows one row per line","tags":["edit","text","ui"],"kind":"lesson","updated":"2026-12-23","verified":"2026-12-23","sources":["crates/pdfxi-edit/src/content_edit.rs","crates/pdfxi-app/src/shell/edit_tool.rs","crates/pdfxi-cli/src/replace.rs"],"claims":[{"id":"text-edit-replaces-only-changed-lines","type":"tested-lesson","status":"active","evidence":["crates/pdfxi-edit/src/content_edit.rs"]},{"id":"apply-button-before-long-text","type":"tested-lesson","status":"active","evidence":["crates/pdfxi-app/src/shell/edit_tool.rs"]},{"id":"count-in-the-edited-text-model","type":"tested-lesson","status":"active","evidence":["crates/pdfxi-cli/src/replace.rs"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"text-edit-replaces-only-changed-lines","title":"Text edit replaces changed lines; one row each","tags":["edit","text","ui"],"kind":"lesson","updated":"2026-12-25","verified":"2026-12-25","sources":["crates/pdfxi-edit/src/content_edit.rs","crates/pdfxi-app/src/shell/edit_tool.rs","crates/pdfxi-cli/src/replace.rs"],"claims":[{"id":"text-edit-replaces-only-changed-lines","type":"tested-lesson","status":"active","evidence":["crates/pdfxi-edit/src/content_edit.rs"]},{"id":"apply-button-before-long-text","type":"tested-lesson","status":"active","evidence":["crates/pdfxi-app/src/shell/edit_tool.rs"]},{"id":"count-in-the-edited-text-model","type":"tested-lesson","status":"active","evidence":["crates/pdfxi-cli/src/replace.rs"]}]}
 ---
 
 BUG-230: changing one word joined all 49 lines of a page. The editor filled its box with the
@@ -21,3 +21,5 @@ it. Count matches in the model that is edited, or a replacement looks like a fai
 
 BUG-231: a long text pushed Apply text out of the panel. Put the button before the text box and
 let the box scroll inside. Test the panel with a full page of text at 800x512.
+
+Shipped in Windows 0.1.18 (published 2026-12-25) after independent Reviewer ACCEPT; later parsing of indirect `/W` widths with a bounded budget changed no part of this rule.

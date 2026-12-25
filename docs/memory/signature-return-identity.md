@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"signature-return-identity","title":"Match a returned signature by sent bytes and signer, else ask","tags":["signing"],"kind":"lesson","updated":"2026-12-23","verified":"2026-12-23","sources":["docs/evidence/T-0593/review.md"],"claims":[{"id":"signature-return-identity","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0593/review.md"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"signature-return-identity","title":"Match returned signature by bytes and signer","tags":["signing"],"kind":"lesson","updated":"2026-12-25","verified":"2026-12-23","sources":["docs/evidence/T-0593/review.md"],"claims":[{"id":"signature-return-identity","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0593/review.md"]}]}
 ---
 
 BUG-160: paths and substrings of signer names marked unrelated requests signed.

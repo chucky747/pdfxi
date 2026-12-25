@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"assistant-launch-origin","title":"Cancel pending Assistant startup questions when leaving the original tab","tags":["assistant","privacy"],"kind":"lesson","updated":"2026-12-23","verified":"2026-12-23","sources":["docs/evidence/T-0585/review.md"],"claims":[{"id":"assistant-launch-origin","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0585/review.md"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"assistant-launch-origin","title":"Cancel Assistant startup questions on tab leave","tags":["assistant","privacy"],"kind":"lesson","updated":"2026-12-25","verified":"2026-12-23","sources":["docs/evidence/T-0585/review.md"],"claims":[{"id":"assistant-launch-origin","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0585/review.md"]}]}
 ---
 
 BUG-150: resetting the conversation did not clear the separate startup question.

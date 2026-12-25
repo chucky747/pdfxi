@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"feature-host-evidence","title":"A feature row's host needs a test that runs at that host","tags":["features","docs","honesty"],"kind":"lesson","updated":"2026-12-23","verified":"2026-12-23","sources":["docs/evidence/T-0603/review.md"],"claims":[{"id":"feature-host-evidence","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0603/review.md"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"feature-host-evidence","title":"A feature row's host needs a test at that host","tags":["features","docs","honesty"],"kind":"lesson","updated":"2026-12-25","verified":"2026-12-23","sources":["docs/evidence/T-0603/review.md"],"claims":[{"id":"feature-host-evidence","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0603/review.md"]}]}
 ---
 
 - `cargo xtask features verify` accepts `gui` only with a test from `ui.rs`, `ui/`,

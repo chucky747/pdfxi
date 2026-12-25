@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"saves-report-failure-and-roll-back","title":"A setting that was not saved says so; a star or removal that was not saved does not happen","tags":["settings","library","notifications"],"kind":"lesson","updated":"2026-12-23","verified":"2026-12-23","sources":["docs/evidence/T-0611/review.md"],"claims":[{"id":"saves-report-failure-and-roll-back","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0611/review.md"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"saves-report-failure-and-roll-back","title":"Unsaved change says so and rolls back","tags":["settings","library","notifications"],"kind":"lesson","updated":"2026-12-25","verified":"2026-12-23","sources":["docs/evidence/T-0611/review.md"],"claims":[{"id":"saves-report-failure-and-roll-back","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0611/review.md"]}]}
 ---
 
 A caller that sets its success text after a save hides the failure. Pass the success text to

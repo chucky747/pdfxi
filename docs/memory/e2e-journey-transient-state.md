@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"e2e-journey-transient-state","title":"An e2e wait for a transient state fails once OCR is fast; accept the finished state too","tags":["e2e","tests","ocr"],"kind":"lesson","updated":"2026-12-24","verified":"2026-12-24","sources":["scripts/e2e/journeys/bug-003-auto-ocr.json","scripts/e2e.ps1","docs/evidence/T-0619/review.md"],"claims":[{"id":"e2e-journey-transient-state","type":"tested-lesson","status":"active","evidence":["scripts/e2e/journeys/bug-003-auto-ocr.json"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"e2e-journey-transient-state","title":"e2e waits accept finished state once OCR is fast","tags":["e2e","tests","ocr"],"kind":"lesson","updated":"2026-12-25","verified":"2026-12-25","sources":["scripts/e2e/journeys/bug-003-auto-ocr.json","scripts/e2e.ps1","docs/evidence/T-0619/review.md"],"claims":[{"id":"e2e-journey-transient-state","type":"tested-lesson","status":"active","evidence":["scripts/e2e/journeys/bug-003-auto-ocr.json"]}]}
 ---
 
 The smoke journey `bug-003-auto-ocr` waited a fixed 1.2 s after invoking Edit text and then

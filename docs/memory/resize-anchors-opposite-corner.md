@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"resize-anchors-opposite-corner","title":"A resize handle keeps the opposite corner; preview and edit share one function","tags":["editing","images"],"kind":"lesson","updated":"2026-12-23","verified":"2026-12-23","sources":["docs/evidence/T-0604/review.md"],"claims":[{"id":"resize-anchors-opposite-corner","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0604/review.md"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"resize-anchors-opposite-corner","title":"Resize keeps opposite corner; preview=edit function","tags":["editing","images"],"kind":"lesson","updated":"2026-12-25","verified":"2026-12-23","sources":["docs/evidence/T-0604/review.md"],"claims":[{"id":"resize-anchors-opposite-corner","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0604/review.md"]}]}
 ---
 
 - Scaling an object works from its lower-left corner. A handle on any other corner

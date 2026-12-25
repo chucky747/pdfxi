@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"whole-word-one-rule","title":"Whole-word search has one rule, shared by search and SearchIndex","tags":["search","pdfxi-text"],"kind":"lesson","updated":"2026-12-23","verified":"2026-12-23","sources":["docs/evidence/T-0602/review.md"],"claims":[{"id":"whole-word-one-rule","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0602/review.md"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"whole-word-one-rule","title":"Whole-word search has one rule (search/Index)","tags":["search","pdfxi-text"],"kind":"lesson","updated":"2026-12-25","verified":"2026-12-23","sources":["docs/evidence/T-0602/review.md"],"claims":[{"id":"whole-word-one-rule","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0602/review.md"]}]}
 ---
 
 - `pdfxi_text::search` and `SearchIndex` both use `boundaries::is_word_char`:

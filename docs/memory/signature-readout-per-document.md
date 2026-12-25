@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"signature-readout-per-document","title":"A signature result belongs to one document revision and to the field with its byte range","tags":["signing","tabs","viewer"],"kind":"lesson","updated":"2026-12-23","verified":"2026-12-23","sources":["docs/evidence/T-0610/review.md"],"claims":[{"id":"signature-readout-per-document","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0610/review.md"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"signature-readout-per-document","title":"Signature result binds to revision and field bytes","tags":["signing","tabs","viewer"],"kind":"lesson","updated":"2026-12-25","verified":"2026-12-23","sources":["docs/evidence/T-0610/review.md"],"claims":[{"id":"signature-readout-per-document","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0610/review.md"]}]}
 ---
 
 A signature result is stored for each open tab together with the session revision it was

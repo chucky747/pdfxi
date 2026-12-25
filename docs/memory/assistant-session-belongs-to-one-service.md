@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"assistant-session-belongs-to-one-service","title":"An Assistant session belongs to one service, one rule picks models, and one function opens panels","tags":["assistant","ui","security"],"kind":"lesson","updated":"2026-12-23","verified":"2026-12-23","sources":["docs/evidence/T-0612/review.md"],"claims":[{"id":"assistant-session-belongs-to-one-service","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0612/review.md"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"assistant-session-belongs-to-one-service","title":"Assistant session: one service, model rule, opener","tags":["assistant","ui","security"],"kind":"lesson","updated":"2026-12-25","verified":"2026-12-23","sources":["docs/evidence/T-0612/review.md"],"claims":[{"id":"assistant-session-belongs-to-one-service","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0612/review.md"]}]}
 ---
 
 Disconnect once stopped only the connection probe, so an old answer could still appear and

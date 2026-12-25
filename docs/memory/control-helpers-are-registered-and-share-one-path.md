@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"control-helpers-are-registered-and-share-one-path","title":"Register every control helper with the dead-control check, and give form clicks one shared path","tags":["ui","testing","forms","fonts"],"kind":"lesson","updated":"2026-12-23","verified":"2026-12-23","sources":["docs/evidence/T-0614/review.md"],"claims":[{"id":"control-helpers-are-registered-and-share-one-path","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0614/review.md"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"control-helpers-are-registered-and-share-one-path","title":"Register control helpers; form clicks share one path","tags":["ui","testing","forms","fonts"],"kind":"lesson","updated":"2026-12-25","verified":"2026-12-23","sources":["docs/evidence/T-0614/review.md"],"claims":[{"id":"control-helpers-are-registered-and-share-one-path","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0614/review.md"]}]}
 ---
 
 `tests/ui_controls.rs` finds controls by name, so a helper it does not know hides a dead

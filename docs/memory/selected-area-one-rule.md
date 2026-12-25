@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"selected-area-one-rule","title":"Redact names letters by their origin; one function gives the area of selected text","tags":["selection","redaction","ui","testing"],"kind":"lesson","updated":"2026-12-24","verified":"2026-12-24","sources":["crates/pdfxi-app/src/selection.rs","crates/pdfxi-edit/src/redact_document.rs","docs/evidence/T-0619/review.md"],"claims":[{"id":"selected-area-one-rule","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0619/review.md"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"selected-area-one-rule","title":"Redact letters by origin; one function gives area","tags":["selection","redaction","ui","testing"],"kind":"lesson","updated":"2026-12-25","verified":"2026-12-25","sources":["crates/pdfxi-app/src/selection.rs","crates/pdfxi-edit/src/redact_document.rs","docs/evidence/T-0619/review.md"],"claims":[{"id":"selected-area-one-rule","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0619/review.md"]}]}
 ---
 
 BUG-237: selecting one word redacted its whole line, because every tool used one box for each line.
@@ -21,3 +21,5 @@ A one-letter secret is always refused, because the letter also occurs in the PDF
 
 An open PDF adds a page bar, about 44 points less for cards. Test and draw small windows with a
 PDF open.
+
+Shipped in Windows 0.1.18 (published 2026-12-25) after independent Reviewer ACCEPT; later changes to the redaction engine kept the rule (registered encodings, rare filters, unreadable drawings fail closed).

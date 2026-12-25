@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"status-failure-comes-from-the-operation","title":"A status message is a failure only when the operation says so","tags":["ui","status","errors"],"kind":"lesson","updated":"2026-12-23","verified":"2026-12-23","sources":["docs/evidence/T-0615/review.md"],"claims":[{"id":"status-failure-comes-from-the-operation","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0615/review.md"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"status-failure-comes-from-the-operation","title":"A status failure only when operation says so","tags":["ui","status","errors"],"kind":"lesson","updated":"2026-12-25","verified":"2026-12-23","sources":["docs/evidence/T-0615/review.md"],"claims":[{"id":"status-failure-comes-from-the-operation","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0615/review.md"]}]}
 ---
 
 The status line once searched its text for words, so "Document unlocked" and "Saved

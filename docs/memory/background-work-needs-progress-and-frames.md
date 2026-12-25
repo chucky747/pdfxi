@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"background-work-needs-progress-and-frames","title":"Background reading must ask for frames, add only new pages and never look finished early","tags":["find","egui","performance","viewer"],"kind":"lesson","updated":"2026-12-23","verified":"2026-12-23","sources":["docs/evidence/T-0608/review.md"],"claims":[{"id":"background-work-needs-progress-and-frames","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0608/review.md"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"background-work-needs-progress-and-frames","title":"Background reading reports frames, adds pages only","tags":["find","egui","performance","viewer"],"kind":"lesson","updated":"2026-12-25","verified":"2026-12-23","sources":["docs/evidence/T-0608/review.md"],"claims":[{"id":"background-work-needs-progress-and-frames","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0608/review.md"]}]}
 ---
 
 Text is read a few pages for each frame. Three rules follow.

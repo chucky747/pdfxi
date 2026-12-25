@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"helpers-through-hidden-command","title":"Start background helpers through hidden_command and give links to no command processor","tags":["windows","process","mail"],"kind":"lesson","updated":"2026-12-23","verified":"2026-12-23","sources":["docs/evidence/T-0609/review.md"],"claims":[{"id":"helpers-through-hidden-command","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0609/review.md"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"helpers-through-hidden-command","title":"Start helpers via hidden_command; no shell links","tags":["windows","process","mail"],"kind":"lesson","updated":"2026-12-25","verified":"2026-12-23","sources":["docs/evidence/T-0609/review.md"],"claims":[{"id":"helpers-through-hidden-command","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0609/review.md"]}]}
 ---
 
 The viewer has no console of its own, so every console program it starts can flash a

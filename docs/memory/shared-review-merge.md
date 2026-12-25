@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"shared-review-merge","title":"Shared review import is a three-way merge with random comment identifiers","tags":["review","xfdf","comments"],"kind":"lesson","updated":"2026-12-23","verified":"2026-12-23","sources":["docs/evidence/T-0600/review.md"],"claims":[{"id":"shared-review-merge","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0600/review.md"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"shared-review-merge","title":"Shared review import: three-way merge, random IDs","tags":["review","xfdf","comments"],"kind":"lesson","updated":"2026-12-25","verified":"2026-12-23","sources":["docs/evidence/T-0600/review.md"],"claims":[{"id":"shared-review-merge","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0600/review.md"]}]}
 ---
 
 - `merge_xfdf` pairs comments by page, author, type and identifier, and compares

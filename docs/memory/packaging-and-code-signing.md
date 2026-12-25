@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"packaging-and-code-signing","title":"Packaging: pinned PDFium beside the exe, per-user Inno installer, locally self-signed since 0.1.5; public trust still open","tags":["migrated-memory","packaging","installer","pdfium","signing"],"kind":"decision","updated":"2026-12-20","verified":"2026-12-20","sources":["scripts/fetch-pdfium.ps1","scripts/test-installer.ps1","scripts/package.ps1","installer/pdfxi.iss","RULES.md","deny.toml","docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md","docs/releases/0.1.16.md"],"origin":"unknown","review":{"basis":"unknown","reference":"T-0576: RULES.md section 13 added mandatory frontend design skills and mockup acceptance rule; existing note revalidated against current RULES.md","reviewedAt":"2026-12-20"},"claims":[{"id":"pdfium-pinned-by-hash","type":"observation","status":"active","evidence":["scripts/fetch-pdfium.ps1"]},{"id":"self-signed-locally-public-trust-open","type":"decision","status":"active","evidence":["orchestration/blockers/T-0202-code-signing.md","docs/evidence/release/T-0547.md"]},{"id":"desktop-shortcut-required","type":"decision","status":"active","evidence":["RULES.md"]},{"id":"deny-toml-licences","type":"decision","status":"active","evidence":["deny.toml"]},{"id":"installer-only-setup-package","type":"observation","status":"active","evidence":["scripts/package.ps1"]},{"id":"uninstall-never-deletes-documents","type":"decision","status":"active","evidence":["installer/pdfxi.iss"]},{"id":"release-installer-only-notsigned","type":"decision","status":"active","evidence":["docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md","docs/releases/0.1.16.md","scripts/publish.ps1"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"packaging-and-code-signing","title":"Packaging: PDFium, per-user Inno, local self-sign","tags":["migrated-memory","packaging","installer","pdfium","signing"],"kind":"decision","updated":"2026-12-25","verified":"2026-12-25","sources":["scripts/fetch-pdfium.ps1","scripts/test-installer.ps1","scripts/package.ps1","installer/pdfxi.iss","RULES.md","deny.toml","docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md","docs/releases/0.1.16.md"],"origin":"unknown","review":{"basis":"unknown","reference":"T-0576: RULES.md section 13 added mandatory frontend design skills and mockup acceptance rule; existing note revalidated against current RULES.md","reviewedAt":"2026-12-20"},"claims":[{"id":"pdfium-pinned-by-hash","type":"observation","status":"active","evidence":["scripts/fetch-pdfium.ps1"]},{"id":"self-signed-locally-public-trust-open","type":"decision","status":"active","evidence":["orchestration/blockers/T-0202-code-signing.md","docs/evidence/release/T-0547.md"]},{"id":"desktop-shortcut-required","type":"decision","status":"active","evidence":["RULES.md"]},{"id":"deny-toml-licences","type":"decision","status":"active","evidence":["deny.toml"]},{"id":"installer-only-setup-package","type":"observation","status":"active","evidence":["scripts/package.ps1"]},{"id":"uninstall-never-deletes-documents","type":"decision","status":"active","evidence":["installer/pdfxi.iss"]},{"id":"release-installer-only-notsigned","type":"decision","status":"active","evidence":["docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md","docs/releases/0.1.16.md","scripts/publish.ps1"]}]}
 ---
 
 - PDFium is pinned to `chromium/8165` with an archive SHA-256 in
@@ -20,8 +20,9 @@
   `PDFXI_SIGN_THUMBPRINT` is set, and prints `SIGNING skipped ... (unsigned build)`
   when it is not. An earlier recorded local 0.1.16 build was self-signed
   (thumbprint `95A135FA...`, status `Valid` on this machine;
-  `docs/evidence/release/T-0547.md`); the **published 0.1.16 release is
-  `NotSigned`** (owner decision 2026-12-19, ADR 0020), with the SmartScreen
+  `docs/evidence/release/T-0547.md`); the **published 0.1.16 and 0.1.18
+  Windows releases are `NotSigned`** (owner decision 2026-12-19, ADR 0020, and
+  the 0.1.18 owner approval), with the SmartScreen
   warning disclosed in the release notes. Public trust is still open: no OV/EV
   public-CA certificate exists, and a locally self-signed certificate is never
   presented as public trust. That is a known limit, not a bug.
@@ -48,3 +49,5 @@ Revalidated on 2026-12-17 against the current `scripts/package.ps1` and
 the installer script itself now carries those facts.
 
 Revalidated on 2026-12-19 against `scripts/package.ps1`, `scripts/publish.ps1`, `docs/releases/publication.md` and ADR 0020: approved release scope is installer-only, 0.1.16 publishes `NotSigned`, and no archive asset is produced or uploaded.
+
+Revalidated on 2026-12-25 against `scripts/package.ps1`, `scripts/test-installer.ps1` (private-profile change only) and the 0.1.18 release record: installer-only scope, the `NotSigned` disclosure and the `dirifempty` uninstall keep documents.

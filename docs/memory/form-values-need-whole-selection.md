@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"form-values-need-whole-selection","title":"Form values carry the whole selection, and form controls use the page display frame","tags":["forms","accessibility"],"kind":"lesson","updated":"2026-12-23","verified":"2026-12-23","sources":["docs/evidence/T-0605/review.md"],"claims":[{"id":"form-values-need-whole-selection","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0605/review.md"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"form-values-need-whole-selection","title":"Form values carry whole selection and display frame","tags":["forms","accessibility"],"kind":"lesson","updated":"2026-12-25","verified":"2026-12-23","sources":["docs/evidence/T-0605/review.md"],"claims":[{"id":"form-values-need-whole-selection","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0605/review.md"]}]}
 ---
 
 - A choice field can hold several options. Reading only the first one loses data on

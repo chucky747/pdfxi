@@ -1,288 +1,288 @@
 {
   "notes": {
     "assistant-launch-origin": {
-      "applied": "2026-12-23T04:47:48+00:00",
-      "note_sha256": "24b3ba6a8ca95a9fbbed92fc25822b1dc7c11f1e285844d0206c4122ea5c9076",
+      "applied": "2026-12-25T02:28:45+00:00",
+      "note_sha256": "914c40757af615626a0f857205eeea1dbc02f3193196be3101a37f9b47ce9671",
       "origin": "tested-lesson",
       "review": {
         "basis": "tested-lesson",
-        "recorded": "2026-12-23T04:47:48+00:00",
+        "recorded": "2026-12-25T02:28:45+00:00",
         "reference": "BUG-150 regression switch exit 101 then 49 Assistant tests passed"
       },
       "sources": {
         "docs/evidence/T-0585/review.md": "0ce20fe684cc00b3fc2b15ee45158fc44c347db38779f826a086c44d2088134e"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "assistant-session-belongs-to-one-service": {
-      "applied": "2026-12-23T09:29:08+00:00",
-      "note_sha256": "8899041163ac9b78a13c2acc870b1de0c7a6731f9d26c1289a70823e6d109173",
+      "applied": "2026-12-25T02:28:45+00:00",
+      "note_sha256": "30195b0ae2cf7dbdad336503c38dc894abfeb809e7a029ef5da399ca82ebfee3",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T09:29:08+00:00",
+        "recorded": "2026-12-25T02:28:45+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0612/review.md": "d38df54cf26258999b66b1b6196fa24061e91d59552a0177316b34df6996da22"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "assistant-through-local-opencode": {
-      "applied": "2026-12-13T20:20:09+00:00",
-      "note_sha256": "cbf994dbfaed451f35cdae21b9c97b25dd1def3e3f52c33a72e9dda18e40dde8",
+      "applied": "2026-12-25T02:28:46+00:00",
+      "note_sha256": "7a8d21585be120de77e591619f93f21b4c99a2002ea317148cabccda6b8b2dcc",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-13T20:20:09+00:00",
-        "reference": "Migrated from veyra-core memories/projects/opencode-work and inbox; backed by accepted ADRs and repo files at 32f7bc5; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+        "recorded": "2026-12-25T02:28:46+00:00",
+        "reference": "Accepted ADRs 0011 (after T-0250/T-0251) and 0013 (after T-0253/T-0254); migrated from veyra-core memories/projects/opencode-work DECISIONS.md and inbox 2026-11-20-adr-0013-grounding.md"
       },
       "sources": {
         "docs/decisions/0011-ai-assistant-through-opencode.md": "249cafd24ead2b2752dd4ad345dccbb83755d50d9aeb42986396dfcf65f25afc",
         "docs/decisions/0013-assistant-document-grounding-fallback.md": "16b9c8b097e255a7a2f74d0d05e0de0bdd0e16712de2a35b566cd17c8892e527"
       },
-      "updated": "2026-12-13",
+      "updated": "2026-12-25",
       "verified": "2026-12-13"
     },
     "background-work-needs-progress-and-frames": {
-      "applied": "2026-12-23T08:21:21+00:00",
-      "note_sha256": "74a7e1e0791a0c1bbde7325afd769f04770ef71dbf45879ba7e3b0eb964a451c",
+      "applied": "2026-12-25T02:28:46+00:00",
+      "note_sha256": "e394900df7a3b66faa0c282207e58ea54d8b16630ec5cd9d640693478fb69158",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T08:21:21+00:00",
+        "recorded": "2026-12-25T02:28:46+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0608/review.md": "e9a4f67f121f1301d0e2b7ad3b187c0841ffa7c1d36d446051e49d2a17b2777a"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "build-cleanup-rules": {
-      "applied": "2026-12-21T00:33:58+00:00",
-      "note_sha256": "c3e3349737f0a54ee27b90ac9291c59bf1938540f884ea1fbf4e60510cb505ab",
-      "origin": "observed-result",
+      "applied": "2026-12-25T02:28:47+00:00",
+      "note_sha256": "2440df4bb2be2178d84137b2275b6b939e486c332fb2f77fb956c71ae0a947ea",
+      "origin": "user-instruction",
       "review": {
-        "basis": "observed-result",
-        "recorded": "2026-12-21T00:33:58+00:00",
-        "reference": "T-0576: RULES.md section 13 mandatory frontend design skills and mockup acceptance; existing notes revalidated"
+        "basis": "user-instruction",
+        "recorded": "2026-12-25T02:28:47+00:00",
+        "reference": "T-0576: RULES.md section 13 added mandatory frontend design skills and mockup acceptance rule; existing note revalidated against current RULES.md"
       },
       "sources": {
         "RULES.md": "92d8788b176a89f14f6a0c81f57202fe9176bccbf0076c90d867406b4b4111d4",
         "docs/evidence/qa/T-0492.md": "c2196e7aa5a46b4e205beb0cd5dcf81117f5b1bd93a8e5284d7c3d2d7b90ae22",
         "scripts/clean-target.ps1": "96339fde70dd42a998b53c934163fd330c67e5d7c8f7e4ab8a832f51d3913f40"
       },
-      "updated": "2026-12-20",
+      "updated": "2026-12-25",
       "verified": "2026-12-20"
     },
     "combine-source-preservation": {
-      "applied": "2026-12-23T05:30:24+00:00",
-      "note_sha256": "04c6a424650c2d7bc8231a79269ca20747bccd4df0e2c154d06106ca50cbc64f",
+      "applied": "2026-12-25T02:28:47+00:00",
+      "note_sha256": "e7dc502d1d5144ab3d78f76aa5100ac89a5bfd67d0e3b749d7d0bfe6b88b9893",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T05:30:24+00:00",
+        "recorded": "2026-12-25T02:28:47+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0587/review.md": "2bbedd7b7a5d6d180475a3f7496bc4697c87201314db8b56a04720292d23b8a4"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "control-helpers-are-registered-and-share-one-path": {
-      "applied": "2026-12-23T09:15:44+00:00",
-      "note_sha256": "f318fdc2ca24f2437276c6f48c6326baa236385606ba645e5f1b6246356859fc",
+      "applied": "2026-12-25T02:28:48+00:00",
+      "note_sha256": "71075321697c8799f0dfe10a62c8f070e6aab1c0043a3d14d5bdf34ec3d92a35",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T09:15:44+00:00",
+        "recorded": "2026-12-25T02:28:48+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0614/review.md": "f56a30478d6893c82af2216f516dc005f8e5e48ddf459512ba59332e4c08ffda"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "document-session-write-path": {
-      "applied": "2026-12-13T20:20:09+00:00",
-      "note_sha256": "d61209135baaf7e0c43c0956ccdc3083641523a8c2ee4afd96e6d6dbaa206497",
+      "applied": "2026-12-25T02:28:48+00:00",
+      "note_sha256": "88f5acfc28d5020a49ce083bbfec660380355fe98a4028a06e7ac29348380f74",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-13T20:20:09+00:00",
-        "reference": "Migrated from veyra-core memories/projects/opencode-work and inbox; backed by accepted ADRs and repo files at 32f7bc5; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+        "recorded": "2026-12-25T02:28:48+00:00",
+        "reference": "Accepted ADR 0010 and T-0214 evidence; migrated from veyra-core memories/projects/opencode-work DECISIONS.md and PROJECT.md"
       },
       "sources": {
         "docs/decisions/0010-document-session-and-write-path.md": "c2cc2bac622f2735211186fa56070114704566a53667fc6ccbbb71e14b0b572c",
         "docs/evidence/hardening/T-0214.md": "e812b97e8fd08923a69a71036b22d412078e8de2267ece6d689530a15d219fe0"
       },
-      "updated": "2026-12-13",
+      "updated": "2026-12-25",
       "verified": "2026-12-13"
     },
     "drawers-never-measure-or-paint-outside": {
-      "applied": "2026-12-23T09:54:23+00:00",
-      "note_sha256": "a60d3000e546d609a69cac89ca69358743106be3bf39e1357708c874d7ad586e",
+      "applied": "2026-12-25T02:28:49+00:00",
+      "note_sha256": "d081971c09c0ad93c99af915a9b46c105a274e99a4d9d62c09bdf86dd6c5f668",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T09:54:23+00:00",
+        "recorded": "2026-12-25T02:28:49+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0616/review.md": "9eeb18858bca8e84c17119e9e298b0a34c9776e0dbf777621a65e900a05e234e"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "e2e-journey-transient-state": {
-      "applied": "2026-12-24T12:50:10+00:00",
-      "note_sha256": "4de67ca19bb7d1d6b1045df12d5e2b21dd709a922a84f259b76a69bcacc5d923",
+      "applied": "2026-12-25T02:28:49+00:00",
+      "note_sha256": "27cdc5262f33da1c6acd6ff45e4f559b38ffc273cd7ad3c3db7d4eb6ed78e919",
       "origin": "tested-lesson",
       "review": {
         "basis": "tested-lesson",
-        "recorded": "2026-12-24T12:50:10+00:00",
+        "recorded": "2026-12-25T02:28:49+00:00",
         "reference": null
       },
       "sources": {
-        "docs/evidence/T-0619/review.md": "2db85bded4db9aa524966fbd3e538f214afe75d8f016b4bcbf3dde430524330e",
+        "docs/evidence/T-0619/review.md": "00af087af5c8509b55ec29d080c9a0e0b6e9a7a2f5e883b29a7173cd94b7d6e1",
         "scripts/e2e.ps1": "9a81528d3351ffc5bdeb79f175d0fbf163a5ff0fca043a99d7e30e2cf21e90f9",
         "scripts/e2e/journeys/bug-003-auto-ocr.json": "6e58124eb6fd3a654d08039e3c6d2ed9de8f8972171015e47a10cfec2342fca8"
       },
-      "updated": "2026-12-24",
-      "verified": "2026-12-24"
+      "updated": "2026-12-25",
+      "verified": "2026-12-25"
     },
     "egui-test-harness-lessons": {
-      "applied": "2026-12-22T04:42:43+00:00",
-      "note_sha256": "58181012eb40356b81263c0840c1973a754efe2d8b24298cf43b9c0457785d5f",
-      "origin": "observed-result",
+      "applied": "2026-12-25T02:28:50+00:00",
+      "note_sha256": "f71a0bb4541047a63de91f79a724d16188e99c8a54cf1aeb91d35d60b6bdefdc",
+      "origin": "tested-lesson",
       "review": {
-        "basis": "observed-result",
-        "recorded": "2026-12-22T04:42:43+00:00",
-        "reference": "T-0584 D-01 typography follow-up: widgets.rs changed for the shared inline-emphasis helper; existing egui/kittest claims re-read, unchanged (card mxxiioii-y-5nnpxj)"
+        "basis": "tested-lesson",
+        "recorded": "2026-12-25T02:28:50+00:00",
+        "reference": "T-0584 D-01 typography follow-up revalidation: widgets.rs changed for the shared inline-emphasis helper (egui strong only changes colour, so strong_in selects the SemiBold family); the kittest single-frame click, Ctrl+C event, ScrollArea sizing and posted-drag claims were re-read against the current sources and are unchanged (card mxxiioii-y-5nnpxj)"
       },
       "sources": {
-        "crates/pdfxi-app/src/shell/keyboard.rs": "8911a6e616d7dac1a4bbe5a6c609ee8aac1588536859ab74667f841d42f45c43",
-        "crates/pdfxi-app/src/shell/widgets.rs": "5143de88c01dd1603ef2c87dfb1cf3c0c1035b396f2d3153c86de3a2f922afac",
-        "crates/pdfxi-app/src/ui/widget_tests.rs": "23705b58a71fefda0689eb2f3d491df8e254b6d3d452cafe717a492163101f0c",
+        "crates/pdfxi-app/src/shell/keyboard.rs": "36cf8ebac5800c3a67c4980f2629fcd761776e018b864afd556aea7e1665c012",
+        "crates/pdfxi-app/src/shell/widgets.rs": "51a3bb00274d2fd7190d5e4c46400e1867ce0f377c82884e81f9cc6950c0ab8d",
+        "crates/pdfxi-app/src/ui/widget_tests.rs": "6aef84e56ee929071a2342ae1a7daeaa1c42b26d8fd88dd451ea8f0b3f8723f6",
         "docs/evidence/review/2026-11-23-finish.md": "502bde6d9746e022289889c91d24472354b04ecfd08a6c6ff98ce17333e882ec",
         "docs/evidence/ui/T-0443.md": "154ee195df7e650ce4f5d97d16b4d7d21d5d9c7f1516c4b600780209395d1217",
         "docs/testing/e2e.md": "7c446f2b2589090ad13bc643ced79436da1c0747a5e41b7c87d489919aeb08a0"
       },
-      "updated": "2026-12-21",
-      "verified": "2026-12-21"
+      "updated": "2026-12-25",
+      "verified": "2026-12-25"
     },
     "fail-closed-security-boundary": {
-      "applied": "2026-12-21T00:33:58+00:00",
-      "note_sha256": "1c0e30486f15c471739579f6083a9f5869be69dc9abd42e4faf50f2b70b66a86",
+      "applied": "2026-12-25T02:28:51+00:00",
+      "note_sha256": "ff6914ecc73cbcc2572847e61eb03227f28d817f6d180a5423a7370e51324cf1",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-21T00:33:58+00:00",
-        "reference": "T-0576: RULES.md section 13 mandatory frontend design skills and mockup acceptance; existing notes revalidated"
+        "recorded": "2026-12-25T02:28:51+00:00",
+        "reference": "T-0576: RULES.md section 13 added mandatory frontend design skills and mockup acceptance rule; existing note revalidated against current RULES.md"
       },
       "sources": {
         "RULES.md": "92d8788b176a89f14f6a0c81f57202fe9176bccbf0076c90d867406b4b4111d4",
-        "crates/pdfxi-edit/src/redact_document.rs": "6b68f492e78e1702216d78057c23ced6fab1362555541fe5db374433a6e47f5c",
+        "crates/pdfxi-edit/src/redact_document.rs": "a16f67ed7cd870b94f2c77afd50d22e874d9dfc9eb901cab3dc9f8da714a09fa",
         "crates/pdfxi-security/src/sanitize_verified.rs": "82db8e4455ed510ae9476c8302aa2710b797b52eba4565c2a635c64cb1b0ba14",
         "docs/decisions/0010-document-session-and-write-path.md": "c2cc2bac622f2735211186fa56070114704566a53667fc6ccbbb71e14b0b572c"
       },
-      "updated": "2026-12-20",
-      "verified": "2026-12-20"
+      "updated": "2026-12-25",
+      "verified": "2026-12-25"
     },
     "feature-host-evidence": {
-      "applied": "2026-12-23T06:55:49+00:00",
-      "note_sha256": "8b3d09b214641105270cd35c349f39ffcb336dc3b25eb0e4928e8cfcce265972",
+      "applied": "2026-12-25T02:28:51+00:00",
+      "note_sha256": "0fff5225746b51b1bc0c999bf58cb79950ade080bde0de04c42de761224d14fc",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T06:55:49+00:00",
+        "recorded": "2026-12-25T02:28:51+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0603/review.md": "cc6e0ca572b345edace429f93767d926adafb9883e053c38945ceb7eeb302162"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "feature-status-honesty": {
-      "applied": "2026-12-20T01:57:37+00:00",
-      "note_sha256": "123d414312c4819714dbccaf0e39b61d588bccdf72a6266dd63321027c07a694",
+      "applied": "2026-12-25T02:28:52+00:00",
+      "note_sha256": "4c4d228ee309de996a2b8ac79be786ada22273520df0704cbae7247a72a83731",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-20T01:57:37+00:00",
-        "reference": "T-0572 owner decision 2026-12-19 (ADR 0020): revalidated memory against current sources and refreshed release guard evidence"
+        "recorded": "2026-12-25T02:28:52+00:00",
+        "reference": "Accepted ADR 0009 (2026-11-20) and the T-0262 promotion record; migrated from veyra-core memories/projects/opencode-work DECISIONS.md and LESSONS.md"
       },
       "sources": {
-        "docs/GOAL.md": "723775e8be2f8331caee9d89ef81768ec4c8b125475ba5b776af0976984c1410",
+        "docs/GOAL.md": "b54d14290ee5d453ab68b127b887e26084c0c1780732d3f0ba340602fa13b243",
         "docs/decisions/0009-feature-status-honesty.md": "6d48c6eb446e59cc8e1520caad5a0ca5a264ce1b1fdd43ed6ca22dfb6f208ea2",
         "docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md": "5a1500f7f0446ff0bf160340c3323357942c499e0be3aa977eee781f8705fd46",
         "docs/evidence/release/T-0262.md": "4f7d3ab52169af9fb0a336f500b95f22a861502286b0d9ada1f6b598c5f3101b",
-        "docs/features.toml": "e778a751a07d025389a3f8cc8be63609314703498aa47a2bc38f37e4b43d4c63",
-        "xtask/src/main.rs": "504d26cfc3d27ae2cde320ec71950da85837a08c2539ddfabb3e69e98a49e999"
+        "docs/features.toml": "12ad9665443c056553a3c1915061f26e6d99257e54cb6d8a6cbbbaa0d5b20c12",
+        "xtask/src/main.rs": "c5dfa27fe6d3c8117d668168b969285698b0a9c045bbd35bbf66c02787e201eb"
       },
-      "updated": "2026-12-19",
-      "verified": "2026-12-19"
+      "updated": "2026-12-25",
+      "verified": "2026-12-25"
     },
     "filter-document-text-for-terminal": {
-      "applied": "2026-12-23T07:35:16+00:00",
-      "note_sha256": "45d71718136cd3cfa20cbff5192778fa7c78e29b85fb718314aad3cd4dcadaf9",
+      "applied": "2026-12-25T02:28:52+00:00",
+      "note_sha256": "fbcb6c4274a129707fde82a371edd8c42c1231bd7a941e0be95a1f1c99c5cd4c",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T07:35:16+00:00",
+        "recorded": "2026-12-25T02:28:52+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0607/review.md": "603c90af0a2f884ef064d43d44a9c67a5a493c34fdebe9a20b05f62dcc46eafa"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "form-values-need-whole-selection": {
-      "applied": "2026-12-23T07:18:05+00:00",
-      "note_sha256": "1f9b504efd00de1e031fc1f6a9a3c887c984a8585f62f11522e040212209a5bf",
+      "applied": "2026-12-25T02:28:53+00:00",
+      "note_sha256": "6febec9386c392420a50d11b1089829a4fc30785992eb338246bb2cda21dbe62",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T07:18:05+00:00",
+        "recorded": "2026-12-25T02:28:53+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0605/review.md": "987a84f27e9dafd8261efebd99dcdd64bb04a9ad9acbd0d3af39299fc586881d"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "frontend-design-skills-mandatory": {
-      "applied": "2026-12-21T00:42:51+00:00",
-      "note_sha256": "2fa2b47c7d11004274a1fb61a81032ae4dc6e9168f5ce2b1c59256900d456d7d",
+      "applied": "2026-12-25T02:28:53+00:00",
+      "note_sha256": "2efc4d73a726caca0798eb6af53a6f9b3a1aad9d6498f866cd8191df78c69c00",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2026-12-21T00:42:51+00:00",
-        "reference": "T-0576 audit evidence attribution correction; revalidate frontend-design-skills-mandatory against updated DESIGN_AUDIT.md"
+        "recorded": "2026-12-25T02:28:53+00:00",
+        "reference": "User request 2026-12-20: new card, audit current design with taste-skill, stitch-skill, soft-skill and redesign-skill, scaffold findings as subtasks, display a mockup for acceptance before implementing, and add the skills to RULES.md so they must be used when designing front end; revalidated after correcting T-0572 anomaly attribution in docs/design/DESIGN_AUDIT.md"
       },
       "sources": {
         "RULES.md": "92d8788b176a89f14f6a0c81f57202fe9176bccbf0076c90d867406b4b4111d4",
-        "docs/design/DESIGN_AUDIT.md": "af66134701c7b8e6cf2c6bfea423f1053572b1879f16f3e27820b7f2b9f4d5d2"
+        "docs/design/DESIGN_AUDIT.md": "6bcfcc43a07a826c2ae4210818944f63d83f339b27ac2f33239335091d814290"
       },
-      "updated": "2026-12-20",
-      "verified": "2026-12-20"
+      "updated": "2026-12-25",
+      "verified": "2026-12-25"
     },
     "fuzz-bench-host-limits": {
-      "applied": "2026-12-13T20:20:10+00:00",
-      "note_sha256": "8c6d085c3f692025ad4af7dbd3c87795cdb899b78ed75c35daf5eaeff4917877",
+      "applied": "2026-12-25T02:28:54+00:00",
+      "note_sha256": "c2d443a8090406a96f1825f492e296a14ce351c204aef768eee45ad425a81a80",
       "origin": "tested-lesson",
       "review": {
         "basis": "tested-lesson",
-        "recorded": "2026-12-13T20:20:10+00:00",
-        "reference": "Red/green fixes and recorded runs in docs/evidence; migrated from veyra-core memories inbox and LESSONS.md; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+        "recorded": "2026-12-25T02:28:54+00:00",
+        "reference": "T-0260A and T-0260B blockers and evidence; migrated from veyra-core memories/projects/opencode-work PROJECT.md and LESSONS.md"
       },
       "sources": {
         "docs/evidence/acceptance/T-0260B.md": "e03a098414d42aacc2d75e4dc5e3ebdf580f4debd5476e0ee45f07083aa6d2eb",
@@ -290,49 +290,49 @@
         "orchestration/blockers/T-0260B-budget.md": "8a93ffa53c84761b2ae8a495c42aed636f95deaed5abbf24dae12f3c79e8a95f",
         "xtask/src/bench.rs": "0248e9a6d2279aad498845dc08c5ceec3e27e0bc81094eb7eccb48714caa88b1"
       },
-      "updated": "2026-12-13",
+      "updated": "2026-12-25",
       "verified": "2026-12-13"
     },
     "helpers-through-hidden-command": {
-      "applied": "2026-12-23T07:47:39+00:00",
-      "note_sha256": "cb2cb1fd1dc832ad856ddfb8f421c56f56ed43a0560fbd00afb75f86630c27c8",
+      "applied": "2026-12-25T02:28:54+00:00",
+      "note_sha256": "595ca4e1c77b4e087b1d195dec791445c19eb5885a1e48c926dcc1612fa658df",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T07:47:39+00:00",
+        "recorded": "2026-12-25T02:28:54+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0609/review.md": "3fd19e1891ffd7d65930820fc88e5c7664e28ed7119bbf0a73aa48bd889a27f5"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "host-temp-execution-redirect": {
-      "applied": "2026-12-20T01:57:37+00:00",
-      "note_sha256": "f415bbda57bb569549f463a5bf92fd7831a05819b3385f4d1083db63b3bb1d31",
-      "origin": "observed-result",
+      "applied": "2026-12-25T02:28:55+00:00",
+      "note_sha256": "d1540926c02c6a5721067638e6ae3cdf06c850aa3c7c1dc5ac0b00c6c567d526",
+      "origin": "tested-lesson",
       "review": {
-        "basis": "observed-result",
-        "recorded": "2026-12-20T01:57:37+00:00",
-        "reference": "T-0572 owner decision 2026-12-19 (ADR 0020): revalidated memory against current sources and refreshed release guard evidence"
+        "basis": "tested-lesson",
+        "recorded": "2026-12-25T02:28:55+00:00",
+        "reference": "Installer and doctest runs recorded in the repository; migrated from veyra-core memories/projects/opencode-work PROJECT.md, DECISIONS.md, STATE.md"
       },
       "sources": {
         "docs/ASSUMPTIONS.md": "1b2d59c0dd8b6464af950e6c4d0de0272dead816ef51922ec022c668bf074d66",
         "orchestration/blockers/T-0262-inno-installer.md": "c84aeeb7c4f163ead37739978c492f98cfd61c916b6c3e9f861d33acee54d210",
-        "scripts/test-installer.ps1": "49028ddb8ec42a122384a771f78346f7f9c35809649def1cba7bc512b63bed3b"
+        "scripts/test-installer.ps1": "74939cc451dfe97581462bf101fa0a1065b08ebb86cc4d07af270e92732b6e51"
       },
-      "updated": "2026-12-19",
-      "verified": "2026-12-19"
+      "updated": "2026-12-25",
+      "verified": "2026-12-25"
     },
     "installer-lab-isolation": {
-      "applied": "2026-12-19T00:06:46+00:00",
-      "note_sha256": "b3573123432bf1196e71d1eae2e381489c7f3d5d6bf0c4eb77d1df84e2320893",
+      "applied": "2026-12-25T02:28:55+00:00",
+      "note_sha256": "3ce2f8b5ab036b809d3d0e83b937cabbbde4496ce42559b1038684028c2f4795",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-19T00:06:46+00:00",
-        "reference": "T-0570 fixed candidate b26b42d host test and owner restore record"
+        "recorded": "2026-12-25T02:28:55+00:00",
+        "reference": "T-0570: fixed candidate b26b42d-B (c90211b3) host-tested PASS 23/0/0, narrow rail retest passed, silent lifecycle/Installed/Launch/Running/Baseline/Upgraded/Uninstalled passed, owner backup3 restored 41 hashes + exact registry; see docs/evidence/T-0570/review.md"
       },
       "sources": {
         "docs/evidence/T-0570/review.md": "57c18467aca488468c913977fe178e5c1adc6f64169c5bfffa52f9e98ced3d6b",
@@ -340,17 +340,17 @@
         "scripts/installer-lab.ps1": "32cebdd9a2d83c204f8254870dbfd266a152501046942976098dc79c49305f0a",
         "scripts/tests/test-installer-lab.ps1": "9c25f3e0005095b4ab2e2641cbf1974baa08ac073c1e0b44aa3442f9bc06b20a"
       },
-      "updated": "2026-12-18",
+      "updated": "2026-12-25",
       "verified": "2026-12-18"
     },
     "interfence-agent-skills-installed": {
-      "applied": "2026-12-20T23:23:47+00:00",
-      "note_sha256": "5fcf482d32abf0eb650bd475aa19f5f01dadc49b4a3716f4a6092db31ef4b7bb",
+      "applied": "2026-12-25T02:28:56+00:00",
+      "note_sha256": "e636bc663cb269069b8502aadf8188a1f257865d9d84ef6a0b5d40bc843786cc",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2026-12-20T23:23:47+00:00",
-        "reference": "User request 2026-12-20: install only these nine skills from https://github.com/jtmb/interfence-engine/tree/main/.agents/skills in this project"
+        "recorded": "2026-12-25T02:28:56+00:00",
+        "reference": "User request 2026-12-20: install only brandkit, brutalist-skill, gpt-tasteskill, image-to-code-skill, output-skill, redesign-skill, soft-skill, stitch-skill and taste-skill from https://github.com/jtmb/interfence-engine/tree/main/.agents/skills in this project"
       },
       "sources": {
         ".opencode/skills/brandkit/SKILL.md": "b0c4837e1bd140ca816ae54948754ddd2ac1e2a4d3619363777a80caf00b2ede",
@@ -362,52 +362,52 @@
         ".opencode/skills/soft-skill/SKILL.md": "e1e32f5e2d420872c6c7332b53d5ff7721946766b78c4822b424c2d512c8fdbc",
         ".opencode/skills/stitch-skill/SKILL.md": "1cd55cf8643f3828bc9a3aaadb5da97ee28f98f745b7071d7e217ffeab92fd2a"
       },
-      "updated": "2026-12-20",
+      "updated": "2026-12-25",
       "verified": "2026-12-20"
     },
     "kanban-board-is-work-record": {
-      "applied": "2026-12-21T00:33:58+00:00",
-      "note_sha256": "b979f79ff446b628f6e4c978ef51545216647a9cb51d1964324c953cdd468ef8",
-      "origin": "observed-result",
+      "applied": "2026-12-25T02:28:57+00:00",
+      "note_sha256": "71e855aa475f6a09e246217a5a3c5a776f6c0bd3506b7d8ae4c7ada50f81322c",
+      "origin": "user-instruction",
       "review": {
-        "basis": "observed-result",
-        "recorded": "2026-12-21T00:33:58+00:00",
-        "reference": "T-0576: RULES.md section 13 mandatory frontend design skills and mockup acceptance; existing notes revalidated"
+        "basis": "user-instruction",
+        "recorded": "2026-12-25T02:28:57+00:00",
+        "reference": "T-0576: RULES.md section 13 added mandatory frontend design skills and mockup acceptance rule; existing note revalidated against current RULES.md"
       },
       "sources": {
         "KANBAN-WORKFLOW.md": "4296c6ecb4a7ff4ae948d1008f1684438ff9828d8d137bca3cec0a647f3dcb88",
         "RULES.md": "92d8788b176a89f14f6a0c81f57202fe9176bccbf0076c90d867406b4b4111d4",
         "docs/bugs/TRACKER.md": "078653de57e6bb614e3335d291ee1b3b55ac424f621be5c4d3af8134ece454af"
       },
-      "updated": "2026-12-20",
+      "updated": "2026-12-25",
       "verified": "2026-12-20"
     },
     "lane-build-and-claims": {
-      "applied": "2026-12-21T00:33:58+00:00",
-      "note_sha256": "38f9e116fac6186f447ec6cac00811858ac138a07ca47864dcd23bc080f36f6f",
+      "applied": "2026-12-25T02:28:57+00:00",
+      "note_sha256": "b99198d68b7731489816ebf00dba808a43778ac8b300be9c698851546932a2c4",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-21T00:33:58+00:00",
-        "reference": "T-0576: RULES.md section 13 mandatory frontend design skills and mockup acceptance; existing notes revalidated"
+        "recorded": "2026-12-25T02:28:57+00:00",
+        "reference": "T-0576: RULES.md section 13 added mandatory frontend design skills and mockup acceptance rule; existing note revalidated against current RULES.md"
       },
       "sources": {
         "AGENTS.md": "3311ad07cda8164d9e59c8502cf2783c937f1e8e0d128ad1916255d208b81cb9",
         "RULES.md": "92d8788b176a89f14f6a0c81f57202fe9176bccbf0076c90d867406b4b4111d4",
         "scripts/env.ps1": "5f70c3c824f254f5877b8027f20c9a333f19b964e90a163c67ef6daed84468a7",
-        "xtask/src/main.rs": "504d26cfc3d27ae2cde320ec71950da85837a08c2539ddfabb3e69e98a49e999"
+        "xtask/src/main.rs": "c5dfa27fe6d3c8117d668168b969285698b0a9c045bbd35bbf66c02787e201eb"
       },
-      "updated": "2026-12-20",
-      "verified": "2026-12-20"
+      "updated": "2026-12-25",
+      "verified": "2026-12-25"
     },
     "no-agent-step-limits": {
-      "applied": "2026-12-17T06:31:20+00:00",
+      "applied": "2026-12-25T02:28:58+00:00",
       "note_sha256": "2219f4a30d7d57c0ec8684dce86661916b7ebaecc19dbcb85f429079ffd59a3b",
-      "origin": "observed-result",
+      "origin": "user-instruction",
       "review": {
-        "basis": "observed-result",
-        "recorded": "2026-12-17T06:31:20+00:00",
-        "reference": "T-0567: revalidated nine notes against current sources; corrected packaging/signing and feature-status claims"
+        "basis": "user-instruction",
+        "recorded": "2026-12-25T02:28:58+00:00",
+        "reference": "Owner request 2026-12-04, card mx9g9bnn-0-6sl97p (epic mx89oqtc-0-5d1fv1); migrated from veyra-core memories/inbox/2026-12-04-pdfxi-agent-step-limits-dbdad6af.md"
       },
       "sources": {
         ".opencode/agents/orchestrator.md": "80d405db3a6b60ffc7d1d20f33ae07d982a1c22cd145e5a2c21a460303c5fb05"
@@ -416,89 +416,89 @@
       "verified": "2026-12-17"
     },
     "no-dead-controls-gate": {
-      "applied": "2026-12-22T01:52:38+00:00",
-      "note_sha256": "74a90a4d914d0a3acc54981a6480e922a6221956ac1f82408744ea86e048a6d5",
+      "applied": "2026-12-25T02:28:58+00:00",
+      "note_sha256": "3f30064d0b3d666891f5e3bb3a9a7ffdc25affa3c114d86c998fbac8678e4b7d",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-22T01:52:38+00:00",
-        "reference": "T-0583 D-05 component-language work: ui_controls.rs function allowlist entries re-read; claims unchanged (card mxwjfrdo-1d-5sryxs)"
+        "recorded": "2026-12-25T02:28:58+00:00",
+        "reference": "T-0583 D-05 revalidation: ui_controls.rs gained two reasoned FUNCTION_ALLOWLIST entries for the test-only component sheets; the two-entry command allowlist and the scanner's literal-pattern lesson were re-read and are unchanged (card mxwjfrdo-1d-5sryxs)"
       },
       "sources": {
         "RULES.md": "92d8788b176a89f14f6a0c81f57202fe9176bccbf0076c90d867406b4b4111d4",
-        "crates/pdfxi-app/tests/ui_controls.rs": "db6bc70132d131d288f6cb097079cdcf31b66df6038965840ec89418ce3b9aaf"
+        "crates/pdfxi-app/tests/ui_controls.rs": "ea3570c1180c9220eacac83b08645451a89c85bc07bce34faaae2918cd4940dd"
       },
-      "updated": "2026-12-20",
-      "verified": "2026-12-20"
+      "updated": "2026-12-25",
+      "verified": "2026-12-25"
     },
     "numbered-export-reservations": {
-      "applied": "2026-12-23T05:30:25+00:00",
-      "note_sha256": "e3e9d1bdc5cf0df5679bb98252a1403270e2ad6442255a31f4358f8f7b96335d",
+      "applied": "2026-12-25T02:28:59+00:00",
+      "note_sha256": "641af012a316e38f46a1a3b552513998e964b6e2ce3c4862a1859655a6750df4",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T05:30:25+00:00",
+        "recorded": "2026-12-25T02:28:59+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0590/review.md": "4d4c56f2abee07ec98ecac924481af09687d494f145d79da3e37f322d7471915"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "ocr-displayed-frame": {
-      "applied": "2026-12-23T06:00:46+00:00",
-      "note_sha256": "6c16bc0b233f115f8cc63b9b1de47ed4df7e776e7276da037687a70124806e8e",
+      "applied": "2026-12-25T02:28:59+00:00",
+      "note_sha256": "2ad982054a21aaa4e00ad0619cd757ddbfc5d3052846b97c671dd5c6b6fba979",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T06:00:46+00:00",
+        "recorded": "2026-12-25T02:28:59+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0597/review.md": "36f5f83113d0d9b213f22ac95eadd77ad3f7e6f0b375e2180b85e01332fb3d92"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "one-body-one-layer": {
-      "applied": "2026-12-23T06:30:40+00:00",
-      "note_sha256": "28bb2c6a704d738a75921ad3667ed12c29cc0b7562be78c8c9d2f0688003cb17",
+      "applied": "2026-12-25T02:29:00+00:00",
+      "note_sha256": "95f608051903d921931e071bf565477c5634a27002dbf2edaf7bcc81e325839a",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T06:30:40+00:00",
+        "recorded": "2026-12-25T02:29:00+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0595/review.md": "de607e903f75658cf3d26f6be4247f4ed81b91b3b98c203254f6e0f7a0f41aa6"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "output-create-only": {
-      "applied": "2026-12-23T05:02:26+00:00",
-      "note_sha256": "467be47cacaa553a56f14caeaabc44589bd1435585647012f1121ca411d22ba3",
+      "applied": "2026-12-25T02:29:00+00:00",
+      "note_sha256": "1f86fc5b1aa5a4667eba0f9667aae775bbd2bc45622d037490c798d3cd10064b",
       "origin": "tested-lesson",
       "review": {
         "basis": "tested-lesson",
-        "recorded": "2026-12-23T05:02:26+00:00",
+        "recorded": "2026-12-25T02:29:00+00:00",
         "reference": "T-0586 focused.log collision and hard-link cases passed"
       },
       "sources": {
-        "docs/evidence/T-0586/review.md": "2ed1753eab256b1d99fdf83744552760cd42719ca9a24ec9392ea8e8581cba3c"
+        "docs/evidence/T-0586/review.md": "902e54c245745b84ab6dda55b58108a71a074f2c3e43825b0edc9f8901b91d6c"
       },
-      "updated": "2026-12-23",
-      "verified": "2026-12-23"
+      "updated": "2026-12-25",
+      "verified": "2026-12-25"
     },
     "packaging-and-code-signing": {
-      "applied": "2026-12-21T00:33:58+00:00",
-      "note_sha256": "021b30b5da0e8f44f4ee57027f317f65e8917fd8ae954c8094f7220d68c0e630",
+      "applied": "2026-12-25T02:29:01+00:00",
+      "note_sha256": "35f36cd3d97cb26a28d1cdf9753457ab7dfc7d865f411c86af736aa203986393",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-21T00:33:58+00:00",
-        "reference": "T-0576: RULES.md section 13 mandatory frontend design skills and mockup acceptance; existing notes revalidated"
+        "recorded": "2026-12-25T02:29:01+00:00",
+        "reference": "T-0576: RULES.md section 13 added mandatory frontend design skills and mockup acceptance rule; existing note revalidated against current RULES.md"
       },
       "sources": {
         "RULES.md": "92d8788b176a89f14f6a0c81f57202fe9176bccbf0076c90d867406b4b4111d4",
@@ -508,10 +508,10 @@
         "installer/pdfxi.iss": "999dfa341bd10ff420649126b4a6ce3746f292a7ae3df9748d58b811f88ae860",
         "scripts/fetch-pdfium.ps1": "5889925b4eaf8f5967792f66a1fdae3ae622fcd66701de097ba3c91fb64fdb07",
         "scripts/package.ps1": "4c120ac009570c644b8d08377eae82dea0b6ac4c3bc7f23e73fea7f25a58fdb2",
-        "scripts/test-installer.ps1": "49028ddb8ec42a122384a771f78346f7f9c35809649def1cba7bc512b63bed3b"
+        "scripts/test-installer.ps1": "74939cc451dfe97581462bf101fa0a1065b08ebb86cc4d07af270e92732b6e51"
       },
-      "updated": "2026-12-20",
-      "verified": "2026-12-20"
+      "updated": "2026-12-25",
+      "verified": "2026-12-25"
     },
     "packaging-and-signing": {
       "applied": "2026-12-17T06:31:20+00:00",
@@ -540,108 +540,108 @@
       "verified": "2026-12-17"
     },
     "panels-never-touch-the-disk": {
-      "applied": "2026-12-23T07:35:16+00:00",
-      "note_sha256": "724214f3accb5f0d7b47589f1175ccd1ecd5644d25ef8900ce48f87570b84dc7",
+      "applied": "2026-12-25T02:29:02+00:00",
+      "note_sha256": "3a795c7c6323e49322a5318d6798065f3672dbe3e3e62ad1fedb28fa9b869955",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T07:35:16+00:00",
+        "recorded": "2026-12-25T02:29:02+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0606/review.md": "e54dbc3f8c3b563cb5811a0235bafe08c696af555c0c889c8b28c0eac8278fcf"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "pdfxi-design-system": {
-      "applied": "2026-12-22T02:45:35+00:00",
-      "note_sha256": "22347925938a4cdf326518503bdb8d34f8372c2c0da4876e0c64fe29b708e8e3",
+      "applied": "2026-12-25T02:29:02+00:00",
+      "note_sha256": "5df627ee17895afd049219bde27957636475c4aee4072d7704f8b1663eb64442",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-22T02:45:35+00:00",
-        "reference": "T-0583 D-05 round 2: DESIGN.md 6.4/6.6 re-read after the badge and danger-pill clarifications; claims unchanged (card mxwjfrdo-1d-5sryxs)"
+        "recorded": "2026-12-25T02:29:02+00:00",
+        "reference": "T-0583 D-05 round 2 revalidation: DESIGN.md 6.4 says the in-item count badge uses the accepted mockup's compact 16 pt/4 pt-padding form while 6.6's 10.5 pt pill is for standalone pills, and 6.6 now defines the danger pill (accent_soft fill, danger label/edge, blocking count only, sheet demo); the source-of-truth decision and the palette/typography claims are unchanged (card mxwjfrdo-1d-5sryxs)"
       },
       "sources": {
-        "docs/design/DESIGN.md": "0cf500497d849767c9ea8c36b20dea290680236ec5e134f41e0efe6525fe99fd",
-        "docs/design/DESIGN_AUDIT.md": "af66134701c7b8e6cf2c6bfea423f1053572b1879f16f3e27820b7f2b9f4d5d2",
+        "docs/design/DESIGN.md": "c0d559c1058a4df0dc2174140ce2d739ac01dcc4c15f0bc9749c2db089cbdaac",
+        "docs/design/DESIGN_AUDIT.md": "6bcfcc43a07a826c2ae4210818944f63d83f339b27ac2f33239335091d814290",
         "docs/design/UI_REVIEW.md": "077c65954ec94904571a9bb5ed7c47ff95ae718380956fe2aeff2e2fb5bc31bf"
       },
-      "updated": "2026-12-21",
-      "verified": "2026-12-21"
+      "updated": "2026-12-25",
+      "verified": "2026-12-25"
     },
     "png-predictor-row-tags": {
-      "applied": "2026-12-13T20:20:10+00:00",
-      "note_sha256": "3a7a1d53fc854133a07fc0efb94ad32b39e8846d0c912978e6960c663edc9569",
+      "applied": "2026-12-25T02:29:03+00:00",
+      "note_sha256": "78805fceb78f4b249e13555cace5f3fc268cd18fde544f8e329f7668c31792cd",
       "origin": "tested-lesson",
       "review": {
         "basis": "tested-lesson",
-        "recorded": "2026-12-13T20:20:10+00:00",
-        "reference": "Red/green fixes and recorded runs in docs/evidence; migrated from veyra-core memories inbox and LESSONS.md; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+        "recorded": "2026-12-25T02:29:03+00:00",
+        "reference": "T-0548 fix (commit 179f893) verified on the installed 0.1.16 build in T-0549 (commit 32f7bc5); migrated from veyra-core memories/inbox/2026-12-13-bug110-111-rdsp.md"
       },
       "sources": {
         "crates/pdfxi-core/tests/png_predictor.rs": "6c0e80e965bd3a2b107e7b02806be69623f2809d127441954de760e786484918",
         "docs/evidence/bugs/T-0548.md": "7e0d06491593567d7faee8f5defcb4cb371e4349f09b0ca279548c1cc915c872",
         "docs/evidence/bugs/T-0549.md": "a98a542bcced7800c796224b2e56bc17f7074ade8d531e912dc8940bc29af023"
       },
-      "updated": "2026-12-13",
+      "updated": "2026-12-25",
       "verified": "2026-12-13"
     },
     "popup-menus-fit-labels-and-window": {
-      "applied": "2026-12-23T08:44:38+00:00",
-      "note_sha256": "3823012795b82d4e09c1502730f73ff1b0af58227209d893b8e08cdd0bda7271",
+      "applied": "2026-12-25T02:29:03+00:00",
+      "note_sha256": "fc958bd061e4e001687c89907c3d2cbbc74eb3ccc3ee1352159c6ea2c75edd78",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T08:44:38+00:00",
+        "recorded": "2026-12-25T02:29:03+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0613/review.md": "a1b930184737c4d971a072adb993188ce299372704f7e9522480b153213d64c9"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "powershell-encoding-and-exit-codes": {
-      "applied": "2026-12-13T20:20:10+00:00",
-      "note_sha256": "ab4f159cfe49284cde231b3180baee788d586bab77efe1885fefe6cbd3232ebe",
+      "applied": "2026-12-25T02:29:04+00:00",
+      "note_sha256": "b8f1adc2376e0273a48cd6642fa95c7cb5b455a79ba673e4703eadae6a2c6179",
       "origin": "tested-lesson",
       "review": {
         "basis": "tested-lesson",
-        "recorded": "2026-12-13T20:20:10+00:00",
-        "reference": "Red/green fixes and recorded runs in docs/evidence; migrated from veyra-core memories inbox and LESSONS.md; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+        "recorded": "2026-12-25T02:29:04+00:00",
+        "reference": "BUG-113 fix (T-0551, commit 4477d46), T-0492 cleanup and the 0.1.10 CI close-out; migrated from veyra-core memories/inbox"
       },
       "sources": {
         "docs/decisions/0015-bug-004-pointer-waiver.md": "df663e28a2d58eb1e04fea5aec61ec96bf241cbbb718d93b3e258b46222750ff",
         "docs/evidence/bugs/T-0551.md": "5a4d495044ece3c6b1328ee2755ba8da2d4f87718856885abe7027c043dd4a07",
         "docs/evidence/qa/T-0492.md": "c2196e7aa5a46b4e205beb0cd5dcf81117f5b1bd93a8e5284d7c3d2d7b90ae22"
       },
-      "updated": "2026-12-13",
+      "updated": "2026-12-25",
       "verified": "2026-12-13"
     },
     "print-job-selection": {
-      "applied": "2026-12-23T05:47:57+00:00",
-      "note_sha256": "0cb481f606ba830829555fbd65e22ef20d9ea6c2e01e658dff89e9655098b0f5",
+      "applied": "2026-12-25T02:29:04+00:00",
+      "note_sha256": "01276d15ee4949f8a8e343bcf2daffbf3f1531b2b4d11eb774785de89dccbec1",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T05:47:57+00:00",
+        "recorded": "2026-12-25T02:29:04+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0588/review.md": "aac4c155ba6b37c62da2edbb895b9bd7de7efd1e5d1c9d05c5e332c6d48d1057"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "protect-destination-guard": {
-      "applied": "2026-12-23T06:08:21+00:00",
+      "applied": "2026-12-25T02:29:05+00:00",
       "note_sha256": "a20f04c75884e9730e910f587d7909c200f4f443b11822334aa41cad7652f9eb",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T06:08:21+00:00",
+        "recorded": "2026-12-25T02:29:05+00:00",
         "reference": null
       },
       "sources": {
@@ -651,51 +651,51 @@
       "verified": "2026-12-23"
     },
     "publication-safeguards": {
-      "applied": "2026-12-20T08:40:18+00:00",
-      "note_sha256": "13883486549cbbd57f06d21c52d93df38a7666051ec98fecd779db5a4de62d00",
+      "applied": "2026-12-25T02:29:05+00:00",
+      "note_sha256": "258f32ec137a2a98e17af16a2965a6d7d79740ed6f890b22ade0830bb1fa8ed5",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-20T08:40:18+00:00",
-        "reference": "T-0572 final independent ACCEPT after scratch cleanup; 0.1.16 published/download-verified; publish 47 PASS, release 122 PASS"
+        "recorded": "2026-12-25T02:29:05+00:00",
+        "reference": "T-0572 final: ADR 0020, published 0.1.16 checks, Reviewer ACCEPT after cleanup; 47/122 PASS"
       },
       "sources": {
-        "docs/GOAL.md": "723775e8be2f8331caee9d89ef81768ec4c8b125475ba5b776af0976984c1410",
+        "docs/GOAL.md": "b54d14290ee5d453ab68b127b887e26084c0c1780732d3f0ba340602fa13b243",
         "docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md": "5a1500f7f0446ff0bf160340c3323357942c499e0be3aa977eee781f8705fd46",
-        "docs/releases/publication.md": "656c7594ffc4f1a49f772cc796141135b7d13fd23fd997c165db84325ac1c59b",
-        "docs/releases/windows.md": "06259a41aa02a8329de8ac666214893d84d2d28c0c5db6c71e05d976677d4f90",
+        "docs/releases/publication.md": "2967dac9733a58653d57e46f277684ef5e007a79784e96e9eb5990823d69873e",
+        "docs/releases/windows.md": "76268a8e906ab9dd50652414a0ff120d4af3b46c280d4aa875ebb068baee5960",
         "orchestration/blockers/T-0571.md": "76381bbb631de9e3edb341ebd258466dfd134e227e79e7668aaf8bdf7f7bcc0f",
         "orchestration/blockers/T-0572.md": "e652d9e3a5d906f36579a82be7d708ac9ac9f322edcb415552e2a342ada894c6",
         "scripts/publish.ps1": "a15f4308dfec76935dcd9bc5e8db43be644a97cf029e3dd3d390e5c4640e0229",
         "scripts/tests/test-publish.ps1": "52fd3cd8d4b082173b318f2e496213d81c55189113c65b4f958f411c917c3695"
       },
-      "updated": "2026-12-20",
-      "verified": "2026-12-20"
+      "updated": "2026-12-25",
+      "verified": "2026-12-25"
     },
     "rail-short-window-scroll": {
-      "applied": "2026-12-22T02:46:19+00:00",
-      "note_sha256": "f64991127524df1f6bbfee5a7f787b9e76747a9f05c2c177405be4a98b54822d",
-      "origin": "observed-result",
+      "applied": "2026-12-25T02:29:06+00:00",
+      "note_sha256": "966ce01bb14c9138efddc5fdc2f5de04603caeb33c5d0893a63e3652f2327adc",
+      "origin": "tested-lesson",
       "review": {
-        "basis": "observed-result",
-        "recorded": "2026-12-22T02:46:19+00:00",
-        "reference": "T-0583 D-05 round 2: sources re-read after the pen and token wiring; claims unchanged (card mxwjfrdo-1d-5sryxs)"
+        "basis": "tested-lesson",
+        "recorded": "2026-12-25T02:29:06+00:00",
+        "reference": "T-0583 D-05 round 2 revalidation: rail.rs changed only the count badge paint (shared full-radius pill) and the rail gap token; the T-0570 rail scroll fix, its viewport test and the wheel/focus behaviour were re-read and are unchanged (card mxwjfrdo-1d-5sryxs)"
       },
       "sources": {
-        "crates/pdfxi-app/src/shell/rail.rs": "6bae44d2880b5f9f2f4ef1a63c1df932533ad8625c980ce4ae0bcafa9ae36cb5",
+        "crates/pdfxi-app/src/shell/rail.rs": "04f92532b80e6e7c35b7250c21ab89867a1d458424ffd21cc5643fb3e183f027",
         "docs/evidence/T-0570/review.md": "57c18467aca488468c913977fe178e5c1adc6f64169c5bfffa52f9e98ced3d6b"
       },
-      "updated": "2026-12-21",
-      "verified": "2026-12-21"
+      "updated": "2026-12-25",
+      "verified": "2026-12-25"
     },
     "real-input-human-checks": {
-      "applied": "2026-12-21T00:33:58+00:00",
-      "note_sha256": "6ea4c27f4ea086049ebc104d82395c17f8152c7372657f00b9f11d483c62f41d",
-      "origin": "observed-result",
+      "applied": "2026-12-25T02:29:06+00:00",
+      "note_sha256": "917cefc287f94143dc6d544920be3264074334799e904eac9cac69afcd915911",
+      "origin": "user-instruction",
       "review": {
-        "basis": "observed-result",
-        "recorded": "2026-12-21T00:33:58+00:00",
-        "reference": "T-0576: RULES.md section 13 mandatory frontend design skills and mockup acceptance; existing notes revalidated"
+        "basis": "user-instruction",
+        "recorded": "2026-12-25T02:29:06+00:00",
+        "reference": "T-0576: RULES.md section 13 added mandatory frontend design skills and mockup acceptance rule; existing note revalidated against current RULES.md"
       },
       "sources": {
         "RULES.md": "92d8788b176a89f14f6a0c81f57202fe9176bccbf0076c90d867406b4b4111d4",
@@ -704,283 +704,283 @@
         "docs/evidence/qa/TASK-038.md": "ce17f4e3d0f4902bd5aa6a256fbf19b8b07a47d31c9e9f48d1bd8b44653c5a8b",
         "docs/testing/e2e.md": "7c446f2b2589090ad13bc643ced79436da1c0747a5e41b7c87d489919aeb08a0"
       },
-      "updated": "2026-12-20",
+      "updated": "2026-12-25",
       "verified": "2026-12-20"
     },
     "redaction-proof-by-place": {
-      "applied": "2026-12-23T14:40:28+00:00",
-      "note_sha256": "913c6fabc98765ea428c64af9e4eb292ad3f599874263b97033271b59919a3ca",
+      "applied": "2026-12-25T02:29:07+00:00",
+      "note_sha256": "60b3d60af0a0dd58db070412c106caa1b9549ea5145f6f1e92790d000d25b22f",
       "origin": "tested-lesson",
       "review": {
         "basis": "tested-lesson",
-        "recorded": "2026-12-23T14:40:28+00:00",
+        "recorded": "2026-12-25T02:29:07+00:00",
         "reference": "docs/evidence/T-0618/fixes.md"
       },
       "sources": {
-        "docs/evidence/T-0618/fixes.md": "6bd1e67f58ee24c06025e30272344aa48d72625fd633e04a2fb77c4119a03e92"
+        "docs/evidence/T-0618/fixes.md": "0f9fa522b95102f5fbc0ed14bd5890cbf4d4b02ee6177a78bb96963cd7792b7d"
       },
-      "updated": "2026-12-23",
-      "verified": "2026-12-23"
+      "updated": "2026-12-25",
+      "verified": "2026-12-25"
     },
     "release-preflight": {
-      "applied": "2026-12-20T08:40:18+00:00",
-      "note_sha256": "e433ba5895238963847ef819b80d4b0121ab94441cbcf3a77d5e2a84631caa7f",
+      "applied": "2026-12-25T02:29:08+00:00",
+      "note_sha256": "588c9280c9188f1d9685c79b85f23f2f5df3b13216e5dc0622ca51500f10fed9",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-20T08:40:18+00:00",
-        "reference": "T-0572 final independent ACCEPT after scratch cleanup; 0.1.16 published/download-verified; publish 47 PASS, release 122 PASS"
+        "recorded": "2026-12-25T02:29:08+00:00",
+        "reference": "T-0572 final: ADR 0020, published 0.1.16 checks, Reviewer ACCEPT after cleanup; 47/122 PASS"
       },
       "sources": {
         "docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md": "5a1500f7f0446ff0bf160340c3323357942c499e0be3aa977eee781f8705fd46",
-        "docs/releases/publication.md": "656c7594ffc4f1a49f772cc796141135b7d13fd23fd997c165db84325ac1c59b",
-        "docs/releases/windows.md": "06259a41aa02a8329de8ac666214893d84d2d28c0c5db6c71e05d976677d4f90",
-        "orchestration/blockers/T-0572.md": "e652d9e3a5d906f36579a82be7d708ac9ac9f322edcb415552e2a342ada894c6",
+        "docs/decisions/0021-macos-and-linux-releases.md": "616699c3804b1891b796cc066c383019483e58a1ad4de84b18d9b3d4ebb37d76",
+        "docs/releases/publication.md": "2967dac9733a58653d57e46f277684ef5e007a79784e96e9eb5990823d69873e",
+        "docs/releases/windows.md": "76268a8e906ab9dd50652414a0ff120d4af3b46c280d4aa875ebb068baee5960",
         "scripts/publish.ps1": "a15f4308dfec76935dcd9bc5e8db43be644a97cf029e3dd3d390e5c4640e0229",
         "scripts/release.ps1": "8cf2efe0c714d42c0449b425e2ade64d9e32083b7d3a83d96622c5191684a8ee",
         "scripts/tests/test-publish.ps1": "52fd3cd8d4b082173b318f2e496213d81c55189113c65b4f958f411c917c3695",
         "scripts/tests/test-release.ps1": "61bf739185cd4bf33f87813681babe4641a3517daf0658c649c8b88df97f4f15"
       },
-      "updated": "2026-12-20",
-      "verified": "2026-12-20"
+      "updated": "2026-12-25",
+      "verified": "2026-12-25"
     },
     "resize-anchors-opposite-corner": {
-      "applied": "2026-12-23T07:18:05+00:00",
-      "note_sha256": "f9f768487b9dad9e45b33be7083c5499556baadbaed8b5bf135c890bc0178485",
+      "applied": "2026-12-25T02:29:08+00:00",
+      "note_sha256": "aee0bd2fbd5bd675a2211d526a9efe7248fa335e034db5c7209380b36d71521a",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T07:18:05+00:00",
+        "recorded": "2026-12-25T02:29:08+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0604/review.md": "f187ab4f01147738fbe2c9f041537814fb0ef122c7039d8b352d480aa0866470"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "saves-report-failure-and-roll-back": {
-      "applied": "2026-12-23T08:54:31+00:00",
-      "note_sha256": "6f602ac731afce22d99c8d20ec844532fe5269e290d1f86b17a1d64a2ea26599",
+      "applied": "2026-12-25T02:29:09+00:00",
+      "note_sha256": "3a0460e105f7a7b80776aceb4b6f30f7fb22829bb889ed25dd05273cb761470e",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T08:54:31+00:00",
+        "recorded": "2026-12-25T02:29:09+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0611/review.md": "7c6082042f06e4e9c9908b795709356958f5ec372c3ae315d86379043f6ec41a"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "search-offset-units": {
-      "applied": "2026-12-23T06:08:20+00:00",
-      "note_sha256": "fe9785c3386eb7369e00b47e9e7d2a82612949992ff23402b43148ca098d05d0",
+      "applied": "2026-12-25T02:29:09+00:00",
+      "note_sha256": "42152dd5512e15c7c6c02958ed89cc16df71ce404b54d0d9f4d0992d1ea8872b",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T06:08:20+00:00",
+        "recorded": "2026-12-25T02:29:09+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0598/review.md": "1d687caf6b3b348b4c6e4d8cdaae5c83cc6599cd5a46d97645e2a281df82b598"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "selected-area-one-rule": {
-      "applied": "2026-12-24T06:09:46+00:00",
-      "note_sha256": "2c51dc780f1f26c2b30d094f6cf10e96af66fef8bd3e54e62bdc140eeb351f6c",
+      "applied": "2026-12-25T02:29:10+00:00",
+      "note_sha256": "740a903f9102e3fbccfdb82f7e664a5affe8e60db0762454784a6a9f1f2c8329",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-24T06:09:46+00:00",
+        "recorded": "2026-12-25T02:29:10+00:00",
         "reference": null
       },
       "sources": {
         "crates/pdfxi-app/src/selection.rs": "9bf4fba6abee7c2419f3acca67ee736ae214bdc7ce8739b8aecb95cb0c2769dd",
-        "crates/pdfxi-edit/src/redact_document.rs": "61a656112f8c36087196789181da46fb14370874c65c855bf3a9f740aebc7228",
-        "docs/evidence/T-0619/review.md": "1d754c0b02ba4cf1b85131139e9964da2dad27ca26b11adc896b70dc675f428a"
+        "crates/pdfxi-edit/src/redact_document.rs": "a16f67ed7cd870b94f2c77afd50d22e874d9dfc9eb901cab3dc9f8da714a09fa",
+        "docs/evidence/T-0619/review.md": "00af087af5c8509b55ec29d080c9a0e0b6e9a7a2f5e883b29a7173cd94b7d6e1"
       },
-      "updated": "2026-12-24",
-      "verified": "2026-12-24"
+      "updated": "2026-12-25",
+      "verified": "2026-12-25"
     },
     "shared-review-merge": {
-      "applied": "2026-12-23T06:46:31+00:00",
-      "note_sha256": "63434be0325407c089a5f443be0fcbaf0a6d84b001d311bc59390cc1b120934e",
+      "applied": "2026-12-25T02:29:10+00:00",
+      "note_sha256": "0a5df5dc2b48134ab0a5a4b8e29603c46b2850c247a04596ec7ca425702bfae5",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T06:46:31+00:00",
+        "recorded": "2026-12-25T02:29:10+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0600/review.md": "4c8982b14fc03655cfdc9913c524b9d9e63f58d457d15f59f4d535d56cb7e8ac"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "shared-review-replacement": {
-      "applied": "2026-12-23T05:47:58+00:00",
-      "note_sha256": "8ed5462d306a1a0a79fdbd3b6d531c1274e6eef285a402605adae9cf0066b1ef",
+      "applied": "2026-12-25T02:29:11+00:00",
+      "note_sha256": "aba08b3a934f6aa2366d41e0cd3d0566176bde6ff5dee525b6140e416d5e0077",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T05:47:58+00:00",
+        "recorded": "2026-12-25T02:29:11+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0594/review.md": "036601026f614319b73512f51b289ad44b72b3e3b4254bdb67fa5c088b67304d"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "signature-readout-per-document": {
-      "applied": "2026-12-23T08:12:06+00:00",
-      "note_sha256": "b38105b5f4a119f4113632a04f5fcc598de7a5b1cbdaceac971ff942f7d0e617",
+      "applied": "2026-12-25T02:29:11+00:00",
+      "note_sha256": "df30231703f99bd28728e74e05136e7ba9d4f713149830226f6df354bb72eb6c",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T08:12:06+00:00",
+        "recorded": "2026-12-25T02:29:11+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0610/review.md": "1534deba9445e99995ca85e9ea12fd1c56fef4741f32ba49d45e9540c3113464"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "signature-return-identity": {
-      "applied": "2026-12-23T05:47:58+00:00",
-      "note_sha256": "5c916841d8dba9c801df6163787ff1e9ab192b7b5f19a5841521fd37bedb1199",
+      "applied": "2026-12-25T02:29:12+00:00",
+      "note_sha256": "2a3819e82de1a01a6a9569e470c8f38f93d01add66744c1bf5c6d8d63bb740e7",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T05:47:58+00:00",
+        "recorded": "2026-12-25T02:29:12+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0593/review.md": "be9bf58b9f488eefa1e30ccb278f40af867999cef624d0c7f2a9bd4370865866"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "status-failure-comes-from-the-operation": {
-      "applied": "2026-12-23T10:16:15+00:00",
-      "note_sha256": "90ee8b46feae290ec531b7fd7f5858be090fd35f453be0d728dd212165666c60",
+      "applied": "2026-12-25T02:29:12+00:00",
+      "note_sha256": "2532396f3d70f71db94cd92b76bf0521d8e9ea6c067644d814e6b4292a039347",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T10:16:15+00:00",
+        "recorded": "2026-12-25T02:29:12+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0615/review.md": "3cd69d472390d95ffcd14735a4a82be7f97612a4995fc22118faae1dae254ad7"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "test-reliability-lessons": {
-      "applied": "2026-12-13T20:20:56+00:00",
-      "note_sha256": "71b489996718a7abe6124de2ee15798a1c8cf319cebf79d952e23554b12d00da",
+      "applied": "2026-12-25T02:29:13+00:00",
+      "note_sha256": "8f77cf0986f21a27591d650500bec49df4d41570dfebba33feda8b25c723fe63",
       "origin": "tested-lesson",
       "review": {
         "basis": "tested-lesson",
-        "recorded": "2026-12-13T20:20:56+00:00",
-        "reference": "Correction: evidence added from docs/evidence/release/T-0394.md and docs/evidence/app/T-0462.md; Copy-Item mtime downgraded to observation; Migration ordered by owner 2026-12-13 (card mxma3j63-6-57fysq)"
+        "recorded": "2026-12-25T02:29:13+00:00",
+        "reference": "T-0501/BUG-093: 5/5 loaded runs red before, 20 consecutive loaded full-suite runs green after; migrated from veyra-core memories/inbox"
       },
       "sources": {
         "docs/evidence/app/T-0462.md": "183479ff7839284b867541ca4f37b9ede27d5937c5933ae253fcb39978d92e26",
         "docs/evidence/app/T-0498.md": "4cf5ca85e6e1f78ea4881e2850724909c759a095f0d7aad6b75350c92da254d4",
         "docs/evidence/app/T-0501.md": "9abf5f3f0d7d3b46a13b7f8a631d4c8b90f47d35a45396c1c051ea4d62a30988"
       },
-      "updated": "2026-12-13",
+      "updated": "2026-12-25",
       "verified": "2026-12-13"
     },
     "text-edit-replaces-only-changed-lines": {
-      "applied": "2026-12-24T02:04:36+00:00",
-      "note_sha256": "1c05641ab07f8109fc1416f0baf0d3c26e0d786f03883b5371df7edfe7a1d907",
+      "applied": "2026-12-25T02:29:14+00:00",
+      "note_sha256": "c046a52b523a54950ea164b878a5bbd28499a9aad4753dc1917a90a6cdb9a5c6",
       "origin": "tested-lesson",
       "review": {
         "basis": "tested-lesson",
-        "recorded": "2026-12-24T02:04:36+00:00",
+        "recorded": "2026-12-25T02:29:14+00:00",
         "reference": "BUG-230 and BUG-231 regression tests fail without the fixes; commit 1b75d06"
       },
       "sources": {
         "crates/pdfxi-app/src/shell/edit_tool.rs": "f66d5eb3e0ceb3a86d4f85a240c8c7006c62ecce8de3cb0e8db39c27413d605c",
         "crates/pdfxi-cli/src/replace.rs": "267f180cae572bbeabc15e688664a220bf881d214f7e941be196a25301564880",
-        "crates/pdfxi-edit/src/content_edit.rs": "7b917eb836f0cb5f96eab350f925868d2cc4e370681a6afb106fe44c861ded2d"
+        "crates/pdfxi-edit/src/content_edit.rs": "f75dcb37b09b9c3eafc3b6679161dd063548572c5b1ca789403a478b88cdf9e2"
       },
-      "updated": "2026-12-23",
-      "verified": "2026-12-23"
+      "updated": "2026-12-25",
+      "verified": "2026-12-25"
     },
     "verified-copy-session": {
-      "applied": "2026-12-23T05:47:57+00:00",
-      "note_sha256": "07f6ad62d8676899c6621e365f61409115f28ea6421a865feeea77ce4a40a404",
+      "applied": "2026-12-25T02:29:14+00:00",
+      "note_sha256": "9463ddc3cc8a46097ded6e326bcdbe3f128d1f2b43f6da9ba42cc50e8de762ca",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T05:47:57+00:00",
+        "recorded": "2026-12-25T02:29:14+00:00",
         "reference": null
       },
       "sources": {
-        "docs/evidence/T-0589/review.md": "8579fd851a68604d23f3ac8ddfd40eabadac38e984fb1a35bd8337bb96887b76"
+        "docs/evidence/T-0589/review.md": "d34fd8d5906283ae26bcab28073be81cd71eb8ce335305fc2271d884681db4d2"
       },
-      "updated": "2026-12-23",
-      "verified": "2026-12-23"
+      "updated": "2026-12-25",
+      "verified": "2026-12-25"
     },
     "viewer-test-scratch": {
-      "applied": "2026-12-23T06:30:22+00:00",
-      "note_sha256": "ce29110c0cd3f3aa770eec5250df12fdc1258c22e657805bfad2dc9524aeb14f",
+      "applied": "2026-12-25T02:29:15+00:00",
+      "note_sha256": "a087750c80b66647ddd402e47e8b7c6ba3e83f25b99689324b69573eaa160b2c",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T06:30:22+00:00",
+        "recorded": "2026-12-25T02:29:15+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0601/review.md": "e7c31b6055de9eac9610b0eb266d7c5732ae6cc23e16821d5d1b7f575783baf1"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "whole-word-one-rule": {
-      "applied": "2026-12-23T06:44:40+00:00",
-      "note_sha256": "9be941d9d4aaf950e26a4e1f7913edfa098d543485ffb463ccfae3368892fcda",
+      "applied": "2026-12-25T02:29:15+00:00",
+      "note_sha256": "8dba303e3304d120451849c16d25bc94bb135decbae51c578fd9e96601c2e349",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-23T06:44:40+00:00",
+        "recorded": "2026-12-25T02:29:15+00:00",
         "reference": null
       },
       "sources": {
         "docs/evidence/T-0602/review.md": "000ec18874f00e704740b18e08aa6c3dee7168cd9e5aed7ba69a33c4826e3bd9"
       },
-      "updated": "2026-12-23",
+      "updated": "2026-12-25",
       "verified": "2026-12-23"
     },
     "windows-x64-release-scope-and-plat-002-waiver": {
-      "applied": "2026-12-23T12:47:03+00:00",
-      "note_sha256": "c1fa0a0ea1a2f6588bccb6a93e65e82c1fe2266794979a15b1257afdcb77889c",
+      "applied": "2026-12-25T02:29:16+00:00",
+      "note_sha256": "4f522ef968bd615970dbf8a3ad6f0c595f9cae4a5f0aca07b1156ca0466a83f5",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2026-12-23T12:47:03+00:00",
-        "reference": "Owner request 2026-12-23: make a mac release; do a linux release as well (ADR 0021)"
+        "recorded": "2026-12-25T02:29:16+00:00",
+        "reference": "Owner request 2026-12-23: \"make a mac release. Use the macos vm already on MOM PC\" and \"do a linux release as well\""
       },
       "sources": {
-        "docs/PLATFORMS.md": "c9b13a789d360e5c6190b0d2a1c46f6194134842c5529592323db5e403c26578",
+        "docs/PLATFORMS.md": "46828d530858ab131004514588ae77397f94dbce5c26b8cbbc5a2a907afdd43c",
         "docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md": "5a1500f7f0446ff0bf160340c3323357942c499e0be3aa977eee781f8705fd46",
         "docs/decisions/0021-macos-and-linux-releases.md": "616699c3804b1891b796cc066c383019483e58a1ad4de84b18d9b3d4ebb37d76",
-        "docs/features.toml": "d8ba0e1653a8bd614be1a16e24f52364ecd2a56edc4c3864e81319490540e3c9",
+        "docs/features.toml": "12ad9665443c056553a3c1915061f26e6d99257e54cb6d8a6cbbbaa0d5b20c12",
         "docs/releases/0.1.16.md": "4119f2185c88169bf2a8ea99460276b491e9330172421714942a716762054d8b",
         "scripts/package-unix.sh": "582145ee05cc6206230542465c3bc946d788dc9277f078d80269d85b2a240af6",
         "scripts/publish.ps1": "a15f4308dfec76935dcd9bc5e8db43be644a97cf029e3dd3d390e5c4640e0229",
         "xtask/src/main.rs": "c5dfa27fe6d3c8117d668168b969285698b0a9c045bbd35bbf66c02787e201eb"
       },
-      "updated": "2026-12-23",
-      "verified": "2026-12-23"
+      "updated": "2026-12-25",
+      "verified": "2026-12-25"
     }
   },
   "version": 1

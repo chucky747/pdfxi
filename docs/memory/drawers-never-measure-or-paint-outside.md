@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"drawers-never-measure-or-paint-outside","title":"A drawer never takes its size from its content, and a nested panel needs the outer clip","tags":["ui","egui","testing"],"kind":"lesson","updated":"2026-12-23","verified":"2026-12-23","sources":["docs/evidence/T-0616/review.md"],"claims":[{"id":"drawers-never-measure-or-paint-outside","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0616/review.md"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"drawers-never-measure-or-paint-outside","title":"Drawers never size from content; nested panels clip","tags":["ui","egui","testing"],"kind":"lesson","updated":"2026-12-25","verified":"2026-12-23","sources":["docs/evidence/T-0616/review.md"],"claims":[{"id":"drawers-never-measure-or-paint-outside","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0616/review.md"]}]}
 ---
 
 In egui an area grows with its content and is then moved up to fit the window, so a tall

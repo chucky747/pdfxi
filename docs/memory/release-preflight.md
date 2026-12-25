@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"release-preflight","title":"Anonymous release listing never proves availability; publish only an approved verified draft","tags":["release","github","preflight","draft","promotion","scripts","decision"],"kind":"decision","updated":"2026-12-20","verified":"2026-12-20","sources":["scripts/release.ps1","scripts/tests/test-release.ps1","scripts/publish.ps1","scripts/tests/test-publish.ps1","docs/releases/windows.md","docs/releases/publication.md","orchestration/blockers/T-0572.md","docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md"],"origin":"observed-result","review":{"basis":"observed-result","reference":"T-0572 final: ADR 0020, published 0.1.16 checks, Reviewer ACCEPT after cleanup; 47/122 PASS","reviewedAt":"2026-12-20"},"claims":[{"id":"drafts-invisible-to-anonymous-listing","type":"observation","status":"active","evidence":["scripts/release.ps1","docs/releases/windows.md"]},{"id":"preflight-read-only-provisional","type":"decision","status":"active","evidence":["scripts/release.ps1","docs/releases/windows.md","docs/releases/publication.md"]},{"id":"legacy-release-publish-superseded","type":"decision","status":"active","evidence":["docs/releases/windows.md","docs/releases/publication.md","scripts/publish.ps1","docs/evidence/T-0573/review.md"]},{"id":"promotion-requires-explicit-approval","type":"decision","status":"active","evidence":["docs/releases/publication.md","scripts/publish.ps1","docs/releases/windows.md"]},{"id":"qualification-record-is-summary-not-proof","type":"observation","status":"active","evidence":["scripts/publish.ps1","scripts/release.ps1","docs/releases/publication.md"]},{"id":"promotion-patches-only-verified-draft","type":"observation","status":"active","evidence":["scripts/publish.ps1","scripts/tests/test-publish.ps1"]},{"id":"unknown-publication-status-inspect-before-retry","type":"decision","status":"active","evidence":["scripts/publish.ps1","docs/releases/publication.md"]},{"id":"release-tests-fake-github","type":"observation","status":"active","evidence":["scripts/tests/test-release.ps1","scripts/tests/test-publish.ps1","docs/evidence/T-0573/review.md"]},{"id":"final-release-gates-not-relabelled","type":"observation","status":"active","evidence":["docs/releases/publication.md","orchestration/blockers/T-0572.md","docs/evidence/T-0573/review.md"]},{"id":"distribution-scope-notsigned-no-archive","type":"decision","status":"active","evidence":["docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md","docs/releases/0.1.16.md","docs/GOAL.md"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"release-preflight","title":"Anonymous list proves nothing; publish verified draft","tags":["release","github","preflight","draft","promotion","scripts","decision"],"kind":"decision","updated":"2026-12-25","verified":"2026-12-25","sources":["scripts/release.ps1","scripts/tests/test-release.ps1","scripts/publish.ps1","scripts/tests/test-publish.ps1","docs/releases/windows.md","docs/releases/publication.md","docs/decisions/0021-macos-and-linux-releases.md","docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md"],"origin":"observed-result","review":{"basis":"observed-result","reference":"T-0572 final: ADR 0020, published 0.1.16 checks, Reviewer ACCEPT after cleanup; 47/122 PASS","reviewedAt":"2026-12-20"},"claims":[{"id":"drafts-invisible-to-anonymous-listing","type":"observation","status":"active","evidence":["scripts/release.ps1","docs/releases/windows.md"]},{"id":"preflight-read-only-provisional","type":"decision","status":"active","evidence":["scripts/release.ps1","docs/releases/windows.md","docs/releases/publication.md"]},{"id":"legacy-release-publish-superseded","type":"decision","status":"active","evidence":["docs/releases/windows.md","docs/releases/publication.md","scripts/publish.ps1","docs/evidence/T-0573/review.md"]},{"id":"promotion-requires-explicit-approval","type":"decision","status":"active","evidence":["docs/releases/publication.md","scripts/publish.ps1","docs/releases/windows.md"]},{"id":"qualification-record-is-summary-not-proof","type":"observation","status":"active","evidence":["scripts/publish.ps1","scripts/release.ps1","docs/releases/publication.md"]},{"id":"promotion-patches-only-verified-draft","type":"observation","status":"active","evidence":["scripts/publish.ps1","scripts/tests/test-publish.ps1"]},{"id":"unknown-publication-status-inspect-before-retry","type":"decision","status":"active","evidence":["scripts/publish.ps1","docs/releases/publication.md"]},{"id":"release-tests-fake-github","type":"observation","status":"active","evidence":["scripts/tests/test-release.ps1","scripts/tests/test-publish.ps1","docs/evidence/T-0573/review.md"]},{"id":"final-release-gates-not-relabelled","type":"observation","status":"active","evidence":["docs/releases/publication.md","orchestration/blockers/T-0572.md","docs/evidence/T-0573/review.md"]},{"id":"distribution-scope-notsigned-no-archive","type":"decision","status":"active","evidence":["docs/decisions/0020-windows-x64-release-scope-and-plat-002-waiver.md","docs/releases/0.1.16.md","docs/GOAL.md"]}]}
 ---
 
 The release scripts separate checking, building and publication.
@@ -31,16 +31,17 @@ Promotion is a separate, explicitly approved step, not part of building:
   `origin/main` before tag and publication checks pass.
 - The qualification JSON is a summary, not independent proof: it must bind
   `commit`, `installer`, `manifestSha256` and `signing` (equal to the installer's
-  actual Authenticode status; `NotSigned` for 0.1.16) to those inputs and record
+  actual Authenticode status; `NotSigned` for 0.1.16 and 0.1.18) to those inputs and record
   integer `skips` (0), `review` ACCEPT and `windows`, `fuzz`, `ci`, `legal`,
   `reproducible` each PASS. The owner directed on 2026-12-19 that the 24-hour
   fuzz duration is removed and no test run may exceed one hour; the record no
   longer has a `fuzzHours` requirement, but fuzz PASS evidence from the
   deterministic smoke suite and a bounded libFuzzer smoke run is still
   required. Check the original evidence before authorizing.
-- Owner decision 2026-12-19 (ADR 0020) limits the release to Windows x64 with
-  the Windows 11 x64 host and MOM PC VM as the only test resources. `PLAT-002`
-  stays deferred (P3) and is waived as a release gate through its ADR citation;
+- Owner decision 2026-12-19 (ADR 0020) bounds the Windows release procedure to
+  Windows x64 with the Windows 11 x64 host and MOM PC VM as the only test
+  resources; ADR 0021 adds the macOS and Linux packages. `PLAT-002` stays
+  deferred (P3) and is waived as a release gate through its ADR citation;
   `goal-verify --all` accepts only such an existing-ADR P3 waiver. Approved
   distribution is installer-only with no archive produced, staged or uploaded.
 
@@ -77,8 +78,10 @@ T-0569 was accepted on clean `b26b42d` with identical manifest `cf2e0ed4...`,
 frozen `NotSigned` `c90211b3...` and 123 release tests. On 2026-12-19 the owner
 decision (ADR 0020) settled PLAT-002 through its existing ADR citation,
 `NotSigned` disclosure and installer-only/no-archive scope; the `6b3f942`
-candidate is historical. A fresh clean commit, A/B products, host
-qualification, CI/bounded fuzz and exact approval binding are still required;
-see `orchestration/blockers/T-0572.md`.
+candidate is historical. The guard then published Windows 0.1.16 and 0.1.18:
+0.1.18 (tag on `9196a00`) ran DryRun, Draft and Publish with exit 0 after the
+owner approved and anonymous downloads matched the approved digests.
 
 Revalidated 2026-12-20 after final independent Reviewer ACCEPT (47/122 PASS).
+
+Revalidated on 2026-12-25 after the Windows 0.1.18 publication against `scripts/publish.ps1`, `docs/releases/publication.md` and `docs/releases/windows.md`.

@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"panels-never-touch-the-disk","title":"A panel draws the last worker result; it never reads a folder or checks a file itself","tags":["ui","files","performance"],"kind":"lesson","updated":"2026-12-23","verified":"2026-12-23","sources":["docs/evidence/T-0606/review.md"],"claims":[{"id":"panels-never-touch-the-disk","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0606/review.md"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"panels-never-touch-the-disk","title":"A panel draws results; it never reads the disk","tags":["ui","files","performance"],"kind":"lesson","updated":"2026-12-25","verified":"2026-12-23","sources":["docs/evidence/T-0606/review.md"],"claims":[{"id":"panels-never-touch-the-disk","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0606/review.md"]}]}
 ---
 
 - Painting runs on every frame. A folder read or `is_file` there stalls the window on a

@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"one-body-one-layer","title":"A docked panel must end its drawer in the same frame, and layers need disabled controls","tags":["egui","drawer","accessibility","modal"],"kind":"lesson","updated":"2026-12-23","verified":"2026-12-23","sources":["docs/evidence/T-0595/review.md"],"claims":[{"id":"one-body-one-layer","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0595/review.md"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"one-body-one-layer","title":"Panel ends drawer same frame; layers disable","tags":["egui","drawer","accessibility","modal"],"kind":"lesson","updated":"2026-12-25","verified":"2026-12-23","sources":["docs/evidence/T-0595/review.md"],"claims":[{"id":"one-body-one-layer","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0595/review.md"]}]}
 ---
 
 - A docked side panel and its drawer draw one shared body. Drawing both in a

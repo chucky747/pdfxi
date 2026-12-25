@@ -1,5 +1,5 @@
 ---
-{"version":1,"owner":"opencode-memory","scope":"repo","id":"popup-menus-fit-labels-and-window","title":"Popup menus take the width of their longest label and scroll inside the window","tags":["ui","egui","testing"],"kind":"lesson","updated":"2026-12-23","verified":"2026-12-23","sources":["docs/evidence/T-0613/review.md"],"claims":[{"id":"popup-menus-fit-labels-and-window","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0613/review.md"]}]}
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"popup-menus-fit-labels-and-window","title":"Popup menus fit label and scroll inside window","tags":["ui","egui","testing"],"kind":"lesson","updated":"2026-12-25","verified":"2026-12-23","sources":["docs/evidence/T-0613/review.md"],"claims":[{"id":"popup-menus-fit-labels-and-window","type":"tested-lesson","status":"active","evidence":["docs/evidence/T-0613/review.md"]}]}
 ---
 
 In an egui popup `available_width` is most of the window, and in a combo box only the box.
